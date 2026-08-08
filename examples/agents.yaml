@@ -1,0 +1,58 @@
+agents:
+  - id: ux-intake
+    type: ux
+    source_type: builtin
+    source_ref: agents/ux-intake.md
+    capabilities:
+      - intent-classification
+      - flow-selection
+    accepts_context_profiles:
+      - functional
+    produces:
+      - selected_flow
+      - normalized_request
+    compatible_coders: []
+    trust_level: trusted
+
+  - id: functional-analyst
+    type: functional
+    source_type: builtin
+    source_ref: agents/functional-analyst.md
+    capabilities:
+      - requirement-analysis
+    accepts_context_profiles:
+      - functional
+    produces:
+      - functional_notes
+    compatible_coders: []
+    trust_level: trusted
+
+  - id: engineering-delivery
+    type: developer
+    source_type: repo-owned
+    source_ref: .agentsorch/agents/engineering-delivery.md
+    capabilities:
+      - implementation
+      - test-coverage
+    accepts_context_profiles:
+      - developer
+    produces:
+      - files_changed
+      - tests_run
+      - residual_risks
+    compatible_coders:
+      - codex
+    trust_level: trusted
+
+  - id: qa-spec
+    type: qa
+    source_type: builtin
+    source_ref: agents/qa-spec.md
+    capabilities:
+      - verification
+    accepts_context_profiles:
+      - qa
+    produces:
+      - verification_notes
+    compatible_coders: []
+    trust_level: trusted

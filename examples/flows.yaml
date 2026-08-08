@@ -1,0 +1,36 @@
+flows:
+  test_coverage:
+    trigger:
+      intents:
+        - test_coverage
+        - tests
+    steps:
+      - id: implementation
+        agent: engineering-delivery
+        context_profile: developer
+        coder: codex
+      - id: qa
+        agent: qa-spec
+        context_profile: qa
+        needs:
+          - implementation
+
+  feature_delivery:
+    trigger:
+      intents:
+        - feature
+    steps:
+      - id: functional
+        agent: functional-analyst
+        context_profile: functional
+      - id: implementation
+        agent: engineering-delivery
+        context_profile: developer
+        coder: codex
+        needs:
+          - functional
+      - id: qa
+        agent: qa-spec
+        context_profile: qa
+        needs:
+          - implementation

@@ -1,0 +1,39 @@
+context_profiles:
+  functional:
+    target_agent_types:
+      - ux
+      - functional
+    collectors:
+      - request_summary
+      - docs_index
+      - business_rules
+    expected_outputs:
+      - assumptions
+      - acceptance_criteria
+
+  developer:
+    target_agent_types:
+      - developer
+    collectors:
+      - repo_summary
+      - target_files
+      - command_inventory
+      - dependency_manifest
+    allowed_write_paths:
+      - src/**
+      - tests/**
+    expected_outputs:
+      - files_changed
+      - tests_run
+      - residual_risks
+
+  qa:
+    target_agent_types:
+      - qa
+    collectors:
+      - execution_plan
+      - changed_files
+      - test_results
+    expected_outputs:
+      - verification_notes
+      - release_risk
