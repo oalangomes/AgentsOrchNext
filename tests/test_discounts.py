@@ -52,3 +52,19 @@ def test_apply_discount_returns_zero_for_non_gold() -> None:
 
     assert result["discount_percentage"] == 0.0
     assert "discounted_price" not in result
+
+
+def test_promotional_product_blocks_discount_in_apply_discount() -> None:
+    customer = {"status": "GOLD", "relationship_months": 12}
+    product = {"price": 150.0, "promotional": True}
+
+    result = apply_discount(customer, product)
+
+    assert result["discount_percentage"] == 0.0
+    assert "discounted_price" not in result
+
+
+def test_eligible_gold_discount_accepts_string_months_and_case_insensitive_status() -> None:
+    customer = {"status": "gold", "relationship_months": "12"}
+
+    assert eligible_gold_discount(customer)
