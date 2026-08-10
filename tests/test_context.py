@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.configuration import load_config
@@ -52,8 +53,7 @@ def test_context_view_is_agent_free_and_state_bound(tmp_path: Path) -> None:
 def test_context_budget_is_enforced(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("x" * 20_000, encoding="utf-8")
     config, demand, plan, state = _planned(tmp_path)
-    limited = plan.steps[0]
-    limited = limited.__class__(**{**limited.__dict__, "max_context_tokens": 50})
+    limited = replace(plan.steps[0], max_context_tokens=50)
 
     view = ContextBuilder(tmp_path, config.context_profiles).build(
         demand=demand,
