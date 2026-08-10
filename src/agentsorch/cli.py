@@ -24,6 +24,7 @@ from agentsorch.configuration import (
 )
 from agentsorch.context import ContextBuilder, build_knowledge_providers
 from agentsorch.decomposition import MultiAgentDecomposer
+from agentsorch.executors import BUILTIN_EXECUTORS, ExecutorResult, ExecutorRuntime
 from agentsorch.knowledge import SolrKnowledgeIndexer
 from agentsorch.memory import LocalMemoryProvider
 from agentsorch.models import AgentType, CoderDefinition, ExecutionPlan, PlanStep, UserRequest
@@ -574,6 +575,54 @@ def doctor_coder(cli: CLIContext, coder_id: str) -> None:
         raise click.ClickException(f"coder_cli_command_not_found:{coder.command}")
 
 
+@main.group("executors")
+def executors_group() -> None:
+    """Inspect and invoke governed builtin delivery executors."""
+
+
+@executors_group.command("list")
+def executors_list() -> None:
+    """List builtin executor IDs."""
+
+    click.echo(dump_yaml({"executors": sorted(BUILTIN_EXECUTORS)}), nl=False)
+
+
+@executors_group.command("inspect")
+@click.argument("executor_id")
+def executors_inspect(executor_id: str) -> None:
+    """Inspect one builtin executor contract."""
+
+    definition = BUILTIN_EXECUTORS.get(executor_id)
+    if definition is None:
+        raise click.ClickException(f"unknown executor {executor_id!r}")
+    click.echo(dump_yaml({"executor": definition.to_mapping()}), nl=False)
+
+
+@executors_group.command("run")
+@click.argument("executor_id")
+@click.option(
+    "--input",
+    "input_payload",
+    default="{}",
+    help="JSON or YAML object with executor inputs.",
+)
+@click.option("--dry-run", is_flag=True, help="Plan the executor without side effects.")
+@click.option("--confirmed", is_flag=True, help="Confirm a mutating executor.")
+@click.pass_obj
+def executors_run(
+    cli: CLIContext,
+    executor_id: str,
+    input_payload: str,
+    dry_run: bool,
+    confirmed: bool,
+) -> None:
+    """Run a builtin executor under repository policy."""
+
+    result = _invoke_executor(cli, executor_id, input_payload, dry_run, confirmed)
+    click.echo(dump_yaml(result.to_mapping()), nl=False)
+    _raise_for_failed_executor(result)
+
+
 @main.command("list")
 @click.argument(
     "kind",
@@ -1063,6 +1112,40 @@ def _run_directory(cli: CLIContext, run_id: str) -> Path:
     if not directory.is_dir():
         raise click.ClickException(f"run not found: {run_id}")
     return directory
+
+
+def _invoke_executor(
+    cli: CLIContext,
+    executor_id: str,
+    input_payload: str,
+    dry_run: bool,
+    confirmed: bool,
+) -> ExecutorResult:
+    try:
+        raw = yaml.safe_load(input_payload) if input_payload.strip() else {}
+        if raw is None:
+            raw = {}
+        if not isinstance(raw, dict):
+            raise ValueError("executor input must be a JSON/YAML object")
+        config = load_config(cli.workspace, config_dir=cli.config_dir)
+        runtime = ExecutorRuntime(
+            cli.workspace,
+            allow_network=config.policy.allow_network,
+        )
+        return runtime.invoke(
+            executor_id,
+            cast(dict[str, object], raw),
+            dry_run=dry_run,
+            confirmed=confirmed,
+        )
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _raise_for_failed_executor(result: ExecutorResult) -> None:
+    if result.status in {"failed", "blocked"}:
+        detail = "; ".join(result.errors) or result.summary
+        raise click.ClickException(detail)
 
 
 def _latest_run_plan(directory: Path) -> ExecutionPlan:

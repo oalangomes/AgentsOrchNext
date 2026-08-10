@@ -58,6 +58,8 @@ agentsorch runs resume run_123 --confirmed
 agentsorch runs compare run_codex run_claude
 agentsorch runs drift run_123
 agentsorch runs merge run_codex run_claude run_merged
+agentsorch executors list
+agentsorch executors run test --input '{"command":["python3","-m","pytest","-q"]}'
 ```
 
 ## Inicio rapido

@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 9 de agosto de 2026.
+Data de referencia: 10 de agosto de 2026.
 
 ## Resumo
 
@@ -43,13 +43,16 @@ repositories, `repo://`, checksums e import/export de catalogos read-only.
   `local-graph` configuravel para grafos pequenos.
 - matriz de aceite estruturada no Functional, outputs/handoffs obrigatorios e
   veredito de QA bloqueante com arquivos alterados e gate results independentes.
+- executores builtin para sync, conflitos, CI, mensagem/finalizacao de PR,
+  discussoes, merge, build e test, com dry-run, confirmacao, policy de rede e
+  receipts locais.
 
 ## Validacao automatizada
 
 ```text
-pytest: 51 passed
-coverage: 77% (branch coverage, gate minimo 70%)
-mypy strict: success em 29 arquivos
+pytest: 64 passed
+coverage: 76% (branch coverage, gate minimo 70%)
+mypy strict: success em 31 arquivos
 ruff: success
 skill validation: success
 ```

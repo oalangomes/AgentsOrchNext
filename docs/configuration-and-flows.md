@@ -159,6 +159,11 @@ scripts:
 Quando houver um comando oficial do repositorio para a mesma finalidade, ele
 deve ser preferido. Builtins sao fallback e infraestrutura comum.
 
+Operacoes de entrega com identidade propria, como sincronizar Git, criar PR ou
+fazer merge, usam os [executores builtin](builtin-executors.md). Nesta primeira
+entrega eles sao chamados diretamente por `agentsorch executors run`; nao sao
+strings de shell nem steps implicitos de um flow.
+
 ## Parametros por execucao
 
 O usuario pode sobrescrever, dentro das policies:

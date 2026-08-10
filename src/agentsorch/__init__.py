@@ -26,6 +26,12 @@ from agentsorch.contracts import (
     RunEvent,
     SemanticSearchIntent,
 )
+from agentsorch.executors import (
+    BUILTIN_EXECUTORS,
+    ExecutorDefinition,
+    ExecutorResult,
+    ExecutorRuntime,
+)
 from agentsorch.memory import LocalMemoryProvider
 from agentsorch.models import (
     AgentDefinition,
@@ -49,6 +55,7 @@ from agentsorch.state import EventStore, StateMerger, StateReducer, StateStore, 
 from agentsorch.ux import UXDecision
 
 __all__ = [
+    "BUILTIN_EXECUTORS",
     "SCHEMA_VERSION",
     "AgentDefinition",
     "AgentResult",
@@ -65,6 +72,9 @@ __all__ = [
     "EventStore",
     "Evidence",
     "ExecutionPlan",
+    "ExecutorDefinition",
+    "ExecutorResult",
+    "ExecutorRuntime",
     "FlowDefinition",
     "FlowStep",
     "GateDefinition",

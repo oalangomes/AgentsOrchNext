@@ -18,18 +18,20 @@ arquitetura alvo e o que ja esta implementado no repositorio.
    de custo.
 6. [Runtime e coder adapters](runtime-and-coder-adapters.md): contrato de
    execucao para Codex CLI e outros coders.
-7. [Registry e Hub](registry-and-hub.md): agentes repo-owned/adopted e evolucao
+7. [Executores builtin](builtin-executors.md): Git, CI/PR, build e test sob
+   confirmacao, policy de rede e receipts.
+8. [Registry e Hub](registry-and-hub.md): agentes repo-owned/adopted e evolucao
    para um Hub federado.
-8. [Estrategia de reaproveitamento](reuse-strategy.md): o que trazer do
+9. [Estrategia de reaproveitamento](reuse-strategy.md): o que trazer do
    prototipo anterior e o que deixar para tras.
-9. [Estado atual](current-status.md): capacidades reais, lacunas e criterio de
+10. [Estado atual](current-status.md): capacidades reais, lacunas e criterio de
    pronto.
-10. [Roadmap](roadmap.md): sequencia de entrega.
-11. [Estado e contexto governados](adr/0008-governed-state-and-context.md):
+11. [Roadmap](roadmap.md): sequencia de entrega.
+12. [Estado e contexto governados](adr/0008-governed-state-and-context.md):
     estado canonico, projecoes, eventos, replay e memory.
-12. [Benchmark AgentsOrch vs Codex CLI direto](benchmarks/agentsorch-vs-direct-codex-2026-08-09.md):
+13. [Benchmark AgentsOrch vs Codex CLI direto](benchmarks/agentsorch-vs-direct-codex-2026-08-09.md):
     comparacao controlada de aceite, seguranca, qualidade, custo e governanca.
-13. [Benchmark do AgentsOrch legado implementando a ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md):
+14. [Benchmark do AgentsOrch legado implementando a ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md):
     tentativa isolada, gates finais e lacunas operacionais do runtime anterior.
 
 ## Decisoes arquiteturais
