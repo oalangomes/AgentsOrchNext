@@ -25,4 +25,4 @@ jobs:
       - name: Build package
         run: python -m build
       - name: Verify packaged defaults
-        run: python -c "from pathlib import Path; import agentsorch; root=Path(agentsorch.__file__).parent; assert (root/'defaults/context-profiles/developer.json').is_file(); assert (root/'defaults/executors/codex.json').is_file()"
+        run: python -c "from pathlib import Path; import agentsorch; root=Path(agentsorch.__file__).parent; assert (root/'defaults/context-profiles/developer.json').is_file(); assert (root/'defaults/executors/codex.json').is_file(); assert (root/'defaults/executors/github-copilot.json').is_file()"
