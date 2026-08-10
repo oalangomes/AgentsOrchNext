@@ -1,0 +1,14 @@
+{
+  "adapter": "codex-cli",
+  "command": "codex",
+  "defaults": {
+    "reasoning_effort": "medium",
+    "max_context_tokens": 24000,
+    "sandbox": "workspace-write",
+    "timeout_seconds": 900
+  },
+  "allowed_options": {
+    "reasoning_effort": ["low", "medium", "high"],
+    "sandbox": ["read-only", "workspace-write"]
+  }
+}
