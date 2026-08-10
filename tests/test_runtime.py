@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from agentsorch.adapters import CoderInvocation, CoderResult, register_coder_adapter
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.contracts import Demand
-from agentsorch.models import CoderDefinition, PlanStep, UserRequest
+from agentsorch.models import CoderDefinition, ExecutionPlan, PlanStep, UserRequest
 from agentsorch.planner import Planner
 from agentsorch.runtime import Runtime
 from agentsorch.state import load_run_state, replay_run
@@ -58,13 +59,28 @@ class FakeAdapter:
         )
 
 
-def _app(tmp_path: Path):
+class FlakyAdapter(FakeAdapter):
+    def __init__(self, responses: tuple[CoderResult, ...]) -> None:
+        self._responses = list(responses)
+        self.calls = 0
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        self.calls += 1
+        response = self._responses[min(self.calls - 1, len(self._responses) - 1)]
+        return response
+
+
+def _app(tmp_path: Path, *, policy_overrides: dict[str, object] | None = None, adapter: object | None = None):
     config_dir = tmp_path / ".agentsorch"
     config_dir.mkdir()
+    policies = {"max_retries": 1, "retry_backoff_seconds": 0}
+    if policy_overrides:
+        policies.update(policy_overrides)
     (config_dir / "config.json").write_text(
         json.dumps(
             {
                 "default_executor": "fake",
+                "policies": policies,
                 "executors": {
                     "fake": {
                         "adapter": "fake-test",
@@ -79,7 +95,7 @@ def _app(tmp_path: Path):
         ),
         encoding="utf-8",
     )
-    register_coder_adapter(FakeAdapter(), replace=True)
+    register_coder_adapter(adapter or FakeAdapter(), replace=True)
     config = load_config(tmp_path, include_global=False)
     planner = Planner(
         coders=config.coders,
@@ -92,6 +108,20 @@ def _app(tmp_path: Path):
     builder = ContextBuilder(tmp_path, config.context_profiles)
     runtime = Runtime(workspace=tmp_path, config=config, context_builder=builder)
     return planner, runtime
+
+
+def _plan(demand: Demand, *, sandbox: str = "read-only", retries: int = 0) -> ExecutionPlan:
+    step = PlanStep(
+        id="execute",
+        objective="execute the step",
+        profile="developer",
+        executor="fake",
+        max_context_tokens=8_000,
+        sandbox=sandbox,
+        timeout_seconds=30,
+        retries=retries,
+    )
+    return ExecutionPlan(id="plan-1", demand_id=demand.id, steps=(step,), requires_confirmation=False)
 
 
 def test_runtime_executes_without_agent_registry_and_persists_json(tmp_path: Path) -> None:
@@ -138,3 +168,119 @@ def test_dry_run_builds_context_without_calling_executor(tmp_path: Path) -> None
 
     assert result.status == "succeeded"
     assert "executor not called" in result.steps[0].summary
+
+
+def test_runtime_retries_read_only_transient_failures(tmp_path: Path) -> None:
+    adapter = FlakyAdapter(
+        (
+            CoderResult(
+                status="failed",
+                returncode=None,
+                stdout="",
+                stderr="connection reset by peer",
+                final_message="transient failure",
+            ),
+            CoderResult(
+                status="succeeded",
+                returncode=0,
+                stdout="",
+                stderr="",
+                final_message=json.dumps(
+                    {
+                        "summary": "done",
+                        "files_changed": [],
+                        "tests_run": ["unit"],
+                        "residual_risks": [],
+                        "decisions": [],
+                    }
+                ),
+            ),
+        )
+    )
+    _, runtime = _app(tmp_path, adapter=adapter)
+    demand = Demand.from_request(UserRequest(text="retry transient failure"))
+    plan = _plan(demand, retries=2)
+
+    with patch("agentsorch.runtime.time.sleep", return_value=None):
+        result = runtime.execute(demand, plan, confirmed=True)
+
+    assert result.status == "succeeded"
+    assert result.steps[0].attempts == 2
+    assert adapter.calls == 2
+
+
+def test_runtime_does_not_retry_side_effectful_steps(tmp_path: Path) -> None:
+    adapter = FlakyAdapter(
+        (
+            CoderResult(
+                status="failed",
+                returncode=None,
+                stdout="",
+                stderr="connection reset by peer",
+                final_message="transient failure",
+            ),
+        )
+    )
+    _, runtime = _app(tmp_path, adapter=adapter)
+    demand = Demand.from_request(UserRequest(text="do not retry writes"))
+    plan = _plan(demand, sandbox="workspace-write", retries=3)
+
+    with patch("agentsorch.runtime.time.sleep", return_value=None):
+        result = runtime.execute(demand, plan, confirmed=True)
+
+    assert result.status == "failed"
+    assert result.steps[0].attempts == 1
+    assert adapter.calls == 1
+
+
+def test_runtime_respects_policy_retry_limit(tmp_path: Path) -> None:
+    adapter = FlakyAdapter(
+        (
+            CoderResult(
+                status="failed",
+                returncode=None,
+                stdout="",
+                stderr="temporary outage",
+                final_message="transient failure",
+            ),
+            CoderResult(
+                status="failed",
+                returncode=None,
+                stdout="",
+                stderr="temporary outage",
+                final_message="transient failure",
+            ),
+            CoderResult(
+                status="failed",
+                returncode=None,
+                stdout="",
+                stderr="temporary outage",
+                final_message="transient failure",
+            ),
+            CoderResult(
+                status="succeeded",
+                returncode=0,
+                stdout="",
+                stderr="",
+                final_message=json.dumps(
+                    {
+                        "summary": "done",
+                        "files_changed": [],
+                        "tests_run": ["unit"],
+                        "residual_risks": [],
+                        "decisions": [],
+                    }
+                ),
+            ),
+        )
+    )
+    _, runtime = _app(tmp_path, policy_overrides={"max_retries": 2}, adapter=adapter)
+    demand = Demand.from_request(UserRequest(text="cap retry attempts"))
+    plan = _plan(demand, retries=10)
+
+    with patch("agentsorch.runtime.time.sleep", return_value=None):
+        result = runtime.execute(demand, plan, confirmed=True)
+
+    assert result.status == "failed"
+    assert result.steps[0].attempts == 3
+    assert adapter.calls == 3

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from agentsorch.adapters import CoderAdapterError, get_coder_adapter
+from agentsorch.adapters import CoderAdapterError, CoderResult, get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, dump_json
 from agentsorch.context import ContextBuilder, ContextView
 from agentsorch.contracts import (
@@ -36,6 +36,40 @@ from agentsorch.state import SEMANTIC_EVENTS, EventStore, StateReducer, StateSto
 
 class RuntimeError(ValueError):
     pass
+
+
+_RETRYABLE_FAILURE_MARKERS = (
+    "connection",
+    "reset",
+    "tempor",
+    "timeout",
+    "timed out",
+    "network",
+    "unavailable",
+    "rate limit",
+    "busy",
+    "interrupted",
+    "refused",
+    "tls",
+    "socket",
+    "deadline",
+    "transport",
+    "overloaded",
+    "eof",
+)
+
+
+def _is_retryable_failure(step: PlanStep, result: CoderResult) -> bool:
+    if step.sandbox != "read-only":
+        return False
+    if result.status != "failed":
+        return False
+    if result.timed_out:
+        return True
+    text = " ".join(filter(None, (result.stderr, result.final_message))).lower()
+    if not text:
+        return False
+    return any(marker in text for marker in _RETRYABLE_FAILURE_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -360,7 +394,8 @@ class Runtime:
         coder_result = None
         attempts = 0
         invocation = replace(invocation, cancel_file=store.cancel_path)
-        for attempt in range(step.retries + 1):
+        max_retries = min(step.retries, self.config.policy.max_retries)
+        for attempt in range(max_retries + 1):
             attempts = attempt + 1
             store.event("executor.started", step_id=step.id, attempt=attempts, executor=step.executor)
             coder_result = adapter.run(invocation)
@@ -374,8 +409,10 @@ class Runtime:
             )
             if coder_result.status in {"succeeded", "cancelled"}:
                 break
-            if attempt < step.retries:
+            if _is_retryable_failure(step, coder_result) and attempt < max_retries:
                 time.sleep(self.config.policy.retry_backoff_seconds * (attempt + 1))
+                continue
+            break
         if coder_result is None:
             raise RuntimeError("executor did not produce a result")
 
