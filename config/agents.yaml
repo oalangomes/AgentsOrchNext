@@ -1,4 +1,0 @@
-# Legacy agent catalog intentionally removed from the context-first core.
-# Agents are not builtin configuration and are not required by the bootstrap runtime.
-# Future repo-owned/adopted agents must enter through an explicit extension contract.
-agents: []
