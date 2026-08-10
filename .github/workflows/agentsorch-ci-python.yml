@@ -1,81 +1,28 @@
-name: AgentsOrch CI
-'on':
+name: Context-first core CI
+
+on:
   pull_request:
-    types:
-    - opened
-    - synchronize
-    - reopened
-    - labeled
-    - unlabeled
   push:
-    branches:
-    - main
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      runner_mode:
-        description: Runner mode
-        required: false
-        default: default
-        type: choice
-        options:
-        - default
-        - self-force
-        - self
-        - self-skip
+
 jobs:
-  route-runner:
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
-      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self
-        --force') }}
-      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
-      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip')
-        }}
-    secrets: inherit
-  agentsorch:
-    env:
-      AGENTSORCH_STACK: python
-      AGENTSORCH_BUILD_COMMAND: python3 -m build
-      AGENTSORCH_TEST_COMMAND: pytest -q
-      AGENTSORCH_LINT_COMMAND: ruff check .
-      AGENTSORCH_COVERAGE_COMMAND: pytest --cov -q
-      AGENTSORCH_TYPECHECK_COMMAND: mypy .
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+  core:
+    runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v5
-    - name: Show selected runner
-      shell: bash
-      run: 'echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
-
-        echo "Runner: ${{ runner.name }}"
-
-        echo "OS: ${{ runner.os }}"'
-    - uses: actions/setup-python@v6
-      with:
-        python-version: '3.12'
-    - name: Install AgentsOrch
-      shell: bash
-      run: "python -m pip install --upgrade pip\nif [ -f pyproject.toml ] && grep\
-        \ -Eq '^name\\s*=\\s*\"agentsorch\"' pyproject.toml; then\n  pip install -e\
-        \ .\nelse\n  pip install agentsorch\nfi"
-    - name: Install project dependencies
-      shell: bash
-      run: 'python -m pip install --upgrade pip
-
-        if [ -f requirements.txt ]; then python -m pip install -r requirements.txt;
-        fi
-
-        if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt;
-        fi'
-    - name: Ensure AgentsOrch config
-      shell: bash
-      run: "if [ ! -f config/settings.yaml ] || [ ! -f pipelines/ci.yaml ]; then\n\
-        \  agentsorch init --stack python --format yaml --force\nfi"
-    - name: Run AgentsOrch pipeline
-      shell: bash
-      run: agentsorch run-pipeline --config pipelines/ci.yaml --name ci
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
-    needs: route-runner
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+      - name: Ruff
+        run: ruff check src tests
+      - name: Mypy core
+        run: mypy src/agentsorch
+      - name: Tests and coverage
+        run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+      - name: Build package
+        run: python -m build
+      - name: Verify packaged defaults
+        run: python -c "from pathlib import Path; import agentsorch; root=Path(agentsorch.__file__).parent; assert (root/'defaults/context-profiles/developer.json').is_file(); assert (root/'defaults/executors/codex.json').is_file(); assert (root/'defaults/executors/github-copilot.json').is_file()"

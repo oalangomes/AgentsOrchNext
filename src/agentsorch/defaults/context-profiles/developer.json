@@ -1,0 +1,37 @@
+{
+  "collectors": ["demand", "repository", "target", "git_state", "tests"],
+  "knowledge_types": ["demand", "repository", "code", "tests", "business_rules", "decisions", "handoff"],
+  "allowed_write_paths": ["src/**", "tests/**", "docs/**"],
+  "expected_outputs": ["summary", "files_changed", "tests_run", "residual_risks"],
+  "limits": {
+    "max_items": 40,
+    "max_input_tokens": 24000,
+    "summarize_oversized": true
+  },
+  "state_projection": {
+    "include": ["relevant_files", "symbols", "business_rules", "decisions", "handoff", "relevant_tests", "code", "tests"],
+    "exclude": []
+  },
+  "budget": {
+    "demand": 1000,
+    "code": 12000,
+    "tests": 4000,
+    "decisions": 2000,
+    "handoff": 2000,
+    "reserve": 1000
+  },
+  "priorities": {
+    "demand": 110,
+    "code": 100,
+    "relevant_files": 100,
+    "tests": 90,
+    "business_rules": 90,
+    "decisions": 80,
+    "handoff": 80
+  },
+  "instructions": [
+    "Use the projected context as the starting map, not as a replacement for source-of-truth files.",
+    "Inspect additional repository evidence only when the projected context is insufficient.",
+    "Return a concise execution summary and identify changed files, tests run, and residual risks."
+  ]
+}

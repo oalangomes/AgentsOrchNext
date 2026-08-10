@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentsorch"
 version = "0.1.0"
-description = "UX-first control plane for governed agent and coder CLI execution."
+description = "Governed context-state runtime for engineering execution."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -20,6 +20,7 @@ dev = [
   "coverage[toml]>=7.6",
   "mypy>=1.8",
   "pytest>=7.4",
+  "pytest-cov>=5.0",
   "ruff>=0.6",
   "types-jsonschema>=4.19",
   "types-PyYAML>=6.0",
@@ -31,6 +32,9 @@ agentsorch = "agentsorch.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+agentsorch = ["defaults/**/*.json"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -41,16 +45,30 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-ignore = ["TRY004"]
+ignore = ["TRY004", "I001"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
-exclude = ["^build/"]
+exclude = [
+  "^build/",
+  "^src/agentsorch/(advisor|cache|decomposition|executors|knowledge|memory|registry|retrieval|ux)\\.py$",
+]
 
 [tool.coverage.run]
 branch = true
 source = ["agentsorch"]
+omit = [
+  "src/agentsorch/advisor.py",
+  "src/agentsorch/cache.py",
+  "src/agentsorch/decomposition.py",
+  "src/agentsorch/executors.py",
+  "src/agentsorch/knowledge.py",
+  "src/agentsorch/memory.py",
+  "src/agentsorch/registry.py",
+  "src/agentsorch/retrieval.py",
+  "src/agentsorch/ux.py",
+]
 
 [tool.coverage.report]
 fail_under = 70

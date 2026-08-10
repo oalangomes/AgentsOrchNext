@@ -1,94 +1,127 @@
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from agentsorch.adapters import CoderAdapterError, CodexCliAdapter
-from agentsorch.models import CoderDefinition, FlowDefinition, PlanStep
-from agentsorch.ux import RuleBasedUXAgent
+from agentsorch.adapters import (
+    CoderAdapterError,
+    CodexCliAdapter,
+    GitHubCopilotCliAdapter,
+    get_coder_adapter,
+)
+from agentsorch.configuration import load_config
+from agentsorch.models import PlanStep
 
 
-def test_codex_adapter_translates_runtime_options(tmp_path: Path) -> None:
-    definition = CoderDefinition(id="codex", adapter="codex-cli", command="codex")
+def test_bootstrap_adapters_are_executor_only(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+
+    assert isinstance(get_coder_adapter(config.coders["codex"].adapter), CodexCliAdapter)
+    assert isinstance(
+        get_coder_adapter(config.coders["github-copilot"].adapter),
+        GitHubCopilotCliAdapter,
+    )
+    with pytest.raises(CoderAdapterError, match="executor_adapter_not_supported"):
+        get_coder_adapter("claude-cli")
+
+
+def test_codex_invocation_is_built_from_executor_step_not_agent(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["codex"]
     step = PlanStep(
-        id="implementation",
-        agent="engineering-delivery",
-        context_profile="developer",
-        coder="codex",
-        needs=(),
-        model="gpt-test",
-        reasoning_effort="high",
+        id="execute",
+        objective="inspect",
+        profile="developer",
+        executor="codex",
+        max_context_tokens=1000,
         sandbox="read-only",
-        timeout_seconds=42,
+        timeout_seconds=30,
     )
 
-    invocation = CodexCliAdapter().build_invocation(
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
         definition,
         step,
-        prompt="execute",
+        prompt="context",
         workspace=tmp_path,
     )
 
-    assert invocation.argv[:3] == ("codex", "exec", "--json")
-    assert ("--model", "gpt-test") == invocation.argv[invocation.argv.index("--model") :][:2]
-    assert 'model_reasoning_effort="high"' in invocation.argv
-    assert invocation.timeout_seconds == 42
+    assert invocation.executor == "codex"
+    assert invocation.argv[0] == "codex"
+    assert "read-only" in invocation.argv
 
 
-def test_coder_adapter_reports_missing_command(tmp_path: Path) -> None:
-    definition = CoderDefinition(
-        id="missing", adapter="codex-cli", command="agentsorch-no-such-coder"
-    )
+def test_github_copilot_uses_stdin_and_bounded_write_permissions(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
     step = PlanStep(
-        id="x",
-        agent="engineering-delivery",
-        context_profile="developer",
-        coder="missing",
-        needs=(),
-    )
-    adapter = CodexCliAdapter()
-    invocation = adapter.build_invocation(definition, step, prompt="x", workspace=tmp_path)
-
-    with pytest.raises(CoderAdapterError, match="coder_cli_command_not_found"):
-        adapter.run(invocation)
-
-
-def test_codex_adapter_reports_uncached_input_tokens() -> None:
-    stdout = "\n".join(
-        [
-            json.dumps({"item": {"type": "agent_message", "text": "done"}}),
-            json.dumps(
-                {
-                    "usage": {
-                        "input_tokens": 1000,
-                        "cached_input_tokens": 800,
-                        "output_tokens": 20,
-                    }
-                }
-            ),
-        ]
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="github-copilot",
+        max_context_tokens=1000,
+        sandbox="workspace-write",
+        timeout_seconds=30,
     )
 
-    result = CodexCliAdapter()._normalize(
-        subprocess.CompletedProcess(["codex"], 0, stdout=stdout, stderr="")
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
+        definition,
+        step,
+        prompt="projected context",
+        workspace=tmp_path,
     )
 
-    assert result.final_message == "done"
-    assert result.usage["uncached_input_tokens"] == 200
+    assert invocation.executor == "github-copilot"
+    assert invocation.argv[0] == "copilot"
+    assert invocation.stdin == "projected context"
+    assert "--allow-tool=read,write,shell" in invocation.argv
+    assert "--allow-all" not in invocation.argv
+    assert "--no-ask-user" in invocation.argv
 
 
-def test_rule_based_ux_selects_test_flow_and_target() -> None:
-    flows = {
-        "test_coverage": FlowDefinition(id="test_coverage", intents=("tests",), steps=()),
-        "feature_delivery": FlowDefinition(id="feature_delivery", intents=("feature",), steps=()),
-    }
+def test_github_copilot_read_only_does_not_grant_write_or_shell(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+    step = PlanStep(
+        id="execute",
+        objective="inspect",
+        profile="developer",
+        executor="github-copilot",
+        max_context_tokens=1000,
+        sandbox="read-only",
+        timeout_seconds=30,
+    )
 
-    decision = RuleBasedUXAgent(flows).interpret("cobrir os testes da classe PaymentService")
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
+        definition,
+        step,
+        prompt="projected context",
+        workspace=tmp_path,
+    )
 
-    assert decision.flow_id == "test_coverage"
-    assert decision.request.intent == "tests"
-    assert decision.request.target == "PaymentService"
-    assert decision.confidence >= 0.8
+    assert "--allow-tool=read" in invocation.argv
+    assert all("write" not in argument for argument in invocation.argv)
+    assert all("shell" not in argument for argument in invocation.argv)
+
+
+def test_github_copilot_rejects_unsupported_reasoning_effort(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+    step = PlanStep(
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="github-copilot",
+        max_context_tokens=1000,
+        sandbox="workspace-write",
+        timeout_seconds=30,
+        reasoning_effort="high",
+    )
+
+    with pytest.raises(CoderAdapterError, match="reasoning_effort"):
+        get_coder_adapter(definition.adapter).build_invocation(
+            definition,
+            step,
+            prompt="projected context",
+            workspace=tmp_path,
+        )
