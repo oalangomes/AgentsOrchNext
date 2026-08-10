@@ -27,6 +27,10 @@ arquitetura alvo e o que ja esta implementado no repositorio.
 10. [Roadmap](roadmap.md): sequencia de entrega.
 11. [Estado e contexto governados](adr/0008-governed-state-and-context.md):
     estado canonico, projecoes, eventos, replay e memory.
+12. [Benchmark AgentsOrch vs Codex CLI direto](benchmarks/agentsorch-vs-direct-codex-2026-08-09.md):
+    comparacao controlada de aceite, seguranca, qualidade, custo e governanca.
+13. [Benchmark do AgentsOrch legado implementando a ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md):
+    tentativa isolada, gates finais e lacunas operacionais do runtime anterior.
 
 ## Decisoes arquiteturais
 

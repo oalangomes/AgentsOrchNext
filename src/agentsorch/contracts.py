@@ -448,6 +448,9 @@ class SemanticSearchIntent:
     knowledge_types: tuple[str, ...] = ()
     filters: dict[str, object] = field(default_factory=dict)
 
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
 
 @dataclass(frozen=True)
 class GraphQueryIntent:
@@ -455,7 +458,12 @@ class GraphQueryIntent:
     subject: str
     direction: str = "outgoing"
     depth: int = 1
+    limit: int = 100
+    relationship_types: tuple[str, ...] = ()
     filters: dict[str, object] = field(default_factory=dict)
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
 
 
 def invocation_for(

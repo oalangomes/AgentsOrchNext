@@ -34,19 +34,22 @@ repositories, `repo://`, checksums e import/export de catalogos read-only.
 - CLI para planejar/executar, contexto, configuracao, schemas, knowledge e catalogos.
 - estado canonico versionado, snapshots, eventos tipados, reducer e replay;
 - invocations e receipts por tentativa, com checksums e opcoes sanitizadas;
-- replan imutavel, resume, forks e comparacao de runs;
+- replan imutavel, resume, drift, forks, comparacao e merge nao destrutivo de runs;
 - resultados estruturados com decisions, evidence e `replan_requested`;
 - projecao do estado e budget por categoria em cada context profile;
 - paralelismo para passos independentes read-only e merge deterministico;
 - memory local opcional com candidatos e aprovacao explicita;
-- contratos provider-independent para semantic e graph retrieval.
+- contratos provider-independent para semantic e graph retrieval, com adapter
+  `local-graph` configuravel para grafos pequenos.
+- matriz de aceite estruturada no Functional, outputs/handoffs obrigatorios e
+  veredito de QA bloqueante com arquivos alterados e gate results independentes.
 
 ## Validacao automatizada
 
 ```text
-pytest: 46 passed
-coverage: 76% (branch coverage, gate minimo 70%)
-mypy strict: success em 19 modulos
+pytest: 51 passed
+coverage: 77% (branch coverage, gate minimo 70%)
+mypy strict: success em 29 arquivos
 ruff: success
 skill validation: success
 ```
@@ -66,8 +69,8 @@ tokens de entrada, 44.032 cacheados, 20.008 nao cacheados e 1.192 de saida.
   externo de referencia;
 - Claude e Gemini possuem adapters testados por contrato, mas suas CLIs nao
   estao instaladas neste ambiente para um E2E real;
-- agentes builtin functional e QA usam handlers deterministas simples quando
-  nenhum coder e associado ao passo;
+- agentes builtin functional e QA possuem fallback deterministico quando nenhum
+  coder e associado; o QA fallback exige gate executado e aprovado pelo runtime;
 - allowed write paths sao verificados depois da execucao; a barreira preventiva
   continua sendo o sandbox oferecido por cada coder;
 - custo monetario depende do modelo/provider e nao e calculado localmente.

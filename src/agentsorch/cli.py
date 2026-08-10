@@ -35,6 +35,7 @@ from agentsorch.state import (
     EventStore,
     fork_run,
     load_run_state,
+    merge_runs,
     migrate_legacy_run,
     replay_run,
 )
@@ -942,6 +943,50 @@ def runs_compare(cli: CLIContext, run_ids: tuple[str, ...]) -> None:
             }
         )
     click.echo(dump_yaml({"runs": comparisons}), nl=False)
+
+
+@runs_group.command("merge")
+@click.argument("left_run_id")
+@click.argument("right_run_id")
+@click.argument("merged_run_id")
+@click.pass_obj
+def runs_merge(
+    cli: CLIContext,
+    left_run_id: str,
+    right_run_id: str,
+    merged_run_id: str,
+) -> None:
+    """Create a deterministic merged run while preserving both inputs."""
+
+    config = load_config(cli.workspace, config_dir=cli.config_dir)
+    if not config.policy.allow_forks:
+        raise click.ClickException("run forks and merges are disabled by policy")
+    destination = cli.workspace / ".agentsorch" / "runs" / merged_run_id
+    try:
+        created = merge_runs(
+            _run_directory(cli, left_run_id),
+            _run_directory(cli, right_run_id),
+            destination,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(str(created))
+
+
+@runs_group.command("drift")
+@click.argument("run_id")
+@click.pass_obj
+def runs_drift(cli: CLIContext, run_id: str) -> None:
+    """Report source, configuration, and agent-definition drift before resume."""
+
+    directory = _run_directory(cli, run_id)
+    try:
+        drift = _application(cli).runtime.detect_resume_drift(
+            directory, _latest_run_plan(directory)
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(dump_yaml({"drift_detected": bool(drift), "drift": drift}), nl=False)
 
 
 @runs_group.command("migrate")

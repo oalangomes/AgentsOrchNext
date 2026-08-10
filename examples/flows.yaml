@@ -15,6 +15,7 @@ flows:
       - id: qa
         agent: qa-spec
         context_profile: qa
+        coder: codex
         needs:
           - implementation
         handoff:
@@ -42,6 +43,7 @@ flows:
       - id: qa
         agent: qa-spec
         context_profile: qa
+        coder: codex
         needs:
           - implementation
         handoff:

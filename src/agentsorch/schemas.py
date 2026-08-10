@@ -418,6 +418,49 @@ EVIDENCE_SCHEMA: dict[str, object] = {
     "additionalProperties": False,
 }
 
+DECISION_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/decision.schema.json",
+    "title": "Decision",
+    "type": "object",
+    "required": ["id", "statement", "made_by", "evidence_refs", "status", "created_at"],
+    "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "statement": {"type": "string", "minLength": 1},
+        "made_by": {"type": "string", "minLength": 1},
+        "evidence_refs": _STRING_LIST,
+        "status": {"type": "string", "minLength": 1},
+        "created_at": {"type": "string"},
+    },
+    "additionalProperties": False,
+}
+
+HANDOFF_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/handoff.schema.json",
+    "title": "Handoff",
+    "type": "object",
+    "required": [
+        "id",
+        "from_step",
+        "to_step",
+        "outputs",
+        "evidence_refs",
+        "state_version",
+        "created_at",
+    ],
+    "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "from_step": {"type": "string", "minLength": 1},
+        "to_step": {"type": "string", "minLength": 1},
+        "outputs": {"type": "object"},
+        "evidence_refs": _STRING_LIST,
+        "state_version": {"type": "integer", "minimum": 0},
+        "created_at": {"type": "string"},
+    },
+    "additionalProperties": False,
+}
+
 CONTEXT_STATE_SCHEMA: dict[str, object] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": f"{SCHEMA_BASE}/canonical-context-state.schema.json",
@@ -443,8 +486,8 @@ CONTEXT_STATE_SCHEMA: dict[str, object] = {
         "version": {"type": "integer", "minimum": 0},
         "scope": {"type": "object"},
         "evidence": {"type": "array", "items": {"$ref": EVIDENCE_SCHEMA["$id"]}},
-        "decisions": {"type": "array", "items": {"type": "object"}},
-        "handoffs": {"type": "array", "items": {"type": "object"}},
+        "decisions": {"type": "array", "items": {"$ref": DECISION_SCHEMA["$id"]}},
+        "handoffs": {"type": "array", "items": {"$ref": HANDOFF_SCHEMA["$id"]}},
         "relationships": {"type": "array", "items": {"type": "object"}},
         "relevant_files": _STRING_LIST,
         "symbols": _STRING_LIST,
@@ -575,6 +618,8 @@ GRAPH_QUERY_INTENT_SCHEMA: dict[str, object] = {
         "subject": {"type": "string", "minLength": 1},
         "direction": {"type": "string", "minLength": 1},
         "depth": {"type": "integer", "minimum": 1},
+        "limit": {"type": "integer", "minimum": 1},
+        "relationship_types": _STRING_LIST,
         "filters": {"type": "object"},
     },
     "additionalProperties": False,
@@ -646,6 +691,8 @@ SCHEMAS: dict[str, dict[str, object]] = {
     "run-result": RUN_RESULT_SCHEMA,
     "demand": DEMAND_SCHEMA,
     "evidence": EVIDENCE_SCHEMA,
+    "decision": DECISION_SCHEMA,
+    "handoff": HANDOFF_SCHEMA,
     "canonical-context-state": CONTEXT_STATE_SCHEMA,
     "run-event": RUN_EVENT_SCHEMA,
     "invocation": INVOCATION_SCHEMA,

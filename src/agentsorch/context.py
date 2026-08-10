@@ -738,7 +738,9 @@ class ContextBuilder:
                 )
             ],
             "changed_files": lambda: self._previous_result_items(previous_results, "files_changed"),
+            "changed_file_contents": lambda: self._changed_file_contents(previous_results),
             "test_results": lambda: self._previous_result_items(previous_results, "tests_run"),
+            "gate_results": lambda: self._previous_result_items(previous_results, "gate_results"),
         }
         handler = handlers.get(collector)
         if handler is None:
@@ -933,6 +935,45 @@ class ContextBuilder:
             )
         return items
 
+    def _changed_file_contents(
+        self, previous_results: dict[str, dict[str, object]]
+    ) -> list[ContextItem]:
+        items: list[ContextItem] = []
+        seen: set[str] = set()
+        for result in previous_results.values():
+            changed_files = result.get("files_changed", [])
+            if not isinstance(changed_files, list | tuple):
+                continue
+            for raw_path in changed_files:
+                relative = str(raw_path)
+                if not relative or relative in seen:
+                    continue
+                seen.add(relative)
+                candidate = (self.workspace / relative).resolve()
+                try:
+                    candidate.relative_to(self.workspace)
+                except ValueError:
+                    continue
+                if not candidate.is_file():
+                    continue
+                try:
+                    content = candidate.read_text(encoding="utf-8", errors="replace")[:12_000]
+                except OSError:
+                    continue
+                knowledge_type = "tests" if relative.startswith(("test", "spec")) else "code"
+                items.append(
+                    ContextItem(
+                        id=f"changed-file:{relative}",
+                        knowledge_type=knowledge_type,
+                        source=relative,
+                        title=candidate.name,
+                        content=content,
+                        revision=_file_checksum(candidate),
+                        metadata={"changed": True},
+                    )
+                )
+        return items
+
     def _script_collector(self, script_id: str) -> list[ContextItem]:
         script = self.scripts.get(script_id)
         if script is None:
@@ -1005,6 +1046,13 @@ def build_knowledge_providers(
         adapter = str(config.get("adapter", ""))
         if adapter == "solr":
             providers[provider_id] = SolrKnowledgeProvider(provider_id, config)
+        elif adapter == "local-graph":
+            from agentsorch.retrieval import InMemoryGraphProvider
+
+            try:
+                providers[provider_id] = InMemoryGraphProvider.from_config(provider_id, config)
+            except ValueError as exc:
+                raise ContextError(str(exc)) from exc
         elif adapter == "local-memory":
             if not allow_memory:
                 continue

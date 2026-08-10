@@ -141,6 +141,32 @@ O provider `local` executa collectors no working tree. O provider Solr consulta
 collections por knowledge type e pode expandir relacoes `related_ids` ate
 `max_depth`, sempre respeitando `max_items` e o budget do pack.
 
+Para grafos pequenos mantidos pelo proprio repositorio, `local-graph` oferece
+travessia deterministica e limitada sem infraestrutura externa:
+
+```yaml
+providers:
+  architecture-graph:
+    adapter: local-graph
+    max_depth: 3
+    max_items: 20
+    nodes:
+      api:
+        content: API publica
+        knowledge_type: architecture
+      billing:
+        content: Servico de cobranca
+        knowledge_type: architecture
+    edges:
+      - source: api
+        target: billing
+        type: calls
+```
+
+As intencoes de grafo aceitam direcao (`outgoing`, `incoming` ou `both`),
+profundidade, limite e tipos de relacao. Os mesmos contratos continuam aptos a
+providers remotos; o adapter local nao torna o runtime dependente de graph DB.
+
 Filtros de `retrieval_filters` e filtros fixos do provider geram `fq` para
 tags, ACL, repositorio, revision, trust e demais campos Solr validos.
 Placeholders como `${repository}` sao resolvidos pelo escopo da run.
@@ -235,6 +261,12 @@ Isso reduz acoplamento, vazamento de contexto e custo.
 O runtime persiste o handoff como evento e o reducer o incorpora ao estado. O
 proximo agente recebe apenas a projecao permitida, nunca o prompt completo do
 agente anterior.
+
+As chaves listadas no handoff fazem parte do contrato: se o produtor nao as
+entregar, ele falha antes de liberar o consumidor. Para QA, os collectors
+`changed_file_contents` e `gate_results` acrescentam o conteudo atual dos
+arquivos declarados como alterados e o resultado estruturado dos gates, sem
+depender apenas do resumo textual do agente de implementacao.
 
 ## Controle de custo
 

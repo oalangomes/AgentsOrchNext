@@ -24,6 +24,7 @@ agents:
       - functional
     produces:
       - functional_notes
+      - acceptance_criteria
     compatible_coders: []
     trust_level: trusted
 
@@ -56,5 +57,10 @@ agents:
       - qa
     produces:
       - verification_notes
-    compatible_coders: []
+      - release_risk
+      - acceptance_status
+    compatible_coders:
+      - codex
+      - claude
+      - gemini
     trust_level: trusted

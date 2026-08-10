@@ -72,7 +72,8 @@ limite antes da invocation.
 Retrieval usa intencoes independentes do backend:
 
 - `SemanticSearchIntent`: query, tipos, filtros e `top_k`;
-- `GraphQueryIntent`: sujeito, relacao, direcao, profundidade e filtros.
+- `GraphQueryIntent`: sujeito, relacao, direcao, profundidade, limite, tipos de
+  relacao e filtros.
 
 Solr traduz essas intencoes para consultas fisicas. Um provider de grafo local
 implementa o mesmo contrato sem introduzir Solr ou Cypher nos contratos
@@ -95,6 +96,10 @@ registra motivo e evidencia. Resume valida replay, checksum de configuracao,
 checksums de agentes e revision Git antes de continuar passos pendentes ou que
 falharam.
 
+O comando `runs drift` expoe essa mesma verificacao sem retomar a run. Nao ha
+um arquivo de baseline adicional: plano e estado canonico ja preservam os
+checksums e a revision necessarios, evitando duplicacao e divergencia.
+
 ## Paralelismo e forks
 
 Passos independentes e `read-only` podem executar concorrentemente ate
@@ -105,6 +110,11 @@ de escrita exigira isolamento por worktree, nao compartilhamento inseguro.
 Forks copiam Demand, planos e um snapshot governado para outra run. O fork
 possui evento causal, replay proprio e pode ser comparado por estado, uso,
 decisoes, evidencias e arquivos relevantes.
+
+Runs da mesma Demand podem ser consolidadas de forma nao destrutiva. O merge
+detecta conflitos de evidence, decisions e handoffs com o mesmo ID, ordena as
+colecoes de forma deterministica e materializa uma terceira run com evento
+`run.merged`; nenhuma das fontes e alterada.
 
 ## Memory
 

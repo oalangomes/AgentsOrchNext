@@ -66,7 +66,8 @@ BUILTIN_CONFIG: dict[str, object] = {
             "source_ref": "builtin://qa-spec",
             "capabilities": ["verification"],
             "accepts_context_profiles": ["qa"],
-            "produces": ["verification_notes", "release_risk"],
+            "produces": ["verification_notes", "release_risk", "acceptance_status"],
+            "compatible_coders": ["codex", "claude", "gemini"],
         },
         {
             "id": "security-review",
@@ -152,7 +153,12 @@ BUILTIN_CONFIG: dict[str, object] = {
     "context_profiles": {
         "functional": {
             "target_agent_types": ["ux", "functional"],
-            "collectors": ["request_summary", "docs_index", "business_rules"],
+            "collectors": [
+                "request_summary",
+                "docs_index",
+                "business_rules",
+                "target_files",
+            ],
             "providers": ["local"],
             "knowledge_types": ["requirements", "business_rules", "work_items"],
             "expected_outputs": ["assumptions", "acceptance_criteria"],
@@ -215,10 +221,18 @@ BUILTIN_CONFIG: dict[str, object] = {
         },
         "qa": {
             "target_agent_types": ["qa"],
-            "collectors": ["execution_plan", "changed_files", "test_results"],
+            "collectors": [
+                "request_summary",
+                "execution_plan",
+                "target_files",
+                "changed_files",
+                "changed_file_contents",
+                "test_results",
+                "gate_results",
+            ],
             "providers": ["local"],
             "knowledge_types": ["tests", "requirements", "incidents"],
-            "expected_outputs": ["verification_notes", "release_risk"],
+            "expected_outputs": ["verification_notes", "release_risk", "acceptance_status"],
             "limits": {"max_items": 40, "max_input_tokens": 16_000},
             "state_projection": {
                 "include": ["requirements", "business_rules", "handoff", "relevant_tests", "tests"]
@@ -283,6 +297,7 @@ BUILTIN_CONFIG: dict[str, object] = {
                     "id": "qa",
                     "agent": "qa-spec",
                     "context_profile": "qa",
+                    "coder": "codex",
                     "needs": ["implementation"],
                     "handoff": ["files_changed", "tests_run", "residual_risks"],
                 },
@@ -308,6 +323,7 @@ BUILTIN_CONFIG: dict[str, object] = {
                     "id": "qa",
                     "agent": "qa-spec",
                     "context_profile": "qa",
+                    "coder": "codex",
                     "needs": ["implementation"],
                     "handoff": ["files_changed", "tests_run", "residual_risks"],
                 },

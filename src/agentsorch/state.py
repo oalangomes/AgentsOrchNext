@@ -42,6 +42,7 @@ SEMANTIC_EVENTS = frozenset(
         "plan.replanned",
         "replan.requested",
         "run.forked",
+        "run.merged",
         "scope.recorded",
     }
 )
@@ -74,7 +75,7 @@ class EventStore:
                 causation_id=causation_id,
                 correlation_id=correlation_id,
             )
-            encoded = json.dumps(event.to_mapping(), ensure_ascii=False, default=str) + "\n"
+            encoded = json.dumps(event.to_mapping(), ensure_ascii=True, default=str) + "\n"
             descriptor = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
             try:
                 os.write(descriptor, encoded.encode("utf-8"))
@@ -152,11 +153,11 @@ class StateReducer:
             raise StateConflictError(
                 f"event {event.id} targets state {event.state_version}, expected {expected}"
             )
-        if event.type == "run.forked":
+        if event.type in {"run.forked", "run.merged"}:
             raw_state = _mapping(event.data.get("state", {}))
-            forked = CanonicalContextState.from_mapping(raw_state)
+            projected = CanonicalContextState.from_mapping(raw_state)
             return replace(
-                forked,
+                projected,
                 run_id=state.run_id,
                 version=expected,
                 updated_at=event.timestamp,
@@ -257,14 +258,24 @@ class StateMerger:
         self,
         base: CanonicalContextState,
         branches: tuple[CanonicalContextState, ...],
+        *,
+        allow_plan_variants: bool = False,
     ) -> CanonicalContextState:
         evidence = {item.id: item for item in base.evidence}
         decisions = {item.id: item for item in base.decisions}
         handoffs = {item.id: item for item in base.handoffs}
+        relationships = {
+            json.dumps(item, sort_keys=True, default=str): item for item in base.relationships
+        }
         files = list(base.relevant_files)
+        symbols = list(base.symbols)
+        business_rules = list(base.business_rules)
+        relevant_tests = list(base.relevant_tests)
         for branch in branches:
-            if branch.demand_id != base.demand_id or branch.plan_id != base.plan_id:
-                raise StateConflictError("cannot merge states from different demand or plan")
+            if branch.demand_id != base.demand_id:
+                raise StateConflictError("cannot merge states from different demands")
+            if branch.plan_id != base.plan_id and not allow_plan_variants:
+                raise StateConflictError("cannot merge states from different plans")
             for evidence_item in branch.evidence:
                 existing_evidence = evidence.get(evidence_item.id)
                 if existing_evidence is not None and existing_evidence != evidence_item:
@@ -280,14 +291,23 @@ class StateMerger:
                 if existing_handoff is not None and existing_handoff != handoff_item:
                     raise StateConflictError(f"conflicting handoff {handoff_item.id!r}")
                 handoffs[handoff_item.id] = handoff_item
+            for relationship in branch.relationships:
+                relationships[json.dumps(relationship, sort_keys=True, default=str)] = relationship
             files.extend(branch.relevant_files)
+            symbols.extend(branch.symbols)
+            business_rules.extend(branch.business_rules)
+            relevant_tests.extend(branch.relevant_tests)
         return replace(
             base,
             version=base.version + 1,
-            evidence=tuple(evidence.values()),
-            decisions=tuple(decisions.values()),
-            handoffs=tuple(handoffs.values()),
-            relevant_files=tuple(_unique(files)),
+            evidence=tuple(evidence[key] for key in sorted(evidence)),
+            decisions=tuple(decisions[key] for key in sorted(decisions)),
+            handoffs=tuple(handoffs[key] for key in sorted(handoffs)),
+            relationships=tuple(relationships[key] for key in sorted(relationships)),
+            relevant_files=tuple(sorted(set(files))),
+            symbols=tuple(sorted(set(symbols))),
+            business_rules=tuple(sorted(set(business_rules))),
+            relevant_tests=tuple(sorted(set(relevant_tests))),
             updated_at=utc_now(),
             checksum="",
         ).with_checksum()
@@ -317,7 +337,7 @@ def fork_run(source: Path, destination: Path) -> Path:
     if destination.exists():
         raise ValueError(f"fork destination already exists: {destination}")
     destination.mkdir(parents=True)
-    for name in ("demand.yaml", "request.yaml"):
+    for name in ("demand.yaml", "request.yaml", "plan.yaml"):
         source_file = source / name
         if source_file.is_file():
             shutil.copy2(source_file, destination / name)
@@ -354,6 +374,80 @@ def fork_run(source: Path, destination: Path) -> Path:
     ).with_checksum()
     reduced = StateReducer().reduce(base, event)
     StateStore(destination / "state").save(reduced)
+    return destination
+
+
+def merge_runs(left: Path, right: Path, destination: Path) -> Path:
+    """Create a governed merged run without modifying either source run."""
+
+    if destination.exists():
+        raise ValueError(f"merge destination already exists: {destination}")
+    left_state = load_run_state(left)
+    right_state = load_run_state(right)
+    for source, persisted in ((left, left_state), (right, right_state)):
+        replayed = replay_run(source)
+        if replayed.checksum != persisted.checksum:
+            raise StateConflictError(f"source run does not match replay: {source.name}")
+    if left_state.demand_id != right_state.demand_id:
+        raise StateConflictError("cannot merge runs with different demands")
+    primary_state, primary_run = min(
+        ((left_state, left), (right_state, right)),
+        key=lambda item: (item[0].plan_id, item[1].name),
+    )
+    secondary_state = right_state if primary_run == left else left_state
+    merged = StateMerger().merge(
+        primary_state,
+        (secondary_state,),
+        allow_plan_variants=True,
+    )
+    merged = replace(
+        merged,
+        run_id=destination.name,
+        version=1,
+        execution={
+            **primary_state.execution,
+            "run_status": "merged",
+            "merged_from": sorted((left.name, right.name)),
+            "merged_plan_ids": sorted({left_state.plan_id, right_state.plan_id}),
+        },
+        updated_at=utc_now(),
+        checksum="",
+    ).with_checksum()
+
+    destination.mkdir(parents=True)
+    try:
+        for name in ("demand.yaml", "request.yaml", "plan.yaml"):
+            source_file = primary_run / name
+            if source_file.is_file():
+                shutil.copy2(source_file, destination / name)
+        shutil.copytree(primary_run / "plans", destination / "plans")
+        base = replace(
+            primary_state,
+            run_id=destination.name,
+            version=0,
+            updated_at=utc_now(),
+            checksum="",
+        ).with_checksum()
+        event = EventStore(destination / "events.jsonl", destination.name).append(
+            "run.merged",
+            state_version=1,
+            data={
+                "source_run_ids": sorted((left.name, right.name)),
+                "sources": [
+                    {"run_id": run_id, "state_checksum": checksum}
+                    for run_id, checksum in sorted(
+                        ((left.name, left_state.checksum), (right.name, right_state.checksum))
+                    )
+                ],
+                "state": merged.to_mapping(),
+            },
+            correlation_id=left_state.demand_id,
+        )
+        reduced = StateReducer().reduce(base, event)
+        StateStore(destination / "state").save(reduced)
+    except Exception:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
     return destination
 
 

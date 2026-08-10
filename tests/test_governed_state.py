@@ -11,7 +11,7 @@ from click.testing import CliRunner
 
 from agentsorch.cli import main
 from agentsorch.configuration import load_config
-from agentsorch.context import ContextBuilder, ContextItem
+from agentsorch.context import ContextBuilder, ContextItem, build_knowledge_providers
 from agentsorch.contracts import CanonicalContextState, Decision, Demand, GraphQueryIntent
 from agentsorch.memory import LocalMemoryProvider
 from agentsorch.models import UserRequest
@@ -20,6 +20,7 @@ from agentsorch.registry import LocalRegistry
 from agentsorch.retrieval import InMemoryGraphProvider
 from agentsorch.runtime import Runtime
 from agentsorch.state import (
+    EventStore,
     StateConflictError,
     StateMerger,
     StateStore,
@@ -99,16 +100,37 @@ def test_replan_fork_compare_and_resume_commands(tmp_path: Path) -> None:
         main,
         ["-C", str(tmp_path), "runs", "compare", run_id, "fork-comparison"],
     )
+    drifted = runner.invoke(main, ["-C", str(tmp_path), "runs", "drift", run_id])
+    merged = runner.invoke(
+        main,
+        ["-C", str(tmp_path), "runs", "merge", run_id, "fork-comparison", "merged-run"],
+    )
+    merged_replay = runner.invoke(main, ["-C", str(tmp_path), "runs", "replay", "merged-run"])
     resumed = runner.invoke(
         main,
         ["-C", str(tmp_path), "runs", "resume", run_id, "--confirmed", "--dry-run"],
     )
 
-    for result in (replanned, forked, replayed, compared, resumed):
+    for result in (
+        replanned,
+        forked,
+        replayed,
+        compared,
+        drifted,
+        merged,
+        merged_replay,
+        resumed,
+    ):
         assert result.exit_code == 0, result.output
     assert "version: 2" in replanned.output
     assert evidence_id in replanned.output
     assert "matches_persisted: true" in replayed.output
+    assert "drift_detected: false" in drifted.output
+    assert "matches_persisted: true" in merged_replay.output
+    assert (
+        load_run_state(tmp_path / ".agentsorch" / "runs" / "merged-run").execution["run_status"]
+        == "merged"
+    )
     assert (tmp_path / ".agentsorch" / "runs" / run_id / "plans" / "plan-v2.yaml").is_file()
 
 
@@ -154,7 +176,9 @@ def test_structured_agent_result_evolves_state(tmp_path: Path) -> None:
     assert state.decisions[0].statement == "preserve public API"
     assert any(item.source == "agent://result" for item in state.evidence)
     assert set(state.decisions[0].evidence_refs) <= {item.id for item in state.evidence}
-    assert state.execution["replan_requested"]["reason"] == "new dependency"
+    replan_request = state.execution["replan_requested"]
+    assert isinstance(replan_request, dict)
+    assert replan_request["reason"] == "new dependency"
     assert replay_run(result.run_directory).checksum == state.checksum
 
 
@@ -289,6 +313,57 @@ def test_graph_intent_is_provider_independent_and_bounded() -> None:
 
     assert [item.id for item in outgoing] == ["b", "c"]
     assert [item.id for item in incoming] == ["b", "a"]
+
+
+def test_configured_local_graph_honors_relation_types_direction_and_limits(
+    tmp_path: Path,
+) -> None:
+    providers = build_knowledge_providers(
+        {
+            "architecture": {
+                "adapter": "local-graph",
+                "max_depth": 3,
+                "max_items": 2,
+                "nodes": {
+                    "api": {"content": "API", "metadata": {"team": "platform"}},
+                    "service": {"content": "Service", "metadata": {"team": "platform"}},
+                    "db": {"content": "Database", "metadata": {"team": "data"}},
+                    "worker": "Worker",
+                },
+                "edges": [
+                    {"source": "api", "target": "service", "type": "calls"},
+                    {"source": "service", "target": "db", "type": "stores"},
+                    {"source": "worker", "target": "service", "type": "calls"},
+                ],
+            }
+        },
+        workspace=tmp_path,
+    )
+    provider = providers["architecture"]
+    assert isinstance(provider, InMemoryGraphProvider)
+
+    result = provider.graph_query(
+        GraphQueryIntent(
+            relationship="dependency",
+            subject="service",
+            direction="both",
+            depth=3,
+            limit=1,
+            relationship_types=("calls",),
+        ),
+        scope={},
+    )
+
+    assert [item.id for item in result] == ["api"]
+
+
+def test_event_store_round_trips_malformed_unicode(tmp_path: Path) -> None:
+    store = EventStore(tmp_path / "events.jsonl", "run-unicode")
+    malformed = "credential-\ud800-value"
+
+    store.append("audit.recorded", state_version=0, data={"value": malformed})
+
+    assert store.read_all()[0].data["value"] == malformed
 
 
 def test_state_store_rejects_stale_optimistic_write(tmp_path: Path) -> None:

@@ -100,7 +100,7 @@ class LocalMemoryProvider:
             return
         with path.open("a", encoding="utf-8") as stream:
             for item in items:
-                stream.write(json.dumps(item.to_mapping(), ensure_ascii=False) + "\n")
+                stream.write(json.dumps(item.to_mapping(), ensure_ascii=True) + "\n")
 
     @staticmethod
     def _read(path: Path) -> tuple[MemoryCandidate, ...]:

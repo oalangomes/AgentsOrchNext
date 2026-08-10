@@ -56,6 +56,8 @@ agentsorch schemas export --output schemas/generated
 agentsorch runs replay run_123
 agentsorch runs resume run_123 --confirmed
 agentsorch runs compare run_codex run_claude
+agentsorch runs drift run_123
+agentsorch runs merge run_codex run_claude run_merged
 ```
 
 ## Inicio rapido

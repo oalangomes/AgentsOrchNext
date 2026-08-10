@@ -39,6 +39,7 @@ from agentsorch.state import (
     StateReducer,
     StateStore,
     handoff_for,
+    load_run_state,
     replay_run,
 )
 
@@ -675,10 +676,14 @@ class Runtime:
         replayed = replay_run(directory)
         if store.state is None or replayed.checksum != store.state.checksum:
             raise RuntimeError("persisted state does not match event replay")
-        expected_revision = store.state.scope.get("revision")
-        current_revision = _git_revision(self.workspace)
-        if expected_revision and current_revision and expected_revision != current_revision:
+        drift = self.detect_resume_drift(directory, plan)
+        if "source_revision" in drift:
             raise RuntimeError("repository revision drift detected; fork or replan before resume")
+        if "configuration" in drift:
+            raise RuntimeError("configuration drift detected; rebuild the execution plan")
+        agent_drift = sorted(key for key in drift if key.startswith("agent:"))
+        if agent_drift:
+            raise RuntimeError(f"agent definition drift detected: {', '.join(agent_drift)}")
         existing = _load_successful_step_results(directory)
         return self.execute(
             plan,
@@ -687,6 +692,35 @@ class Runtime:
             _store=store,
             _existing_results=existing,
         )
+
+    def detect_resume_drift(
+        self, directory: Path, plan: ExecutionPlan
+    ) -> dict[str, dict[str, object]]:
+        """Report persisted execution inputs that differ from the current runtime."""
+
+        drift: dict[str, dict[str, object]] = {}
+        if plan.config_checksum and plan.config_checksum != self.config.checksum:
+            drift["configuration"] = {
+                "expected": plan.config_checksum,
+                "actual": self.config.checksum,
+            }
+        state = load_run_state(directory)
+        expected_revision = state.scope.get("revision")
+        current_revision = _git_revision(self.workspace)
+        if expected_revision and current_revision and expected_revision != current_revision:
+            drift["source_revision"] = {
+                "expected": expected_revision,
+                "actual": current_revision,
+            }
+        for step in plan.steps:
+            try:
+                self.registry.verify(step.agent, step.agent_checksum)
+            except RegistryError as exc:
+                drift[f"agent:{step.agent}"] = {
+                    "expected": step.agent_checksum,
+                    "actual": str(exc),
+                }
+        return drift
 
     def _execute_step(
         self,
@@ -792,6 +826,7 @@ class Runtime:
         outputs: dict[str, object] = {
             "files_changed": changed_files,
             "tests_run": [gate.id for gate in gates],
+            "gate_results": [gate.to_mapping() for gate in gates],
             "residual_risks": ([f"write path violation: {path}" for path in violations]),
             "summary": _truncate(normalized_summary, 8_000),
             **structured.outputs,
@@ -802,7 +837,25 @@ class Runtime:
             outputs["decisions"] = list(structured.decisions)
         if structured.replan_requested:
             outputs["replan_requested"] = structured.replan_requested
-        status = "failed" if violations or gate_failed else "succeeded"
+        required_outputs = {
+            *agent.produces,
+            *pack.expected_outputs,
+            *_required_handoff_outputs(step.id, plan),
+        }
+        missing_outputs = sorted(
+            key
+            for key in required_outputs
+            if key not in outputs
+            or (key in _NONEMPTY_OUTPUTS and not outputs[key])
+        )
+        qa_rejected = agent.type == "qa" and str(
+            outputs.get("acceptance_status", "")
+        ).lower() != "passed"
+        status = (
+            "failed"
+            if violations or gate_failed or missing_outputs or qa_rejected
+            else "succeeded"
+        )
         if structured.replan_requested and status == "succeeded":
             status = "replan_requested"
         error_parts = []
@@ -810,6 +863,10 @@ class Runtime:
             error_parts.append("write paths outside profile constraints: " + ", ".join(violations))
         if gate_failed:
             error_parts.append("one or more required gates failed")
+        if missing_outputs:
+            error_parts.append("missing required outputs: " + ", ".join(missing_outputs))
+        if qa_rejected:
+            error_parts.append("QA did not approve the acceptance criteria")
         if invocation_record is None:
             raise RuntimeError("step invocation was not persisted")
         return StepResult(
@@ -905,14 +962,167 @@ def _build_prompt(*, instructions: str, pack: ProfileContextPack) -> str:
 
 def _run_builtin_agent(agent_type: str, pack: ProfileContextPack) -> str:
     if agent_type == "functional":
-        return (
-            f"Functional analysis prepared for: {pack.request}. Acceptance criteria must be "
-            "confirmed by the implementation and QA steps."
+        criteria = _acceptance_criteria_from_pack(pack)
+        sources = sorted(
+            {
+                item.source
+                for item in pack.items
+                if item.source and item.source != "agentsorch://request"
+            }
         )
+        payload = {
+            "summary": f"Prepared {len(criteria)} testable acceptance criteria.",
+            "outputs": {
+                "assumptions": [
+                    "Repository evidence is authoritative when it is more specific than the request."
+                ],
+                "functional_notes": [
+                    "Exercise positive, negative, boundary, and malformed-input partitions."
+                ],
+                "acceptance_criteria": criteria,
+            },
+            "evidence": [
+                {
+                    "kind": "requirements",
+                    "source": source,
+                    "content": "Source used to derive the acceptance matrix.",
+                }
+                for source in sources
+            ],
+        }
+        return json.dumps(payload, ensure_ascii=False)
     if agent_type == "qa":
-        handoffs = [item for item in pack.items if item.knowledge_type == "handoff"]
-        return f"QA reviewed {len(handoffs)} handoff evidence item(s)."
+        return json.dumps(_deterministic_qa_result(pack), ensure_ascii=False)
     return f"Builtin {agent_type} agent processed {len(pack.items)} context item(s)."
+
+
+def _acceptance_criteria_from_pack(pack: ProfileContextPack) -> list[dict[str, object]]:
+    extracted: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in pack.items:
+        if item.source != "agentsorch://request" and not item.source.lower().endswith(
+            (".md", ".yaml", ".yml", ".txt")
+        ):
+            continue
+        for match in re.finditer(r"(?m)^\s*(\d+)[.)]\s+(.+?)\s*$", item.content):
+            statement = match.group(2).strip()
+            normalized = re.sub(r"\s+", " ", statement).lower()
+            if normalized and normalized not in seen:
+                seen.add(normalized)
+                extracted.append((item.source, statement))
+    if not extracted:
+        extracted.append(("agentsorch://request", pack.request.strip()))
+    return [
+        {
+            "id": f"AC-{index}",
+            "statement": statement,
+            "source": source,
+            "scenarios": _acceptance_scenarios(statement),
+        }
+        for index, (source, statement) in enumerate(extracted, start=1)
+    ]
+
+
+def _acceptance_scenarios(statement: str) -> list[str]:
+    lowered = statement.lower()
+    scenarios = ["positive: expected behavior is observable and repeatable"]
+    if any(
+        marker in lowered
+        for marker in ("invalid", "inval", "error", "exception", "empty", "vazio", "entrada")
+    ):
+        scenarios.append(
+            "negative: invalid types, empty values, control characters, oversized values, "
+            "and malformed text remain inside the declared error contract"
+        )
+    if any(
+        marker in lowered
+        for marker in ("limit", "boundary", "minimum", "maximum", "ttl", "expir", " at least ")
+    ):
+        scenarios.append("boundary: verify immediately below, at, and above the declared limit")
+    if any(marker in lowered for marker in ("security", "token", "secret", "digest", "hash")):
+        scenarios.append("adversarial: sensitive values are not leaked or retained in raw form")
+    return scenarios
+
+
+def _deterministic_qa_result(pack: ProfileContextPack) -> dict[str, object]:
+    criteria = _nested_values(pack, "acceptance_criteria")
+    gate_results = [
+        item for item in _nested_values(pack, "gate_results") if isinstance(item, dict)
+    ]
+    tests_run = [item for item in _nested_values(pack, "tests_run") if str(item).strip()]
+    failed_gates = [
+        str(item.get("id", "unknown"))
+        for item in gate_results
+        if str(item.get("status", "")).lower() != "passed"
+    ]
+    has_verification = bool(gate_results)
+    accepted = has_verification and not failed_gates
+    notes = [f"Reviewed {len(criteria)} acceptance criterion/criteria."]
+    if gate_results:
+        notes.append(f"Reviewed {len(gate_results)} independent gate result(s).")
+    if tests_run:
+        notes.append(f"Implementation reported {len(tests_run)} test execution item(s).")
+    if failed_gates:
+        notes.append("Failed gates: " + ", ".join(failed_gates))
+    if not has_verification:
+        notes.append("No independently executed gate result was supplied by the runtime.")
+    outputs = {
+        "verification_notes": notes,
+        "release_risk": "low" if accepted and criteria else "medium" if accepted else "high",
+        "acceptance_status": "passed" if accepted else "failed",
+    }
+    payload: dict[str, object] = {
+        "summary": "QA approved the evidence." if accepted else "QA rejected incomplete evidence.",
+        "outputs": outputs,
+    }
+    if not accepted:
+        payload["replan_requested"] = {
+            "reason": "QA requires passing test or gate evidence before release."
+        }
+    return payload
+
+
+def _nested_values(pack: ProfileContextPack, key: str) -> list[object]:
+    found: list[object] = []
+
+    def visit(value: object) -> None:
+        if isinstance(value, dict):
+            for candidate_key, candidate_value in value.items():
+                if str(candidate_key) == key:
+                    if isinstance(candidate_value, list):
+                        found.extend(candidate_value)
+                    else:
+                        found.append(candidate_value)
+                else:
+                    visit(candidate_value)
+        elif isinstance(value, list):
+            for candidate in value:
+                visit(candidate)
+
+    for item in pack.items:
+        try:
+            visit(yaml.safe_load(item.content))
+        except yaml.YAMLError:
+            continue
+    return found
+
+
+def _required_handoff_outputs(step_id: str, plan: ExecutionPlan) -> set[str]:
+    return {
+        output
+        for target in plan.steps
+        if step_id in target.needs
+        for output in target.handoff
+    }
+
+
+_NONEMPTY_OUTPUTS = {
+    "acceptance_criteria",
+    "acceptance_status",
+    "functional_notes",
+    "release_risk",
+    "verification_notes",
+}
 
 
 def _handoff_results(
@@ -922,11 +1132,14 @@ def _handoff_results(
     for dependency in step.needs:
         result = results[dependency]
         if step.handoff:
-            handoff[dependency] = {
+            selected = {
                 key: result.outputs[key] for key in step.handoff if key in result.outputs
             }
         else:
-            handoff[dependency] = dict(result.outputs)
+            selected = dict(result.outputs)
+        selected["dependency_status"] = result.status
+        selected["gate_results"] = [gate.to_mapping() for gate in result.gates]
+        handoff[dependency] = selected
     return handoff
 
 

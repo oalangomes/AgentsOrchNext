@@ -168,12 +168,16 @@ def _builtin_agent_instructions(agent_id: str) -> str:
         ),
         "engineering-delivery": (
             "Implement the requested engineering change in the workspace. Follow repository "
-            "instructions, keep scope narrow, run focused verification, and report files "
-            "changed, tests run, and residual risks."
+            "instructions, keep scope narrow, and translate every acceptance criterion into "
+            "positive, negative, boundary, and malformed-input checks when applicable. Run "
+            "focused verification and report files changed, tests run, and residual risks."
         ),
         "qa-spec": (
-            "Verify the declared outputs and gate results. Report verification notes and "
-            "release risk. Do not modify files."
+            "Independently verify every acceptance criterion against the changed code, tests, "
+            "and gate results. Treat missing evidence as a failure. Do not modify files. Return "
+            "one JSON object whose outputs contain verification_notes, release_risk, and "
+            "acceptance_status ('passed' or 'failed'). Request a replan when acceptance_status "
+            "is failed."
         ),
         "configuration-advisor": (
             "Inspect repository evidence and propose the smallest declarative AgentsOrch "

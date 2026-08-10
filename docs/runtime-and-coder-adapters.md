@@ -147,6 +147,19 @@ residual_risks: []
 O runtime decide sucesso com base no contrato e nos gates, nao apenas em exit
 code zero da CLI.
 
+Os outputs declarados pelo context profile, pelo contrato `produces` do agente
+e pelos handoffs downstream sao obrigatorios. Se uma chave estiver ausente, o
+step falha e seus dependentes ficam bloqueados. Steps de QA tambem precisam
+emitir `acceptance_status: passed`; qualquer outro valor reprova a run, mesmo
+quando o processo do coder terminou com exit code zero.
+
+Nos flows builtin, o Functional transforma requisitos numerados em uma matriz
+com cenarios positivos, negativos, de fronteira e adversariais. O QA recebe os
+arquivos alterados, resultados estruturados dos gates e a matriz persistida no
+estado. `feature_delivery` e `test_coverage` associam um coder independente ao
+QA; flows customizados podem omitir o coder e usar o verificador deterministico,
+que exige ao menos um gate executado e aprovado pelo runtime.
+
 ## Interface CLI implementada
 
 ```bash
@@ -164,6 +177,8 @@ agentsorch runs resume run_123 --confirmed
 agentsorch runs replan run_123 --reason "nova dependencia"
 agentsorch runs fork run_123 run_codex_variant
 agentsorch runs compare run_codex_variant run_claude_variant
+agentsorch runs merge run_codex_variant run_claude_variant run_merged
+agentsorch runs drift run_123
 agentsorch runs receipt run_123
 agentsorch runs migrate legacy_run --confirmed
 agentsorch memory extract run_123
@@ -183,3 +198,7 @@ policy. Escritas no mesmo workspace permanecem sequenciais. Cada tentativa gera
 uma invocation sanitizada e um receipt com state before/after, contexto,
 revision, uso e gates. Replay deve reproduzir o checksum do estado persistido
 antes que uma run seja retomada.
+
+`runs drift` antecipa a verificacao de revision, configuracao e definicoes de
+agentes sem executar passos. `runs merge` exige a mesma demanda, detecta
+conflitos de IDs sem sobrescrever as fontes e cria uma terceira run reproduzivel.
