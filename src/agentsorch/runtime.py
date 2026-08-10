@@ -31,7 +31,7 @@ from agentsorch.contracts import (
     stable_id,
 )
 from agentsorch.models import ExecutionPlan, PlanStep
-from agentsorch.state import EventStore, SEMANTIC_EVENTS, StateReducer, StateStore
+from agentsorch.state import SEMANTIC_EVENTS, EventStore, StateReducer, StateStore
 
 
 class RuntimeError(ValueError):
@@ -383,10 +383,11 @@ class Runtime:
         changed_files = sorted(after - before)
         if step.sandbox != "read-only" and not changed_files:
             changed_files = sorted(after)
-        violations = _write_path_violations(
-            changed_files,
-            tuple(str(item) for item in view.constraints.get("allowed_write_paths", [])),
+        raw_allowed = view.constraints.get("allowed_write_paths", [])
+        allowed_paths = (
+            tuple(str(item) for item in raw_allowed) if isinstance(raw_allowed, list) else ()
         )
+        violations = _write_path_violations(changed_files, allowed_paths)
         structured = _parse_structured_result(coder_result.final_message)
         outputs: dict[str, object] = {
             "files_changed": changed_files,
@@ -399,7 +400,8 @@ class Runtime:
         error = _redact(coder_result.stderr)
         if violations:
             status = "failed"
-            risks = list(outputs.get("residual_risks", []))
+            raw_risks = outputs.get("residual_risks", [])
+            risks = list(raw_risks) if isinstance(raw_risks, list) else []
             risks.extend(f"write path violation: {path}" for path in violations)
             outputs["residual_risks"] = risks
             error = "write paths outside profile constraints"
@@ -572,7 +574,7 @@ def _run_id() -> str:
 _SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization:\s*bearer\s+)[^\s]+"),
     re.compile(r"(?i)(token[=:]\s*)[^\s]+"),
-    re.compile(r"\b(?:ghp|github_pat)_[A-Za-z0-9_]+\b"),
+    re.compile(r"(\b(?:ghp|github_pat)_)[A-Za-z0-9_]+\b"),
 )
 
 
