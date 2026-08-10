@@ -69,7 +69,10 @@ def _app(tmp_path: Path):
                     "fake": {
                         "adapter": "fake-test",
                         "command": "fake",
-                        "defaults": {"sandbox": "workspace-write"},
+                        "defaults": {
+                            "sandbox": "workspace-write",
+                            "timeout_seconds": 30,
+                        },
                     }
                 },
             }
