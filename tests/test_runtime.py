@@ -94,6 +94,42 @@ def _app(tmp_path: Path):
     return planner, runtime
 
 
+def _github_copilot_app(tmp_path: Path):
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "default_executor": "github-copilot",
+                "executors": {
+                    "github-copilot": {
+                        "adapter": "github-copilot-cli",
+                        "command": "copilot",
+                        "defaults": {
+                            "sandbox": "read-only",
+                            "timeout_seconds": 30,
+                        },
+                    }
+                },
+                "default_profile": "developer",
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = load_config(tmp_path, include_global=False)
+    planner = Planner(
+        coders=config.coders,
+        context_profiles=config.context_profiles,
+        policy=config.policy,
+        config_checksum=config.checksum,
+        default_profile=config.default_profile,
+        default_executor=config.default_executor,
+    )
+    builder = ContextBuilder(tmp_path, config.context_profiles)
+    runtime = Runtime(workspace=tmp_path, config=config, context_builder=builder)
+    return planner, runtime
+
+
 def test_runtime_executes_without_agent_registry_and_persists_json(tmp_path: Path) -> None:
     planner, runtime = _app(tmp_path)
     request = UserRequest(text="add tests")
@@ -138,3 +174,32 @@ def test_dry_run_builds_context_without_calling_executor(tmp_path: Path) -> None
 
     assert result.status == "succeeded"
     assert "executor not called" in result.steps[0].summary
+
+
+def test_runtime_with_github_copilot_dry_run_projects_context_and_persists_invocation(
+    tmp_path: Path,
+) -> None:
+    planner, runtime = _github_copilot_app(tmp_path)
+    request = UserRequest(
+        text="Implement Gold customer discount rule",
+        target="src/agentsorch/discounts.py",
+    )
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+
+    result = runtime.execute(demand, plan, dry_run=True)
+
+    assert result.status == "succeeded"
+    assert result.steps[0].executor == "github-copilot"
+    assert "executor not called" in result.steps[0].summary
+
+    run = result.run_directory
+    context = json.loads((run / "contexts" / "execute.json").read_text(encoding="utf-8"))
+    assert context["profile"] == "developer"
+    assert context["demand_id"] == demand.id
+    assert any(item["knowledge_type"] == "demand" for item in context["items"])
+    assert any("discount" in str(item["content"]).lower() for item in context["items"])
+
+    invocation = json.loads((run / "invocations" / "execute-attempt-1.json").read_text(encoding="utf-8"))
+    assert invocation["executor"] == "github-copilot"
+    assert invocation["argv"][0] == "copilot"
