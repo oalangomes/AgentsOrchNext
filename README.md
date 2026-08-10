@@ -29,14 +29,17 @@ Demand
 ## What the bootstrap does not own
 
 There are **no builtin agents** and no builtin agent catalog. The first vertical
-uses one declarative context profile (`developer`) and one executor (`codex`).
+uses one declarative context profile (`developer`). Executor choice is independent
+from the profile; the bootstrap currently ships adapters for `codex` and
+`github-copilot`.
+
 Agent definitions remain a future extension contract for repo-owned/adopted
 agents; they are not required by planning, context projection, or runtime.
 
 The bootstrap also does not require flows, a UX Agent, Solr, graph retrieval,
-memory, Hub federation, Claude/Gemini adapters, multi-agent planning, forks, or
-Git/PR delivery executors. Those capabilities must justify their entry after the
-context-first vertical proves value.
+memory, Hub federation, multi-agent planning, forks, or Git/PR delivery
+executors. Those capabilities must justify their entry after the context-first
+vertical proves value.
 
 ## Public run artifacts
 
@@ -66,21 +69,42 @@ agentsorch plan "add focused tests for PaymentService"
 agentsorch context build "understand PaymentService" --profile developer
 agentsorch ask "add focused tests for PaymentService" --dry-run
 agentsorch ask "add focused tests for PaymentService" --execute --confirmed
+agentsorch ask "add focused tests for PaymentService" \
+  --executor github-copilot --execute --confirmed
 agentsorch run plan.json --demand demand.json --confirmed
 agentsorch doctor executor codex
+agentsorch doctor executor github-copilot
 agentsorch schemas export --output schemas/generated
 ```
 
 `agentsorch init` creates only a minimal `.agentsorch/config.yaml`; it does not
 generate agent catalogs or flow scaffolding.
 
+To make GitHub Copilot the repository default without changing the builtin
+default, set:
+
+```yaml
+default_executor: github-copilot
+```
+
+The GitHub Copilot executor expects the official `copilot` CLI to be installed
+and authenticated. Its programmatic invocation sends the projected context via
+stdin, disables interactive user questions and grants only the tool permissions
+required by the selected AgentsOrch sandbox:
+
+- `read-only`: read permission only;
+- `workspace-write`: read, write and shell permissions.
+
+It does not use Copilot custom agents or `--allow-all`.
+
 ## First proof
 
 The first product question is intentionally narrow:
 
 > Can AgentsOrch build a governed state, project only the context required for a
-> developer execution, send that JSON view to Codex, and update the state with a
-> reproducible trail while using less irrelevant context and rediscovery?
+> developer execution, send that JSON view to an interchangeable coder CLI, and
+> update the state with a reproducible trail while using less irrelevant context
+> and rediscovery?
 
 Only after that is measured should broader orchestration capabilities become
 part of the core.
