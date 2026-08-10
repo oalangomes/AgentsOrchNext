@@ -95,11 +95,15 @@ def _builtin_mapping() -> dict[str, object]:
     root = Path(__file__).with_name("defaults")
     profile = _read_json(root / "context-profiles" / "developer.json")
     codex = _read_json(root / "executors" / "codex.json")
+    github_copilot = _read_json(root / "executors" / "github-copilot.json")
     return {
         "default_profile": "developer",
         "default_executor": "codex",
         "context_profiles": {"developer": profile},
-        "executors": {"codex": codex},
+        "executors": {
+            "codex": codex,
+            "github-copilot": github_copilot,
+        },
         "policies": {
             "require_confirmation": True,
             "max_context_tokens": 32000,
@@ -110,7 +114,7 @@ def _builtin_mapping() -> dict[str, object]:
             "max_retries": 1,
             "retry_backoff_seconds": 1,
             "retention_days": 30,
-            "max_retained_runs": 100
+            "max_retained_runs": 100,
         },
     }
 
