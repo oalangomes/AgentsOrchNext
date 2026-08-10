@@ -41,17 +41,21 @@ def _execution_options(function: Any) -> Any:
         click.option(
             "--constraint", "constraints", multiple=True, help="Immutable demand constraint; repeatable."
         ),
-        click.option("--model", default=None),
+        click.option(
+            "--model",
+            default=None,
+            help="Executor model identifier; validated by the selected executor when constrained.",
+        ),
         click.option(
             "--reasoning-effort",
-            type=click.Choice(["low", "medium", "high"]),
             default=None,
+            help="Executor-specific reasoning setting; validated by executor configuration.",
         ),
         click.option("--max-context-tokens", type=click.IntRange(min=1), default=None),
         click.option(
             "--sandbox",
-            type=click.Choice(["read-only", "workspace-write"]),
             default=None,
+            help="Executor sandbox/mutation mode; validated by policy and executor configuration.",
         ),
         click.option("--timeout-seconds", type=click.IntRange(min=1), default=None),
     ]
@@ -257,7 +261,7 @@ def context_build(
         model=None,
         reasoning_effort=None,
         max_context_tokens=None,
-        sandbox="read-only",
+        sandbox=None,
         timeout_seconds=None,
     )
     state = CanonicalContextState.initial(
@@ -382,7 +386,9 @@ def _read_json(path: Path) -> dict[str, object]:
 
 def _raise_for_failed_run(result: RunResult) -> None:
     if result.status != "succeeded":
-        detail = "; ".join(item.error or item.summary for item in result.steps if item.status != "succeeded")
+        detail = "; ".join(
+            item.error or item.summary for item in result.steps if item.status != "succeeded"
+        )
         raise click.ClickException(detail or "execution failed")
 
 
