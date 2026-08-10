@@ -1,16 +1,15 @@
-"""Canonical governed-state contracts independent from coders and providers."""
+"""Provider- and agent-independent public contracts for governed execution state."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from agentsorch.context import ContextItem
     from agentsorch.models import ExecutionPlan, PlanStep, UserRequest
 
 
@@ -71,7 +70,7 @@ class Demand:
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return _compact(asdict(self))
+        return _compact({"schema_version": 1, **asdict(self)})
 
 
 @dataclass(frozen=True)
@@ -86,35 +85,6 @@ class Evidence:
     title: str | None = None
     selected_by: str | None = None
     metadata: dict[str, object] = field(default_factory=dict)
-
-    @classmethod
-    def from_context_item(cls, item: ContextItem, *, selected_by: str) -> Evidence:
-        checksum = item.metadata.get("original_checksum") or content_checksum(item.content)
-        existing_id = item.metadata.get("evidence_id")
-        return cls(
-            id=(
-                str(existing_id)
-                if existing_id
-                else stable_id(
-                    "evidence",
-                    {
-                        "id": item.id,
-                        "source": item.source,
-                        "revision": item.revision,
-                        "checksum": checksum,
-                    },
-                )
-            ),
-            kind=item.knowledge_type,
-            source=item.source,
-            content=item.content,
-            revision=item.revision,
-            checksum=str(checksum),
-            trust_level=str(item.metadata.get("trust_level", "trusted")),
-            title=item.title,
-            selected_by=selected_by,
-            metadata=dict(item.metadata),
-        )
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> Evidence:
@@ -206,7 +176,9 @@ class CanonicalContextState:
     checksum: str = ""
 
     @classmethod
-    def initial(cls, *, run_id: str, demand: Demand, plan: ExecutionPlan) -> CanonicalContextState:
+    def initial(
+        cls, *, run_id: str, demand: Demand, plan: ExecutionPlan
+    ) -> CanonicalContextState:
         state = cls(
             run_id=run_id,
             demand_id=demand.id,
@@ -230,15 +202,9 @@ class CanonicalContextState:
             plan_version=int(str(data.get("plan_version", 1))),
             version=int(str(data.get("version", 0))),
             scope=_mapping(data.get("scope", {})),
-            evidence=tuple(
-                Evidence.from_mapping(item) for item in _mapping_list(data.get("evidence", []))
-            ),
-            decisions=tuple(
-                Decision.from_mapping(item) for item in _mapping_list(data.get("decisions", []))
-            ),
-            handoffs=tuple(
-                Handoff.from_mapping(item) for item in _mapping_list(data.get("handoffs", []))
-            ),
+            evidence=tuple(Evidence.from_mapping(item) for item in _mapping_list(data.get("evidence", []))),
+            decisions=tuple(Decision.from_mapping(item) for item in _mapping_list(data.get("decisions", []))),
+            handoffs=tuple(Handoff.from_mapping(item) for item in _mapping_list(data.get("handoffs", []))),
             relationships=tuple(_mapping_list(data.get("relationships", []))),
             relevant_files=_string_tuple(data.get("relevant_files", [])),
             symbols=_string_tuple(data.get("symbols", [])),
@@ -275,7 +241,7 @@ class CanonicalContextState:
 
     def with_checksum(self) -> CanonicalContextState:
         data = self.to_mapping(include_checksum=False)
-        return CanonicalContextState.from_mapping({**data, "checksum": content_checksum(data)})
+        return replace(self, checksum=content_checksum(data))
 
 
 @dataclass(frozen=True)
@@ -341,16 +307,16 @@ class InvocationRecord:
     state_version: int
     step_id: str
     attempt: int
-    agent: str
-    context_profile: str
+    profile: str
     context_checksum: str
-    coder: str | None
+    executor: str
     model: str | None
     reasoning_effort: str | None
     sandbox: str
     timeout_seconds: int
     argv: tuple[str, ...] = ()
     prompt_checksum: str | None = None
+    agent_ref: str | None = None
     created_at: str = field(default_factory=utc_now)
 
     def to_mapping(self) -> dict[str, object]:
@@ -379,7 +345,7 @@ class Receipt:
 
 
 @dataclass(frozen=True)
-class AgentResult:
+class ExecutionResult:
     status: str
     summary: str
     outputs: dict[str, object] = field(default_factory=dict)
@@ -389,7 +355,7 @@ class AgentResult:
     usage: dict[str, int] = field(default_factory=dict)
 
     @classmethod
-    def from_mapping(cls, data: dict[str, object]) -> AgentResult:
+    def from_mapping(cls, data: dict[str, object]) -> ExecutionResult:
         return cls(
             status=str(data.get("status", "succeeded")),
             summary=str(data.get("summary", "")),
@@ -401,13 +367,14 @@ class AgentResult:
                 if data.get("replan_requested") is not None
                 else None
             ),
-            usage={
-                str(key): int(str(value)) for key, value in _mapping(data.get("usage", {})).items()
-            },
+            usage={str(key): int(str(value)) for key, value in _mapping(data.get("usage", {})).items()},
         )
 
     def to_mapping(self) -> dict[str, object]:
         return _compact(asdict(self))
+
+
+AgentResult = ExecutionResult
 
 
 @dataclass(frozen=True)
@@ -416,15 +383,6 @@ class ReplanRequest:
     reason: str
     evidence_refs: tuple[str, ...] = ()
     proposed_flow: str | None = None
-
-    @classmethod
-    def from_mapping(cls, data: dict[str, object]) -> ReplanRequest:
-        return cls(
-            requested_by=str(data["requested_by"]),
-            reason=str(data["reason"]),
-            evidence_refs=_string_tuple(data.get("evidence_refs", [])),
-            proposed_flow=_optional_string(data.get("proposed_flow")),
-        )
 
 
 @dataclass(frozen=True)
@@ -494,16 +452,16 @@ def invocation_for(
         state_version=state_version,
         step_id=step.id,
         attempt=attempt,
-        agent=step.agent,
-        context_profile=step.context_profile,
+        profile=step.profile,
         context_checksum=context_checksum,
-        coder=step.coder,
+        executor=step.executor,
         model=step.model,
         reasoning_effort=step.reasoning_effort,
         sandbox=step.sandbox,
         timeout_seconds=step.timeout_seconds,
         argv=argv,
         prompt_checksum=prompt_checksum,
+        agent_ref=step.agent,
     )
 
 
@@ -514,20 +472,20 @@ def _mapping(value: object) -> dict[str, object]:
 
 
 def _mapping_list(value: object) -> list[dict[str, object]]:
-    if not isinstance(value, list | tuple):
+    if not isinstance(value, (list, tuple)):
         raise ValueError("expected list of mappings")
     return [_mapping(item) for item in value]
 
 
 def _string_tuple(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list | tuple):
+    if not isinstance(value, (list, tuple)):
         raise ValueError("expected list of strings")
     return tuple(str(item) for item in value)
 
 
 def _optional_string(value: object) -> str | None:
-    return str(value) if value is not None else None
+    return None if value is None else str(value)
 
 
 def _compact(data: dict[str, object]) -> dict[str, object]:
-    return {key: value for key, value in data.items() if value not in (None, (), {}, [])}
+    return {key: value for key, value in data.items() if value is not None}
