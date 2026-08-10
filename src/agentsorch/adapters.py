@@ -1,4 +1,4 @@
-"""Executor adapter contract and the first concrete Codex CLI adapter."""
+"""Executor adapter contracts for the context-first runtime."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -88,24 +89,7 @@ class CodexCliAdapter:
     adapter_id = "codex-cli"
 
     def doctor(self, definition: CoderDefinition) -> dict[str, object]:
-        executable = shutil.which(definition.command)
-        result: dict[str, object] = {
-            "executor": definition.id,
-            "adapter": definition.adapter,
-            "command": definition.command,
-            "available": executable is not None,
-            "path": executable,
-        }
-        if executable:
-            completed = subprocess.run(
-                [executable, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            result["version"] = (completed.stdout or completed.stderr).strip()
-        return result
+        return _doctor(definition)
 
     def build_invocation(
         self,
@@ -145,56 +129,64 @@ class CodexCliAdapter:
         )
 
     def run(self, invocation: CoderInvocation) -> CoderResult:
-        executable = shutil.which(invocation.argv[0])
-        if executable is None:
-            raise CoderAdapterError(f"executor_cli_command_not_found:{invocation.argv[0]}")
-        process = subprocess.Popen(
-            [executable, *invocation.argv[1:]],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            cwd=invocation.workspace,
-            env={**os.environ, **invocation.environment},
-            start_new_session=True,
+        return _run_process(invocation, _normalize_codex)
+
+
+class GitHubCopilotCliAdapter:
+    """Programmatic GitHub Copilot CLI executor with bounded tool permissions."""
+
+    adapter_id = "github-copilot-cli"
+
+    def doctor(self, definition: CoderDefinition) -> dict[str, object]:
+        return _doctor(definition)
+
+    def build_invocation(
+        self,
+        definition: CoderDefinition,
+        step: PlanStep,
+        *,
+        prompt: str,
+        workspace: Path,
+        expected_outputs: tuple[str, ...] = (),
+    ) -> CoderInvocation:
+        if step.reasoning_effort:
+            raise CoderAdapterError(
+                f"executor_option_not_supported:{definition.id}:reasoning_effort"
+            )
+        permissions = "read" if step.sandbox == "read-only" else "read,write,shell"
+        argv = [
+            definition.command,
+            "-C",
+            str(workspace.resolve()),
+            "--silent",
+            "--no-color",
+            "--no-ask-user",
+            "--no-auto-update",
+            "--no-remote",
+            "--no-remote-export",
+            f"--allow-tool={permissions}",
+        ]
+        if step.model:
+            argv.extend(["--model", step.model])
+        return CoderInvocation(
+            executor=definition.id,
+            adapter=definition.adapter,
+            argv=tuple(argv),
+            stdin=prompt,
+            workspace=workspace.resolve(),
+            timeout_seconds=step.timeout_seconds,
+            expected_outputs=expected_outputs,
+            environment=definition.environment,
         )
-        deadline = time.monotonic() + invocation.timeout_seconds
-        pending_input: str | None = invocation.stdin
-        while True:
-            if invocation.cancel_file and invocation.cancel_file.exists():
-                os.killpg(process.pid, signal.SIGTERM)
-                stdout, stderr = process.communicate(timeout=5)
-                return CoderResult(
-                    status="cancelled",
-                    returncode=process.returncode,
-                    stdout=stdout,
-                    stderr=stderr,
-                    final_message="Executor cancelled.",
-                )
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                os.killpg(process.pid, signal.SIGKILL)
-                stdout, stderr = process.communicate()
-                return CoderResult(
-                    status="failed",
-                    returncode=None,
-                    stdout=stdout,
-                    stderr=stderr,
-                    final_message="Executor timed out.",
-                    timed_out=True,
-                )
-            try:
-                stdout, stderr = process.communicate(
-                    input=pending_input, timeout=min(0.5, remaining)
-                )
-                break
-            except subprocess.TimeoutExpired:
-                pending_input = None
-                continue
-        return _normalize_codex(process.returncode, stdout, stderr)
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        return _run_process(invocation, _normalize_copilot)
 
 
-_ADAPTERS: dict[str, CoderAdapter] = {CodexCliAdapter.adapter_id: CodexCliAdapter()}
+_ADAPTERS: dict[str, CoderAdapter] = {
+    CodexCliAdapter.adapter_id: CodexCliAdapter(),
+    GitHubCopilotCliAdapter.adapter_id: GitHubCopilotCliAdapter(),
+}
 
 
 def get_coder_adapter(adapter_id: str) -> CoderAdapter:
@@ -208,6 +200,81 @@ def register_coder_adapter(adapter: CoderAdapter, *, replace: bool = False) -> N
     if adapter.adapter_id in _ADAPTERS and not replace:
         raise CoderAdapterError(f"executor_adapter_already_registered:{adapter.adapter_id}")
     _ADAPTERS[adapter.adapter_id] = adapter
+
+
+def _doctor(definition: CoderDefinition) -> dict[str, object]:
+    executable = shutil.which(definition.command)
+    result: dict[str, object] = {
+        "executor": definition.id,
+        "adapter": definition.adapter,
+        "command": definition.command,
+        "available": executable is not None,
+        "path": executable,
+    }
+    if executable:
+        completed = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        result["version"] = (completed.stdout or completed.stderr).strip()
+    return result
+
+
+def _run_process(
+    invocation: CoderInvocation,
+    normalize: Callable[[int | None, str, str], CoderResult],
+) -> CoderResult:
+    executable = shutil.which(invocation.argv[0])
+    if executable is None:
+        raise CoderAdapterError(f"executor_cli_command_not_found:{invocation.argv[0]}")
+    process = subprocess.Popen(
+        [executable, *invocation.argv[1:]],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=invocation.workspace,
+        env={**os.environ, **invocation.environment},
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + invocation.timeout_seconds
+    pending_input: str | None = invocation.stdin
+    while True:
+        if invocation.cancel_file and invocation.cancel_file.exists():
+            os.killpg(process.pid, signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=5)
+            return CoderResult(
+                status="cancelled",
+                returncode=process.returncode,
+                stdout=stdout,
+                stderr=stderr,
+                final_message="Executor cancelled.",
+            )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            os.killpg(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            return CoderResult(
+                status="failed",
+                returncode=None,
+                stdout=stdout,
+                stderr=stderr,
+                final_message="Executor timed out.",
+                timed_out=True,
+            )
+        try:
+            stdout, stderr = process.communicate(
+                input=pending_input,
+                timeout=min(0.5, remaining),
+            )
+            break
+        except subprocess.TimeoutExpired:
+            pending_input = None
+            continue
+    return normalize(process.returncode, stdout, stderr)
 
 
 def _normalize_codex(returncode: int | None, stdout: str, stderr: str) -> CoderResult:
@@ -243,4 +310,14 @@ def _normalize_codex(returncode: int | None, stdout: str, stderr: str) -> CoderR
         stderr=stderr,
         final_message=final_message,
         usage=usage,
+    )
+
+
+def _normalize_copilot(returncode: int | None, stdout: str, stderr: str) -> CoderResult:
+    return CoderResult(
+        status="succeeded" if returncode == 0 else "failed",
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+        final_message=stdout.strip(),
     )
