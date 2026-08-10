@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from agentsorch.configuration import load_config
@@ -18,10 +19,18 @@ def test_public_schema_surface_is_context_first() -> None:
         "invocation.schema.json",
         "run-result.schema.json",
     }
-    plan_step = SCHEMAS["execution-plan.schema.json"]["properties"]["steps"]["items"]
-    assert "agent" not in plan_step["required"]
-    assert "profile" in plan_step["required"]
-    assert "executor" in plan_step["required"]
+    plan_schema = SCHEMAS["execution-plan.schema.json"]
+    properties = plan_schema["properties"]
+    assert isinstance(properties, dict)
+    steps = properties["steps"]
+    assert isinstance(steps, dict)
+    plan_step = steps["items"]
+    assert isinstance(plan_step, dict)
+    required = plan_step["required"]
+    assert isinstance(required, list)
+    assert "agent" not in required
+    assert "profile" in required
+    assert "executor" in required
 
 
 def test_demand_and_plan_validate_as_first_class_json_contracts(tmp_path: Path) -> None:
@@ -37,5 +46,7 @@ def test_demand_and_plan_validate_as_first_class_json_contracts(tmp_path: Path) 
     demand = Demand.from_request(request)
     plan = planner.plan(request)
 
-    validate("demand.schema.json", demand.to_mapping())
-    validate("execution-plan.schema.json", plan.to_mapping())
+    demand_json = json.loads(json.dumps(demand.to_mapping()))
+    plan_json = json.loads(json.dumps(plan.to_mapping()))
+    validate("demand.schema.json", demand_json)
+    validate("execution-plan.schema.json", plan_json)
