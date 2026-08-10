@@ -18,7 +18,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;
-- um executor bootstrap: Codex CLI;
+- dois executores intercambiaveis no bootstrap: Codex CLI e GitHub Copilot CLI;
 - planner deterministico de um passo, baseado em profile + executor;
 - `CanonicalContextState` versionado e reconstruivel por eventos;
 - `ContextProjector` com include/exclude, prioridades e budget;
@@ -28,6 +28,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - CLI minima para plan, context build, ask/run, doctor e schemas;
 - JSON Schemas para os artefatos publicos do core;
 - configuracao humana opcional sem catalogo builtin de agentes ou flows.
+
+O adapter do GitHub Copilot usa a mesma `ContextView` do Codex. A diferenca fica
+confinada ao contrato de executor: prompt via stdin, execucao programatica sem
+perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
+`read-only` ou `workspace-write`.
 
 ## Intencionalmente fora do bootstrap
 
@@ -56,7 +61,7 @@ zero builtin agents
         -> plan.json
         -> state/current.json
         -> developer ContextView JSON
-        -> Codex (ou adapter de teste equivalente)
+        -> Codex ou GitHub Copilot
         -> result.json
         -> state atualizado + events.jsonl
 ```
@@ -68,7 +73,7 @@ O replay dos eventos deve reproduzir o checksum do estado persistido.
 Depois da estabilidade tecnica, comparar a mesma demanda executada diretamente
 pelo coder e via ContextView governada, medindo ao menos:
 
-- tokens de entrada e tokens nao cacheados;
+- tokens de entrada e tokens nao cacheados quando o executor reportar uso;
 - quantidade de arquivos/contexto irrelevante lido;
 - tempo;
 - retrabalho;
@@ -76,4 +81,5 @@ pelo coder e via ContextView governada, medindo ao menos:
 - qualidade e rastreabilidade do resultado.
 
 O objetivo atual nao e provar uma plataforma completa de agentes. E provar que
-a preparacao e projecao governada de estado/contexto gera valor mensuravel.
+a preparacao e projecao governada de estado/contexto gera valor mensuravel e
+permanece independente do coder escolhido.
