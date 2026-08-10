@@ -34,7 +34,9 @@ def test_codex_invocation_is_built_from_executor_step_not_agent(tmp_path: Path) 
         objective="inspect",
         profile="developer",
         executor="codex",
+        max_context_tokens=1000,
         sandbox="read-only",
+        timeout_seconds=30,
     )
 
     invocation = get_coder_adapter(definition.adapter).build_invocation(
@@ -57,7 +59,9 @@ def test_github_copilot_uses_stdin_and_bounded_write_permissions(tmp_path: Path)
         objective="implement",
         profile="developer",
         executor="github-copilot",
+        max_context_tokens=1000,
         sandbox="workspace-write",
+        timeout_seconds=30,
     )
 
     invocation = get_coder_adapter(definition.adapter).build_invocation(
@@ -83,7 +87,9 @@ def test_github_copilot_read_only_does_not_grant_write_or_shell(tmp_path: Path) 
         objective="inspect",
         profile="developer",
         executor="github-copilot",
+        max_context_tokens=1000,
         sandbox="read-only",
+        timeout_seconds=30,
     )
 
     invocation = get_coder_adapter(definition.adapter).build_invocation(
@@ -106,6 +112,9 @@ def test_github_copilot_rejects_unsupported_reasoning_effort(tmp_path: Path) -> 
         objective="implement",
         profile="developer",
         executor="github-copilot",
+        max_context_tokens=1000,
+        sandbox="workspace-write",
+        timeout_seconds=30,
         reasoning_effort="high",
     )
 
