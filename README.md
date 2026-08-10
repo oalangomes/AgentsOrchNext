@@ -1,98 +1,95 @@
 # AgentsOrch
 
-AgentsOrch e uma camada de experiencia e governanca que transforma demandas
-humanas de engenharia em execucoes auditaveis por agentes e coder CLIs.
+AgentsOrch is a governed context-state runtime for engineering execution.
 
-A tese do produto e intencionalmente pequena:
+The bootstrap thesis is deliberately small:
 
 ```text
-demanda do usuario
-  -> UX Agent
-  -> Demand + ExecutionPlan
-  -> estado canonico + projecao por perfil
-  -> agente tipado + context pack
-  -> coder adapter
-  -> eventos/reducer + resultado/receipt auditavel
+Demand
+  -> ExecutionPlan
+  -> CanonicalContextState
+  -> ContextProfile
+  -> ContextView
+  -> Executor
+  -> Result
+  -> StateReducer
+  -> CanonicalContextState
 ```
 
-Este repositorio parte dos aprendizados do prototipo anterior sem copiar todo o
-seu escopo. O primeiro objetivo e provar o fluxo local com UX Agent, planner,
-context packs, runtime e Codex CLI. Os contratos nascem compativeis com Hub,
-mas o Hub completo entra depois que o nucleo estiver confiavel.
+## What the core owns
 
-## Conceitos centrais
+- `Demand`: the user goal and immutable constraints.
+- `ExecutionPlan`: the intended execution, versioned separately from state.
+- `CanonicalContextState`: what the run currently knows.
+- `ContextProfile`: declarative projection preferences and context budget.
+- `ContextView`: the bounded JSON view sent to one execution step.
+- `Invocation` / `Result` / `Receipt`: normalized execution records.
+- `events.jsonl`: append-only history used to reconstruct state.
 
-- **UX Agent**: entende a demanda e escolhe/configura o flow adequado.
-- **Flow**: template declarativo, com um ou varios agentes.
-- **AgentDefinition**: contrato tipado de agente, independente de classe Python
-  ou local de implementacao.
-- **ProfileContextPack**: contexto pequeno e rastreavel para perfis como
-  functional, architecture, developer e QA.
-- **Planner**: transforma demanda, flow e contratos em um ExecutionPlan.
-- **CoderAdapter**: traduz uma invocacao governada para Codex CLI ou outro coder.
-- **Runtime**: executa o plano com policies, budgets, gates e auditoria.
-- **CanonicalContextState**: conhecimento versionado da run, reconstruivel por eventos.
-- **ContextProjector**: gera a visao minima que cada perfil precisa receber.
+## What the bootstrap does not own
 
-## Estado atual
+There are **no builtin agents** and no builtin agent catalog. The first vertical
+uses one declarative context profile (`developer`) and one executor (`codex`).
+Agent definitions remain a future extension contract for repo-owned/adopted
+agents; they are not required by planning, context projection, or runtime.
 
-O nucleo local funciona end-to-end: interpreta demanda por regras ou LLM, gera
-um plano tipado, constroi context packs, chama Codex CLI, executa gates e grava
-auditoria. Consulte
-[Estado atual](docs/current-status.md) antes de avaliar capacidades.
+The bootstrap also does not require flows, a UX Agent, Solr, graph retrieval,
+memory, Hub federation, Claude/Gemini adapters, multi-agent planning, forks, or
+Git/PR delivery executors. Those capabilities must justify their entry after the
+context-first vertical proves value.
 
-## CLI implementada
+## Public run artifacts
+
+Generated operational artifacts are JSON first-class:
+
+```text
+.agentsorch/runs/<run-id>/
+  demand.json
+  plan.json
+  plans/plan-v1.json
+  state/current.json
+  state/state-vN.json
+  contexts/execute.json
+  invocations/execute-attempt-1.json
+  results/execute-attempt-1.json
+  receipts/execute-attempt-1.json
+  events.jsonl
+  result.json
+```
+
+Human-owned repository configuration may still use YAML.
+
+## CLI
 
 ```bash
-agentsorch ask "adicionar testes focados para o servico de pagamentos" \
-  --constraint "alterar somente testes"
-agentsorch plan "implementar login social"
-agentsorch run .agentsorch/runs/run_123/plan.yaml
-agentsorch context build "entender PaymentService" --profile developer
-agentsorch configure suggest "configurar quality gates"
-agentsorch plan "implementar login social" --planning-mode assisted
-agentsorch knowledge ingest --provider knowledge-search --confirmed
+agentsorch plan "add focused tests for PaymentService"
+agentsorch context build "understand PaymentService" --profile developer
+agentsorch ask "add focused tests for PaymentService" --dry-run
+agentsorch ask "add focused tests for PaymentService" --execute --confirmed
+agentsorch run plan.json --demand demand.json --confirmed
+agentsorch doctor executor codex
 agentsorch schemas export --output schemas/generated
-agentsorch runs replay run_123
-agentsorch runs resume run_123 --confirmed
-agentsorch runs compare run_codex run_claude
-agentsorch runs drift run_123
-agentsorch runs merge run_codex run_claude run_merged
-agentsorch executors list
-agentsorch executors run test --input '{"command":["python3","-m","pytest","-q"]}'
 ```
 
-## Inicio rapido
+`agentsorch init` creates only a minimal `.agentsorch/config.yaml`; it does not
+generate agent catalogs or flow scaffolding.
+
+## First proof
+
+The first product question is intentionally narrow:
+
+> Can AgentsOrch build a governed state, project only the context required for a
+> developer execution, send that JSON view to Codex, and update the state with a
+> reproducible trail while using less irrelevant context and rediscovery?
+
+Only after that is measured should broader orchestration capabilities become
+part of the core.
+
+## Development
 
 ```bash
-python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install -e . --no-build-isolation
-.venv/bin/agentsorch doctor coder codex
-.venv/bin/agentsorch plan "cobrir testes da classe PaymentService"
-.venv/bin/agentsorch ask "cobrir testes da classe PaymentService" \
-  --execute --confirmed --reasoning-effort low
-```
-
-Configuracao do repositorio e opcional. `agentsorch init` cria somente
-`.agentsorch/config.yaml` e `.agentsorch/.gitignore`; defaults builtin permitem
-planejar e executar sem scaffolding amplo.
-
-Adapters nativos existem para Codex, Claude e Gemini CLI. Cada adapter traduz
-somente opcoes suportadas e falha explicitamente para configuracoes sem
-equivalente. Context packs possuem cache persistente e o provider Solr inclui
-retrieval lexical/vetorial, filtros, multi-hop e pipeline de ingestao separado.
-
-## Documentacao
-
-O [indice da documentacao](docs/index.md) consolida a definicao do produto,
-arquitetura, configuracao, context packs, adapters, estrategia de Hub,
-reaproveitamento do prototipo e roadmap.
-
-## Desenvolvimento
-
-```bash
-python3 -m pytest -q
-python3 -m mypy src tests
-PYTHONPATH=src python3 -m agentsorch.cli plan \
-  "cobrir testes da classe X" --intent tests
+python -m pip install -e '.[dev]'
+ruff check src tests
+mypy src/agentsorch tests
+pytest --cov=agentsorch --cov-branch -q
 ```
