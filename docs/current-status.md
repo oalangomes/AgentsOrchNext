@@ -4,11 +4,12 @@ Data de referencia: 9 de agosto de 2026.
 
 ## Resumo
 
-As decisoes dos ADRs 0001 a 0007 estao implementadas para o produto local-first:
+As decisoes dos ADRs 0001 a 0008 estao implementadas para o produto local-first:
 
 ```text
-ask -> UX -> flow/planning panel -> typed context packs
-    -> coder adapter -> retry/gates/handoff -> audit
+ask -> Demand -> ExecutionPlan -> CanonicalContextState
+    -> profile projection -> coder adapter -> Result
+    -> events/reducer -> state + receipt
 ```
 
 O Hub distribuido, marketplace e catalogo remoto permanecem fora do escopo por
@@ -31,23 +32,31 @@ repositories, `repo://`, checksums e import/export de catalogos read-only.
 - modelo, reasoning quando suportado, contexto, sandbox e timeout por adapter;
 - auditoria YAML/JSONL, redacao de secrets, telemetria, retencao e cancelamento;
 - CLI para planejar/executar, contexto, configuracao, schemas, knowledge e catalogos.
+- estado canonico versionado, snapshots, eventos tipados, reducer e replay;
+- invocations e receipts por tentativa, com checksums e opcoes sanitizadas;
+- replan imutavel, resume, forks e comparacao de runs;
+- resultados estruturados com decisions, evidence e `replan_requested`;
+- projecao do estado e budget por categoria em cada context profile;
+- paralelismo para passos independentes read-only e merge deterministico;
+- memory local opcional com candidatos e aprovacao explicita;
+- contratos provider-independent para semantic e graph retrieval.
 
 ## Validacao automatizada
 
 ```text
-pytest: 37 passed
-coverage: 73% (branch coverage, gate minimo 70%)
-mypy strict: success
+pytest: 46 passed
+coverage: 76% (branch coverage, gate minimo 70%)
+mypy strict: success em 19 modulos
 ruff: success
 skill validation: success
 ```
 
-O E2E final executou o painel de dois advisors: ambos produziram flows validos,
-o consenso preservou o baseline minimo e registrou toda a evidencia. Depois, o
-Codex CLI alterou somente `tests/test_calculator.py`, cobriu nove casos, passou o
-gate com `9 passed` e persistiu request, plan, packs, events e result. O pack de
-implementacao teve 592 tokens estimados. O coder reportou 64.053 tokens de
-entrada, 55.296 cacheados, 8.757 nao cacheados e 828 de saida.
+O E2E do estado governado executou Codex CLI em um repositorio temporario. Ele
+alterou somente `tests/test_calculator.py`, passou o gate com `11 passed`, gerou
+decisao/evidencias estruturadas e entregou handoff para QA. A run persistiu
+Demand, plano, 13 snapshots, events, views, invocations, resultados e receipts;
+`runs replay` reproduziu exatamente o checksum final. O coder reportou 64.040
+tokens de entrada, 44.032 cacheados, 20.008 nao cacheados e 1.192 de saida.
 
 ## Limites intencionais
 
@@ -62,6 +71,10 @@ entrada, 55.296 cacheados, 8.757 nao cacheados e 828 de saida.
 - allowed write paths sao verificados depois da execucao; a barreira preventiva
   continua sendo o sandbox oferecido por cada coder;
 - custo monetario depende do modelo/provider e nao e calculado localmente.
+- passos com escrita no mesmo working tree sao serializados; isolamento por Git
+  worktree permanece uma evolucao para escrita paralela.
+- runs legadas podem ser migradas explicitamente; o log anterior e preservado
+  como `events.legacy.jsonl`.
 
 ## Definicao de pronto
 

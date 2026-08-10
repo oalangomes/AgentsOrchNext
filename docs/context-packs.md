@@ -6,17 +6,20 @@ Context pack e o pacote de informacao fornecido a um passo do plano. Ele evita
 enviar o repositorio inteiro e permite saber exatamente o que influenciou uma
 execucao.
 
-Uma run possui um `RunContext` pequeno e compartilhado. Cada passo recebe um
-`ProfileContextPack` especializado.
+Uma run possui um `CanonicalContextState` compartilhado. Cada passo recebe um
+`ProfileContextPack` especializado, que funciona como `AgentContextView`.
 
 ```text
-RunContext
+CanonicalContextState
   +-- functional-pack
   +-- architecture-pack
   +-- developer-pack
   +-- qa-pack
   +-- review-pack
 ```
+
+O estado nao substitui os perfis. Ele representa a realidade governada da run;
+o perfil define a projecao minima dessa realidade para cada papel.
 
 ## Conteudo comum
 
@@ -168,6 +171,41 @@ A ingestao classifica arquivos textuais, faz chunking com overlap, gera
 embeddings quando configurado e preserva source, revision, checksum, ACL,
 trust, tags e relacoes entre chunks.
 
+Providers recebem intencoes canonicas como `SemanticSearchIntent` e
+`GraphQueryIntent`. Solr, grafo local ou outro backend traduzem a intencao para
+sua consulta fisica sem contaminar o contrato do runtime.
+
+## Projecao do estado
+
+```yaml
+context_profiles:
+  developer:
+    state_projection:
+      include:
+        - relevant_files
+        - symbols
+        - business_rules
+        - decisions
+        - handoff
+        - relevant_tests
+    priorities:
+      code: 100
+      tests: 90
+      decisions: 80
+    budget:
+      instructions: 1500
+      demand: 1000
+      code: 12000
+      tests: 4000
+      decisions: 2000
+      handoffs: 2000
+      reserve: 1000
+```
+
+Cada pack registra a versao/checksum do estado usado, IDs das evidencias
+selecionadas e consumo por categoria. Isso permite comparar qualidade e custo
+de diferentes projections partindo do mesmo estado.
+
 ## Cache e sumarizacao
 
 Packs ficam em `.agentsorch/cache/context`. A chave inclui request, step,
@@ -193,6 +231,10 @@ handoff:
 ```
 
 Isso reduz acoplamento, vazamento de contexto e custo.
+
+O runtime persiste o handoff como evento e o reducer o incorpora ao estado. O
+proximo agente recebe apenas a projecao permitida, nunca o prompt completo do
+agente anterior.
 
 ## Controle de custo
 

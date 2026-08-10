@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -31,8 +31,14 @@ from agentsorch.planner import Planner
 from agentsorch.registry import LocalRegistry
 from agentsorch.runtime import RunResult, RunStore, Runtime
 from agentsorch.schemas import export_schemas
+from agentsorch.state import (
+    EventStore,
+    fork_run,
+    load_run_state,
+    migrate_legacy_run,
+    replay_run,
+)
 from agentsorch.ux import CoderUXAgent, HybridUXAgent, RuleBasedUXAgent, UXDecision
-from agentsorch.state import EventStore, fork_run, load_run_state, replay_run
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,12 @@ class Application:
 def _planning_options(function: Any) -> Any:
     options = [
         click.option("--intent", default=None, help="Explicit intent override."),
+        click.option(
+            "--constraint",
+            "constraints",
+            multiple=True,
+            help="Immutable demand constraint; may be repeated.",
+        ),
         click.option("--flow", "flow_id", default=None, help="Explicit flow override."),
         click.option(
             "--agent",
@@ -146,6 +158,7 @@ def plan(
     cli: CLIContext,
     request_text: str,
     intent: str | None,
+    constraints: tuple[str, ...],
     flow_id: str | None,
     agent_overrides: tuple[str, ...],
     context_profile_overrides: tuple[str, ...],
@@ -162,11 +175,11 @@ def plan(
 
     app = _application(cli)
     if intent or flow_id:
-        request = UserRequest(text=request_text, intent=intent)
+        request = UserRequest(text=request_text, intent=intent, constraints=constraints)
         selected_flow = flow_id
     else:
         decision = RuleBasedUXAgent(app.config.flows).interpret(request_text)
-        request = decision.request
+        request = replace(decision.request, constraints=constraints)
         selected_flow = decision.flow_id
     try:
         execution_plan = _create_plan(
@@ -207,6 +220,7 @@ def ask(
     cli: CLIContext,
     request_text: str,
     intent: str | None,
+    constraints: tuple[str, ...],
     flow_id: str | None,
     agent_overrides: tuple[str, ...],
     context_profile_overrides: tuple[str, ...],
@@ -228,10 +242,13 @@ def ask(
     try:
         if intent or flow_id:
             selected = (
-                flow_id or app.planner.select_flow(UserRequest(text=request_text, intent=intent)).id
+                flow_id
+                or app.planner.select_flow(
+                    UserRequest(text=request_text, intent=intent, constraints=constraints)
+                ).id
             )
             decision = UXDecision(
-                request=UserRequest(text=request_text, intent=intent),
+                request=UserRequest(text=request_text, intent=intent, constraints=constraints),
                 flow_id=selected,
                 confidence=1.0,
                 interpreted_by="user-override",
@@ -239,6 +256,10 @@ def ask(
             )
         else:
             decision = _ux_interpreter(app, cli, ux_mode, coder, model).interpret(request_text)
+            decision = replace(
+                decision,
+                request=replace(decision.request, constraints=constraints),
+            )
         execution_plan = _create_plan(
             app=app,
             cli=cli,
@@ -814,9 +835,7 @@ def runs_resume(cli: CLIContext, run_id: str, confirmed: bool, dry_run: bool) ->
     """Resume pending or failed steps from persisted governed state."""
 
     try:
-        result = _application(cli).runtime.resume(
-            run_id, confirmed=confirmed, dry_run=dry_run
-        )
+        result = _application(cli).runtime.resume(run_id, confirmed=confirmed, dry_run=dry_run)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(dump_yaml(result.to_mapping()), nl=False)
@@ -827,15 +846,32 @@ def runs_resume(cli: CLIContext, run_id: str, confirmed: bool, dry_run: bool) ->
 @click.argument("run_id")
 @click.option("--reason", required=True)
 @click.option("--flow", "flow_id", default=None)
+@click.option("--evidence", "evidence_refs", multiple=True)
 @click.pass_obj
-def runs_replan(cli: CLIContext, run_id: str, reason: str, flow_id: str | None) -> None:
+def runs_replan(
+    cli: CLIContext,
+    run_id: str,
+    reason: str,
+    flow_id: str | None,
+    evidence_refs: tuple[str, ...],
+) -> None:
     """Create an immutable successor plan for a run."""
 
     app = _application(cli)
     directory = _run_directory(cli, run_id)
     try:
         current = _latest_run_plan(directory)
-        successor = app.planner.replan(current, reason=reason, flow_id=flow_id)
+        state = load_run_state(directory)
+        known_evidence = {item.id for item in state.evidence}
+        unknown = sorted(set(evidence_refs) - known_evidence)
+        if unknown:
+            raise ValueError(f"unknown replan evidence refs: {unknown}")
+        successor = app.planner.replan(
+            current,
+            reason=reason,
+            flow_id=flow_id,
+            evidence_refs=evidence_refs,
+        )
         RunStore(cli.workspace, run_id, create=False).write_plan(successor)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -878,6 +914,52 @@ def runs_fork(cli: CLIContext, run_id: str, fork_id: str) -> None:
     click.echo(str(created))
 
 
+@runs_group.command("compare")
+@click.argument("run_ids", nargs=-1, required=True)
+@click.pass_obj
+def runs_compare(cli: CLIContext, run_ids: tuple[str, ...]) -> None:
+    """Compare executor forks by governed state, status, evidence, and usage."""
+
+    if len(run_ids) < 2:
+        raise click.ClickException("compare requires at least two run ids")
+    comparisons: list[dict[str, object]] = []
+    for run_id in run_ids:
+        directory = _run_directory(cli, run_id)
+        state = load_run_state(directory)
+        result_path = directory / "result.yaml"
+        result = _read_yaml(result_path) if result_path.is_file() else {}
+        comparisons.append(
+            {
+                "run_id": run_id,
+                "plan_id": state.plan_id,
+                "plan_version": state.plan_version,
+                "state_checksum": state.checksum,
+                "status": result.get("status", state.execution.get("run_status")),
+                "evidence_count": len(state.evidence),
+                "decision_count": len(state.decisions),
+                "relevant_files": list(state.relevant_files),
+                "usage": result.get("usage", {}),
+            }
+        )
+    click.echo(dump_yaml({"runs": comparisons}), nl=False)
+
+
+@runs_group.command("migrate")
+@click.argument("run_id")
+@click.option("--confirmed", is_flag=True, required=True)
+@click.pass_obj
+def runs_migrate(cli: CLIContext, run_id: str, confirmed: bool) -> None:
+    """Upgrade a legacy local run to governed-state artifacts."""
+
+    if not confirmed:
+        raise click.ClickException("run_migration_requires_confirmation")
+    try:
+        state = migrate_legacy_run(_run_directory(cli, run_id))
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(dump_yaml(state.to_mapping()), nl=False)
+
+
 @main.group("memory")
 def memory_group() -> None:
     """Manage optional reusable knowledge with explicit writes."""
@@ -902,6 +984,9 @@ def memory_extract(cli: CLIContext, run_id: str) -> None:
 def memory_candidates(cli: CLIContext) -> None:
     """List memory candidates awaiting explicit approval."""
 
+    config = load_config(cli.workspace, config_dir=cli.config_dir)
+    if not config.policy.memory_read:
+        raise click.ClickException("memory reads are disabled by policy")
     provider = LocalMemoryProvider(cli.workspace / ".agentsorch" / "memory")
     click.echo(
         dump_yaml({"candidates": [item.to_mapping() for item in provider.candidates()]}), nl=False
@@ -952,7 +1037,11 @@ def _application(cli: CLIContext) -> Application:
             workspace=cli.workspace,
             profiles=config.context_profiles,
             scripts=config.scripts,
-            providers=build_knowledge_providers(config.providers, workspace=cli.workspace),
+            providers=build_knowledge_providers(
+                config.providers,
+                workspace=cli.workspace,
+                allow_memory=config.policy.memory_read,
+            ),
             cache=_context_cache(cli.workspace, config),
         )
         planner = Planner(

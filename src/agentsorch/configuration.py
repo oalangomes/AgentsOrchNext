@@ -199,7 +199,7 @@ BUILTIN_CONFIG: dict[str, object] = {
                     "handoff",
                     "relevant_tests",
                     "code",
-                    "tests"
+                    "tests",
                 ]
             },
             "budget": {
@@ -209,7 +209,7 @@ BUILTIN_CONFIG: dict[str, object] = {
                 "tests": 4000,
                 "decisions": 2000,
                 "handoffs": 2000,
-                "reserve": 1000
+                "reserve": 1000,
             },
             "priorities": {"code": 100, "relevant_files": 100, "tests": 90, "decisions": 80},
         },

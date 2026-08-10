@@ -245,6 +245,7 @@ class Planner:
         *,
         reason: str,
         flow_id: str | None = None,
+        evidence_refs: tuple[str, ...] = (),
     ) -> ExecutionPlan:
         """Create an immutable successor plan linked to the previous version."""
 
@@ -262,6 +263,7 @@ class Planner:
                 "parent": previous.id,
                 "version": version,
                 "reason": reason,
+                "evidence_refs": evidence_refs,
                 "candidate": candidate.to_mapping(),
             },
         )
@@ -272,6 +274,7 @@ class Planner:
             demand_id=previous.demand_id or Demand.from_request(previous.request).id,
             parent_plan_id=previous.id,
             replan_reason=reason.strip(),
+            replan_evidence_refs=evidence_refs,
         )
 
 
@@ -289,6 +292,7 @@ def _plan_id(
             "intent": request.intent,
             "repo": request.repo,
             "target": request.target,
+            "constraints": list(request.constraints),
         },
         "flow": flow.id,
         "config_checksum": config_checksum,

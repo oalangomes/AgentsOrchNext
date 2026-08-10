@@ -42,6 +42,7 @@ SEMANTIC_EVENTS = frozenset(
         "plan.replanned",
         "replan.requested",
         "run.forked",
+        "scope.recorded",
     }
 )
 
@@ -121,17 +122,13 @@ class StateStore:
         raw = yaml.safe_load(self.current_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise ValueError("canonical state must be a mapping")
-        state = CanonicalContextState.from_mapping(
-            {str(key): value for key, value in raw.items()}
-        )
+        state = CanonicalContextState.from_mapping({str(key): value for key, value in raw.items()})
         expected = state.with_checksum().checksum
         if state.checksum != expected:
             raise ValueError("canonical state checksum mismatch")
         return state
 
-    def save(
-        self, state: CanonicalContextState, *, expected_version: int | None = None
-    ) -> Path:
+    def save(self, state: CanonicalContextState, *, expected_version: int | None = None) -> Path:
         if self.current_path.is_file() and expected_version is not None:
             current = self.load()
             if current.version != expected_version:
@@ -166,6 +163,7 @@ class StateReducer:
                 checksum="",
             ).with_checksum()
         execution = dict(state.execution)
+        scope = dict(state.scope)
         evidence = list(state.evidence)
         decisions = list(state.decisions)
         handoffs = list(state.handoffs)
@@ -175,13 +173,17 @@ class StateReducer:
 
         if event.type == "run.started":
             execution["run_status"] = "running"
+        elif event.type == "scope.recorded":
+            scope.update(event.data)
         elif event.type == "run.finished":
             execution["run_status"] = str(event.data.get("status", "finished"))
         elif event.type in {"step.started", "step.finished"}:
             steps = _mapping(execution.get("steps", {}))
             step_id = str(event.data["step_id"])
             steps[step_id] = (
-                "running" if event.type == "step.started" else str(event.data.get("status", "finished"))
+                "running"
+                if event.type == "step.started"
+                else str(event.data.get("status", "finished"))
             )
             execution["steps"] = steps
         elif event.type in {"context.retrieved", "evidence.recorded"}:
@@ -200,13 +202,12 @@ class StateReducer:
             handoffs = [existing for existing in handoffs if existing.id != handoff.id]
             handoffs.append(handoff)
         elif event.type == "files.modified":
-            relevant_files = _unique(
-                [*relevant_files, *_string_list(event.data.get("files", []))]
-            )
+            relevant_files = _unique([*relevant_files, *_string_list(event.data.get("files", []))])
         elif event.type == "plan.replanned":
             plan_id = str(event.data["plan_id"])
             plan_version = int(str(event.data["plan_version"]))
             execution["replan_reason"] = event.data.get("reason")
+            execution.pop("replan_requested", None)
             configured_steps = _string_list(event.data.get("steps", []))
             if configured_steps:
                 existing_steps = _mapping(execution.get("steps", {}))
@@ -231,6 +232,7 @@ class StateReducer:
             handoffs=tuple(handoffs),
             relevant_files=tuple(relevant_files),
             execution=execution,
+            scope=scope,
             updated_at=event.timestamp,
             checksum="",
         )
@@ -246,6 +248,49 @@ class StateReducer:
             if event.type in SEMANTIC_EVENTS:
                 state = self.reduce(state, event)
         return state
+
+
+class StateMerger:
+    """Deterministically merge read-only branches from the same base snapshot."""
+
+    def merge(
+        self,
+        base: CanonicalContextState,
+        branches: tuple[CanonicalContextState, ...],
+    ) -> CanonicalContextState:
+        evidence = {item.id: item for item in base.evidence}
+        decisions = {item.id: item for item in base.decisions}
+        handoffs = {item.id: item for item in base.handoffs}
+        files = list(base.relevant_files)
+        for branch in branches:
+            if branch.demand_id != base.demand_id or branch.plan_id != base.plan_id:
+                raise StateConflictError("cannot merge states from different demand or plan")
+            for evidence_item in branch.evidence:
+                existing_evidence = evidence.get(evidence_item.id)
+                if existing_evidence is not None and existing_evidence != evidence_item:
+                    raise StateConflictError(f"conflicting evidence {evidence_item.id!r}")
+                evidence[evidence_item.id] = evidence_item
+            for decision_item in branch.decisions:
+                existing_decision = decisions.get(decision_item.id)
+                if existing_decision is not None and existing_decision != decision_item:
+                    raise StateConflictError(f"conflicting decision {decision_item.id!r}")
+                decisions[decision_item.id] = decision_item
+            for handoff_item in branch.handoffs:
+                existing_handoff = handoffs.get(handoff_item.id)
+                if existing_handoff is not None and existing_handoff != handoff_item:
+                    raise StateConflictError(f"conflicting handoff {handoff_item.id!r}")
+                handoffs[handoff_item.id] = handoff_item
+            files.extend(branch.relevant_files)
+        return replace(
+            base,
+            version=base.version + 1,
+            evidence=tuple(evidence.values()),
+            decisions=tuple(decisions.values()),
+            handoffs=tuple(handoffs.values()),
+            relevant_files=tuple(_unique(files)),
+            updated_at=utc_now(),
+            checksum="",
+        ).with_checksum()
 
 
 def load_run_state(run_directory: Path) -> CanonicalContextState:
@@ -310,6 +355,105 @@ def fork_run(source: Path, destination: Path) -> Path:
     reduced = StateReducer().reduce(base, event)
     StateStore(destination / "state").save(reduced)
     return destination
+
+
+def migrate_legacy_run(run_directory: Path) -> CanonicalContextState:
+    """Upgrade pre-state runs while preserving their original event log."""
+
+    state_path = run_directory / "state" / "current.yaml"
+    if state_path.is_file():
+        return load_run_state(run_directory)
+    plan_raw = _read_yaml_mapping(run_directory / "plan.yaml")
+    result_raw = _read_yaml_mapping(run_directory / "result.yaml")
+    from agentsorch.context import ProfileContextPack
+    from agentsorch.contracts import Evidence
+    from agentsorch.models import ExecutionPlan
+
+    plan = ExecutionPlan.from_mapping(plan_raw)
+    demand = Demand.from_request(plan.request)
+    plan = replace(plan, demand_id=plan.demand_id or demand.id)
+    _atomic_write(
+        run_directory / "demand.yaml",
+        yaml.safe_dump(demand.to_mapping(), sort_keys=False, allow_unicode=True),
+    )
+    _atomic_write(
+        run_directory / "plans" / f"plan-v{plan.version}.yaml",
+        yaml.safe_dump(plan.to_mapping(), sort_keys=False, allow_unicode=True),
+    )
+    events_path = run_directory / "events.jsonl"
+    if events_path.is_file():
+        events_path.replace(run_directory / "events.legacy.jsonl")
+    store = StateStore(run_directory / "state")
+    state = CanonicalContextState.initial(run_id=run_directory.name, demand=demand, plan=plan)
+    store.save(state)
+    event_store = EventStore(events_path, run_directory.name)
+    reducer = StateReducer()
+
+    def transition(event_type: str, data: dict[str, object]) -> None:
+        nonlocal state
+        event = event_store.append(
+            event_type,
+            state_version=state.version + 1,
+            data=data,
+            correlation_id=run_directory.name,
+        )
+        previous = state.version
+        state = reducer.reduce(state, event)
+        store.save(state, expected_version=previous)
+
+    transition("run.started", {"migrated": True})
+    context_directory = run_directory / "context"
+    for context_path in sorted(context_directory.glob("*.yaml")):
+        if "-state-v" in context_path.stem:
+            continue
+        raw_context = _read_yaml_mapping(context_path)
+        pack = ProfileContextPack.from_mapping(raw_context)
+        evidence = [
+            Evidence.from_context_item(item, selected_by=pack.step_id).to_mapping()
+            for item in pack.items
+        ]
+        transition(
+            "context.retrieved",
+            {
+                "step_id": pack.step_id,
+                "profile": pack.profile,
+                "context_checksum": pack.checksum,
+                "evidence": evidence,
+                "migrated": True,
+            },
+        )
+    raw_steps = result_raw.get("steps", [])
+    if isinstance(raw_steps, list):
+        for raw_step in raw_steps:
+            if not isinstance(raw_step, dict):
+                continue
+            step = {str(key): value for key, value in raw_step.items()}
+            step_id = str(step.get("id", "unknown"))
+            transition("step.started", {"step_id": step_id, "migrated": True})
+            outputs = step.get("outputs", {})
+            if isinstance(outputs, dict) and isinstance(outputs.get("files_changed"), list):
+                files = [str(item) for item in outputs["files_changed"]]
+                if files:
+                    transition("files.modified", {"step_id": step_id, "files": files})
+            transition(
+                "step.finished",
+                {"step_id": step_id, "status": str(step.get("status", "unknown"))},
+            )
+    transition("run.finished", {"status": str(result_raw.get("status", "unknown"))})
+    _atomic_write(
+        run_directory / "migration.yaml",
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "source_format": "legacy-run",
+                "legacy_events": "events.legacy.jsonl",
+                "state_checksum": state.checksum,
+                "migrated_at": utc_now(),
+            },
+            sort_keys=False,
+        ),
+    )
+    return state
 
 
 def handoff_for(

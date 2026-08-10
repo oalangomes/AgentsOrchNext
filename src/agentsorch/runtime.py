@@ -18,22 +18,29 @@ import yaml
 
 from agentsorch.adapters import CoderAdapterError, get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig
+from agentsorch.context import ContextBuilder, ProfileContextPack
 from agentsorch.contracts import (
     AgentResult,
     CanonicalContextState,
+    Decision,
     Demand,
     Evidence,
-    Decision,
     InvocationRecord,
     Receipt,
     content_checksum,
     invocation_for,
     stable_id,
 )
-from agentsorch.context import ContextBuilder, ProfileContextPack
 from agentsorch.models import ExecutionPlan, PlanStep, ScriptDefinition
 from agentsorch.registry import LocalRegistry, RegistryError
-from agentsorch.state import EventStore, SEMANTIC_EVENTS, StateReducer, StateStore, handoff_for
+from agentsorch.state import (
+    SEMANTIC_EVENTS,
+    EventStore,
+    StateReducer,
+    StateStore,
+    handoff_for,
+    replay_run,
+)
 
 
 class RuntimeError(ValueError):
@@ -179,9 +186,7 @@ class RunStore:
         self.state_store = StateStore(self.state_directory)
         self.reducer = StateReducer()
         self.invocations: dict[str, InvocationRecord] = {}
-        self.state: CanonicalContextState | None = (
-            self.state_store.load() if not create else None
-        )
+        self.state: CanonicalContextState | None = self.state_store.load() if not create else None
 
     @staticmethod
     def prune(workspace: Path, *, retention_days: int, max_runs: int) -> int:
@@ -215,6 +220,7 @@ class RunStore:
                 "intent": plan.request.intent,
                 "repo": plan.request.repo,
                 "target": plan.request.target,
+                "constraints": list(plan.request.constraints),
             },
         )
         self.write_yaml("plan.yaml", plan.to_mapping())
@@ -259,6 +265,7 @@ class RunStore:
             plan_version=plan.version,
             parent_plan_id=plan.parent_plan_id,
             reason=plan.replan_reason,
+            evidence_refs=list(plan.replan_evidence_refs),
             steps=[step.id for step in plan.steps],
         )
 
@@ -271,7 +278,10 @@ class RunStore:
         path = self.invocation_directory / (
             f"{invocation.step_id}-attempt-{invocation.attempt}.yaml"
         )
-        self.write_yaml(str(path.relative_to(self.directory)), invocation.to_mapping())
+        self.write_yaml(
+            str(path.relative_to(self.directory)),
+            _redact_mapping(invocation.to_mapping()),
+        )
         self.invocations[invocation.id] = invocation
         return path
 
@@ -283,9 +293,7 @@ class RunStore:
     def write_yaml(self, name: str, data: object) -> None:
         path = self.directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
-        )
+        path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
     def event(self, event_type: str, **data: object) -> None:
         if self.state is None:
@@ -342,6 +350,12 @@ class Runtime:
             store = RunStore(self.workspace, run_id)
             store.initialize(plan)
             store.event("run.started", run_id=run_id, plan_id=plan.id, dry_run=dry_run)
+            store.event(
+                "scope.recorded",
+                repository=str(self.workspace),
+                revision=_git_revision(self.workspace),
+                branch=_git_branch(self.workspace),
+            )
         else:
             store = _store
             run_id = store.directory.name
@@ -452,6 +466,8 @@ class Runtime:
         ordered = tuple(results[step.id] for step in plan.steps)
         if any(item.status == "cancelled" for item in ordered):
             status = "cancelled"
+        elif any(item.status == "replan_requested" for item in ordered):
+            status = "replan_requested"
         else:
             status = (
                 "succeeded" if all(item.status == "succeeded" for item in ordered) else "failed"
@@ -483,11 +499,7 @@ class Runtime:
             if step.id not in target.needs:
                 continue
             selected_outputs = (
-                {
-                    key: result.outputs[key]
-                    for key in target.handoff
-                    if key in result.outputs
-                }
+                {key: result.outputs[key] for key in target.handoff if key in result.outputs}
                 if target.handoff
                 else dict(result.outputs)
             )
@@ -660,6 +672,13 @@ class Runtime:
             raise RuntimeError("persisted execution plan must be a mapping")
         plan = ExecutionPlan.from_mapping({str(key): value for key, value in raw_plan.items()})
         store = RunStore(self.workspace, run_id, create=False)
+        replayed = replay_run(directory)
+        if store.state is None or replayed.checksum != store.state.checksum:
+            raise RuntimeError("persisted state does not match event replay")
+        expected_revision = store.state.scope.get("revision")
+        current_revision = _git_revision(self.workspace)
+        if expected_revision and current_revision and expected_revision != current_revision:
+            raise RuntimeError("repository revision drift detected; fork or replan before resume")
         existing = _load_successful_step_results(directory)
         return self.execute(
             plan,
@@ -708,6 +727,7 @@ class Runtime:
                     state_version=store.state.version if store.state else 0,
                     context_checksum=pack.checksum,
                     argv=invocation.argv,
+                    prompt_checksum=content_checksum(prompt),
                 )
                 store.write_invocation(invocation_record)
                 store.event(
@@ -762,17 +782,18 @@ class Runtime:
 
         after = _git_changed_files(self.workspace)
         changed_files = sorted(after - before)
-        if agent.type == "developer" and not changed_files:
+        if agent.type == "developer" and step.sandbox != "read-only" and not changed_files:
             changed_files = sorted(after)
         violations = _write_path_violations(changed_files, pack.allowed_write_paths)
         gates = tuple(self._run_gate(gate_id) for gate_id in step.gates)
         gate_failed = any(gate.status != "passed" for gate in gates)
         structured = _parse_agent_result(summary)
+        normalized_summary = structured.summary or summary
         outputs: dict[str, object] = {
             "files_changed": changed_files,
             "tests_run": [gate.id for gate in gates],
             "residual_risks": ([f"write path violation: {path}" for path in violations]),
-            "summary": _truncate(summary, 8_000),
+            "summary": _truncate(normalized_summary, 8_000),
             **structured.outputs,
         }
         if structured.evidence:
@@ -796,7 +817,7 @@ class Runtime:
             status=status,
             agent=step.agent,
             context_checksum=pack.checksum,
-            summary=summary,
+            summary=normalized_summary,
             outputs=outputs,
             gates=gates,
             usage=usage,
@@ -874,7 +895,10 @@ def _build_prompt(*, instructions: str, pack: ProfileContextPack) -> str:
             "",
             "Use only relevant evidence from the context package. Follow repository rules. ",
             "Do not write outside allowed_write_paths. Finish with a concise report containing ",
-            "the expected outputs.",
+            "the expected outputs. When returning machine-readable state changes, use one JSON ",
+            "object with summary, outputs, evidence, decisions and optional replan_requested. ",
+            "Evidence must include source and content; decisions must include statement and ",
+            "evidence_refs when available.",
         ]
     )
 
@@ -930,6 +954,30 @@ def _git_changed_files(workspace: Path) -> set[str]:
     return files
 
 
+def _git_revision(workspace: Path) -> str | None:
+    return _git_value(workspace, ("git", "rev-parse", "HEAD"))
+
+
+def _git_branch(workspace: Path) -> str | None:
+    return _git_value(workspace, ("git", "branch", "--show-current"))
+
+
+def _git_value(workspace: Path, argv: tuple[str, ...]) -> str | None:
+    try:
+        completed = subprocess.run(
+            list(argv),
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    value = completed.stdout.strip()
+    return value if completed.returncode == 0 and value else None
+
+
 def _write_path_violations(files: list[str], allowed_patterns: tuple[str, ...]) -> list[str]:
     if not files or not allowed_patterns:
         return []
@@ -954,9 +1002,7 @@ def _load_successful_step_results(directory: Path) -> dict[str, StepResult]:
             for item in raw["steps"]:
                 if not isinstance(item, dict):
                     continue
-                result = StepResult.from_mapping(
-                    {str(key): value for key, value in item.items()}
-                )
+                result = StepResult.from_mapping({str(key): value for key, value in item.items()})
                 if result.status == "succeeded":
                     results[result.id] = result
     return results
@@ -975,17 +1021,15 @@ def _parse_agent_result(summary: str) -> AgentResult:
         if isinstance(raw, dict):
             payload = {str(key): value for key, value in raw.items()}
             if any(
-                key in payload
-                for key in ("outputs", "evidence", "decisions", "replan_requested")
+                key in payload for key in ("outputs", "evidence", "decisions", "replan_requested")
             ):
                 return AgentResult.from_mapping(payload)
     return AgentResult(status="succeeded", summary=summary)
 
 
-def _record_agent_result_transitions(
-    store: RunStore, step: PlanStep, result: StepResult
-) -> None:
+def _record_agent_result_transitions(store: RunStore, step: PlanStep, result: StepResult) -> None:
     raw_evidence = result.outputs.get("evidence", [])
+    produced_evidence_ids: list[str] = []
     if isinstance(raw_evidence, list):
         normalized: list[dict[str, object]] = []
         for index, raw in enumerate(raw_evidence):
@@ -998,10 +1042,12 @@ def _record_agent_result_transitions(
             item.setdefault("content", str(item.get("statement", item.get("summary", ""))))
             item.setdefault("selected_by", step.id)
             normalized.append(item)
+            produced_evidence_ids.append(str(item["id"]))
         if normalized:
             store.event("evidence.recorded", step_id=step.id, evidence=normalized)
     raw_decisions = result.outputs.get("decisions", [])
     if isinstance(raw_decisions, list):
+        known_evidence = {evidence.id for evidence in (store.state.evidence if store.state else ())}
         for index, raw in enumerate(raw_decisions):
             item = (
                 {str(key): value for key, value in raw.items()}
@@ -1011,6 +1057,10 @@ def _record_agent_result_transitions(
             statement = str(item.get("statement", "")).strip()
             if not statement:
                 continue
+            requested_refs = tuple(str(value) for value in item.get("evidence_refs", []))
+            validated_refs = tuple(ref for ref in requested_refs if ref in known_evidence)
+            if not validated_refs and produced_evidence_ids:
+                validated_refs = tuple(produced_evidence_ids)
             decision = Decision(
                 id=str(
                     item.get("id")
@@ -1018,7 +1068,7 @@ def _record_agent_result_transitions(
                 ),
                 statement=statement,
                 made_by=step.id,
-                evidence_refs=tuple(str(value) for value in item.get("evidence_refs", [])),
+                evidence_refs=validated_refs,
                 status=str(item.get("status", "accepted")),
             )
             store.event("decision.recorded", step_id=step.id, decision=decision.to_mapping())

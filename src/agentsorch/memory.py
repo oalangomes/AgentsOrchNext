@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from agentsorch.contracts import CanonicalContextState, MemoryCandidate, stable_id
 from agentsorch.context import ContextItem
+from agentsorch.contracts import CanonicalContextState, MemoryCandidate, stable_id
 from agentsorch.models import ContextProfileDefinition
 
 

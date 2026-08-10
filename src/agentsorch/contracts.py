@@ -46,6 +46,7 @@ class Demand:
             "repository": request.repo,
             "target": request.target,
             "intent": request.intent,
+            "constraints": list(request.constraints),
         }
         return cls(
             id=stable_id("demand", payload),
@@ -53,6 +54,7 @@ class Demand:
             repository=request.repo,
             target=request.target,
             intent=request.intent,
+            constraints=request.constraints,
         )
 
     @classmethod
@@ -348,6 +350,7 @@ class InvocationRecord:
     sandbox: str
     timeout_seconds: int
     argv: tuple[str, ...] = ()
+    prompt_checksum: str | None = None
     created_at: str = field(default_factory=utc_now)
 
     def to_mapping(self) -> dict[str, object]:
@@ -399,8 +402,7 @@ class AgentResult:
                 else None
             ),
             usage={
-                str(key): int(str(value))
-                for key, value in _mapping(data.get("usage", {})).items()
+                str(key): int(str(value)) for key, value in _mapping(data.get("usage", {})).items()
             },
         )
 
@@ -439,6 +441,23 @@ class MemoryCandidate:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class SemanticSearchIntent:
+    query: str
+    top_k: int
+    knowledge_types: tuple[str, ...] = ()
+    filters: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class GraphQueryIntent:
+    relationship: str
+    subject: str
+    direction: str = "outgoing"
+    depth: int = 1
+    filters: dict[str, object] = field(default_factory=dict)
+
+
 def invocation_for(
     *,
     run_id: str,
@@ -448,6 +467,7 @@ def invocation_for(
     state_version: int,
     context_checksum: str,
     argv: tuple[str, ...] = (),
+    prompt_checksum: str | None = None,
 ) -> InvocationRecord:
     payload = {
         "run": run_id,
@@ -475,6 +495,7 @@ def invocation_for(
         sandbox=step.sandbox,
         timeout_seconds=step.timeout_seconds,
         argv=argv,
+        prompt_checksum=prompt_checksum,
     )
 
 

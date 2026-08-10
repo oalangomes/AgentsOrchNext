@@ -68,6 +68,12 @@ agentsorch-issue-to-pr:
 	agentsorch run-pipeline --config pipelines/issue-to-pr.yaml
 ```
 
+## Novo nucleo local
+
+O runtime deste repositorio usa `.agentsorch/` para configuracao, cache e runs.
+Cada run separa Demand, planos, estado canonico, events, context views,
+invocations, resultados e receipts conforme o ADR 0008.
+
 ## Defaults detectados
 - build: `python3 -m build`
 - test: `pytest -q`

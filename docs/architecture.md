@@ -17,7 +17,10 @@ Planner --------- Agent Registry + Flow Registry + Coder Registry
     v
 ExecutionPlan
     |
-    +----> Context Builder ----> ProfileContextPacks
+    v
+Canonical Context State <------ Knowledge/Evidence
+    |
+    +----> Context Projector ----> ProfileContextPacks
     |
     v
 Runtime ---------- policies + budgets + gates + audit
@@ -29,7 +32,7 @@ Runtime ---------- policies + budgets + gates + audit
               +----> Coder Adapter ----> Codex/Claude/Gemini CLI
     |
     v
-StepResult -> handoff -> Result
+AgentResult -> Events -> State Reducer -> State + Receipt
 ```
 
 ## Componentes e responsabilidades
@@ -73,12 +76,21 @@ O MVP usa registries locais para:
 Os registries resolvem configuracao, nao executam trabalho. No futuro, o Hub
 pode federar essas definicoes sem mudar o contrato do runtime.
 
-### Context Builder
+### Canonical Context State
+
+- consolida evidencias, decisoes, handoffs, relacoes e progresso da run;
+- preserva source, revision, checksum e trust sem duplicar fontes autoritativas;
+- usa versao monotona, snapshots atomicos e optimistic locking;
+- pode ser reconstruido pelo reducer a partir dos eventos sem historico de chat.
+
+### Context Projector
 
 - seleciona coletores conforme o perfil e a demanda;
 - executa scripts builtin ou do repositorio dentro de politicas;
 - limita tamanho, arquivos, saidas e tempo;
-- gera packs tipados com proveniencia e checksum;
+- projeta somente campos do estado autorizados pelo perfil;
+- aplica budget por categoria, ranking e deduplicacao;
+- gera packs tipados com proveniencia, state version e checksum;
 - incorpora apenas resultados necessarios de passos anteriores.
 
 ### Runtime
@@ -89,6 +101,8 @@ pode federar essas definicoes sem mudar o contrato do runtime.
 - chama script, skill ou coder adapter;
 - aplica timeout, retry, gates e cancelamento;
 - registra eventos, custos e resultados;
+- persiste invocation, resultado e receipt para cada tentativa;
+- reduz resultados estruturados em novas versoes do estado;
 - bloqueia passos dependentes quando um gate falha.
 
 ### Agent Binding
@@ -120,8 +134,9 @@ resultado para o runtime.
 5. `prepare`: context builder gera packs e congela checksums.
 6. `execute`: runtime chama os bindings/adapters por ordem de dependencia.
 7. `gate`: testes, lint, review ou politicas avaliam cada resultado.
-8. `handoff`: apenas saidas declaradas seguem para o proximo passo.
-9. `finish`: runtime gera resultado final e trilha de auditoria.
+8. `reduce`: evidencias, decisoes e handoffs evoluem o estado.
+9. `handoff`: apenas saidas declaradas entram na projecao seguinte.
+10. `finish`: runtime gera resultado, receipt e snapshot final.
 
 ## Estados
 
@@ -158,6 +173,14 @@ passos obrigatorios e gates requeridos forem aprovados.
     <run-id>/
       request.yaml
       plan.yaml
+      demand.yaml
+      plans/plan-vN.yaml
+      state/current.yaml
+      state/state-vN.yaml
+      context/<step>.yaml
+      invocations/<step>-attempt-N.yaml
+      results/<step>-attempt-N.yaml
+      receipts/<step>-attempt-N.yaml
       events.jsonl
       result.yaml
 ```

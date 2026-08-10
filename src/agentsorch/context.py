@@ -19,7 +19,12 @@ from typing import Protocol, cast
 import yaml
 
 from agentsorch.cache import PersistentCache
-from agentsorch.contracts import CanonicalContextState, Evidence
+from agentsorch.contracts import (
+    CanonicalContextState,
+    Evidence,
+    GraphQueryIntent,
+    SemanticSearchIntent,
+)
 from agentsorch.models import (
     ContextProfileDefinition,
     ExecutionPlan,
@@ -190,7 +195,9 @@ class ProfileContextPack:
             evidence_refs=_string_values(data.get("evidence_refs")),
             budget_usage={
                 str(key): int(str(value))
-                for key, value in _mapping_value(data.get("budget_usage", {}), "budget_usage").items()
+                for key, value in _mapping_value(
+                    data.get("budget_usage", {}), "budget_usage"
+                ).items()
             },
         )
 
@@ -277,28 +284,74 @@ class SolrKnowledgeProvider:
         limit: int,
     ) -> tuple[ContextItem, ...]:
         scope = scope or {}
-        filters = {**self.filters, **profile.retrieval_filters}
-        filters = _expand_filter_values(filters, scope)
-        collections = self._collections_for(profile)
-        found: dict[str, ContextItem] = {}
-        per_collection = max(1, limit // max(1, len(collections)))
-        for collection in collections:
-            for item in self._query_collection(
-                collection=collection,
-                query=query,
-                knowledge_types=profile.knowledge_types,
-                filters=filters,
-                limit=per_collection,
-            ):
-                found.setdefault(item.id, item)
-
+        filters = _expand_filter_values({**self.filters, **profile.retrieval_filters}, scope)
+        intent = SemanticSearchIntent(
+            query=query,
+            top_k=limit,
+            knowledge_types=profile.knowledge_types,
+            filters=filters,
+        )
+        found = {item.id: item for item in self.semantic_search(intent, scope=scope)}
         frontier = {
             relation
             for item in found.values()
             for relation in _string_values(item.metadata.get("related_ids"))
         }
+        if frontier and profile.max_depth > 1 and len(found) < limit:
+            graph_items = self.graph_query(
+                GraphQueryIntent(
+                    relationship="related",
+                    subject=next(iter(frontier)),
+                    direction="outgoing",
+                    depth=profile.max_depth - 1,
+                    filters={
+                        **filters,
+                        "seed_ids": sorted(frontier),
+                        "knowledge_types": list(profile.knowledge_types),
+                        "limit": limit - len(found),
+                    },
+                ),
+                scope=scope,
+            )
+            for item in graph_items:
+                found.setdefault(item.id, item)
+        return tuple(found.values())[:limit]
+
+    def semantic_search(
+        self, intent: SemanticSearchIntent, *, scope: dict[str, object]
+    ) -> tuple[ContextItem, ...]:
+        del scope
+        collections = self._collections_for_types(intent.knowledge_types)
+        found: dict[str, ContextItem] = {}
+        per_collection = max(1, intent.top_k // max(1, len(collections)))
+        for collection in collections:
+            for item in self._query_collection(
+                collection=collection,
+                query=intent.query,
+                knowledge_types=intent.knowledge_types,
+                filters=intent.filters,
+                limit=per_collection,
+            ):
+                found.setdefault(item.id, item)
+        return tuple(found.values())[: intent.top_k]
+
+    def graph_query(
+        self, intent: GraphQueryIntent, *, scope: dict[str, object]
+    ) -> tuple[ContextItem, ...]:
+        del scope
+        raw_seeds = intent.filters.get("seed_ids", [intent.subject])
+        frontier = set(_string_values(raw_seeds))
+        knowledge_types = _string_values(intent.filters.get("knowledge_types", []))
+        collections = self._collections_for_types(knowledge_types)
+        limit = int(str(intent.filters.get("limit", self.max_relation_items)))
+        filters = {
+            key: value
+            for key, value in intent.filters.items()
+            if key not in {"seed_ids", "knowledge_types", "limit"}
+        }
+        found: dict[str, ContextItem] = {}
         depth = 1
-        while frontier and depth < profile.max_depth and len(found) < limit:
+        while frontier and depth <= intent.depth and len(found) < limit:
             ids = tuple(sorted(frontier - found.keys()))[: self.max_relation_items]
             if not ids:
                 break
@@ -315,9 +368,12 @@ class SolrKnowledgeProvider:
         return tuple(found.values())[:limit]
 
     def _collections_for(self, profile: ContextProfileDefinition) -> tuple[str, ...]:
+        return self._collections_for_types(profile.knowledge_types)
+
+    def _collections_for_types(self, knowledge_types: tuple[str, ...]) -> tuple[str, ...]:
         selected = {
             self.collections.get(knowledge_type, self.default_collection)
-            for knowledge_type in profile.knowledge_types
+            for knowledge_type in knowledge_types
         }
         return tuple(sorted(selected or {self.default_collection}))
 
@@ -501,6 +557,7 @@ class ContextBuilder:
                     self._builtin_collector(
                         collector=collector,
                         request=request,
+                        step=step,
                         plan=plan,
                         previous_results=previous_results,
                     )
@@ -631,6 +688,7 @@ class ContextBuilder:
         *,
         collector: str,
         request: UserRequest,
+        step: PlanStep,
         plan: ExecutionPlan,
         previous_results: dict[str, dict[str, object]],
     ) -> list[ContextItem]:
@@ -642,7 +700,11 @@ class ContextBuilder:
                     source="agentsorch://request",
                     title="User request",
                     content=request.text,
-                    metadata={"intent": request.intent, "target": request.target},
+                    metadata={
+                        "intent": request.intent,
+                        "target": request.target,
+                        "constraints": list(request.constraints),
+                    },
                 )
             ],
             "repo_summary": self._repo_summary,
@@ -657,7 +719,22 @@ class ContextBuilder:
                     id="execution-plan",
                     knowledge_type="plan",
                     source="agentsorch://execution-plan",
-                    content=yaml.safe_dump(plan.to_mapping(), sort_keys=False),
+                    content=yaml.safe_dump(
+                        {
+                            "plan_id": plan.id,
+                            "plan_version": plan.version,
+                            "flow": plan.flow,
+                            "current_step": step.id,
+                            "depends_on": list(step.needs),
+                            "expected_next": [
+                                candidate.id
+                                for candidate in plan.steps
+                                if step.id in candidate.needs
+                            ],
+                            "required_gates": list(step.gates),
+                        },
+                        sort_keys=False,
+                    ),
                 )
             ],
             "changed_files": lambda: self._previous_result_items(previous_results, "files_changed"),
@@ -921,6 +998,7 @@ def build_knowledge_providers(
     definitions: dict[str, dict[str, object]],
     *,
     workspace: Path | None = None,
+    allow_memory: bool = True,
 ) -> dict[str, KnowledgeProvider]:
     providers: dict[str, KnowledgeProvider] = {}
     for provider_id, config in definitions.items():
@@ -928,13 +1006,13 @@ def build_knowledge_providers(
         if adapter == "solr":
             providers[provider_id] = SolrKnowledgeProvider(provider_id, config)
         elif adapter == "local-memory":
+            if not allow_memory:
+                continue
             if workspace is None:
                 raise ContextError("local-memory provider requires a workspace")
             from agentsorch.memory import LocalMemoryProvider
 
-            providers[provider_id] = LocalMemoryProvider(
-                workspace / ".agentsorch" / "memory"
-            )
+            providers[provider_id] = LocalMemoryProvider(workspace / ".agentsorch" / "memory")
         else:
             raise ContextError(f"unsupported context provider adapter {adapter!r}")
     return providers

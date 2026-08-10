@@ -53,3 +53,8 @@ Detalhamento operacional em `CODEX_RULES.md`.
 - Ajuste aprovacao de PR por branch em `config/ci_required_checks.yaml` (`required_approving_reviews`).
 - Aplique no GitHub: `agentsorch apply-branch-review-policy --base-ref main`.
 - Ajuste policies em `policies/allow.rego`.
+
+## Contratos do novo nucleo
+- Configuracao de runtime do produto fica em `.agentsorch/`.
+- Preserve Demand, planos versionados, eventos, snapshots e receipts auditaveis.
+- Context packs continuam tipados por perfil e devem respeitar budgets e evidence refs.

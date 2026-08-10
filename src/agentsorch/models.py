@@ -158,12 +158,9 @@ class ContextProfileDefinition:
             state_include=_tuple_of_str(projection, "include", required=False),
             state_exclude=_tuple_of_str(projection, "exclude", required=False),
             category_budgets={
-                str(key): _non_negative_int(raw_budget, str(key), 0)
-                for key in raw_budget
+                str(key): _non_negative_int(raw_budget, str(key), 0) for key in raw_budget
             },
-            priorities={
-                str(key): int(str(value)) for key, value in raw_priorities.items()
-            },
+            priorities={str(key): int(str(value)) for key, value in raw_priorities.items()},
         )
 
 
@@ -335,6 +332,7 @@ class UserRequest:
     intent: str | None = None
     repo: str = "current"
     target: str | None = None
+    constraints: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -390,6 +388,7 @@ class ExecutionPlan:
     demand_id: str | None = None
     parent_plan_id: str | None = None
     replan_reason: str | None = None
+    replan_evidence_refs: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> ExecutionPlan:
@@ -404,6 +403,7 @@ class ExecutionPlan:
                 intent=_optional_str(request_data, "intent"),
                 repo=str(request_data.get("repo", "current")),
                 target=_optional_str(request_data, "target"),
+                constraints=_tuple_of_str(request_data, "constraints", required=False),
             ),
             flow=_required_str(data, "flow"),
             steps=tuple(PlanStep.from_mapping(_expect_mapping(step)) for step in raw_steps),
@@ -416,6 +416,7 @@ class ExecutionPlan:
             demand_id=_optional_str(data, "demand_id"),
             parent_plan_id=_optional_str(data, "parent_plan_id"),
             replan_reason=_optional_str(data, "replan_reason"),
+            replan_evidence_refs=_tuple_of_str(data, "replan_evidence_refs", required=False),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -431,6 +432,7 @@ class ExecutionPlan:
             "demand_id": self.demand_id,
             "parent_plan_id": self.parent_plan_id,
             "replan_reason": self.replan_reason,
+            "replan_evidence_refs": list(self.replan_evidence_refs),
         }
 
 

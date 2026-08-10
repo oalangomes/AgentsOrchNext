@@ -13,3 +13,8 @@ policies:
   retention_days: 30
   max_retained_runs: 100
   allow_untrusted_agents: false
+  max_parallel_steps: 2
+  allow_forks: true
+  memory:
+    read: true
+    write: explicit

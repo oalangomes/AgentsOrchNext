@@ -10,12 +10,20 @@ from agentsorch.cli import main
 def test_cli_plan_infers_test_flow(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         main,
-        ["-C", str(tmp_path), "plan", "cobrir os testes da classe PaymentService"],
+        [
+            "-C",
+            str(tmp_path),
+            "plan",
+            "cobrir os testes da classe PaymentService",
+            "--constraint",
+            "alterar somente testes",
+        ],
     )
 
     assert result.exit_code == 0, result.output
     assert "flow: test_coverage" in result.output
     assert "target: PaymentService" in result.output
+    assert "alterar somente testes" in result.output
 
 
 def test_cli_ask_dry_run_materializes_context_and_audit(tmp_path: Path) -> None:

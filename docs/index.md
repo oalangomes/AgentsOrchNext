@@ -25,6 +25,8 @@ arquitetura alvo e o que ja esta implementado no repositorio.
 9. [Estado atual](current-status.md): capacidades reais, lacunas e criterio de
    pronto.
 10. [Roadmap](roadmap.md): sequencia de entrega.
+11. [Estado e contexto governados](adr/0008-governed-state-and-context.md):
+    estado canonico, projecoes, eventos, replay e memory.
 
 ## Decisoes arquiteturais
 
@@ -35,6 +37,7 @@ arquitetura alvo e o que ja esta implementado no repositorio.
 - [ADR 0005: UX Agent, configuracao e planner](adr/0005-ux-agent-configuration-and-planner.md)
 - [ADR 0006: Hub depois do nucleo local](adr/0006-local-first-hub-compatible.md)
 - [ADR 0007: Solr como Knowledge Provider](adr/0007-solr-knowledge-provider.md)
+- [ADR 0008: estado e contexto governados](adr/0008-governed-state-and-context.md)
 
 ## Regra de interpretacao
 

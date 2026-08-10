@@ -102,6 +102,9 @@ def test_versioned_schemas_are_exportable(tmp_path: Path) -> None:
         "invocation.v1.schema.json",
         "receipt.v1.schema.json",
         "run-event.v1.schema.json",
+        "semantic-search-intent.v1.schema.json",
+        "graph-query-intent.v1.schema.json",
+        "memory-candidate.v1.schema.json",
     }
     assert all(json.loads(path.read_text())["$schema"].endswith("2020-12/schema") for path in paths)
 

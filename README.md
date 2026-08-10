@@ -8,10 +8,11 @@ A tese do produto e intencionalmente pequena:
 ```text
 demanda do usuario
   -> UX Agent
-  -> planner
-  -> agente tipado + context packs
+  -> Demand + ExecutionPlan
+  -> estado canonico + projecao por perfil
+  -> agente tipado + context pack
   -> coder adapter
-  -> resultado auditavel
+  -> eventos/reducer + resultado/receipt auditavel
 ```
 
 Este repositorio parte dos aprendizados do prototipo anterior sem copiar todo o
@@ -30,6 +31,8 @@ mas o Hub completo entra depois que o nucleo estiver confiavel.
 - **Planner**: transforma demanda, flow e contratos em um ExecutionPlan.
 - **CoderAdapter**: traduz uma invocacao governada para Codex CLI ou outro coder.
 - **Runtime**: executa o plano com policies, budgets, gates e auditoria.
+- **CanonicalContextState**: conhecimento versionado da run, reconstruivel por eventos.
+- **ContextProjector**: gera a visao minima que cada perfil precisa receber.
 
 ## Estado atual
 
@@ -41,7 +44,8 @@ auditoria. Consulte
 ## CLI implementada
 
 ```bash
-agentsorch ask "adicionar testes focados para o servico de pagamentos"
+agentsorch ask "adicionar testes focados para o servico de pagamentos" \
+  --constraint "alterar somente testes"
 agentsorch plan "implementar login social"
 agentsorch run .agentsorch/runs/run_123/plan.yaml
 agentsorch context build "entender PaymentService" --profile developer
@@ -49,6 +53,9 @@ agentsorch configure suggest "configurar quality gates"
 agentsorch plan "implementar login social" --planning-mode assisted
 agentsorch knowledge ingest --provider knowledge-search --confirmed
 agentsorch schemas export --output schemas/generated
+agentsorch runs replay run_123
+agentsorch runs resume run_123 --confirmed
+agentsorch runs compare run_codex run_claude
 ```
 
 ## Inicio rapido

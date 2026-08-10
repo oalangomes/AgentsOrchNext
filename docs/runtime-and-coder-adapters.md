@@ -157,6 +157,17 @@ agentsorch run .agentsorch/runs/run_123/plan.yaml
 agentsorch runs show run_123
 agentsorch runs cancel run_123
 agentsorch runs prune
+agentsorch runs state run_123
+agentsorch runs events run_123
+agentsorch runs replay run_123
+agentsorch runs resume run_123 --confirmed
+agentsorch runs replan run_123 --reason "nova dependencia"
+agentsorch runs fork run_123 run_codex_variant
+agentsorch runs compare run_codex_variant run_claude_variant
+agentsorch runs receipt run_123
+agentsorch runs migrate legacy_run --confirmed
+agentsorch memory extract run_123
+agentsorch memory approve memory_123 --confirmed
 ```
 
 `plan` e `dry-run` nao executam o coder. `ask --execute` pode planejar e
@@ -166,3 +177,9 @@ Retry usa `step.retries`, limitado por `policies.max_retries`, com backoff.
 Gates podem apontar para um script ou composicao `all|any`. Cancelamento sinaliza
 a run e encerra o grupo do processo externo. Retencao remove runs por idade e
 quantidade antes de uma nova execucao.
+
+Passos independentes e read-only podem executar em paralelo ate o limite da
+policy. Escritas no mesmo workspace permanecem sequenciais. Cada tentativa gera
+uma invocation sanitizada e um receipt com state before/after, contexto,
+revision, uso e gates. Replay deve reproduzir o checksum do estado persistido
+antes que uma run seja retomada.

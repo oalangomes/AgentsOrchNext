@@ -1,4 +1,7 @@
 providers:
+  reusable-memory:
+    adapter: local-memory
+
   knowledge-search:
     adapter: solr
     endpoint: ${SOLR_URL}

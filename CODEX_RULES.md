@@ -63,3 +63,8 @@ neste repositorio com AgentsOrch.
 ## Regra de CI/CD
 - O fluxo recomendado e: `sync-with-main` -> `finalize-and-pr` -> `ci-check` -> `merge-pr`.
 - Discussao pendente de PR deve ser resolvida por `discussion-resolver` antes do merge quando necessario.
+
+## Estado governado
+- Nao altere planos persistidos in-place; gere uma nova versao.
+- Nao grave estado de runtime em memory externa automaticamente.
+- Novos eventos semanticos devem possuir reducer deterministico e teste de replay.

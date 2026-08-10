@@ -68,6 +68,21 @@
 - [ ] auditoria central;
 - [ ] lifecycle e publicacao remotos.
 
+## Milestone 7: Estado e contexto governados
+
+- [x] `Demand`, `Evidence`, `AgentResult`, `InvocationRecord` e `Receipt` tipados;
+- [x] `CanonicalContextState` versionado com snapshots e optimistic locking;
+- [x] event log append-only separado de telemetria;
+- [x] reducer deterministico e replay com verificacao de checksum;
+- [x] context projection e budget por perfil/categoria;
+- [x] handoffs, decisoes e replan requests como transicoes estruturadas;
+- [x] planos imutaveis e replanejamento `plan-vN`;
+- [x] resume com validacao de state/config/source drift;
+- [x] paralelismo governado para passos independentes read-only;
+- [x] forks reproduziveis e comparacao de executores;
+- [x] memory local opcional com escrita explicita;
+- [x] intencoes provider-independent para busca semantica e grafo.
+
 ## Adiado
 
 - marketplace;
@@ -75,3 +90,4 @@
 - Hub distribuido completo;
 - site de documentacao gerado;
 - ecossistema amplo de plugins;
+- paralelismo de escrita isolado por Git worktrees;

@@ -159,6 +159,7 @@ EXECUTION_PLAN_SCHEMA: dict[str, object] = {
                 "intent": {"type": ["string", "null"]},
                 "repo": {"type": "string"},
                 "target": {"type": ["string", "null"]},
+                "constraints": _STRING_LIST,
             },
             "additionalProperties": False,
         },
@@ -170,6 +171,7 @@ EXECUTION_PLAN_SCHEMA: dict[str, object] = {
         "demand_id": {"type": ["string", "null"]},
         "parent_plan_id": {"type": ["string", "null"]},
         "replan_reason": {"type": ["string", "null"]},
+        "replan_evidence_refs": _STRING_LIST,
         "steps": {
             "type": "array",
             "minItems": 1,
@@ -341,7 +343,7 @@ RUN_RESULT_SCHEMA: dict[str, object] = {
     "properties": {
         "run_id": {"type": "string", "minLength": 1},
         "plan_id": {"type": "string", "minLength": 1},
-        "status": {"enum": ["succeeded", "failed", "cancelled"]},
+        "status": {"enum": ["succeeded", "failed", "cancelled", "replan_requested"]},
         "run_directory": {"type": "string", "minLength": 1},
         "usage": {"type": "object", "additionalProperties": {"type": "integer"}},
         "steps": {
@@ -497,7 +499,8 @@ INVOCATION_SCHEMA: dict[str, object] = {
         "reasoning_effort": {"type": ["string", "null"]},
         "sandbox": {"type": "string"},
         "timeout_seconds": {"type": "integer", "minimum": 1},
-        "argv": _STRING_LIST,
+        "argv": {"type": "array", "items": {"type": "string"}},
+        "prompt_checksum": {"type": ["string", "null"]},
         "created_at": {"type": "string"},
     },
     "additionalProperties": False,
@@ -542,6 +545,55 @@ AGENT_RESULT_SCHEMA: dict[str, object] = {
         "decisions": {"type": "array", "items": {"type": "object"}},
         "replan_requested": {"type": ["object", "null"]},
         "usage": {"type": "object", "additionalProperties": {"type": "integer"}},
+    },
+    "additionalProperties": False,
+}
+
+SEMANTIC_SEARCH_INTENT_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/semantic-search-intent.schema.json",
+    "title": "SemanticSearchIntent",
+    "type": "object",
+    "required": ["query", "top_k"],
+    "properties": {
+        "query": {"type": "string", "minLength": 1},
+        "top_k": {"type": "integer", "minimum": 1},
+        "knowledge_types": _STRING_LIST,
+        "filters": {"type": "object"},
+    },
+    "additionalProperties": False,
+}
+
+GRAPH_QUERY_INTENT_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/graph-query-intent.schema.json",
+    "title": "GraphQueryIntent",
+    "type": "object",
+    "required": ["relationship", "subject", "direction", "depth"],
+    "properties": {
+        "relationship": {"type": "string", "minLength": 1},
+        "subject": {"type": "string", "minLength": 1},
+        "direction": {"type": "string", "minLength": 1},
+        "depth": {"type": "integer", "minimum": 1},
+        "filters": {"type": "object"},
+    },
+    "additionalProperties": False,
+}
+
+MEMORY_CANDIDATE_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/memory-candidate.schema.json",
+    "title": "MemoryCandidate",
+    "type": "object",
+    "required": ["id", "statement", "source_run_id", "evidence_refs", "approved"],
+    "properties": {
+        "id": {"type": "string"},
+        "statement": {"type": "string", "minLength": 1},
+        "source_run_id": {"type": "string"},
+        "evidence_refs": _STRING_LIST,
+        "tags": _STRING_LIST,
+        "trust_level": {"enum": ["trusted", "reviewed", "untrusted"]},
+        "approved": {"type": "boolean"},
     },
     "additionalProperties": False,
 }
@@ -599,6 +651,9 @@ SCHEMAS: dict[str, dict[str, object]] = {
     "invocation": INVOCATION_SCHEMA,
     "receipt": RECEIPT_SCHEMA,
     "agent-result": AGENT_RESULT_SCHEMA,
+    "semantic-search-intent": SEMANTIC_SEARCH_INTENT_SCHEMA,
+    "graph-query-intent": GRAPH_QUERY_INTENT_SCHEMA,
+    "memory-candidate": MEMORY_CANDIDATE_SCHEMA,
 }
 
 
