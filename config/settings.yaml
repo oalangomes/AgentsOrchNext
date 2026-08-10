@@ -1,4 +1,0 @@
-# Legacy platform settings intentionally retired from the context-first bootstrap.
-# Runtime configuration lives in optional .agentsorch/config.yaml overrides.
-# Generated run state is persisted under .agentsorch/runs/ as JSON.
-context_first_core: true
