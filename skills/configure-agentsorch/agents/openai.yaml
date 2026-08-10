@@ -1,0 +1,6 @@
+interface:
+  display_name: "Configure AgentsOrch"
+  short_description: "Propose governed repository configuration"
+  default_prompt: "Use $configure-agentsorch to propose a minimal configuration for this repository."
+policy:
+  allow_implicit_invocation: true

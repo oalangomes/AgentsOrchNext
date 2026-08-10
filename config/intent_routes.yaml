@@ -1,0 +1,29 @@
+schema_version: v1
+kind: intent_routes
+routes:
+- id: ci
+  priority: 100
+  pipeline: pipelines/ci.yaml
+  capabilities:
+  - ci
+  when:
+    intent_in:
+    - ci
+    - test
+    - validation
+    target_any:
+    - ci
+    - tests
+- id: issue-to-pr
+  priority: 90
+  pipeline: pipelines/issue-to-pr.yaml
+  capabilities:
+  - issue-to-pr
+  when:
+    intent_in:
+    - implement
+    - fix
+    - feature
+    target_any:
+    - issue-to-pr
+    - pull-request

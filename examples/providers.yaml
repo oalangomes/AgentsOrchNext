@@ -1,0 +1,24 @@
+providers:
+  knowledge-search:
+    adapter: solr
+    endpoint: ${SOLR_URL}
+    collection: agentsorch_knowledge
+    collections:
+      code: agentsorch_code
+      tests: agentsorch_code
+      work_items: agentsorch_work_items
+      decisions: agentsorch_docs
+      requirements: agentsorch_docs
+      incidents: agentsorch_operations
+    text_field: content
+    vector_field: content_vector
+    max_relation_items: 100
+    timeout_seconds: 10
+    filters:
+      trust_level:
+        - trusted
+        - reviewed
+    embedding:
+      endpoint: ${EMBEDDING_URL}
+      model: text-embedding-model
+      api_key_env: EMBEDDING_API_KEY

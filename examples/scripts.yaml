@@ -1,0 +1,20 @@
+scripts:
+  focused_tests:
+    source: repo
+    command:
+      - python3
+      - -m
+      - pytest
+      - -q
+    timeout_seconds: 300
+    read_only: true
+  lint:
+    source: repo
+    command:
+      - python3
+      - -m
+      - ruff
+      - check
+      - .
+    timeout_seconds: 300
+    read_only: true

@@ -1,47 +1,77 @@
 # Roadmap
 
-## Milestone 0: Written Foundation
+## Milestone 0: Fundacao escrita
 
-- Product thesis.
-- ADRs for agents, flows, and context packs.
-- Minimal typed models.
-- Minimal planner tests.
+- [x] tese e principios do produto;
+- [x] arquitetura alvo e fronteiras de responsabilidade;
+- [x] ADRs para agentes, flows, contexto, adapters, UX e Hub;
+- [x] estrategia de reaproveitamento do prototipo anterior;
+- [x] modelos tipados e planner minimos;
+- [x] testes unitarios iniciais do planner;
+- [x] schemas versionados completos para os contratos do MVP.
 
-## Milestone 1: Single-Repo MVP
+## Milestone 1: Planejamento local confiavel
 
-- `agentsorch ask`.
-- Flow selection for `test_coverage` and `feature_delivery`.
-- Deterministic developer and QA context packs.
-- Codex CLI adapter.
-- Local audit log.
-- Focused test command execution.
+- [x] carregamento e merge de configuracao builtin/global/repo/run;
+- [x] registry local de agentes, flows, coders, profiles e scripts;
+- [x] versoes e checksums nos contratos principais;
+- [x] selecao de flow para `test_coverage` e `feature_delivery`;
+- [x] plano com overrides, budgets, gates e confirmacao;
+- [x] comandos `list`, `inspect` e `plan` instalados pela CLI.
 
-## Milestone 2: Multi-Agent Planning
+## Milestone 2: Contexto por perfil
 
-- Declarative flow loading.
-- Agent compatibility validation.
-- Step dependencies.
-- Output passing between steps.
-- Budget and max-depth limits.
+- [x] `RunContext` e `ProfileContextPack` tipados;
+- [x] coletores builtin de repo, alvo, testes, comandos e diff;
+- [x] suporte a coletores/scripts declarados pelo repositorio;
+- [x] packs por perfil deterministas;
+- [x] limites, checksum e proveniencia;
+- [x] provider Solr com expansao relacional limitada;
+- [x] dry-run para inspecionar contexto sem chamar coder;
+- [x] cache persistente de context items.
 
-## Milestone 3: Repo Registry
+## Milestone 3: Execucao Codex end-to-end
 
-- Simple local `repos.yaml`.
-- Repo selection by UX Agent.
-- Per-repo commands and policies.
-- No full Hub yet.
+- [x] CoderAdapter e adapter Codex CLI;
+- [x] `doctor` para executavel e versao;
+- [x] modelo, reasoning, contexto, sandbox e timeout configuraveis;
+- [x] runtime multi-step com timeout e resultado normalizado;
+- [x] audit log local;
+- [x] gates de testes focados;
+- [x] teste real em um repositorio consumidor;
+- [x] cancelamento cooperativo e politica automatica de retencao.
 
-## Milestone 4: Hub-Compatible Layer
+## Milestone 4: UX Agent e multiagente
 
-- Hub fields in contracts.
-- Shared policies.
-- Cross-repo context references.
-- Central audit design.
+- [x] comando `agentsorch ask`;
+- [x] interpretacao LLM da demanda e parametros;
+- [x] recomendacao/ajuda de configuracao;
+- [x] flows multiagente com handoffs tipados;
+- [x] planner de decomposicao assistido por mais de um agente;
+- [x] retry e gates compostos;
+- [x] budget por passo e max-depth de retrieval.
 
-## Deferred
+## Milestone 5: Registry de repositorios
 
-- Marketplace.
-- Remote catalogs.
-- Full Hub implementation.
-- Generated documentation site.
-- Broad plugin ecosystem.
+- [x] `repositories.yaml` local;
+- [ ] selecao e troca de workspace pelo UX Agent;
+- [ ] comandos e policies herdados entre repositorios;
+- [x] discovery/adoption de agentes repo-owned;
+- [x] execucao mista de agentes builtin e adotados.
+
+## Milestone 6: Camada compativel com Hub
+
+- [x] import/export de catalogos de agentes;
+- [x] fontes locais federadas read-only por `repo://`;
+- [ ] policies e trust centralizados;
+- [x] referencias de source cross-repo;
+- [ ] auditoria central;
+- [ ] lifecycle e publicacao remotos.
+
+## Adiado
+
+- marketplace;
+- catalogos remotos completos;
+- Hub distribuido completo;
+- site de documentacao gerado;
+- ecossistema amplo de plugins;

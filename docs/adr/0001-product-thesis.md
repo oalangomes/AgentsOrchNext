@@ -4,6 +4,11 @@
 
 Accepted.
 
+## Implementation
+
+Complete for the local-first product loop. CLI, UX interpretation, planning,
+typed context, coder execution, gates and audit are exercised end-to-end.
+
 ## Context
 
 The previous AgentsOrch prototype proved valuable platform ideas, but grew into

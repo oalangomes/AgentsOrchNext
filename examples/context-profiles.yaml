@@ -7,9 +7,18 @@ context_profiles:
       - request_summary
       - docs_index
       - business_rules
+    providers:
+      - local
+    knowledge_types:
+      - requirements
+      - business_rules
+      - work_items
     expected_outputs:
       - assumptions
       - acceptance_criteria
+    limits:
+      max_items: 30
+      max_input_tokens: 16000
 
   developer:
     target_agent_types:
@@ -19,6 +28,15 @@ context_profiles:
       - target_files
       - command_inventory
       - dependency_manifest
+      - git_state
+    providers:
+      - local
+      - knowledge-search
+    knowledge_types:
+      - code
+      - tests
+      - work_items
+      - decisions
     allowed_write_paths:
       - src/**
       - tests/**
@@ -26,6 +44,19 @@ context_profiles:
       - files_changed
       - tests_run
       - residual_risks
+    graph_retrieval:
+      max_depth: 3
+    retrieval_filters:
+      repository: ${repository}
+      trust_level:
+        - trusted
+        - reviewed
+      acl:
+        - engineering
+    limits:
+      max_items: 50
+      max_input_tokens: 24000
+      summarize_oversized: true
 
   qa:
     target_agent_types:
@@ -34,6 +65,16 @@ context_profiles:
       - execution_plan
       - changed_files
       - test_results
+    providers:
+      - local
+      - knowledge-search
+    knowledge_types:
+      - tests
+      - requirements
+      - incidents
     expected_outputs:
       - verification_notes
       - release_risk
+    limits:
+      max_items: 40
+      max_input_tokens: 16000

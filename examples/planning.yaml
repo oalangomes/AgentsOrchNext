@@ -1,0 +1,8 @@
+planning:
+  mode: deterministic
+  coder: codex
+  advisors:
+    - functional-planner
+    - architecture-planner
+  reasoning_effort: low
+  timeout_seconds: 120

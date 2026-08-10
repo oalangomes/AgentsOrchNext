@@ -70,6 +70,54 @@ def test_planner_rejects_incompatible_coder() -> None:
         planner.plan(UserRequest(text="rodar coder invalido", intent="broken"))
 
 
+def test_coder_override_only_applies_to_compatible_agents() -> None:
+    planner = Planner(agents=_agents(), flows=_flows())
+
+    plan = planner.plan(
+        UserRequest(text="implementar login social", intent="feature"),
+        coder="codex",
+        reasoning_effort="low",
+    )
+
+    assert plan.steps[0].coder is None
+    assert plan.steps[0].reasoning_effort is None
+    assert plan.steps[0].sandbox == "read-only"
+    assert plan.steps[1].coder == "codex"
+    assert plan.steps[1].reasoning_effort == "low"
+    assert plan.steps[2].coder is None
+
+
+def test_agent_and_context_profile_overrides_are_step_scoped_and_validated() -> None:
+    agents = _agents()
+    agents["specialist"] = AgentDefinition(
+        id="specialist",
+        type="developer",
+        source_type="builtin",
+        source_ref="builtin://specialist",
+        capabilities=("implementation",),
+        accepts_context_profiles=("developer",),
+        produces=("files_changed",),
+        compatible_coders=("codex",),
+    )
+    planner = Planner(agents=agents, flows=_flows())
+
+    plan = planner.plan(
+        UserRequest(text="implementar login social", intent="feature"),
+        agent_overrides={"qa": "specialist"},
+        context_profile_overrides={"qa": "developer"},
+        coder="codex",
+    )
+
+    assert plan.steps[2].agent == "specialist"
+    assert plan.steps[2].context_profile == "developer"
+    assert plan.steps[2].coder == "codex"
+    with pytest.raises(ValueError, match="unknown steps"):
+        planner.plan(
+            UserRequest(text="implementar", intent="feature"),
+            agent_overrides={"missing": "specialist"},
+        )
+
+
 def _agents() -> dict[str, AgentDefinition]:
     return {
         "functional-analyst": AgentDefinition(

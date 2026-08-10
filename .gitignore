@@ -1,9 +1,37 @@
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 __pycache__/
 *.egg-info/
 build/
 dist/
 .venv/
 .agentsorch/runs/
+.agentsorch/cache/
+
+# AgentsOrch / generic
+.env
+.env.*
+*.log
+logs/
+data/
+reports/
+tmp/
+temp/
+.cache/
+.DS_Store
+.idea/
+.vscode/
+.agentsorch/state/knowledge/
+.tmp-quick-install-agent/
+
+# Python
+*.py[cod]
+.tox/
+.nox/
+.coverage.*
+coverage.xml
+venv/
+env/

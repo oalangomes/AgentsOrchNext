@@ -1,0 +1,9 @@
+name: ci
+execution_mode: sequential
+continue_on_failure: false
+agents:
+- name: build
+  input:
+    build_type: production
+- name: test
+  input: {}

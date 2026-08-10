@@ -1,0 +1,27 @@
+profile: balanced
+communication:
+  language: pt-BR
+  tone: direct
+  verbosity: concise
+  markdown: true
+execution:
+  planning_mode: auto
+  ask_on_ambiguity: true
+  test_strategy: changed_scope
+  safe_git: true
+review:
+  focus_order:
+  - bugs
+  - security
+  - regressions
+  - tests
+  - performance
+  - style
+  include_risk_summary: true
+  suggest_missing_tests: true
+llm:
+  engine_priority:
+  - gemini
+  - deepseek
+  max_retries: 2
+  temperature: 0.1

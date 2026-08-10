@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentsorch"
@@ -10,20 +10,44 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "click>=8.1",
+  "jsonschema>=4.19",
   "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "coverage[toml]>=7.6",
+  "mypy>=1.8",
+  "pytest>=7.4",
+  "ruff>=0.6",
 ]
 
 [project.scripts]
 agentsorch = "agentsorch.cli:main"
 
+[tool.setuptools.packages.find]
+where = ["src"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+norecursedirs = ["fixtures"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint]
+ignore = ["TRY004"]
+
 [tool.mypy]
 python_version = "3.11"
 strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["agentsorch"]
+
+[tool.coverage.report]
+fail_under = 70
+show_missing = true

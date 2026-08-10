@@ -42,6 +42,8 @@ agents:
       - residual_risks
     compatible_coders:
       - codex
+      - claude
+      - gemini
     trust_level: trusted
 
   - id: qa-spec

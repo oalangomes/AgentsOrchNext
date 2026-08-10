@@ -1,0 +1,15 @@
+policies:
+  require_confirmation: true
+  max_steps: 8
+  max_context_tokens: 120000
+  max_step_context_tokens: 32000
+  max_timeout_seconds: 1800
+  allowed_sandboxes:
+    - read-only
+    - workspace-write
+  allow_network: false
+  max_retries: 2
+  retry_backoff_seconds: 1
+  retention_days: 30
+  max_retained_runs: 100
+  allow_untrusted_agents: false

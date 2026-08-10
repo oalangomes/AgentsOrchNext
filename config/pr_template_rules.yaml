@@ -1,0 +1,14 @@
+minimum_body_length: 80
+required_sections:
+- '## 🚀 Descrição da Demanda'
+- '## ✅ Checklist Técnico'
+- '## 📊 Cobertura de Testes'
+required_checklist_items:
+- Testado localmente
+- Cobertura de testes mantida ou melhorada
+required_checked_items:
+- Self-review do maintainer concluido
+forbidden_patterns:
+- (?i)\bTODO\b
+- (?i)\bTBD\b
+- (?i)<preencher>

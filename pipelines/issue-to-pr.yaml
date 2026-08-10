@@ -1,0 +1,21 @@
+name: issue-to-pr
+execution_mode: sequential
+continue_on_failure: false
+agents:
+- name: issue-consumer
+  input:
+    issue_number: null
+    issue_type: null
+- name: sync-with-main
+  input:
+    auto_resolve_conflicts: true
+- name: finalize-and-pr
+  input:
+    issue_number: null
+- name: ci-check
+  input: {}
+- name: discussion-resolver
+  input:
+    dry_run: false
+- name: merge-pr
+  input: {}

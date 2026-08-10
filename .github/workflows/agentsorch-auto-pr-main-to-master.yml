@@ -1,0 +1,63 @@
+name: AgentsOrch Auto PR main to master
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: Runner mode
+        required: false
+        default: default
+        type: choice
+        options:
+        - default
+        - self-force
+        - self
+        - self-skip
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  route-runner:
+    uses: ./.github/workflows/runner-routing.yml
+    with:
+      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
+      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self
+        --force') }}
+      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
+      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip')
+        }}
+    secrets: inherit
+  open-pr:
+    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+    - name: Show selected runner
+      shell: bash
+      run: 'echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
+
+        echo "Runner: ${{ runner.name }}"
+
+        echo "OS: ${{ runner.os }}"'
+    - name: Check if master branch exists
+      id: has_master
+      shell: bash
+      run: "if git ls-remote --exit-code --heads origin master >/dev/null 2>&1; then\n\
+        \  echo 'exists=true' >> \"$GITHUB_OUTPUT\"\nelse\n  echo 'exists=false' >>\
+        \ \"$GITHUB_OUTPUT\"\nfi\n"
+    - name: Open PR main -> master
+      if: ${{ steps.has_master.outputs.exists == 'true' }}
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      shell: bash
+      run: "set -euo pipefail\ngit fetch origin main master\nif git diff --quiet origin/master...origin/main;\
+        \ then\n  echo 'Sem diferencas entre main e master.'\n  exit 0\nfi\nOPEN_COUNT=\"\
+        $(gh pr list --base master --head main --state open --json number --jq 'length')\"\
+        \nif [ \"${OPEN_COUNT}\" -gt 0 ]; then\n  echo 'Ja existe PR aberto main ->\
+        \ master.'\n  exit 0\nfi\ngh pr create --base master --head main --title 'chore:\
+        \ sync main into master' --body 'PR automatico gerado pelo AgentsOrch para\
+        \ sincronizar `main` em `master`.'\n"
+    needs: route-runner

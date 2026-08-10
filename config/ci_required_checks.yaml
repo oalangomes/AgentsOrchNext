@@ -1,0 +1,52 @@
+default:
+  required_jobs:
+  - tests
+  - pr-template-compliance
+  - lint-commits
+  - security-scan
+  - docs-sanitize
+  - api-docs-sync
+  - required-secrets
+  security_min_severity: high
+  require_required_secrets: true
+  required_approving_reviews: 1
+  dismiss_stale_reviews: false
+  require_code_owner_reviews: false
+  require_last_push_approval: false
+branch_targets:
+  main:
+    required_jobs:
+    - tests
+    - pr-template-compliance
+    - lint-commits
+    - security-scan
+    - docs-sanitize
+    - api-docs-sync
+    - required-secrets
+    security_min_severity: high
+    require_required_secrets: true
+    required_approving_reviews: 1
+  master:
+    required_jobs:
+    - tests
+    - pr-template-compliance
+    - lint-commits
+    - security-scan
+    - docs-sanitize
+    - api-docs-sync
+    - required-secrets
+    security_min_severity: medium
+    require_required_secrets: true
+    required_approving_reviews: 1
+  release/*:
+    required_jobs:
+    - tests
+    - pr-template-compliance
+    - lint-commits
+    - security-scan
+    - docs-sanitize
+    - api-docs-sync
+    - required-secrets
+    security_min_severity: medium
+    require_required_secrets: true
+    required_approving_reviews: 1

@@ -1,0 +1,311 @@
+api:
+  port: 8000
+  host: 0.0.0.0
+  cors_enabled: true
+logging:
+  level: INFO
+  format: json
+  output_path: logs/agentsorch.log
+  max_file_size_mb: 100
+  backup_count: 5
+orchestration:
+  default_timeout_seconds: 300
+  max_concurrent_agents: 5
+  retry_attempts: 3
+  retry_delay_seconds: 5
+  semantic_planning:
+    max_agents: 5
+    max_depth: 8
+    max_cost: null
+    max_context_tokens: null
+    min_score: 2
+    execution_policy: default
+    allow_explicit_pipeline: true
+preset:
+  profile: balanced
+  apply_mode: override
+automation:
+  build_command: python3 -m build
+  test_command: pytest -q
+  lint_command: ruff check .
+  coverage_command: pytest --cov -q
+  typecheck_command: mypy .
+tests:
+  modes:
+    smoke: ''
+    unit: ''
+    integration: ''
+    slow: ''
+    coverage: ''
+    regression: ''
+    release: ''
+    matrix: ''
+    split: ''
+    docker_smoke: ''
+    e2e: ''
+test_artifacts:
+  enabled: true
+  output_dir: reports/tests
+  patterns:
+    junit:
+    - '**/junit*.xml'
+    - '**/TEST-*.xml'
+    coverage:
+    - '**/coverage*.xml'
+    - '**/coverage*.json'
+    - '**/lcov.info'
+    - '**/cover.out'
+    logs:
+    - '**/test-results/**/*.log'
+    - '**/tests/**/*.log'
+    - '**/logs/**/*.log'
+branch_naming:
+  mode: enforce
+  allowed_prefixes:
+  - feature
+  - fix
+  - docs
+  - chore
+  pattern: ''
+issue_consumer:
+  interactive: false
+  auto_approve: true
+  plan_max_steps: 6
+  allowed_branch_types:
+  - feature
+  - fix
+  - docs
+  - chore
+ci_check:
+  max_polls: 1
+  poll_interval_seconds: 0
+  runs_limit: 20
+  include_failed_job_steps: true
+  required_workflows: []
+  required_workflows_by_stack:
+    node: []
+    python: []
+    java: []
+    go: []
+    flutter: []
+merge_pr:
+  method: squash
+  delete_branch: false
+  required_checks: []
+  required_checks_by_stack:
+    node: []
+    python: []
+    java: []
+    go: []
+    flutter: []
+  auto_detect_pr: true
+  allow_without_approval: true
+discussion_resolver:
+  post_comment: true
+  resolve_outdated: false
+  max_threads: 100
+git_cmd:
+  allowed_commands:
+  - status
+  - diff
+  - log
+  - fetch
+  - pull
+  - checkout
+  - branch
+  - add
+  - commit
+  - push
+  - stash
+  - merge
+  - rebase
+  - reset
+  blocked_flags:
+  - --hard
+  - --force
+  - -f
+  blocked_patterns:
+  - \breset\s+--hard\b
+  - \bpush\s+--force\b
+  - \bcheckout\s+-f\b
+  dangerous_path_patterns:
+  - ../
+  - ~/
+  - /etc/
+  - /var/
+conflicts:
+  guide_path: conflicts/guide.yaml
+resolve_conflicts:
+  interactive: false
+  auto_yes: false
+  default_strategy: theirs
+  finalize_on_success: true
+report:
+  enabled: true
+  dir: reports/agent
+  name: report
+  publish_gist: false
+  comment_pr: false
+  gist_public: false
+metrics:
+  roi:
+    enabled: true
+    baseline_minutes_per_run: 10
+    engineer_hourly_cost_usd: 60
+  tokens:
+    chars_per_token: 4
+    default_model: gpt-4o-mini
+    default_output_tokens: 1200
+    model_prices_per_1k:
+      gpt-4o-mini:
+        input: 0.00015
+        output: 0.0006
+      gpt-4.1-mini:
+        input: 0.0004
+        output: 0.0016
+      claude-3-5-sonnet:
+        input: 0.003
+        output: 0.015
+coverage_guard:
+  enabled: false
+  badge_pattern: (\[Cobertura\]\([^)]*cobertura-)([0-9.]+)%25-([a-zA-Z]+)([^)]*\))
+  badge_pattern_by_stack:
+    node: (\[Cobertura\]\([^)]*cobertura-)([0-9.]+)%25-([a-zA-Z]+)([^)]*\))
+    python: (\[Coverage\]\([^)]*coverage-)([0-9.]+)%25-([a-zA-Z]+)([^)]*\))
+  files:
+  - docs/status.md
+  - README.md
+  files_by_stack:
+    node:
+    - docs/status.md
+    - README.md
+    python:
+    - docs/status.md
+    - README.md
+    java:
+    - docs/status.md
+    - README.md
+    go:
+    - docs/status.md
+    - README.md
+    flutter:
+    - docs/status.md
+    - README.md
+c4:
+  enabled: false
+  commands:
+  - npx plantuml-cli -tsvg -DRELATIVE_INCLUDE=1 -o "docs/assets/diagrams" "docs/architecture/c4/*.puml"
+  sources_dir: docs/architecture/c4
+  output_dir: docs/assets/diagrams
+docs:
+  auto_update:
+    enabled: false
+    patterns:
+    - ^src/modules/[^/]+/controllers/
+    - ^src/modules/[^/]+/routes/
+    - ^src/modules/[^/]+/services/
+    - ^src/modules/[^/]+/validations/
+    - ^src/modules/[^/]+/models/
+    - ^src/shared/routes/
+    - ^src/shared/middlewares/
+    - ^src/services/
+    commands:
+    - npm run swagger:update
+    - npm run swagger:export
+    - npm run docs:api
+    artifacts:
+    - docs/reference/api/openapi.json
+  endpoint_generation:
+    enabled: false
+    commands:
+    - npm run generate:endpoint-docs
+    postman_commands:
+    - npm run postman:update
+    artifacts:
+    - docs/reference/api/openapi.json
+    - docs/reference/api/postman-collection.json
+  sanitize:
+    enabled: false
+    include:
+    - docs/**/*.md
+    - README.md
+    exclude:
+    - docs/_generated/**
+security_scan:
+  enabled: false
+  block_on_findings: false
+  block_min_severity: high
+  include:
+  - src/**
+  - config/**
+  exclude:
+  - .git/**
+  - node_modules/**
+  - .venv/**
+  - dist/**
+  - docs/**
+  - README.md
+  - CODEX_RULES.md
+  - AGENTS.md
+  - src/templates/**
+  patterns:
+  - id: generic-secret-assignment
+    severity: high
+    pattern: (?i)(api[_-]?key|token|secret|password|pwd)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})
+  - id: bearer-token
+    severity: high
+    pattern: (?i)(bearer\s+)([a-zA-Z0-9._-]{20,})
+  - id: github-token
+    severity: critical
+    pattern: (?i)(github[_-]?token)["']?\s*[:=]\s*["']?([a-zA-Z0-9._-]{20,})
+  - id: postgres-dsn-with-password
+    severity: critical
+    pattern: (?i)(postgres(?:ql)?://[a-z0-9._%+-]+:)([a-z0-9._%+-]{3,})@
+ci:
+  compliance:
+    pr_template:
+      enabled: true
+      rules_file: config/pr_template_rules.yaml
+    commit_lint:
+      enabled: true
+      rules_file: config/commitlint_rules.yaml
+required_secrets:
+  enabled: false
+  names:
+  - PYPI_TOKEN
+  - TEST_PYPI_TOKEN
+  - GHCR_TOKEN
+  - SONAR_TOKEN
+policy:
+  path: policies/allow.rego
+  query: data.agentsorch.allow
+  opa_bin: opa
+guardrail_db:
+  enabled: true
+  blocked_keys:
+  - password
+  - token
+  - secret
+  - api_key
+  - authorization
+  - raw_sql
+  - mongo_query
+  - mongodb_query
+  blocked_patterns:
+  - (?i)drop\s+table
+  - (?i)delete\s+from
+  - (?i)insert\s+into\s+.*select
+  - (?i)update\s+.*set\s+.*=.*where\s+1\s*=\s*1
+  - (?i)\$where
+  - (?i)\$function
+  - (?i)\$regex
+  - (?i)\$expr
+  - (?i)\$accumulator
+  - (?i)\$lookup
+security:
+  api_key_required: false
+  secret_patterns:
+  - (?i)(api[_-]?key|token|secret|password|pwd)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{8,})
+  - (?i)(bearer\s+)([a-zA-Z0-9_-]{20,})
+  - (?i)(github[_-]?token)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{40})
+  redaction_replacement: '[REDACTED]'

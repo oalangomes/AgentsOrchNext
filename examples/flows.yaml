@@ -9,11 +9,18 @@ flows:
         agent: engineering-delivery
         context_profile: developer
         coder: codex
+        retries: 1
+        gates:
+          - quality
       - id: qa
         agent: qa-spec
         context_profile: qa
         needs:
           - implementation
+        handoff:
+          - files_changed
+          - tests_run
+          - residual_risks
 
   feature_delivery:
     trigger:
@@ -29,8 +36,15 @@ flows:
         coder: codex
         needs:
           - functional
+        handoff:
+          - acceptance_criteria
+          - functional_notes
       - id: qa
         agent: qa-spec
         context_profile: qa
         needs:
           - implementation
+        handoff:
+          - files_changed
+          - tests_run
+          - residual_risks

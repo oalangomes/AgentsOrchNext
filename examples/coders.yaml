@@ -2,13 +2,12 @@ coders:
   codex:
     adapter: codex-cli
     command: codex
-    default_model: gpt-5-codex
     defaults:
       reasoning_effort: medium
-      max_context_tokens: 120000
+      max_context_tokens: 24000
+      sandbox: workspace-write
+      timeout_seconds: 900
     allowed_options:
-      model:
-        - gpt-5-codex
       reasoning_effort:
         - low
         - medium
@@ -16,3 +15,25 @@ coders:
       sandbox:
         - workspace-write
         - read-only
+
+  claude:
+    adapter: claude-cli
+    command: claude
+    default_model: sonnet
+    defaults:
+      max_context_tokens: 24000
+      sandbox: workspace-write
+      timeout_seconds: 900
+    allowed_options:
+      sandbox: [workspace-write, read-only]
+
+  gemini:
+    adapter: gemini-cli
+    command: gemini
+    default_model: auto
+    defaults:
+      max_context_tokens: 24000
+      sandbox: workspace-write
+      timeout_seconds: 900
+    allowed_options:
+      sandbox: [workspace-write, read-only]

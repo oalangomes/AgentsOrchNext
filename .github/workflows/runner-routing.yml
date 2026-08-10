@@ -1,0 +1,81 @@
+name: Runner Routing
+'on':
+  workflow_call:
+    inputs:
+      runner_mode:
+        description: Runner mode
+        required: false
+        type: string
+        default: default
+      has_self_force:
+        description: Whether the PR has the Self --force label
+        required: false
+        type: string
+        default: 'false'
+      has_self:
+        description: Whether the PR has the Self label
+        required: false
+        type: string
+        default: 'false'
+      has_self_skip:
+        description: Whether the PR has the Self --skip label
+        required: false
+        type: string
+        default: 'false'
+    secrets:
+      ACTIONS_ADMIN_READ_TOKEN:
+        required: false
+    outputs:
+      runs_on:
+        description: JSON value for runs-on
+        value: ${{ jobs.route.outputs.runs_on }}
+      mode:
+        description: Resolved runner mode
+        value: ${{ jobs.route.outputs.mode }}
+permissions:
+  contents: read
+jobs:
+  route:
+    name: Route runner
+    runs-on: ubuntu-latest
+    outputs:
+      runs_on: ${{ steps.route.outputs.runs_on }}
+      mode: ${{ steps.route.outputs.mode }}
+    steps:
+    - name: Select runner mode
+      id: route
+      env:
+        GH_TOKEN: ${{ secrets.ACTIONS_ADMIN_READ_TOKEN }}
+        REPO: ${{ github.repository }}
+        INPUT_MODE: ${{ inputs.runner_mode || 'default' }}
+        HAS_SELF_FORCE: ${{ inputs.has_self_force || 'false' }}
+        HAS_SELF: ${{ inputs.has_self || 'false' }}
+        HAS_SELF_SKIP: ${{ inputs.has_self_skip || 'false' }}
+      shell: bash
+      run: "set -euo pipefail\n\nSELF_RUNNER='[\"self-hosted\",\"linux\",\"local-runner\"\
+        ]'\nGITHUB_RUNNER='\"ubuntu-latest\"'\n\necho \"INPUT_MODE=${INPUT_MODE}\"\
+        \necho \"HAS_SELF_FORCE=${HAS_SELF_FORCE}\"\necho \"HAS_SELF=${HAS_SELF}\"\
+        \necho \"HAS_SELF_SKIP=${HAS_SELF_SKIP}\"\n\nif [ \"${INPUT_MODE}\" = \"self-force\"\
+        \ ]; then\n  echo \"runs_on=${SELF_RUNNER}\" >> \"$GITHUB_OUTPUT\"\n  echo\
+        \ \"mode=self-force-manual\" >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\n\nif [ \"\
+        ${INPUT_MODE}\" = \"self-skip\" ]; then\n  echo \"runs_on=${GITHUB_RUNNER}\"\
+        \ >> \"$GITHUB_OUTPUT\"\n  echo \"mode=github-manual-skip-self\" >> \"$GITHUB_OUTPUT\"\
+        \n  exit 0\nfi\n\nif [ \"${INPUT_MODE}\" = \"self\" ]; then\n  HAS_SELF=\"\
+        true\"\n  HAS_SELF_FORCE=\"false\"\n  HAS_SELF_SKIP=\"false\"\nfi\n\nif [\
+        \ \"${HAS_SELF_SKIP}\" = \"true\" ]; then\n  echo \"runs_on=${GITHUB_RUNNER}\"\
+        \ >> \"$GITHUB_OUTPUT\"\n  echo \"mode=github-label-self-skip\" >> \"$GITHUB_OUTPUT\"\
+        \n  exit 0\nfi\n\nif [ \"${HAS_SELF_FORCE}\" = \"true\" ]; then\n  echo \"\
+        runs_on=${SELF_RUNNER}\" >> \"$GITHUB_OUTPUT\"\n  echo \"mode=self-force-label\"\
+        \ >> \"$GITHUB_OUTPUT\"\n  exit 0\nfi\n\nif [ \"${HAS_SELF}\" = \"true\" ];\
+        \ then\n  if [ -z \"${GH_TOKEN}\" ]; then\n    echo \"::error::ACTIONS_ADMIN_READ_TOKEN\
+        \ is required to evaluate Self runner fallback.\"\n    exit 1\n  fi\n\n  runners_json=\"\
+        $(gh api \"repos/${REPO}/actions/runners\" --paginate)\"\n  available=\"$(\n\
+        \    echo \"${runners_json}\" | jq -r '\n      [\n        .runners[]\n   \
+        \     | select(.status == \"online\")\n        | select(.busy == false)\n\
+        \        | select([.labels[].name] | contains([\"self-hosted\", \"linux\"\
+        , \"local-runner\"]))\n      ]\n      | length\n    '\n  )\"\n\n  if [ \"\
+        ${available}\" -gt 0 ]; then\n    echo \"runs_on=${SELF_RUNNER}\" >> \"$GITHUB_OUTPUT\"\
+        \n    echo \"mode=self-available\" >> \"$GITHUB_OUTPUT\"\n  else\n    echo\
+        \ \"runs_on=${GITHUB_RUNNER}\" >> \"$GITHUB_OUTPUT\"\n    echo \"mode=github-fallback-self-unavailable\"\
+        \ >> \"$GITHUB_OUTPUT\"\n  fi\n  exit 0\nfi\n\necho \"runs_on=${SELF_RUNNER}\"\
+        \ >> \"$GITHUB_OUTPUT\"\necho \"mode=self-force-default\" >> \"$GITHUB_OUTPUT\""

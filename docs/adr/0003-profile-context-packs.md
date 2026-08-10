@@ -4,6 +4,12 @@
 
 Accepted.
 
+## Implementation
+
+Complete. Profile packs, deterministic collectors, repository scripts,
+selective handoffs, budgets, checksums, persistent cache and auditable
+summarization are implemented.
+
 ## Context
 
 A single repository-wide context dump is expensive and imprecise. Functional,

@@ -1,0 +1,7 @@
+repositories:
+  shared-platform:
+    path: ../shared-platform
+    role: dependency
+    trust_level: reviewed
+    tags:
+      - platform

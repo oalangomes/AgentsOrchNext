@@ -4,6 +4,11 @@
 
 Accepted.
 
+## Implementation
+
+Complete. Canonical definitions, declarative multi-agent flows, repo-owned and
+adopted sources, compatibility validation, handoffs and drift checks are live.
+
 ## Context
 
 The previous roadmap issues #275 and #446 identified the right foundation:

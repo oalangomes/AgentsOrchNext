@@ -1,0 +1,6 @@
+gates:
+  quality:
+    mode: all
+    scripts:
+      - focused_tests
+      - lint
