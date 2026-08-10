@@ -72,11 +72,12 @@ def load_config(
 
 
 def config_template() -> dict[str, object]:
-    """Minimal human-owned repository config; no generated agent catalog."""
+    """Minimal human-owned repository config pinned to current builtin defaults."""
 
+    builtin = _builtin_mapping()
     return {
-        "default_profile": "developer",
-        "default_executor": "codex",
+        "default_profile": _required_config_string(builtin, "default_profile"),
+        "default_executor": _required_config_string(builtin, "default_executor"),
         "policies": {"require_confirmation": True},
     }
 
@@ -93,37 +94,27 @@ def dump_yaml(data: object) -> str:
 
 def _builtin_mapping() -> dict[str, object]:
     root = Path(__file__).with_name("defaults")
-    profile = _read_json(root / "context-profiles" / "developer.json")
-    codex = _read_json(root / "executors" / "codex.json")
-    github_copilot = _read_json(root / "executors" / "github-copilot.json")
+    settings = _read_json(root / "config.json")
     return {
-        "default_profile": "developer",
-        "default_executor": "codex",
-        "context_profiles": {"developer": profile},
-        "executors": {
-            "codex": codex,
-            "github-copilot": github_copilot,
-        },
-        "policies": {
-            "require_confirmation": True,
-            "max_context_tokens": 32000,
-            "max_step_context_tokens": 24000,
-            "max_timeout_seconds": 1800,
-            "allowed_sandboxes": ["read-only", "workspace-write"],
-            "allow_network": False,
-            "max_retries": 1,
-            "retry_backoff_seconds": 1,
-            "retention_days": 30,
-            "max_retained_runs": 100,
-        },
+        **settings,
+        "context_profiles": _load_definition_directory(root / "context-profiles"),
+        "executors": _load_definition_directory(root / "executors"),
+    }
+
+
+def _load_definition_directory(directory: Path) -> dict[str, object]:
+    return {
+        path.stem: _read_json(path)
+        for path in sorted(directory.glob("*.json"))
+        if path.is_file()
     }
 
 
 def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrchConfig:
     raw_profiles = _expect_mapping(payload.get("context_profiles", {}))
     raw_executors = _expect_mapping(payload.get("executors", {}))
-    default_profile = str(payload.get("default_profile", "developer"))
-    default_executor = str(payload.get("default_executor", "codex"))
+    default_profile = _required_config_string(payload, "default_profile")
+    default_executor = _required_config_string(payload, "default_executor")
 
     profiles = {
         profile_id: ContextProfileDefinition.from_mapping(profile_id, _expect_mapping(value))
@@ -196,6 +187,13 @@ def _expect_mapping(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError("expected configuration mapping")
     return {str(key): item for key, item in value.items()}
+
+
+def _required_config_string(data: dict[str, object], key: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"configuration key {key!r} must be a non-empty string")
+    return value.strip()
 
 
 def _global_config_dir() -> Path:
