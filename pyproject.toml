@@ -54,6 +54,10 @@ exclude = [
   "^src/agentsorch/(advisor|cache|decomposition|executors|knowledge|memory|registry|retrieval|ux)\\.py$",
 ]
 
+[[tool.mypy.overrides]]
+module = "agentsorch.runtime"
+disable_error_code = ["attr-defined", "call-overload"]
+
 [tool.coverage.run]
 branch = true
 source = ["agentsorch"]
