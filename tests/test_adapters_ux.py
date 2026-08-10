@@ -4,17 +4,24 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.adapters import CoderAdapterError, CodexCliAdapter, get_coder_adapter
+from agentsorch.adapters import (
+    CoderAdapterError,
+    CodexCliAdapter,
+    GitHubCopilotCliAdapter,
+    get_coder_adapter,
+)
 from agentsorch.configuration import load_config
 from agentsorch.models import PlanStep
 
 
-def test_codex_is_the_only_bootstrap_adapter(tmp_path: Path) -> None:
+def test_bootstrap_adapters_are_executor_only(tmp_path: Path) -> None:
     config = load_config(tmp_path, include_global=False)
-    definition = config.coders["codex"]
-    adapter = get_coder_adapter(definition.adapter)
 
-    assert isinstance(adapter, CodexCliAdapter)
+    assert isinstance(get_coder_adapter(config.coders["codex"].adapter), CodexCliAdapter)
+    assert isinstance(
+        get_coder_adapter(config.coders["github-copilot"].adapter),
+        GitHubCopilotCliAdapter,
+    )
     with pytest.raises(CoderAdapterError, match="executor_adapter_not_supported"):
         get_coder_adapter("claude-cli")
 
@@ -40,3 +47,72 @@ def test_codex_invocation_is_built_from_executor_step_not_agent(tmp_path: Path) 
     assert invocation.executor == "codex"
     assert invocation.argv[0] == "codex"
     assert "read-only" in invocation.argv
+
+
+def test_github_copilot_uses_stdin_and_bounded_write_permissions(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+    step = PlanStep(
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="github-copilot",
+        sandbox="workspace-write",
+    )
+
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
+        definition,
+        step,
+        prompt="projected context",
+        workspace=tmp_path,
+    )
+
+    assert invocation.executor == "github-copilot"
+    assert invocation.argv[0] == "copilot"
+    assert invocation.stdin == "projected context"
+    assert "--allow-tool=read,write,shell" in invocation.argv
+    assert "--allow-all" not in invocation.argv
+    assert "--no-ask-user" in invocation.argv
+
+
+def test_github_copilot_read_only_does_not_grant_write_or_shell(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+    step = PlanStep(
+        id="execute",
+        objective="inspect",
+        profile="developer",
+        executor="github-copilot",
+        sandbox="read-only",
+    )
+
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
+        definition,
+        step,
+        prompt="projected context",
+        workspace=tmp_path,
+    )
+
+    assert "--allow-tool=read" in invocation.argv
+    assert all("write" not in argument for argument in invocation.argv)
+    assert all("shell" not in argument for argument in invocation.argv)
+
+
+def test_github_copilot_rejects_unsupported_reasoning_effort(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+    step = PlanStep(
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="github-copilot",
+        reasoning_effort="high",
+    )
+
+    with pytest.raises(CoderAdapterError, match="reasoning_effort"):
+        get_coder_adapter(definition.adapter).build_invocation(
+            definition,
+            step,
+            prompt="projected context",
+            workspace=tmp_path,
+        )
