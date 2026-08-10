@@ -216,13 +216,13 @@ class PlanStep:
     objective: str
     profile: str
     executor: str
+    max_context_tokens: int
+    sandbox: str
+    timeout_seconds: int
     needs: tuple[str, ...] = ()
     gates: tuple[str, ...] = ()
     model: str | None = None
     reasoning_effort: str | None = None
-    max_context_tokens: int = 24_000
-    sandbox: str = "workspace-write"
-    timeout_seconds: int = 900
     retries: int = 0
     agent: str | None = None
     agent_checksum: str | None = None
@@ -250,13 +250,13 @@ class PlanStep:
             objective=str(objective).strip(),
             profile=profile.strip(),
             executor=executor.strip(),
+            max_context_tokens=_positive_int(data, "max_context_tokens", 0),
+            sandbox=_required_str(data, "sandbox"),
+            timeout_seconds=_positive_int(data, "timeout_seconds", 0),
             needs=_tuple_of_str(data, "needs", required=False),
             gates=_tuple_of_str(data, "gates", required=False),
             model=_optional_str(data, "model"),
             reasoning_effort=_optional_str(data, "reasoning_effort"),
-            max_context_tokens=_positive_int(data, "max_context_tokens", 24_000),
-            sandbox=str(data.get("sandbox", "workspace-write")),
-            timeout_seconds=_positive_int(data, "timeout_seconds", 900),
             retries=_non_negative_int(data, "retries", 0),
             agent=_optional_str(data, "agent"),
             agent_checksum=_optional_str(data, "agent_checksum"),
