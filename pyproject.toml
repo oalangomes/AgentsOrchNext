@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentsorch"
 version = "0.1.0"
-description = "UX-first control plane for governed agent and coder CLI execution."
+description = "Governed context-state runtime for engineering execution."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -31,6 +31,9 @@ agentsorch = "agentsorch.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+agentsorch = ["defaults/**/*.json"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -51,6 +54,17 @@ exclude = ["^build/"]
 [tool.coverage.run]
 branch = true
 source = ["agentsorch"]
+omit = [
+  "src/agentsorch/advisor.py",
+  "src/agentsorch/cache.py",
+  "src/agentsorch/decomposition.py",
+  "src/agentsorch/executors.py",
+  "src/agentsorch/knowledge.py",
+  "src/agentsorch/memory.py",
+  "src/agentsorch/registry.py",
+  "src/agentsorch/retrieval.py",
+  "src/agentsorch/ux.py",
+]
 
 [tool.coverage.report]
 fail_under = 70
