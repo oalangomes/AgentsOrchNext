@@ -154,7 +154,10 @@ class RunStore:
 
     def write_context_resolution(self, report: ContextResolutionReport) -> Path:
         path = self.resolution_directory / f"{report.step_id}.json"
-        self.write_json(str(path.relative_to(self.directory)), report.to_mapping())
+        self.write_json(
+            str(path.relative_to(self.directory)),
+            _redact_mapping(report.to_mapping()),
+        )
         return path
 
     def write_context(self, view: ContextView) -> Path:
@@ -614,7 +617,7 @@ def _run_id() -> str:
 
 _SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization:\s*bearer\s+)[^\s]+"),
-    re.compile(r"(?i)(token[=:]\s*)[^\s]+"),
+    re.compile(r"(?i)((?:api[_-]?key|token|secret|password)\s*[:=]\s*)[^\s,;]+"),
     re.compile(r"(\b(?:ghp|github_pat)_)[A-Za-z0-9_]+\b"),
 )
 

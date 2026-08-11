@@ -95,7 +95,7 @@ class ContextResolutionPolicy:
             max_evidence_per_source=_positive_int(data, "max_evidence_per_source", 3),
             fallback_on=tuple(str(item) for item in raw_fallback if str(item).strip()),
             source_policies=tuple(source_policies),
-            knowledge_type_weights={str(key): float(value) for key, value in raw_weights.items()},
+            knowledge_type_weights={str(key): _float_value(value) for key, value in raw_weights.items()},
         )
 
 
@@ -370,7 +370,7 @@ class ContextResolver:
             if rule.get("knowledge_type") is not None:
                 knowledge_type = str(rule["knowledge_type"])
             if rule.get("score_delta") is not None:
-                score += float(rule["score_delta"])
+                score += _float_value(rule["score_delta"])
             reasons.append(f"source_policy:{pattern}")
         return replace(
             candidate,
@@ -510,6 +510,10 @@ def _list_values(value: object) -> list[object]:
     if isinstance(value, (list, tuple)):
         return list(value)
     return []
+
+
+def _float_value(value: object) -> float:
+    return float(str(value))
 
 
 def _positive_int(data: dict[str, object], key: str, default: int) -> int:

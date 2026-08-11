@@ -40,18 +40,20 @@ class LocalSemanticCodeProvider:
             if len(candidates) >= max_matches:
                 break
             scanned += 1
-            candidates.extend(
-                _search_file(
-                    workspace=request.workspace,
-                    path=path,
-                    terms=expanded_terms,
-                    definition=definition,
-                    revision=request.revision,
-                    settings=settings,
-                    context_lines=context_lines,
-                    limit=max_matches - len(candidates),
-                )
+            found = _search_file(
+                workspace=request.workspace,
+                path=path,
+                terms=expanded_terms,
+                definition=definition,
+                revision=request.revision,
+                settings=settings,
+                context_lines=context_lines,
+                limit=max_matches - len(candidates),
             )
+            if request.knowledge_types:
+                allowed = set(request.knowledge_types)
+                found = [item for item in found if item.knowledge_type in allowed]
+            candidates.extend(found)
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextProviderResult(
             provider=definition.id,
@@ -103,7 +105,7 @@ def _search_file(
             continue
         start_index = max(0, index - context_lines)
         end_index = min(len(lines), index + context_lines + 1)
-        slice_content = "\n".join(lines[start_index:end_index]).strip()
+        slice_content = _redact("\n".join(lines[start_index:end_index]).strip())
         categories = _categorize(
             relative=relative,
             line=line,
@@ -256,7 +258,7 @@ def _categorize(
             categories.append(
                 {
                     "name": str(raw_rule.get("name", "rule")),
-                    "confidence": float(raw_rule.get("confidence", 0.8)),
+                    "confidence": _float_value(raw_rule.get("confidence", 0.8)),
                     "semantic_type": str(raw_rule.get("semantic_type", "reference")),
                     "reason": f"rule:{raw_rule.get('name', 'rule')}",
                 }
@@ -268,7 +270,7 @@ def _categorize(
             categories.append(
                 {
                     "name": f"role_{raw_role.get('role', token)}",
-                    "confidence": float(raw_role.get("confidence", 0.8)),
+                    "confidence": _float_value(raw_role.get("confidence", 0.8)),
                     "semantic_type": "role",
                     "reason": f"technical_role:{raw_role.get('role', token)}",
                 }
@@ -281,7 +283,7 @@ def _categorize(
             categories.append(
                 {
                     "name": f"product_{domain}",
-                    "confidence": float(raw_segment.get("confidence", 0.8)),
+                    "confidence": _float_value(raw_segment.get("confidence", 0.8)),
                     "semantic_type": "domain",
                     "reason": f"product_segment:{domain}",
                 }
@@ -310,7 +312,7 @@ def _score(
     if symbols:
         score += 0.08
     if categories:
-        best = max(float(item.get("confidence", 0.0)) for item in categories)
+        best = max(_float_value(item.get("confidence", 0.0)) for item in categories)
         score += min(0.12, best * 0.12)
     return min(score, 1.0)
 
@@ -361,6 +363,24 @@ def _mappings(value: object) -> list[dict[str, object]]:
     for item in value:
         if isinstance(item, dict):
             result.append({str(key): nested for key, nested in item.items()})
+    return result
+
+
+def _float_value(value: object) -> float:
+    return float(str(value))
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(authorization:\s*bearer\s+)[^\s]+"),
+    re.compile(r"(?i)((?:api[_-]?key|token|secret|password)\s*[:=]\s*)[^\s,;]+"),
+    re.compile(r"(\b(?:ghp|github_pat)_)[A-Za-z0-9_]+\b"),
+)
+
+
+def _redact(value: str) -> str:
+    result = value
+    for pattern in _SECRET_PATTERNS:
+        result = pattern.sub(r"\1[REDACTED]", result)
     return result
 
 
