@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 SCHEMA_BASE = "https://agentsorch.dev/schemas/v1"
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -91,24 +91,9 @@ STATE_SCHEMA: dict[str, object] = {
     "title": "CanonicalContextState",
     "type": "object",
     "required": [
-        "schema_version",
-        "run_id",
-        "demand_id",
-        "plan_id",
-        "plan_version",
-        "version",
-        "scope",
-        "evidence",
-        "decisions",
-        "handoffs",
-        "relationships",
-        "relevant_files",
-        "symbols",
-        "business_rules",
-        "relevant_tests",
-        "execution",
-        "updated_at",
-        "checksum",
+        "schema_version", "run_id", "demand_id", "plan_id", "plan_version", "version",
+        "scope", "evidence", "decisions", "handoffs", "relationships", "relevant_files",
+        "symbols", "business_rules", "relevant_tests", "execution", "updated_at", "checksum",
     ],
     "properties": {
         "schema_version": {"const": 1},
@@ -139,25 +124,10 @@ CONTEXT_VIEW_SCHEMA: dict[str, object] = {
     "title": "ContextView",
     "type": "object",
     "required": [
-        "schema_version",
-        "profile",
-        "step_id",
-        "demand_id",
-        "plan_id",
-        "plan_version",
-        "state_version",
-        "state_checksum",
-        "objective",
-        "repository",
-        "items",
-        "constraints",
-        "expected_outputs",
-        "evidence_refs",
-        "estimated_tokens",
-        "budget_usage",
-        "truncated",
-        "checksum",
-        "generated_at",
+        "schema_version", "profile", "step_id", "demand_id", "plan_id", "plan_version",
+        "state_version", "state_checksum", "objective", "repository", "items", "constraints",
+        "expected_outputs", "evidence_refs", "estimated_tokens", "budget_usage", "truncated",
+        "checksum", "generated_at",
     ],
     "properties": {
         "schema_version": {"const": 1},
@@ -176,12 +146,46 @@ CONTEXT_VIEW_SCHEMA: dict[str, object] = {
         "expected_outputs": _STRING_LIST,
         "evidence_refs": _STRING_LIST,
         "estimated_tokens": {"type": "integer", "minimum": 0},
-        "budget_usage": {
-            "type": "object",
-            "additionalProperties": {"type": "integer", "minimum": 0},
-        },
+        "budget_usage": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
         "truncated": {"type": "boolean"},
         "checksum": {"type": "string", "minLength": 1},
+        "generated_at": {"type": "string"},
+    },
+    "additionalProperties": False,
+}
+
+CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/context-resolution.schema.json",
+    "title": "ContextResolutionReport",
+    "type": "object",
+    "required": [
+        "schema_version", "step_id", "queries", "providers", "selected", "discarded",
+        "metrics", "generated_at",
+    ],
+    "properties": {
+        "schema_version": {"const": 1},
+        "step_id": {"type": "string", "minLength": 1},
+        "queries": _STRING_LIST,
+        "providers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["provider", "status", "candidates", "metadata", "duration_ms"],
+                "properties": {
+                    "provider": {"type": "string", "minLength": 1},
+                    "status": {"type": "string", "minLength": 1},
+                    "candidates": {"type": "array", "items": {"type": "object"}},
+                    "metadata": {"type": "object"},
+                    "duration_ms": {"type": "integer", "minimum": 0},
+                    "error": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
+        },
+        "selected": {"type": "array", "items": {"type": "object"}},
+        "discarded": {"type": "array", "items": {"type": "object"}},
+        "metrics": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
         "generated_at": {"type": "string"},
     },
     "additionalProperties": False,
@@ -193,18 +197,8 @@ INVOCATION_SCHEMA: dict[str, object] = {
     "title": "InvocationRecord",
     "type": "object",
     "required": [
-        "id",
-        "run_id",
-        "plan_id",
-        "plan_version",
-        "state_version",
-        "step_id",
-        "attempt",
-        "profile",
-        "context_checksum",
-        "executor",
-        "sandbox",
-        "timeout_seconds",
+        "id", "run_id", "plan_id", "plan_version", "state_version", "step_id", "attempt",
+        "profile", "context_checksum", "executor", "sandbox", "timeout_seconds",
     ],
     "properties": {
         "id": {"type": "string"},
@@ -234,15 +228,7 @@ RUN_RESULT_SCHEMA: dict[str, object] = {
     "$id": f"{SCHEMA_BASE}/run-result.schema.json",
     "title": "RunResult",
     "type": "object",
-    "required": [
-        "schema_version",
-        "run_id",
-        "plan_id",
-        "status",
-        "run_directory",
-        "usage",
-        "steps",
-    ],
+    "required": ["schema_version", "run_id", "plan_id", "status", "run_directory", "usage", "steps"],
     "properties": {
         "schema_version": {"const": 1},
         "run_id": {"type": "string"},
@@ -259,6 +245,7 @@ SCHEMAS: dict[str, dict[str, object]] = {
     "demand.schema.json": DEMAND_SCHEMA,
     "execution-plan.schema.json": EXECUTION_PLAN_SCHEMA,
     "canonical-context-state.schema.json": STATE_SCHEMA,
+    "context-resolution.schema.json": CONTEXT_RESOLUTION_SCHEMA,
     "context-view.schema.json": CONTEXT_VIEW_SCHEMA,
     "invocation.schema.json": INVOCATION_SCHEMA,
     "run-result.schema.json": RUN_RESULT_SCHEMA,
