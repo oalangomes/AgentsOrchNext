@@ -15,11 +15,21 @@ class StateConflictError(ValueError):
     pass
 
 
-SEMANTIC_EVENTS = frozenset({
-    "run.started", "run.finished", "step.started", "step.finished",
-    "context.projected", "evidence.recorded", "decision.recorded",
-    "files.modified", "plan.replanned", "scope.recorded",
-})
+SEMANTIC_EVENTS = frozenset(
+    {
+        "run.started",
+        "run.finished",
+        "step.started",
+        "step.finished",
+        "context.resolution.completed",
+        "context.projected",
+        "evidence.recorded",
+        "decision.recorded",
+        "files.modified",
+        "plan.replanned",
+        "scope.recorded",
+    }
+)
 
 
 class EventStore:
@@ -120,6 +130,10 @@ class StateReducer:
         evidence = list(state.evidence)
         decisions = list(state.decisions)
         relevant_files = list(state.relevant_files)
+        symbols = list(state.symbols)
+        business_rules = list(state.business_rules)
+        relevant_tests = list(state.relevant_tests)
+        relationships = list(state.relationships)
         plan_id = state.plan_id
         plan_version = state.plan_version
 
@@ -132,22 +146,39 @@ class StateReducer:
         elif event.type in {"step.started", "step.finished"}:
             steps = _mapping(execution.get("steps", {}))
             step_id = str(event.data["step_id"])
-            steps[step_id] = "running" if event.type == "step.started" else str(event.data.get("status", "finished"))
+            steps[step_id] = (
+                "running"
+                if event.type == "step.started"
+                else str(event.data.get("status", "finished"))
+            )
             execution["steps"] = steps
+        elif event.type == "context.resolution.completed":
+            evidence = _append_evidence(evidence, event.data.get("evidence", []))
+            relevant_files = _unique(
+                [*relevant_files, *_string_list(event.data.get("relevant_files", []))]
+            )
+            symbols = _unique([*symbols, *_string_list(event.data.get("symbols", []))])
+            business_rules = _unique(
+                [*business_rules, *_string_list(event.data.get("business_rules", []))]
+            )
+            relevant_tests = _unique(
+                [*relevant_tests, *_string_list(event.data.get("relevant_tests", []))]
+            )
+            relationships = _unique_mappings(
+                [*relationships, *_mapping_list(event.data.get("relationships", []))]
+            )
+            execution["last_context_resolution"] = _mapping(event.data.get("resolution", {}))
         elif event.type in {"context.projected", "evidence.recorded"}:
-            existing = {item.id for item in evidence}
-            for raw in _mapping_list(event.data.get("evidence", [])):
-                item = Evidence.from_mapping(raw)
-                if item.id not in existing:
-                    evidence.append(item)
-                    existing.add(item.id)
+            evidence = _append_evidence(evidence, event.data.get("evidence", []))
             execution["last_context_checksum"] = event.data.get("context_checksum")
         elif event.type == "decision.recorded":
             decision = Decision.from_mapping(_mapping(event.data.get("decision", {})))
             decisions = [item for item in decisions if item.id != decision.id]
             decisions.append(decision)
         elif event.type == "files.modified":
-            relevant_files = _unique([*relevant_files, *_string_list(event.data.get("files", []))])
+            relevant_files = _unique(
+                [*relevant_files, *_string_list(event.data.get("files", []))]
+            )
         elif event.type == "plan.replanned":
             plan_id = str(event.data["plan_id"])
             plan_version = int(str(event.data["plan_version"]))
@@ -160,14 +191,20 @@ class StateReducer:
             version=expected,
             evidence=tuple(evidence),
             decisions=tuple(decisions),
+            relationships=tuple(relationships),
             relevant_files=tuple(relevant_files),
+            symbols=tuple(symbols),
+            business_rules=tuple(business_rules),
+            relevant_tests=tuple(relevant_tests),
             execution=execution,
             scope=scope,
             updated_at=event.timestamp,
             checksum="",
         ).with_checksum()
 
-    def replay(self, initial: CanonicalContextState, events: tuple[RunEvent, ...]) -> CanonicalContextState:
+    def replay(
+        self, initial: CanonicalContextState, events: tuple[RunEvent, ...]
+    ) -> CanonicalContextState:
         state = initial
         for event in events:
             if event.type in SEMANTIC_EVENTS:
@@ -181,10 +218,23 @@ def load_run_state(run_directory: Path) -> CanonicalContextState:
 
 def replay_run(run_directory: Path) -> CanonicalContextState:
     demand = Demand.from_mapping(_read_json_mapping(run_directory / "demand.json"))
-    plan = ExecutionPlan.from_mapping(_read_json_mapping(run_directory / "plans" / "plan-v1.json"))
+    plan = ExecutionPlan.from_mapping(
+        _read_json_mapping(run_directory / "plans" / "plan-v1.json")
+    )
     initial = CanonicalContextState.initial(run_id=run_directory.name, demand=demand, plan=plan)
     events = EventStore(run_directory / "events.jsonl", run_directory.name).read_all()
     return StateReducer().replay(initial, events)
+
+
+def _append_evidence(existing: list[Evidence], raw_value: object) -> list[Evidence]:
+    result = list(existing)
+    existing_ids = {item.id for item in result}
+    for raw in _mapping_list(raw_value):
+        item = Evidence.from_mapping(raw)
+        if item.id not in existing_ids:
+            result.append(item)
+            existing_ids.add(item.id)
+    return result
 
 
 def _read_json_mapping(path: Path) -> dict[str, object]:
@@ -218,3 +268,15 @@ def _string_list(value: object) -> list[str]:
 
 def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
+
+
+def _unique_mappings(values: list[dict[str, object]]) -> list[dict[str, object]]:
+    seen: set[str] = set()
+    result: list[dict[str, object]] = []
+    for value in values:
+        key = json.dumps(value, sort_keys=True, default=str)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(value)
+    return result
