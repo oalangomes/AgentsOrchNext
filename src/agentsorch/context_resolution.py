@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import json
 import re
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Iterable, Protocol
+from typing import Protocol
+from collections.abc import Iterable
 
 from agentsorch.contracts import CanonicalContextState, Demand, Evidence, content_checksum, stable_id
 from agentsorch.models import ContextProfileDefinition, PlanStep
@@ -541,7 +541,7 @@ def _utc_now() -> str:
 _STOP_WORDS = {
     "a", "an", "and", "as", "at", "be", "by", "do", "for", "from", "in", "into",
     "is", "it", "of", "on", "or", "the", "this", "to", "with", "without", "should",
-    "de", "da", "das", "do", "dos", "e", "em", "na", "nas", "no", "nos", "o", "os",
-    "a", "as", "para", "por", "que", "com", "sem", "uma", "um", "este", "esta",
+    "de", "da", "das", "dos", "e", "em", "na", "nas", "no", "nos", "o", "os",
+    "para", "por", "que", "com", "sem", "uma", "um", "este", "esta",
     "existente", "projeto", "repository", "repositório", "implemente", "implement", "respeite",
 }

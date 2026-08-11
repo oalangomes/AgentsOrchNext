@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
@@ -135,7 +135,7 @@ def _search_file(
         knowledge_type = _knowledge_type(relative, settings)
         checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
         candidate_id = hashlib.sha256(
-            f"{definition.id}:{relative}:{start_index + 1}:{end_index}:{checksum}".encode("utf-8")
+            f"{definition.id}:{relative}:{start_index + 1}:{end_index}:{checksum}".encode()
         ).hexdigest()[:20]
         results.append(
             EvidenceCandidate(
