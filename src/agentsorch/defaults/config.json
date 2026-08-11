@@ -12,5 +12,29 @@
     "retry_backoff_seconds": 1,
     "retention_days": 30,
     "max_retained_runs": 100
+  },
+  "context_resolution": {
+    "enabled": true,
+    "providers": ["local-semantic-code"],
+    "max_query_terms": 16,
+    "max_candidates_per_provider": 60,
+    "max_candidates": 100,
+    "max_evidence": 24,
+    "max_evidence_per_source": 3,
+    "fallback_on": ["timeout", "unavailable"],
+    "knowledge_type_weights": {
+      "business_rules": 0.20,
+      "decisions": 0.18,
+      "code": 0.10,
+      "tests": 0.08,
+      "documentation": 0.04,
+      "configuration": 0.04
+    },
+    "source_policies": [
+      {"pattern": "**/business-rules/**", "trust_level": "trusted", "knowledge_type": "business_rules", "score_delta": 0.30},
+      {"pattern": "**/adr/**", "trust_level": "trusted", "knowledge_type": "decisions", "score_delta": 0.25},
+      {"pattern": "legacy/**", "trust_level": "untrusted", "score_delta": -0.45},
+      {"pattern": "**/legacy/**", "trust_level": "untrusted", "score_delta": -0.45}
+    ]
   }
 }

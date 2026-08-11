@@ -1,9 +1,4 @@
-"""Small layered configuration loader for the context-first core.
-
-Builtin configuration contains only context profiles and executor definitions.
-There are deliberately no builtin agents, flows, planners, providers, memory,
-or repository catalogs in this module.
-"""
+"""Small layered configuration loader for the context-first core."""
 
 from __future__ import annotations
 
@@ -16,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from agentsorch.context_resolution import ContextProviderDefinition, ContextResolutionPolicy
 from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyDefinition
 
 
@@ -23,6 +19,8 @@ from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyD
 class AgentsOrchConfig:
     context_profiles: dict[str, ContextProfileDefinition]
     coders: dict[str, CoderDefinition]
+    context_providers: dict[str, ContextProviderDefinition]
+    context_resolution: ContextResolutionPolicy
     policy: PolicyDefinition
     default_profile: str
     default_executor: str
@@ -55,6 +53,7 @@ def load_config(
         for stem, section in (
             ("context-profiles", "context_profiles"),
             ("executors", "executors"),
+            ("context-providers", "context_providers"),
             ("policies", "policies"),
         ):
             for suffix in (".json", ".yaml"):
@@ -99,10 +98,13 @@ def _builtin_mapping() -> dict[str, object]:
         **settings,
         "context_profiles": _load_definition_directory(root / "context-profiles"),
         "executors": _load_definition_directory(root / "executors"),
+        "context_providers": _load_definition_directory(root / "context-providers"),
     }
 
 
 def _load_definition_directory(directory: Path) -> dict[str, object]:
+    if not directory.is_dir():
+        return {}
     return {
         path.stem: _read_json(path)
         for path in sorted(directory.glob("*.json"))
@@ -113,6 +115,8 @@ def _load_definition_directory(directory: Path) -> dict[str, object]:
 def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrchConfig:
     raw_profiles = _expect_mapping(payload.get("context_profiles", {}))
     raw_executors = _expect_mapping(payload.get("executors", {}))
+    raw_providers = _expect_mapping(payload.get("context_providers", {}))
+    raw_resolution = _expect_mapping(payload.get("context_resolution", {}))
     default_profile = _required_config_string(payload, "default_profile")
     default_executor = _required_config_string(payload, "default_executor")
 
@@ -124,16 +128,39 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
         executor_id: CoderDefinition.from_mapping(executor_id, _expect_mapping(value))
         for executor_id, value in raw_executors.items()
     }
+    providers = {
+        provider_id: ContextProviderDefinition.from_mapping(provider_id, _expect_mapping(value))
+        for provider_id, value in raw_providers.items()
+    }
+    resolution = ContextResolutionPolicy.from_mapping(raw_resolution)
     if default_profile not in profiles:
         raise ValueError(f"unknown default context profile {default_profile!r}")
     if default_executor not in executors:
         raise ValueError(f"unknown default executor {default_executor!r}")
+    unknown_resolution_providers = [
+        provider_id for provider_id in resolution.providers if provider_id not in providers
+    ]
+    if unknown_resolution_providers:
+        raise ValueError(
+            "unknown context resolution provider(s): " + ", ".join(unknown_resolution_providers)
+        )
+    for profile in profiles.values():
+        unknown_profile_providers = [
+            provider_id for provider_id in profile.providers if provider_id not in providers
+        ]
+        if unknown_profile_providers:
+            raise ValueError(
+                f"context profile {profile.id!r} references unknown provider(s): "
+                + ", ".join(unknown_profile_providers)
+            )
 
     normalized = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
     checksum = "sha256:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     return AgentsOrchConfig(
         context_profiles=profiles,
         coders=executors,
+        context_providers=providers,
+        context_resolution=resolution,
         policy=PolicyDefinition.from_mapping(_expect_mapping(payload.get("policies", {}))),
         default_profile=default_profile,
         default_executor=default_executor,

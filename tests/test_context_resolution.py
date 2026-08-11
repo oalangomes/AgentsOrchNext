@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from agentsorch.configuration import load_config
+from agentsorch.context import ContextBuilder
+from agentsorch.context_resolution import ContextResolver, build_query_terms
+from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.models import UserRequest
+from agentsorch.planner import Planner
+from agentsorch.runtime import Runtime
+from agentsorch.state import load_run_state, replay_run
+
+
+def _write_fixture(root: Path) -> None:
+    files = {
+        "src/payments/client.py": """
+class PaymentClient:
+    def request(self, method: str, status: int, idempotency_key: str | None = None) -> int:
+        return status
+""",
+        "src/payments/retry_policy.py": """
+RETRYABLE = {429, 502, 503}
+
+def should_retry(status: int) -> bool:
+    return status in RETRYABLE
+""",
+        "tests/test_payments.py": """
+def test_payment_retry_policy():
+    assert True
+""",
+        "docs/business-rules/payment-retries.md": """
+# Payment retry business rules
+Payment retry is allowed for 429, 502 and 503. A POST requires an idempotency key.
+""",
+        "docs/adr/retry-backoff.md": """
+# Retry backoff decision
+Use exponential backoff for payment retries. Keep the sleeper injectable for tests.
+""",
+        "legacy/old_payment_client.py": """
+# Legacy only: retry payment calls five times with fixed sleep.
+RETRYABLE = {500, 502, 503, 504}
+""",
+        "README.md": "Payment service example repository.\n",
+    }
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content.strip() + "\n", encoding="utf-8")
+
+
+def _app(root: Path):
+    config = load_config(root, include_global=False)
+    planner = Planner(
+        coders=config.coders,
+        context_profiles=config.context_profiles,
+        policy=config.policy,
+        config_checksum=config.checksum,
+        default_profile=config.default_profile,
+        default_executor=config.default_executor,
+    )
+    builder = ContextBuilder(root, config.context_profiles)
+    runtime = Runtime(workspace=root, config=config, context_builder=builder)
+    return config, planner, runtime
+
+
+def test_query_builder_is_deterministic_and_keeps_identifiers(tmp_path: Path) -> None:
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(text="Implement retry policy for PaymentClient without changing legacy code")
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    state = CanonicalContextState.initial(run_id="run-test", demand=demand, plan=plan)
+
+    terms = build_query_terms(demand=demand, state=state, limit=16)
+
+    assert "retry" in terms
+    assert "PaymentClient" in terms
+    assert "Payment" in terms
+    assert "Client" in terms
+    assert len(terms) <= config.context_resolution.max_query_terms
+
+
+def test_local_semantic_provider_prioritizes_authoritative_sources(tmp_path: Path) -> None:
+    _write_fixture(tmp_path)
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(
+        text="Implement the payment client retry policy with idempotency and backoff"
+    )
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    state = CanonicalContextState.initial(run_id="run-test", demand=demand, plan=plan)
+    profile = config.context_profiles[plan.steps[0].profile]
+    resolver = ContextResolver(
+        providers=config.context_providers,
+        policy=config.context_resolution,
+    )
+
+    report = resolver.resolve(
+        demand=demand,
+        step=plan.steps[0],
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    selected_sources = [item.source for item in report.selected]
+    assert "docs/business-rules/payment-retries.md" in selected_sources
+    assert "docs/adr/retry-backoff.md" in selected_sources
+    assert "src/payments/client.py" in selected_sources
+    assert any(item.knowledge_type == "business_rules" for item in report.selected)
+    assert any(item.knowledge_type == "decisions" for item in report.selected)
+
+    legacy = [
+        item
+        for result in report.provider_results
+        for item in result.candidates
+        if item.source == "legacy/old_payment_client.py"
+    ]
+    assert legacy
+    composed_legacy = [
+        item for item in report.selected if item.source == "legacy/old_payment_client.py"
+    ]
+    if composed_legacy:
+        assert all(item.trust_level == "untrusted" for item in composed_legacy)
+
+
+def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path: Path) -> None:
+    _write_fixture(tmp_path)
+    _, planner, runtime = _app(tmp_path)
+    request = UserRequest(
+        text="Implement the payment client retry policy with idempotency and backoff"
+    )
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+
+    result = runtime.execute(demand, plan, dry_run=True)
+
+    assert result.status == "succeeded"
+    run = result.run_directory
+    resolution_path = run / "context-resolution" / "execute.json"
+    assert resolution_path.is_file()
+    resolution = json.loads(resolution_path.read_text(encoding="utf-8"))
+    assert resolution["metrics"]["selected_count"] > 0
+    assert resolution["providers"][0]["provider"] == "local-semantic-code"
+
+    state = load_run_state(run)
+    assert "src/payments/client.py" in state.relevant_files
+    assert "docs/business-rules/payment-retries.md" in state.relevant_files
+    assert "docs/adr/retry-backoff.md" in state.relevant_files
+    assert state.evidence
+
+    context = json.loads((run / "contexts" / "execute.json").read_text(encoding="utf-8"))
+    sources = {item["source"] for item in context["items"]}
+    assert "src/payments/client.py" in sources
+    assert "docs/business-rules/payment-retries.md" in sources
+    assert replay_run(run).checksum == state.checksum
+
+    events = [
+        json.loads(line)
+        for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    event_types = [event["type"] for event in events]
+    assert "context.resolution.started" in event_types
+    assert "context.provider.completed" in event_types
+    assert "context.resolution.completed" in event_types
+    assert event_types.index("context.resolution.completed") < event_types.index(
+        "context.projected"
+    )

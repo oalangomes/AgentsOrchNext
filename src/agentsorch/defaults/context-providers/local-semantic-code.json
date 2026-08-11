@@ -1,0 +1,93 @@
+{
+  "adapter": "local-semantic-code",
+  "enabled": true,
+  "capabilities": ["lexical", "semantic-classification", "code", "tests", "documentation"],
+  "settings": {
+    "file_patterns": [
+      "*.py", "*.pyi", "*.md", "*.rst", "*.txt", "*.json", "*.yaml", "*.yml", "*.toml",
+      "*.java", "*.kt", "*.kts", "*.js", "*.jsx", "*.ts", "*.tsx", "*.go", "*.rs", "*.cs",
+      "*.xml", "*.properties", "*.groovy", "*.impex"
+    ],
+    "exclude_dirs": [
+      ".git", ".agentsorch", ".venv", "venv", "node_modules", "build", "dist", "target",
+      "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"
+    ],
+    "max_files_scanned": 800,
+    "max_file_bytes": 1000000,
+    "max_matches": 60,
+    "max_expanded_query_terms": 32,
+    "context_lines": 1,
+    "default_knowledge_type": "code",
+    "query_aliases": {
+      "pagamento": ["payment", "payments"],
+      "pagamentos": ["payment", "payments"],
+      "cliente": ["client"],
+      "clientes": ["client", "customer", "customers"],
+      "tentativa": ["retry", "retries", "attempt"],
+      "tentativas": ["retry", "retries", "attempts"],
+      "retentada": ["retry"],
+      "retentadas": ["retry"],
+      "retry": ["retries", "backoff", "idempotency"],
+      "retries": ["retry", "backoff", "idempotency"],
+      "teste": ["test", "tests"],
+      "testes": ["test", "tests"],
+      "regra": ["rule", "rules"],
+      "regras": ["rule", "rules"],
+      "decisao": ["decision", "adr"],
+      "decisão": ["decision", "adr"],
+      "arquitetura": ["architecture", "adr"]
+    },
+    "knowledge_type_rules": [
+      {"pattern": "tests/**", "knowledge_type": "tests"},
+      {"pattern": "**/tests/**", "knowledge_type": "tests"},
+      {"pattern": "**/test*.py", "knowledge_type": "tests"},
+      {"pattern": "**/*Test.java", "knowledge_type": "tests"},
+      {"pattern": "docs/adr/**", "knowledge_type": "decisions"},
+      {"pattern": "**/adr/**", "knowledge_type": "decisions"},
+      {"pattern": "docs/business-rules/**", "knowledge_type": "business_rules"},
+      {"pattern": "**/business-rules/**", "knowledge_type": "business_rules"},
+      {"pattern": "*.md", "knowledge_type": "documentation"},
+      {"pattern": "**/*.md", "knowledge_type": "documentation"},
+      {"pattern": "*.rst", "knowledge_type": "documentation"},
+      {"pattern": "**/*.rst", "knowledge_type": "documentation"},
+      {"pattern": "*.txt", "knowledge_type": "documentation"},
+      {"pattern": "**/*.txt", "knowledge_type": "documentation"},
+      {"pattern": "*.json", "knowledge_type": "configuration"},
+      {"pattern": "**/*.json", "knowledge_type": "configuration"},
+      {"pattern": "*.yaml", "knowledge_type": "configuration"},
+      {"pattern": "**/*.yaml", "knowledge_type": "configuration"},
+      {"pattern": "*.yml", "knowledge_type": "configuration"},
+      {"pattern": "**/*.yml", "knowledge_type": "configuration"},
+      {"pattern": "*.toml", "knowledge_type": "configuration"},
+      {"pattern": "**/*.toml", "knowledge_type": "configuration"},
+      {"pattern": "*.properties", "knowledge_type": "configuration"},
+      {"pattern": "**/*.properties", "knowledge_type": "configuration"}
+    ],
+    "categorization_rules": [
+      {"name": "python_class_definition", "pattern": "\\bclass\\s+[A-Za-z_][A-Za-z0-9_]*", "semantic_type": "entity", "confidence": 0.92},
+      {"name": "python_function_definition", "pattern": "\\b(?:async\\s+)?def\\s+[A-Za-z_][A-Za-z0-9_]*", "semantic_type": "behavior", "confidence": 0.90},
+      {"name": "java_class_definition", "pattern": "\\bclass\\s+[A-Za-z_][A-Za-z0-9_]*", "semantic_type": "entity", "confidence": 0.90},
+      {"name": "interface_definition", "pattern": "\\binterface\\s+[A-Za-z_][A-Za-z0-9_]*", "semantic_type": "contract", "confidence": 0.92},
+      {"name": "test_class", "pattern": "(?:^|/)(?:tests?|testsrc)(?:/|$)|(?:test_|_test\\.|Test\\.)", "scope": "file", "semantic_type": "code_classification", "confidence": 0.95},
+      {"name": "architecture_decision", "pattern": "(?:^|/)adr(?:/|$)|architecture decision|decision status", "semantic_type": "decision", "confidence": 0.95},
+      {"name": "business_rule", "pattern": "business[-_ ]rules?|regra(?:s)? de neg[oó]cio|must|must not|should not", "semantic_type": "business_rule", "confidence": 0.90}
+    ],
+    "technical_roles": [
+      {"token": "Service", "role": "business_service", "confidence": 0.95},
+      {"token": "Controller", "role": "entrypoint", "confidence": 0.95},
+      {"token": "Client", "role": "client", "confidence": 0.92},
+      {"token": "Repository", "role": "persistence", "confidence": 0.95},
+      {"token": "Adapter", "role": "adapter", "confidence": 0.90},
+      {"token": "Resolver", "role": "resolver", "confidence": 0.90},
+      {"token": "Provider", "role": "provider", "confidence": 0.90},
+      {"token": "Policy", "role": "policy", "confidence": 0.90},
+      {"token": "Factory", "role": "factory", "confidence": 0.88},
+      {"token": "Validator", "role": "validator", "confidence": 0.88}
+    ],
+    "product_segments": [
+      {"token": ["payment", "payments", "pagamento", "pagamentos", "charge", "checkout"], "domain": "payments", "confidence": 0.90},
+      {"token": ["retry", "retries", "backoff", "idempotency"], "domain": "resilience", "confidence": 0.90},
+      {"token": ["context", "evidence", "projection", "resolver", "provider"], "domain": "context_engineering", "confidence": 0.88}
+    ]
+  }
+}
