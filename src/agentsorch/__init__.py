@@ -3,6 +3,17 @@
 from agentsorch.adapters import register_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder, ContextItem, ContextProjector, ContextView
+from agentsorch.context_resolution import (
+    ContextProviderDefinition,
+    ContextProviderResult,
+    ContextResolutionPolicy,
+    ContextResolutionReport,
+    ContextResolutionRequest,
+    ContextResolver,
+    EvidenceCandidate,
+    build_query_terms,
+    register_context_provider_adapter,
+)
 from agentsorch.contracts import (
     CanonicalContextState,
     Decision,
@@ -35,11 +46,18 @@ __all__ = [
     "ContextItem",
     "ContextProfileDefinition",
     "ContextProjector",
+    "ContextProviderDefinition",
+    "ContextProviderResult",
+    "ContextResolutionPolicy",
+    "ContextResolutionReport",
+    "ContextResolutionRequest",
+    "ContextResolver",
     "ContextView",
     "Decision",
     "Demand",
     "EventStore",
     "Evidence",
+    "EvidenceCandidate",
     "ExecutionPlan",
     "ExecutionResult",
     "InvocationRecord",
@@ -54,9 +72,11 @@ __all__ = [
     "StateStore",
     "StepResult",
     "UserRequest",
+    "build_query_terms",
     "export_schemas",
     "load_config",
     "load_run_state",
     "register_coder_adapter",
+    "register_context_provider_adapter",
     "replay_run",
 ]
