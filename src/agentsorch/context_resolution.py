@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import itertools
 import json
 import re
@@ -20,6 +19,11 @@ from agentsorch.contracts import (
     Evidence,
     content_checksum,
     stable_id,
+)
+from agentsorch.context_ranking import (
+    CandidateEvaluation,
+    evaluate_candidate,
+    evaluation_ordering_key,
 )
 from agentsorch.models import ContextProfileDefinition, PlanStep
 
@@ -97,6 +101,7 @@ class ContextProviderDefinition:
     id: str
     adapter: str
     enabled: bool = True
+    requires_network: bool = False
     capabilities: tuple[str, ...] = ()
     settings: dict[str, object] = field(default_factory=dict)
 
@@ -119,14 +124,45 @@ class ContextProviderDefinition:
             id=provider_id,
             adapter=adapter.strip(),
             enabled=bool(data.get("enabled", True)),
+            requires_network=bool(data.get("requires_network", False)),
             capabilities=tuple(str(item) for item in raw_capabilities),
             settings={str(key): value for key, value in settings.items()},
         )
 
 
 @dataclass(frozen=True)
+class CrossRepositoryPolicy:
+    """Explicit cross-repository access policy; empty allowlists never mean global."""
+
+    enabled: bool = False
+    allowed_repositories: tuple[str, ...] = ()
+    allowed_owners: tuple[str, ...] = ()
+    allow_any_repository: bool = False
+
+    @classmethod
+    def from_mapping(cls, data: object) -> CrossRepositoryPolicy:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise ValueError("context_resolution.cross_repository must be an object")
+        repositories = data.get("allowed_repositories", [])
+        owners = data.get("allowed_owners", [])
+        if not isinstance(repositories, list) or not isinstance(owners, list):
+            raise ValueError("cross_repository allowlists must be lists")
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            allowed_repositories=tuple(
+                _normalize_repository(str(item)) for item in repositories if str(item).strip()
+            ),
+            allowed_owners=tuple(str(item).strip().casefold() for item in owners if str(item).strip()),
+            allow_any_repository=bool(data.get("allow_any_repository", False)),
+        )
+
+
+@dataclass(frozen=True)
 class ContextResolutionPolicy:
     enabled: bool
+    allow_network: bool
     providers: tuple[str, ...]
     max_query_terms: int
     max_candidates_per_provider: int
@@ -144,6 +180,8 @@ class ContextResolutionPolicy:
     relationship_max_nodes: int
     relationship_min_confidence: float
     allowed_relationship_types: tuple[str, ...]
+    min_discovery_relevance: float
+    cross_repository: CrossRepositoryPolicy
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> ContextResolutionPolicy:
@@ -177,6 +215,7 @@ class ContextResolutionPolicy:
             raise ValueError("context_resolution.allowed_relationship_types must be a list")
         return cls(
             enabled=bool(data.get("enabled", True)),
+            allow_network=bool(data.get("allow_network", False)),
             providers=tuple(str(item) for item in raw_providers if str(item).strip()),
             max_query_terms=_positive_int(data, "max_query_terms", 16),
             max_candidates_per_provider=_positive_int(data, "max_candidates_per_provider", 60),
@@ -205,6 +244,11 @@ class ContextResolutionPolicy:
             allowed_relationship_types=tuple(
                 str(item) for item in raw_relationship_types if str(item).strip()
             ),
+            min_discovery_relevance=_bounded_float(
+                data.get("min_discovery_relevance", 0.10),
+                "min_discovery_relevance",
+            ),
+            cross_repository=CrossRepositoryPolicy.from_mapping(data.get("cross_repository")),
         )
 
 
@@ -257,6 +301,13 @@ class EvidenceCandidate:
 
     @property
     def identity(self) -> str:
+        slice_ref = self.metadata.get("slice_ref")
+        return str(slice_ref) if slice_ref else self.source_ref or self.source
+
+    @property
+    def source_identity(self) -> str:
+        """Canonical document identity shared by all slices/chunks."""
+
         return self.source_ref or self.source
 
 
@@ -297,6 +348,9 @@ class ContextResolutionReport:
     relationships_not_followed: tuple[dict[str, object], ...] = ()
     telemetry: dict[str, object] = field(default_factory=dict)
     conflicts: tuple[dict[str, object], ...] = ()
+    candidates: tuple[EvidenceCandidate, ...] = ()
+    evaluations: tuple[CandidateEvaluation, ...] = ()
+    unresolved_references: tuple[dict[str, object], ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -307,6 +361,9 @@ class ContextResolutionReport:
             "references_detected": [item.to_mapping() for item in self.query.references],
             "queries": list(self.queries),
             "providers": [item.to_mapping() for item in self.provider_results],
+            "candidates": [item.to_mapping() for item in self.candidates],
+            "evaluations": [item.to_mapping() for item in self.evaluations],
+            "unresolved_references": list(self.unresolved_references),
             "selected": [item.to_mapping() for item in self.selected],
             "discarded": list(self.discarded),
             "relationships_followed": list(self.relationships_followed),
@@ -318,7 +375,11 @@ class ContextResolutionReport:
         }
 
     def state_event_data(self) -> dict[str, object]:
-        evidence = [_candidate_to_evidence(item).to_mapping() for item in self.selected]
+        evaluations = {item.candidate_id: item for item in self.evaluations}
+        evidence = [
+            _candidate_to_evidence(item, evaluations.get(item.id)).to_mapping()
+            for item in self.selected
+        ]
         relevant_files = _unique(
             item.source
             for item in self.selected
@@ -330,7 +391,9 @@ class ContextResolutionReport:
             for symbol in _string_values(item.metadata.get("symbols", []))
         )
         business_rules = _unique(
-            _source_ref(item) for item in self.selected if item.knowledge_type == "business_rules"
+            _source_ref(item)
+            for item in self.selected
+            if _evaluated_knowledge_type(item, evaluations.get(item.id)) == "business_rules"
         )
         relevant_tests = _unique(
             item.source for item in self.selected if item.knowledge_type == "tests"
@@ -339,6 +402,15 @@ class ContextResolutionReport:
             relation.to_mapping() for item in self.selected for relation in item.relationships
         ]
         relationships.extend(self.conflicts)
+        relationships.extend(
+            {
+                "type": "unresolved_reference",
+                "target": item.get("source_ref"),
+                "provider": item.get("provider"),
+                "reason": item.get("reason"),
+            }
+            for item in self.unresolved_references
+        )
         return {
             "step_id": self.step_id,
             "evidence": evidence,
@@ -362,6 +434,7 @@ class ContextResolutionReport:
                 "selected_count": len(self.selected),
                 "discarded_count": len(self.discarded),
                 "references_detected": len(self.query.references),
+                "unresolved_references": len(self.unresolved_references),
                 "relationships_followed": len(self.relationships_followed),
                 "conflicts": len(self.conflicts),
             },
@@ -392,7 +465,7 @@ def evaluate_context_quality(
 ) -> ContextQualityMetrics:
     """Evaluate a report without pretending the runtime knows benchmark truth."""
 
-    selected = {item.identity for item in report.selected}
+    selected = {item.source_identity for item in report.selected}
     relevant = {str(item) for item in relevant_sources}
     executor = {str(item) for item in executor_discovered_sources}
     selected_relevant = selected & relevant
@@ -473,10 +546,14 @@ class ContextResolver:
             provider_ids = ()
         provider_results: list[ContextProviderResult] = []
         candidates: list[EvidenceCandidate] = []
+        reference_failures: dict[str, dict[str, object]] = {}
         for provider_id in provider_ids:
             definition = self.providers.get(provider_id)
             if definition is None:
                 raise ContextResolutionError(f"unknown configured context provider {provider_id!r}")
+            compatible_references = tuple(
+                item for item in query.references if _provider_accepts_reference(definition, item)
+            )
             if not definition.enabled:
                 provider_results.append(
                     ContextProviderResult(
@@ -485,12 +562,62 @@ class ContextResolver:
                         metadata={"reason": "disabled"},
                     )
                 )
+                _record_reference_failures(reference_failures, compatible_references, "disabled")
                 continue
+
+            authorized_references: list[ContextReference] = []
+            blocked_references: list[ContextReference] = []
+            for reference in compatible_references:
+                if _repository_allowed(
+                    reference.repository,
+                    current_repository=repository_hint,
+                    policy=self.policy.cross_repository,
+                ):
+                    authorized_references.append(reference)
+                else:
+                    blocked_references.append(reference)
+            if blocked_references:
+                provider_results.append(
+                    _blocked_provider_result(
+                        definition,
+                        mode="reference",
+                        reason="cross_repository_not_allowed",
+                        references=tuple(blocked_references),
+                    )
+                )
+                _record_reference_failures(
+                    reference_failures,
+                    blocked_references,
+                    "cross_repository_not_allowed",
+                )
+
+            if definition.requires_network and not self.policy.allow_network:
+                if authorized_references:
+                    provider_results.append(
+                        _blocked_provider_result(
+                            definition,
+                            mode="reference",
+                            reason="network_not_allowed",
+                            references=tuple(authorized_references),
+                        )
+                    )
+                    _record_reference_failures(
+                        reference_failures,
+                        authorized_references,
+                        "network_not_allowed",
+                    )
+                if definition.supports("discovery"):
+                    provider_results.append(
+                        _blocked_provider_result(
+                            definition,
+                            mode="discovery",
+                            reason="network_not_allowed",
+                        )
+                    )
+                continue
+
             adapter = get_context_provider_adapter(definition.adapter)
-            compatible_references = tuple(
-                item for item in query.references if _provider_accepts_reference(definition, item)
-            )
-            if compatible_references and definition.supports("reference"):
+            if authorized_references and definition.supports("reference"):
                 result = self._invoke_provider(
                     adapter=adapter,
                     definition=definition,
@@ -504,12 +631,17 @@ class ContextResolver:
                         knowledge_types=profile.knowledge_types,
                         max_candidates=self.policy.max_candidates_per_provider,
                         mode="reference",
-                        references=compatible_references,
+                        references=tuple(authorized_references),
                     ),
                 )
                 provider_results.append(result)
                 candidates.extend(result.candidates[: self.policy.max_candidates_per_provider])
-            elif compatible_references:
+                _record_provider_reference_outcome(
+                    reference_failures,
+                    tuple(authorized_references),
+                    result,
+                )
+            elif authorized_references:
                 provider_results.append(
                     ContextProviderResult(
                         provider=provider_id,
@@ -518,25 +650,44 @@ class ContextResolver:
                         metadata={"reason": "reference_capability_not_declared"},
                     )
                 )
+                _record_reference_failures(
+                    reference_failures,
+                    authorized_references,
+                    "reference_capability_not_declared",
+                )
 
             if definition.supports("discovery"):
-                result = self._invoke_provider(
-                    adapter=adapter,
-                    definition=definition,
-                    request=ContextResolutionRequest(
-                        demand=demand,
-                        step=step,
-                        state=state,
-                        workspace=workspace,
-                        revision=revision,
-                        query=query,
-                        knowledge_types=profile.knowledge_types,
-                        max_candidates=self.policy.max_candidates_per_provider,
-                        mode="discovery",
-                    ),
-                )
-                provider_results.append(result)
-                candidates.extend(result.candidates[: self.policy.max_candidates_per_provider])
+                discovery_repository = _provider_repository(definition, repository_hint)
+                if not _repository_allowed(
+                    discovery_repository,
+                    current_repository=repository_hint,
+                    policy=self.policy.cross_repository,
+                ):
+                    provider_results.append(
+                        _blocked_provider_result(
+                            definition,
+                            mode="discovery",
+                            reason="cross_repository_not_allowed",
+                        )
+                    )
+                else:
+                    result = self._invoke_provider(
+                        adapter=adapter,
+                        definition=definition,
+                        request=ContextResolutionRequest(
+                            demand=demand,
+                            step=step,
+                            state=state,
+                            workspace=workspace,
+                            revision=revision,
+                            query=query,
+                            knowledge_types=profile.knowledge_types,
+                            max_candidates=self.policy.max_candidates_per_provider,
+                            mode="discovery",
+                        ),
+                    )
+                    provider_results.append(result)
+                    candidates.extend(result.candidates[: self.policy.max_candidates_per_provider])
             else:
                 provider_results.append(
                     ContextProviderResult(
@@ -563,8 +714,19 @@ class ContextResolver:
         candidates.extend(expanded)
         normalized, composition_discarded = self._compose(candidates)
         conflicts = _detect_conflicts(normalized)
-        selected, selection_discarded = self._select(normalized)
+        ranked, evaluations = self._evaluate_and_rank(normalized)
+        selected, selection_discarded, evaluations = self._select(ranked, evaluations)
         discarded = (*composition_discarded, *selection_discarded)
+        resolved_references = {
+            item.source_identity
+            for item in candidates
+            if item.exact_reference and item.relationship_depth == 0
+        }
+        unresolved_references = _unresolved_references(
+            query.references,
+            resolved=resolved_references,
+            failures=reference_failures,
+        )
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextResolutionReport(
             step_id=step.id,
@@ -576,18 +738,28 @@ class ContextResolver:
             metrics={
                 "provider_count": len(provider_results),
                 "provider_executed_count": sum(
-                    item.status != "skipped" for item in provider_results
+                    item.status not in {"skipped", "blocked"} for item in provider_results
                 ),
                 "provider_skipped_count": sum(
                     item.status == "skipped" for item in provider_results
+                ),
+                "provider_blocked_count": sum(
+                    item.status == "blocked" for item in provider_results
                 ),
                 "candidate_count": len(candidates),
                 "normalized_candidate_count": len(normalized),
                 "selected_count": len(selected),
                 "discarded_count": len(discarded),
                 "reference_count": len(query.references),
+                "direct_reference_count": len(query.references),
+                "resolved_reference_count": len(query.references) - len(unresolved_references),
+                "unresolved_reference_count": len(unresolved_references),
                 "relationship_expansion_count": len(followed),
                 "relationship_not_followed_count": len(not_followed),
+                "resolution_depth_reached": max(
+                    (int(str(item.get("depth", 0))) for item in followed),
+                    default=0,
+                ),
                 "conflict_count": len(conflicts),
                 "selected_content_chars": sum(len(item.content) for item in selected),
                 "duration_ms": duration_ms,
@@ -617,6 +789,9 @@ class ContextResolver:
                 ),
             },
             conflicts=conflicts,
+            candidates=normalized,
+            evaluations=evaluations,
+            unresolved_references=unresolved_references,
         )
 
     def _invoke_provider(
@@ -637,9 +812,14 @@ class ContextResolver:
                 duration_ms=duration_ms,
                 error=str(exc),
                 mode=request.mode,
-                metadata={"failure_isolated": exc.category in self.policy.fallback_on},
+                metadata={
+                    "failure_isolated": (
+                        request.mode == "reference" or exc.category in self.policy.fallback_on
+                    ),
+                    "category": exc.category,
+                },
             )
-            if exc.category not in self.policy.fallback_on:
+            if request.mode != "reference" and exc.category not in self.policy.fallback_on:
                 raise
             return failed
         duration_ms = int((time.monotonic() - provider_started) * 1000)
@@ -671,14 +851,13 @@ class ContextResolver:
     ]:
         if self.policy.relationship_max_depth == 0:
             return [], [], (), ()
-        unique_initial: dict[str, EvidenceCandidate] = {}
-        for item in initial:
-            unique_initial.setdefault(item.identity, item)
+        unique_initial = _aggregate_document_candidates(initial)
         queue: deque[tuple[EvidenceCandidate, int]] = deque(
             (item, 0) for item in unique_initial.values()
         )
-        visited = {item.identity for item in initial}
+        visited = {item.source_identity for item in initial}
         expanded: list[EvidenceCandidate] = []
+        expanded_sources = 0
         results: list[ContextProviderResult] = []
         followed: list[dict[str, object]] = []
         not_followed: list[dict[str, object]] = []
@@ -686,31 +865,53 @@ class ContextResolver:
             candidate, depth = queue.popleft()
             for relationship in candidate.relationships:
                 audit: dict[str, object] = {
-                    "from": candidate.identity,
+                    "from": candidate.source_identity,
                     "type": relationship.type,
                     "target": relationship.target,
                     "confidence": relationship.confidence,
                     "depth": depth + 1,
                 }
                 if depth >= self.policy.relationship_max_depth:
-                    not_followed.append({**audit, "reason": "max_depth"})
+                    not_followed.append({**audit, "action": "discarded", "reason": "max_depth"})
                     continue
-                if len(expanded) >= self.policy.relationship_max_nodes:
-                    not_followed.append({**audit, "reason": "max_nodes"})
+                if expanded_sources >= self.policy.relationship_max_nodes:
+                    not_followed.append({**audit, "action": "discarded", "reason": "max_nodes"})
                     continue
                 if relationship.type not in self.policy.allowed_relationship_types:
-                    not_followed.append({**audit, "reason": "relationship_type_not_allowed"})
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "relationship_type_not_allowed"}
+                    )
                     continue
                 if relationship.confidence < self.policy.relationship_min_confidence:
-                    not_followed.append({**audit, "reason": "low_confidence"})
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "low_confidence"}
+                    )
                     continue
                 references = detect_references(relationship.target, repository=repository_hint)
                 if not references:
-                    not_followed.append({**audit, "reason": "target_not_resolvable"})
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "target_not_resolvable"}
+                    )
                     continue
                 reference = references[0]
                 if reference.source_ref in visited:
-                    not_followed.append({**audit, "reason": "already_resolved_or_cycle"})
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "already_resolved_or_cycle"}
+                    )
+                    continue
+                if not _repository_allowed(
+                    reference.repository,
+                    current_repository=repository_hint,
+                    policy=self.policy.cross_repository,
+                ):
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "cross_repository_not_allowed",
+                            "unresolved_reference": reference.to_mapping(),
+                        }
+                    )
                     continue
                 resolved_provider: tuple[ContextProviderDefinition, ContextProvider] | None = None
                 for provider_id in provider_ids:
@@ -721,13 +922,24 @@ class ContextResolver:
                         and definition.supports("reference")
                         and _provider_accepts_reference(definition, reference)
                     ):
-                        resolved_provider = (
-                            definition,
-                            get_context_provider_adapter(definition.adapter),
-                        )
+                        if definition.requires_network and not self.policy.allow_network:
+                            not_followed.append(
+                                {
+                                    **audit,
+                                    "action": "discarded",
+                                    "reason": "network_not_allowed",
+                                    "unresolved_reference": reference.to_mapping(),
+                                }
+                            )
+                            resolved_provider = None
+                            break
+                        resolved_provider = (definition, get_context_provider_adapter(definition.adapter))
                         break
                 if resolved_provider is None:
-                    not_followed.append({**audit, "reason": "no_authorized_provider"})
+                    if not not_followed or not_followed[-1].get("target") != relationship.target:
+                        not_followed.append(
+                            {**audit, "action": "discarded", "reason": "no_authorized_provider"}
+                        )
                     continue
                 definition, adapter = resolved_provider
                 result = self._invoke_provider(
@@ -752,39 +964,52 @@ class ContextResolver:
                     not_followed.append(
                         {
                             **audit,
+                            "action": "discarded",
                             "reason": result.status if result.status != "success" else "not_found",
+                            "unresolved_reference": reference.to_mapping(),
                         }
                     )
                     visited.add(reference.source_ref)
                     continue
-                added = 0
-                for item in result.candidates:
-                    if item.identity in visited:
+                grouped = _group_candidates_by_source(result.candidates)
+                resolved_sources: list[str] = []
+                for source_identity, source_candidates in grouped.items():
+                    if source_identity in visited:
                         continue
-                    enriched = replace(
-                        item,
-                        relationship_depth=depth + 1,
-                        selection_reasons=tuple(
-                            _unique(
-                                [
-                                    *item.selection_reasons,
-                                    f"relationship:{relationship.type}",
-                                    f"relationship_from:{candidate.identity}",
-                                ]
+                    enriched_candidates: list[EvidenceCandidate] = []
+                    for item in source_candidates:
+                        enriched_candidates.append(
+                            replace(
+                                item,
+                                exact_reference=False,
+                                relationship_depth=depth + 1,
+                                selection_reasons=tuple(
+                                    _unique(
+                                        [
+                                            *item.selection_reasons,
+                                            f"relationship:{relationship.type}",
+                                            f"relationship_from:{candidate.source_identity}",
+                                        ]
+                                    )
+                                ),
                             )
-                        ),
-                    )
-                    visited.add(enriched.identity)
-                    expanded.append(enriched)
-                    queue.append((enriched, depth + 1))
-                    added += 1
-                    if len(expanded) >= self.policy.relationship_max_nodes:
+                        )
+                    visited.add(source_identity)
+                    expanded.extend(enriched_candidates)
+                    representative = _aggregate_document_candidates(tuple(enriched_candidates))[
+                        source_identity
+                    ]
+                    queue.append((representative, depth + 1))
+                    expanded_sources += 1
+                    resolved_sources.append(source_identity)
+                    if expanded_sources >= self.policy.relationship_max_nodes:
                         break
                 followed.append(
                     {
                         **audit,
+                        "action": "followed",
                         "provider": definition.id,
-                        "resolved": [item.identity for item in result.candidates[:added]],
+                        "resolved": resolved_sources,
                     }
                 )
         return expanded, results, tuple(followed), tuple(not_followed)
@@ -795,147 +1020,95 @@ class ContextResolver:
         merged: dict[tuple[str, int | None, int | None, str], EvidenceCandidate] = {}
         discarded: list[dict[str, object]] = []
         for candidate in candidates:
-            item = self._apply_source_policy(candidate)
-            checksum = item.checksum or content_checksum(item.content)
-            key = (item.identity, item.line_start, item.line_end, checksum)
+            checksum = candidate.checksum or content_checksum(candidate.content)
+            key = (candidate.identity, candidate.line_start, candidate.line_end, checksum)
             existing = merged.get(key)
             if existing is None:
-                merged[key] = replace(item, checksum=checksum)
+                merged[key] = replace(candidate, checksum=checksum)
                 continue
-            discarded.append({"candidate": item.to_mapping(), "reason": "deduplicated"})
+            discarded.append({"candidate": candidate.to_mapping(), "reason": "deduplicated"})
             merged[key] = replace(
                 existing,
-                score=max(existing.score, item.score),
-                query_terms=tuple(_unique([*existing.query_terms, *item.query_terms])),
+                score=max(existing.score, candidate.score),
+                query_terms=tuple(_unique([*existing.query_terms, *candidate.query_terms])),
                 selection_reasons=tuple(
-                    _unique([*existing.selection_reasons, *item.selection_reasons])
+                    _unique([*existing.selection_reasons, *candidate.selection_reasons])
                 ),
-                metadata=_merge_metadata(existing.metadata, item.metadata),
+                metadata=_merge_metadata(existing.metadata, candidate.metadata),
             )
-        scored = [
-            replace(
-                item,
-                metadata={**item.metadata, "ranking": self._score_candidate(item)},
-            )
-            for item in merged.values()
-        ]
-        ranked = sorted(scored, key=self._ranking_key)
-        for item in ranked[self.policy.max_candidates :]:
-            discarded.append({"candidate": item.to_mapping(), "reason": "max_candidates"})
-        return tuple(ranked[: self.policy.max_candidates]), tuple(discarded)
+        return tuple(merged.values()), tuple(discarded)
 
-    def _apply_source_policy(self, candidate: EvidenceCandidate) -> EvidenceCandidate:
-        score = candidate.score
-        trust_level = candidate.trust_level
-        knowledge_type = candidate.knowledge_type
-        reasons = list(candidate.selection_reasons)
-        excluded = False
-        source_policy_delta = 0.0
-        for rule in self.policy.source_policies:
-            pattern = str(rule.get("pattern", "")).strip()
-            if not pattern or not fnmatch.fnmatch(candidate.source, pattern):
-                continue
-            if rule.get("trust_level") is not None:
-                trust_level = str(rule["trust_level"])
-            if rule.get("knowledge_type") is not None:
-                knowledge_type = str(rule["knowledge_type"])
-            if rule.get("score_delta") is not None:
-                delta = _float_value(rule["score_delta"])
-                score += delta
-                source_policy_delta += delta
-            if bool(rule.get("exclude", False)):
-                excluded = True
-            reasons.append(f"source_policy:{pattern}")
-        return replace(
-            candidate,
-            score=max(0.0, score),
-            trust_level=trust_level,
-            knowledge_type=knowledge_type,
-            selection_reasons=tuple(_unique(reasons)),
-            metadata={
-                **candidate.metadata,
-                "source_policy_delta": source_policy_delta,
-                "source_policy_excluded": excluded,
-            },
-        )
-
-    def _score_candidate(self, candidate: EvidenceCandidate) -> dict[str, object]:
-        trust = {"trusted": 0.20, "reviewed": 0.05, "untrusted": -0.25}.get(
-            candidate.trust_level, 0.0
-        )
-        knowledge = self.policy.knowledge_type_weights.get(candidate.knowledge_type, 0.0)
-        source_type = self.policy.source_type_weights.get(candidate.source_type, 0.0)
-        authority = max(
-            (
-                self.policy.authority_hint_weights.get(item, 0.0)
-                for item in candidate.authority_hints
-            ),
-            default=0.0,
-        )
-        exact_reference = self.policy.exact_reference_weight if candidate.exact_reference else 0.0
-        relationship = (
-            self.policy.relationship_weight / candidate.relationship_depth
-            if candidate.relationship_depth > 0
-            else 0.0
-        )
-        source_policy = _float_value(candidate.metadata.get("source_policy_delta", 0.0))
-        excluded = bool(candidate.metadata.get("source_policy_excluded", False))
-        final = (
-            candidate.score
-            + trust
-            + knowledge
-            + source_type
-            + authority
-            + exact_reference
-            + relationship
-        )
-        if excluded:
-            final = -1_000.0
-        return {
-            "raw_relevance": candidate.score - source_policy,
-            "trust_contribution": trust,
-            "knowledge_type_contribution": knowledge,
-            "source_type_contribution": source_type,
-            "authority_contribution": authority,
-            "exact_reference_contribution": exact_reference,
-            "relationship_contribution": relationship,
-            "source_policy_contribution": source_policy,
-            "penalties": min(0.0, source_policy),
-            "excluded": excluded,
-            "final_score": final,
-        }
-
-    def _ranking_key(self, candidate: EvidenceCandidate) -> tuple[float, str, int]:
-        ranking = candidate.metadata.get("ranking", {})
-        mapping = ranking if isinstance(ranking, dict) else {}
-        total = _float_value(mapping.get("final_score", candidate.score))
-        return (-total, candidate.identity, candidate.line_start or 0)
+    def _evaluate_and_rank(
+        self, candidates: tuple[EvidenceCandidate, ...]
+    ) -> tuple[tuple[EvidenceCandidate, ...], tuple[CandidateEvaluation, ...]]:
+        pairs = [(item, evaluate_candidate(item, self.policy)) for item in candidates]
+        pairs.sort(key=lambda pair: evaluation_ordering_key(*pair))
+        evaluations: list[CandidateEvaluation] = []
+        rank = 0
+        for _, evaluation in pairs:
+            if evaluation.relevance_eligible:
+                rank += 1
+                evaluations.append(replace(evaluation, rank=rank))
+            else:
+                evaluations.append(evaluation)
+        return tuple(item for item, _ in pairs), tuple(evaluations)
 
     def _select(
-        self, candidates: tuple[EvidenceCandidate, ...]
-    ) -> tuple[tuple[EvidenceCandidate, ...], tuple[dict[str, object], ...]]:
+        self,
+        candidates: tuple[EvidenceCandidate, ...],
+        evaluations: tuple[CandidateEvaluation, ...],
+    ) -> tuple[
+        tuple[EvidenceCandidate, ...],
+        tuple[dict[str, object], ...],
+        tuple[CandidateEvaluation, ...],
+    ]:
         selected: list[EvidenceCandidate] = []
         discarded: list[dict[str, object]] = []
         per_source: dict[str, int] = {}
+        considered = 0
+        evaluation_by_id = {item.candidate_id: item for item in evaluations}
         for item in candidates:
-            ranking = item.metadata.get("ranking", {})
-            if isinstance(ranking, dict) and bool(ranking.get("excluded", False)):
+            evaluation = evaluation_by_id[item.id]
+            if evaluation.excluded:
                 discarded.append(
-                    {"candidate": item.to_mapping(), "reason": "source_policy_excluded"}
+                    {
+                        "candidate": item.to_mapping(),
+                        "evaluation": evaluation.to_mapping(),
+                        "reason": "source_policy_excluded",
+                    }
+                )
+                continue
+            if not evaluation.relevance_eligible:
+                discarded.append(
+                    {
+                        "candidate": item.to_mapping(),
+                        "evaluation": evaluation.to_mapping(),
+                        "reason": "below_min_discovery_relevance",
+                    }
+                )
+                continue
+            considered += 1
+            if considered > self.policy.max_candidates:
+                discarded.append(
+                    {
+                        "candidate": item.to_mapping(),
+                        "evaluation": evaluation.to_mapping(),
+                        "reason": "max_candidates",
+                    }
                 )
                 continue
             if len(selected) >= self.policy.max_evidence:
                 discarded.append({"candidate": item.to_mapping(), "reason": "max_evidence"})
                 continue
-            used = per_source.get(item.identity, 0)
+            used = per_source.get(item.source_identity, 0)
             if used >= self.policy.max_evidence_per_source:
                 discarded.append(
                     {"candidate": item.to_mapping(), "reason": "max_evidence_per_source"}
                 )
                 continue
             selected.append(item)
-            per_source[item.identity] = used + 1
-        return tuple(selected), tuple(discarded)
+            per_source[item.source_identity] = used + 1
+        return tuple(selected), tuple(discarded), evaluations
 
 
 def build_context_query(
@@ -1020,6 +1193,10 @@ def detect_references(text: str, *, repository: str | None = None) -> tuple[Cont
         occupied.append((start, end))
         located.append((start, end, reference))
 
+    for match in _GITHUB_ISSUE_CANONICAL_RE.finditer(text):
+        repo = match.group("repository")
+        number = match.group("number")
+        add(match.start(), match.end(), _github_reference(match.group(0), repo, number))
     for match in _GITHUB_ISSUE_URL_RE.finditer(text):
         repo = match.group("repository")
         number = match.group("number")
@@ -1086,7 +1263,7 @@ def _github_reference(raw: str, repository: str, number: str) -> ContextReferenc
     return ContextReference(
         provider="github-issues",
         source_type="issue",
-        source_ref=f"{normalized_repository}#{normalized_number}",
+        source_ref=f"github://{normalized_repository}/issues/{normalized_number}",
         raw=raw,
         repository=normalized_repository,
         identifier=normalized_number,
@@ -1119,6 +1296,149 @@ def _provider_accepts_reference(
     return reference.provider in {definition.id, definition.adapter}
 
 
+def _normalize_repository(repository: str) -> str:
+    return repository.strip().removesuffix(".git").casefold()
+
+
+def _repository_allowed(
+    repository: str | None,
+    *,
+    current_repository: str | None,
+    policy: CrossRepositoryPolicy,
+) -> bool:
+    if repository is None:
+        return True
+    target = _normalize_repository(repository)
+    current = _normalize_repository(current_repository) if current_repository else None
+    if current is not None and target == current:
+        return True
+    if not policy.enabled:
+        return False
+    if policy.allow_any_repository:
+        return True
+    if target in set(policy.allowed_repositories):
+        return True
+    owner = target.partition("/")[0]
+    return owner in set(policy.allowed_owners)
+
+
+def _provider_repository(
+    definition: ContextProviderDefinition, current_repository: str | None
+) -> str | None:
+    configured = str(definition.settings.get("repository", "current")).strip()
+    if not configured or configured == "current":
+        return current_repository
+    return configured.removesuffix(".git") if "/" in configured else current_repository
+
+
+def _blocked_provider_result(
+    definition: ContextProviderDefinition,
+    *,
+    mode: ResolutionMode,
+    reason: str,
+    references: tuple[ContextReference, ...] = (),
+) -> ContextProviderResult:
+    return ContextProviderResult(
+        provider=definition.id,
+        status="blocked",
+        mode=mode,
+        metadata={
+            "reason": reason,
+            "category": reason,
+            "references_requested": [item.source_ref for item in references],
+            "external_call_performed": False,
+        },
+    )
+
+
+def _record_reference_failures(
+    failures: dict[str, dict[str, object]],
+    references: Iterable[ContextReference],
+    reason: str,
+) -> None:
+    for reference in references:
+        failures[reference.source_ref] = {
+            "provider": reference.provider,
+            "reason": reason,
+        }
+
+
+def _record_provider_reference_outcome(
+    failures: dict[str, dict[str, object]],
+    references: tuple[ContextReference, ...],
+    result: ContextProviderResult,
+) -> None:
+    resolved = {item.source_identity for item in result.candidates}
+    provider_failures = result.metadata.get("reference_failures", [])
+    failure_by_ref: dict[str, str] = {}
+    for item in _mapping_values(provider_failures):
+        source_ref = str(item.get("source_ref", ""))
+        category = str(item.get("category", result.status))
+        if source_ref:
+            failure_by_ref[source_ref] = category
+    for reference in references:
+        if reference.source_ref in resolved:
+            failures.pop(reference.source_ref, None)
+            continue
+        reason = failure_by_ref.get(reference.source_ref)
+        if reason is None:
+            reason = result.status if result.status != "success" else "not_found"
+        failures[reference.source_ref] = {"provider": result.provider, "reason": reason}
+
+
+def _unresolved_references(
+    references: tuple[ContextReference, ...],
+    *,
+    resolved: set[str],
+    failures: dict[str, dict[str, object]],
+) -> tuple[dict[str, object], ...]:
+    unresolved: list[dict[str, object]] = []
+    for reference in references:
+        if reference.source_ref in resolved:
+            continue
+        failure = failures.get(
+            reference.source_ref,
+            {"provider": reference.provider, "reason": "no_enabled_provider"},
+        )
+        unresolved.append(
+            {
+                "source_ref": reference.source_ref,
+                "raw": reference.raw,
+                "provider": failure.get("provider", reference.provider),
+                "reason": failure.get("reason", "unresolved"),
+            }
+        )
+    return tuple(unresolved)
+
+
+def _group_candidates_by_source(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, list[EvidenceCandidate]]:
+    grouped: dict[str, list[EvidenceCandidate]] = {}
+    for item in candidates:
+        grouped.setdefault(item.source_identity, []).append(item)
+    return grouped
+
+
+def _aggregate_document_candidates(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, EvidenceCandidate]:
+    aggregated: dict[str, EvidenceCandidate] = {}
+    for source_identity, items in _group_candidates_by_source(candidates).items():
+        first = items[0]
+        relationships: list[EvidenceRelationship] = []
+        for item in items:
+            relationships.extend(item.relationships)
+        deduplicated: dict[tuple[str, str], EvidenceRelationship] = {}
+        for relationship in relationships:
+            key = (relationship.type, relationship.target)
+            existing = deduplicated.get(key)
+            if existing is None or relationship.confidence > existing.confidence:
+                deduplicated[key] = relationship
+        aggregated[source_identity] = replace(first, relationships=tuple(deduplicated.values()))
+    return aggregated
+
+
 def _split_identifier(value: str) -> list[str]:
     normalized = re.sub(r"[_./-]+", " ", value)
     normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
@@ -1129,7 +1449,9 @@ def _looks_like_identifier(value: str) -> bool:
     return any(char in value for char in "_./-") or bool(re.search(r"[a-z][A-Z]", value))
 
 
-def _candidate_to_evidence(candidate: EvidenceCandidate) -> Evidence:
+def _candidate_to_evidence(
+    candidate: EvidenceCandidate, evaluation: CandidateEvaluation | None = None
+) -> Evidence:
     metadata = {
         "provider": candidate.provider,
         "score": candidate.score,
@@ -1143,21 +1465,40 @@ def _candidate_to_evidence(candidate: EvidenceCandidate) -> Evidence:
         "selection_reasons": list(candidate.selection_reasons),
         **candidate.metadata,
     }
+    if evaluation is not None:
+        metadata["evaluation"] = evaluation.to_mapping()
     if candidate.line_start is not None:
         metadata["line_start"] = candidate.line_start
     if candidate.line_end is not None:
         metadata["line_end"] = candidate.line_end
     return Evidence(
         id=stable_id("evidence", candidate.to_mapping()),
-        kind=candidate.knowledge_type,
+        kind=_evaluated_knowledge_type(candidate, evaluation),
         source=candidate.source,
         content=candidate.content,
         revision=candidate.revision,
         checksum=candidate.checksum or content_checksum(candidate.content),
-        trust_level=candidate.trust_level,
+        trust_level=_evaluated_trust_level(candidate, evaluation),
         title=_source_ref(candidate),
         selected_by="context-resolver",
         metadata=metadata,
+    )
+
+
+def _evaluated_knowledge_type(
+    candidate: EvidenceCandidate, evaluation: CandidateEvaluation | None
+) -> str:
+    return evaluation.knowledge_type if evaluation is not None else candidate.knowledge_type
+
+
+def _evaluated_trust_level(
+    candidate: EvidenceCandidate, evaluation: CandidateEvaluation | None
+) -> str:
+    if evaluation is None:
+        return candidate.trust_level
+    return {3: "trusted", 2: "reviewed", 0: "untrusted"}.get(
+        evaluation.trust,
+        candidate.trust_level,
     )
 
 
@@ -1384,6 +1725,10 @@ _GENERIC_QUERY_TERMS = {
 
 _GITHUB_ISSUE_URL_RE = re.compile(
     r"https?://github\.com/(?P<repository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<number>\d+)",
+    re.IGNORECASE,
+)
+_GITHUB_ISSUE_CANONICAL_RE = re.compile(
+    r"github://(?P<repository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<number>\d+)",
     re.IGNORECASE,
 )
 _GITHUB_ISSUE_QUALIFIED_RE = re.compile(

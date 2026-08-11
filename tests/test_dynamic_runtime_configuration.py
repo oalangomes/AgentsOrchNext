@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from agentsorch.cli import main
+from agentsorch.configuration import load_config
 from agentsorch.models import (
     CoderDefinition,
     ContextProfileDefinition,
@@ -191,3 +192,33 @@ def test_cli_accepts_executor_defined_option_values(tmp_path: Path) -> None:
     assert step["reasoning_effort"] == "deliberate"
     assert step["sandbox"] == "isolated"
     assert step["timeout_seconds"] == 37
+
+
+def test_v1_context_config_remains_compatible_and_network_policies_are_independent(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "policies": {"allow_network": True},
+                "context_resolution": {
+                    "source_policies": [
+                        {"pattern": "legacy/**", "score_delta": -0.25}
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(tmp_path, include_global=False)
+
+    assert config.policy.allow_network is True
+    assert config.context_resolution.allow_network is False
+    assert config.context_resolution.cross_repository.enabled is False
+    assert config.context_resolution.min_discovery_relevance == 0.10
+    assert config.context_resolution.source_policies == (
+        {"pattern": "legacy/**", "score_delta": -0.25},
+    )

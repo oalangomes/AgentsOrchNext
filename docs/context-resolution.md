@@ -16,7 +16,9 @@ EvidenceCandidate[]
         ↓
 bounded relationship expansion
         ↓
-authority + trust + relevance + penalties + deduplication
+relevance eligibility
+        ↓
+structural authority / trust / penalties + deduplication
         ↓
 CanonicalContextState
         ↓
@@ -45,7 +47,7 @@ without an explicit mode remain discovery-only for V1 compatibility.
 
 The builtin `github-issues` adapter is disabled by default. It is read-only and
 supports direct fetch, repository-scoped issue search, relationship extraction,
-bounded content, timeout, redaction, and failure isolation.
+deterministic Markdown chunking, timeout, redaction, and typed failure isolation.
 
 Enable it in `.agentsorch/context-providers.yaml`:
 
@@ -54,13 +56,15 @@ context_providers:
   github-issues:
     adapter: github-issues
     enabled: true
+    requires_network: true
     capabilities: [reference, discovery, relationships]
     settings:
       repository: current
       token_env: AGENTSORCH_GITHUB_TOKEN
       timeout_seconds: 8
       search_results: 10
-      max_content_chars: 40000
+      max_chunk_chars: 12000
+      max_chunks_per_issue: 20
 ```
 
 Then include it in a context profile or the global resolution policy:
@@ -71,9 +75,52 @@ context_profiles:
     providers: [local-semantic-code, github-issues]
 ```
 
+Network permission for retrieval is independent from executor permission and
+must also be enabled explicitly:
+
+```yaml
+context_resolution:
+  allow_network: true
+  min_discovery_relevance: 0.10
+```
+
+`policies.allow_network` continues to control Codex/Copilot execution only. It
+never authorizes a context provider.
+
 The token value is never stored in configuration or artifacts. Resolution uses
 the configured environment variable, standard GitHub token environment
 variables, or `gh auth token`; public repositories can be read anonymously.
+
+Resolved issues use canonical identities such as
+`github://owner/repo/issues/1387`. Long issues produce separate deterministic
+slice candidates (`#chunk=0`, `#chunk=1`, ...) that share the document
+`source_ref`, revision and provenance. Labels and normative Markdown headings
+drive classification. A generic issue remains `documentation` with no authority
+hint; it is not silently promoted to a business rule.
+
+Transport failures are normalized as `unauthorized`, `forbidden`,
+`rate_limited`, `not_found`, `timeout`, `unavailable`, or
+`invalid_reference`. Blocked network and repository access use
+`network_not_allowed` and `cross_repository_not_allowed` in audit metadata.
+
+## Cross-repository policy
+
+Only the current repository is readable by default. Cross-repository access is
+an explicit union of allowed repositories and owners:
+
+```yaml
+context_resolution:
+  cross_repository:
+    enabled: true
+    allowed_repositories: [acme/contracts]
+    allowed_owners: [trusted-platform-team]
+    allow_any_repository: false
+```
+
+Empty allowlists never mean global access. Global access requires both
+`enabled: true` and `allow_any_repository: true`. The same decision is enforced
+before direct fetch, discovery targeting, and relationship traversal; blocked
+references remain visible in `unresolved_references` or relationship audit.
 
 ## Relationship expansion
 
@@ -85,23 +132,33 @@ followed or rejected relationship and its reason.
 The evidence graph is an in-memory resolution artifact. No graph database is
 required.
 
-## Authority-aware ranking
+## Relevance and authority
 
-The artifact exposes each score component:
+`EvidenceCandidate.score` remains provider-supplied relevance. It determines
+discovery eligibility through `min_discovery_relevance`; explicit references and
+relationship-resolved evidence remain eligible independently of that threshold.
 
-- raw provider relevance;
-- trust contribution;
-- knowledge-type contribution;
-- source-type contribution;
-- authority-hint contribution;
-- exact-reference contribution;
-- relationship contribution;
-- declarative source-policy penalties or exclusion;
-- final score.
+Eligible candidates are ordered lexicographically, not by an additive final
+score:
 
-Source policies remain declarative. Issue templates, `CODE_OF_CONDUCT.md`, and
-Dependabot configuration are excluded by default; repository process documents
-receive a penalty but remain discoverable.
+1. explicit-reference priority;
+2. authority determined by policy;
+3. relationship provenance;
+4. relevance;
+5. trust;
+6. penalties;
+7. canonical source and slice identity.
+
+This prevents a highly relevant README from outranking a less lexically similar
+canonical contract. Provider facts remain in `EvidenceCandidate`; governance is
+persisted separately as immutable `CandidateEvaluation` records. No ranking
+decision is written into `candidate.metadata`.
+
+Source policies express `authority`, `penalty`, `exclude`, `trust`, and
+`knowledge_type`. Legacy `score_delta` remains readable for configuration
+compatibility but is no longer the primary authority mechanism. Issue templates,
+`CODE_OF_CONDUCT.md`, and Dependabot configuration are excluded by default;
+repository process documents receive a penalty but remain discoverable.
 
 When candidates with the same canonical source identity have different
 checksums, the report emits a `potential_conflict`. Conflict metadata also
@@ -112,8 +169,9 @@ material divergence.
 
 Every step persists `context-resolution/<step>.json` with schema version 2. It
 records the request, structured query, references, provider executions and
-skips, candidates, ranking, discards, relationship decisions, latency, counts,
-and estimated context tokens by source type.
+skips, normalized candidates, separate evaluations, unresolved references,
+discards, relationship decisions, latency, counts, and estimated context tokens
+by source type.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does
@@ -130,6 +188,8 @@ again.
 - secrets are redacted before persistence;
 - credentials are external to configuration;
 - provider time, result count, content size, depth, and node count are bounded;
+- context network and executor network permissions are independent;
+- cross-repository access is deny-by-default and checked before client creation;
 - external failures are categorized and may be isolated by `fallback_on`;
 - provenance, stable source identity, revision, and checksum are preserved.
 

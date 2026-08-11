@@ -78,6 +78,14 @@ class FixtureProvider:
                     score=1.0,
                 ),
                 EvidenceCandidate(
+                    id="readme",
+                    provider=definition.id,
+                    source="README.md",
+                    knowledge_type="documentation",
+                    content="Use grants and medications:read",
+                    score=0.98,
+                ),
+                EvidenceCandidate(
                     id="contract",
                     provider=definition.id,
                     source="docs/business-rules/medications.md",
@@ -184,7 +192,7 @@ def test_query_builder_v2_separates_identifiers_phrases_and_references() -> None
     assert "get_medication_history" in query.exact_terms
     assert "external assistants" in query.semantic_terms
     assert "get" not in {item.casefold() for item in query.semantic_terms}
-    assert query.references[0].source_ref == "owner/repo#1387"
+    assert query.references[0].source_ref == "github://owner/repo/issues/1387"
 
 
 def test_authority_ranking_and_exclusions_beat_lexical_noise(tmp_path: Path) -> None:
@@ -198,7 +206,11 @@ def test_authority_ranking_and_exclusions_beat_lexical_noise(tmp_path: Path) -> 
     register_context_provider_adapter(FixtureProvider(), replace=True)
     resolver = ContextResolver(
         providers={"fixture": definition},
-        policy=replace(config.context_resolution, providers=("fixture",)),
+        policy=replace(
+            config.context_resolution,
+            providers=("fixture",),
+            max_evidence=1,
+        ),
     )
     profile = ContextProfileDefinition(
         id="developer",
@@ -217,10 +229,12 @@ def test_authority_ranking_and_exclusions_beat_lexical_noise(tmp_path: Path) -> 
 
     assert [item.source for item in report.selected] == ["docs/business-rules/medications.md"]
     assert any(item["reason"] == "source_policy_excluded" for item in report.discarded)
-    ranking = report.selected[0].metadata["ranking"]
-    assert isinstance(ranking, dict)
-    assert ranking["authority_contribution"] == 0.45
-    assert ranking["final_score"] > ranking["raw_relevance"]
+    evaluation = next(
+        item for item in report.evaluations if item.candidate_id == report.selected[0].id
+    )
+    assert evaluation.authority == 0.80
+    assert evaluation.relevance == 0.30
+    assert "ranking" not in report.selected[0].metadata
 
 
 def test_reference_expansion_is_bounded_deduplicated_and_audited(tmp_path: Path) -> None:
@@ -261,11 +275,18 @@ def test_reference_expansion_is_bounded_deduplicated_and_audited(tmp_path: Path)
         revision="abc123",
     )
 
-    identities = {item.identity for item in report.selected}
-    assert {"owner/repo#1385", "owner/repo#1386", "owner/repo#1387"} <= identities
-    assert "owner/repo#9999" not in identities
+    identities = {item.source_identity for item in report.selected}
+    assert {
+        "github://owner/repo/issues/1385",
+        "github://owner/repo/issues/1386",
+        "github://owner/repo/issues/1387",
+    } <= identities
+    assert "github://owner/repo/issues/9999" not in identities
     assert len(report.relationships_followed) == 2
-    assert any(item["reason"] == "low_confidence" for item in report.relationships_not_followed)
+    assert any(
+        item["reason"] == "relationship_type_not_allowed"
+        for item in report.relationships_not_followed
+    )
     assert any(
         item["reason"] == "already_resolved_or_cycle" for item in report.relationships_not_followed
     )
@@ -322,7 +343,11 @@ def test_benchmark_003_rules_arrive_before_executor_discovery(tmp_path: Path) ->
         assert critical_rule in compiled
     quality = evaluate_context_quality(
         report,
-        relevant_sources={"owner/repo#1385", "owner/repo#1386", "owner/repo#1387"},
+        relevant_sources={
+            "github://owner/repo/issues/1385",
+            "github://owner/repo/issues/1386",
+            "github://owner/repo/issues/1387",
+        },
     )
     assert quality.precision == 1.0
     assert quality.recall == 1.0
@@ -367,7 +392,9 @@ def test_relationship_depth_limit_is_recorded(tmp_path: Path) -> None:
         revision="abc123",
     )
 
-    assert "owner/repo#1400" not in {item.identity for item in report.selected}
+    assert "github://owner/repo/issues/1400" not in {
+        item.source_identity for item in report.selected
+    }
     assert any(item["reason"] == "max_depth" for item in report.relationships_not_followed)
 
 

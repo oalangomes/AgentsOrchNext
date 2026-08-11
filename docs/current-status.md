@@ -23,8 +23,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - `CanonicalContextState` versionado e reconstruivel por eventos;
 - `ContextProjector` com include/exclude, prioridades e budget;
 - Context Resolution V2 com referencias deterministicas, discovery separado,
-  ranking por autoridade/trust e artifacts explicaveis;
+  eligibility por relevance e precedencia estrutural por autoridade/trust;
 - provider read-only `github-issues`, desabilitado ate configuracao explicita;
+- rede de contexto independente da rede do executor e cross-repo deny-by-default;
+- GitHub Issues com source refs canonicas, chunking Markdown, classificacao por
+  sinais verificaveis e erros tipados;
 - expansion de relationships em memoria com limite de profundidade/nos,
   deduplicacao, protecao contra ciclos e audit trail;
 - `ContextView` JSON sem campo `agent` obrigatorio;

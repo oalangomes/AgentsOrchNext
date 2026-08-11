@@ -34,7 +34,13 @@ reuse one adapter with different safe settings.
 
 Set a stable canonical `source_ref`, `source_type`, provider relevance `score`,
 content, revision/checksum, trust, and provenance metadata. Use
-`authority_hints` only as hints; the Resolver owns their configured weight.
+`authority_hints` only as hints; the Resolver determines authority. Providers
+must not place governed ranking or selection decisions in candidate metadata.
+Those decisions are persisted separately as `CandidateEvaluation` values.
+
+When one document yields multiple chunks, every candidate keeps the same
+canonical `source_ref` while using a distinct candidate/slice identity and
+stable checksum. Provider relevance is a retrieval signal, not authority.
 
 Relationships must have a typed target and confidence. Do not follow them
 inside the provider: the Resolver owns authorization, cycle protection, limits,
@@ -43,13 +49,16 @@ deduplication, and audit.
 ## Failure contract
 
 Raise `ContextProviderError` with a stable category such as `timeout`,
-`unavailable`, `rate_limited`, or `not_found`. Categories listed in
-`context_resolution.fallback_on` are persisted and isolated; other failures
-stop resolution.
+`unavailable`, `unauthorized`, `forbidden`, `rate_limited`, or `not_found`.
+Explicit-reference failures are always persisted as unresolved audit. Discovery
+categories listed in `context_resolution.fallback_on` are isolated.
 
 ## Security checklist
 
 - Keep the provider read-only.
+- Declare `requires_network: true` for every external provider.
+- Never consult executor network policy from a context provider.
+- Apply repository/scope authorization before creating an external client.
 - Resolve credentials outside repository configuration.
 - Never include credentials or authorization headers in errors or metadata.
 - Apply timeout, result-count, and content-size limits.

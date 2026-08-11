@@ -1,6 +1,7 @@
 {
   "adapter": "github-issues",
   "enabled": false,
+  "requires_network": true,
   "capabilities": ["reference", "discovery", "relationships"],
   "settings": {
     "repository": "current",
@@ -8,6 +9,7 @@
     "token_env": "AGENTSORCH_GITHUB_TOKEN",
     "timeout_seconds": 8,
     "search_results": 10,
-    "max_content_chars": 40000
+    "max_chunk_chars": 12000,
+    "max_chunks_per_issue": 20
   }
 }

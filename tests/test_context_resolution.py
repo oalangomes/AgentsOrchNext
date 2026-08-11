@@ -123,7 +123,8 @@ def test_local_semantic_provider_prioritizes_authoritative_sources(tmp_path: Pat
         item for item in report.selected if item.source == "legacy/old_payment_client.py"
     ]
     if composed_legacy:
-        assert all(item.trust_level == "untrusted" for item in composed_legacy)
+        evaluations = {item.candidate_id: item for item in report.evaluations}
+        assert all(evaluations[item.id].trust == 0 for item in composed_legacy)
 
 
 def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path: Path) -> None:

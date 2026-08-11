@@ -37,6 +37,8 @@ arquitetura alvo e o que ja esta implementado no repositorio.
     referencias deterministicas, ranking por autoridade e evidence graph.
 16. [Criando um Context Provider](context-provider-development.md): contrato,
     seguranca, falhas e testes de adapters externos.
+17. [Context Resolution V2 — Benchmark 003](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md):
+    gates reais de referencia explicita e discovery no NeuroTrack_MS.
 
 ## Decisoes arquiteturais
 

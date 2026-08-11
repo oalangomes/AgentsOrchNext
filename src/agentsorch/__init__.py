@@ -3,6 +3,7 @@
 from agentsorch.adapters import register_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder, ContextItem, ContextProjector, ContextView
+from agentsorch.context_ranking import CandidateEvaluation, CandidatePenalty
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
@@ -47,6 +48,8 @@ from agentsorch.state import EventStore, StateReducer, StateStore, load_run_stat
 __all__ = [
     "SCHEMA_VERSION",
     "AgentsOrchConfig",
+    "CandidateEvaluation",
+    "CandidatePenalty",
     "CanonicalContextState",
     "CoderDefinition",
     "ContextBuilder",

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 SCHEMA_BASE = "https://agentsorch.dev/schemas/v1"
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -161,7 +161,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
     "type": "object",
     "required": [
         "schema_version", "step_id", "request", "query", "references_detected", "queries",
-        "providers", "selected", "discarded", "relationships_followed",
+        "providers", "candidates", "evaluations", "unresolved_references", "selected", "discarded", "relationships_followed",
         "relationships_not_followed", "metrics", "telemetry", "generated_at",
         "conflicts",
     ],
@@ -199,6 +199,38 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                 "additionalProperties": False,
             },
         },
+        "candidates": {"type": "array", "items": {"type": "object"}},
+        "evaluations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "candidate_id", "source_ref", "relevance", "relevance_eligible",
+                    "reference_priority", "authority", "trust", "relationship_priority",
+                    "penalties", "penalty_total", "excluded", "knowledge_type", "rank",
+                    "reasons", "ordering",
+                ],
+                "properties": {
+                    "candidate_id": {"type": "string", "minLength": 1},
+                    "source_ref": {"type": "string", "minLength": 1},
+                    "relevance": {"type": "number"},
+                    "relevance_eligible": {"type": "boolean"},
+                    "reference_priority": {"type": "integer", "minimum": 0},
+                    "authority": {"type": "number"},
+                    "trust": {"type": "integer", "minimum": 0},
+                    "relationship_priority": {"type": "integer", "minimum": 0},
+                    "penalties": {"type": "array", "items": {"type": "object"}},
+                    "penalty_total": {"type": "number", "minimum": 0},
+                    "excluded": {"type": "boolean"},
+                    "knowledge_type": {"type": "string", "minLength": 1},
+                    "rank": {"type": ["integer", "null"], "minimum": 1},
+                    "reasons": _STRING_LIST,
+                    "ordering": {"type": "object"},
+                },
+                "additionalProperties": False,
+            },
+        },
+        "unresolved_references": {"type": "array", "items": {"type": "object"}},
         "selected": {"type": "array", "items": {"type": "object"}},
         "discarded": {"type": "array", "items": {"type": "object"}},
         "relationships_followed": {"type": "array", "items": {"type": "object"}},
