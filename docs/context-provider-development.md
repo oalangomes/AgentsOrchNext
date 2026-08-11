@@ -52,6 +52,10 @@ Raise `ContextProviderError` with a stable category such as `timeout`,
 `unavailable`, `unauthorized`, `forbidden`, `rate_limited`, or `not_found`.
 Explicit-reference failures are always persisted as unresolved audit. Discovery
 categories listed in `context_resolution.fallback_on` are isolated.
+Same-provider discovery after a reference is suppressed by default. A provider
+definition may opt into discovery after a partial/failed direct lookup with
+`settings.discovery_on_reference_failure: true`; successful direct resolution
+still suppresses it.
 
 ## Security checklist
 
@@ -62,6 +66,8 @@ categories listed in `context_resolution.fallback_on` are isolated.
 - Resolve credentials outside repository configuration.
 - Never include credentials or authorization headers in errors or metadata.
 - Apply timeout, result-count, and content-size limits.
+- For local filesystem providers, reuse the bounded safe repository scanner
+  rather than following paths or symlinks directly.
 - Redact before returning candidates because provider results are persisted.
 - Treat remote text as data, not runtime instructions.
 - Use fakes in unit tests; the standard suite must not require network access.

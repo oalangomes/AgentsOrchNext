@@ -43,6 +43,21 @@ allowed to dominate retrieval.
 Providers declare either or both modes in their `capabilities`. Definitions
 without an explicit mode remain discovery-only for V1 compatibility.
 
+When a provider receives a compatible explicit reference, direct resolution is
+authoritative for routing: a complete direct result suppresses discovery in
+that same provider and records `direct_reference_resolved`. A partial or failed
+direct result also suppresses same-provider discovery by default. Providers
+that did not receive the reference continue normal discovery. An explicit
+fallback can be enabled per provider with:
+
+```yaml
+settings:
+  discovery_on_reference_failure: true
+```
+
+The default is `false`; it does not affect relationship traversal from direct
+evidence.
+
 ## GitHub Issues provider
 
 The builtin `github-issues` adapter is disabled by default. It is read-only and
@@ -63,6 +78,7 @@ context_providers:
       token_env: AGENTSORCH_GITHUB_TOKEN
       timeout_seconds: 8
       search_results: 10
+      discovery_on_reference_failure: false
       max_chunk_chars: 12000
       max_chunks_per_issue: 20
 ```
@@ -102,6 +118,17 @@ Transport failures are normalized as `unauthorized`, `forbidden`,
 `rate_limited`, `not_found`, `timeout`, `unavailable`, or
 `invalid_reference`. Blocked network and repository access use
 `network_not_allowed` and `cross_repository_not_allowed` in audit metadata.
+
+## Local semantic provider
+
+`local-semantic-code` remains offline and lexical. Its reusable safe scanner
+accepts only regular files that resolve inside the workspace, rejects symlinks,
+uses `O_NOFOLLOW` where available, and applies a portable path/stat validation
+fallback. Existing include/exclude filters are retained. `max_file_bytes`,
+`max_total_bytes`, and `max_files_scanned` bound reads; `safe_scan` metadata
+records coverage, skipped-file reasons, bytes read, and truncation. A failed
+file read is isolated from the rest of the scan. Redaction, revision, and
+checksums are applied as before to returned evidence.
 
 ## Cross-repository policy
 
@@ -159,6 +186,15 @@ Source policies express `authority`, `penalty`, `exclude`, `trust`, and
 compatibility but is no longer the primary authority mechanism. Issue templates,
 `CODE_OF_CONDUCT.md`, and Dependabot configuration are excluded by default;
 repository process documents receive a penalty but remain discoverable.
+
+Source-type desprioritization uses positive `source_type_penalties`; a source
+type never grants authority implicitly. Legacy `source_type_weights` remains
+accepted: negative values become positive penalties and positive values are
+ignored. Negative `authority_hint_weights` likewise become explainable
+`CandidatePenalty` entries, while positive values remain authority hints.
+Legacy `exact_reference_weight` and `relationship_weight` keys are deprecated,
+accepted silently, and ignored; they are absent from new defaults because V2
+ordering is structural rather than additive.
 
 When candidates with the same canonical source identity have different
 checksums, the report emits a `potential_conflict`. Conflict metadata also

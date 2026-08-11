@@ -53,7 +53,7 @@ class RankingPolicy(Protocol):
     def knowledge_type_weights(self) -> dict[str, float]: ...
 
     @property
-    def source_type_weights(self) -> dict[str, float]: ...
+    def source_type_penalties(self) -> dict[str, float]: ...
 
     @property
     def authority_hint_weights(self) -> dict[str, float]: ...
@@ -141,10 +141,13 @@ def evaluate_candidate(
     reasons: list[str] = []
     penalties: list[CandidatePenalty] = []
     excluded = False
-    authority = max(
-        (policy.authority_hint_weights.get(item, 0.0) for item in candidate.authority_hints),
-        default=0.0,
-    )
+    authority = 0.0
+    for hint in candidate.authority_hints:
+        hint_value = policy.authority_hint_weights.get(hint, 0.0)
+        if hint_value < 0:
+            penalties.append(CandidatePenalty(reason=f"authority_hint:{hint}", value=-hint_value))
+        else:
+            authority = max(authority, hint_value)
     authority = max(authority, policy.knowledge_type_weights.get(knowledge_type, 0.0))
     if authority:
         reasons.append("authority:provider_or_knowledge_hint")
@@ -177,10 +180,12 @@ def evaluate_candidate(
         if bool(rule.get("exclude", False)):
             excluded = True
         reasons.append(f"source_policy:{pattern}")
-    source_type_weight = policy.source_type_weights.get(candidate.source_type, 0.0)
-    if source_type_weight < 0:
+    source_type_penalty = policy.source_type_penalties.get(candidate.source_type, 0.0)
+    if source_type_penalty > 0:
         penalties.append(
-            CandidatePenalty(reason=f"source_type:{candidate.source_type}", value=-source_type_weight)
+            CandidatePenalty(
+                reason=f"source_type:{candidate.source_type}", value=source_type_penalty
+            )
         )
     direct_reference = candidate.exact_reference and candidate.relationship_depth == 0
     relationship_priority = (

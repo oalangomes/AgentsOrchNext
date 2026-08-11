@@ -172,10 +172,8 @@ class ContextResolutionPolicy:
     fallback_on: tuple[str, ...]
     source_policies: tuple[dict[str, object], ...]
     knowledge_type_weights: dict[str, float]
-    source_type_weights: dict[str, float]
+    source_type_penalties: dict[str, float]
     authority_hint_weights: dict[str, float]
-    exact_reference_weight: float
-    relationship_weight: float
     relationship_max_depth: int
     relationship_max_nodes: int
     relationship_min_confidence: float
@@ -202,8 +200,11 @@ class ContextResolutionPolicy:
         raw_weights = data.get("knowledge_type_weights", {})
         if not isinstance(raw_weights, dict):
             raise ValueError("context_resolution.knowledge_type_weights must be an object")
-        raw_source_weights = data.get("source_type_weights", {})
-        if not isinstance(raw_source_weights, dict):
+        raw_source_penalties = data.get("source_type_penalties", {})
+        if not isinstance(raw_source_penalties, dict):
+            raise ValueError("context_resolution.source_type_penalties must be an object")
+        legacy_source_weights = data.get("source_type_weights", {})
+        if not isinstance(legacy_source_weights, dict):
             raise ValueError("context_resolution.source_type_weights must be an object")
         raw_authority_weights = data.get("authority_hint_weights", {})
         if not isinstance(raw_authority_weights, dict):
@@ -213,6 +214,16 @@ class ContextResolutionPolicy:
         )
         if not isinstance(raw_relationship_types, list):
             raise ValueError("context_resolution.allowed_relationship_types must be a list")
+        source_type_penalties = {
+            str(key): -parsed
+            for key, value in legacy_source_weights.items()
+            if (parsed := _float_value(value)) < 0
+        }
+        for key, value in raw_source_penalties.items():
+            parsed = _float_value(value)
+            if parsed < 0:
+                raise ValueError("context_resolution.source_type_penalties values must be positive")
+            source_type_penalties[str(key)] = parsed
         return cls(
             enabled=bool(data.get("enabled", True)),
             allow_network=bool(data.get("allow_network", False)),
@@ -227,14 +238,10 @@ class ContextResolutionPolicy:
             knowledge_type_weights={
                 str(key): _float_value(value) for key, value in raw_weights.items()
             },
-            source_type_weights={
-                str(key): _float_value(value) for key, value in raw_source_weights.items()
-            },
+            source_type_penalties=source_type_penalties,
             authority_hint_weights={
                 str(key): _float_value(value) for key, value in raw_authority_weights.items()
             },
-            exact_reference_weight=_float_value(data.get("exact_reference_weight", 0.75)),
-            relationship_weight=_float_value(data.get("relationship_weight", 0.25)),
             relationship_max_depth=_non_negative_int(data, "relationship_max_depth", 2),
             relationship_max_nodes=_positive_int(data, "relationship_max_nodes", 20),
             relationship_min_confidence=_bounded_float(
@@ -617,6 +624,7 @@ class ContextResolver:
                 continue
 
             adapter = get_context_provider_adapter(definition.adapter)
+            direct_reference_resolved = False
             if authorized_references and definition.supports("reference"):
                 result = self._invoke_provider(
                     adapter=adapter,
@@ -641,6 +649,10 @@ class ContextResolver:
                     tuple(authorized_references),
                     result,
                 )
+                resolved_by_provider = {item.source_identity for item in result.candidates}
+                direct_reference_resolved = not blocked_references and all(
+                    item.source_ref in resolved_by_provider for item in authorized_references
+                )
             elif authorized_references:
                 provider_results.append(
                     ContextProviderResult(
@@ -656,7 +668,31 @@ class ContextResolver:
                     "reference_capability_not_declared",
                 )
 
-            if definition.supports("discovery"):
+            skip_discovery_reason: str | None = None
+            if compatible_references:
+                if direct_reference_resolved:
+                    skip_discovery_reason = "direct_reference_resolved"
+                elif not _setting_bool(
+                    definition.settings.get("discovery_on_reference_failure", False)
+                ):
+                    skip_discovery_reason = "direct_reference_unresolved"
+
+            if definition.supports("discovery") and skip_discovery_reason:
+                provider_results.append(
+                    ContextProviderResult(
+                        provider=provider_id,
+                        status="skipped",
+                        mode="discovery",
+                        metadata={
+                            "reason": skip_discovery_reason,
+                            "references_requested": [
+                                item.source_ref for item in compatible_references
+                            ],
+                            "external_call_performed": False,
+                        },
+                    )
+                )
+            elif definition.supports("discovery"):
                 discovery_repository = _provider_repository(definition, repository_hint)
                 if not _repository_allowed(
                     discovery_repository,
@@ -1576,6 +1612,14 @@ def _bounded_float(value: object, name: str) -> float:
     if not 0.0 <= parsed <= 1.0:
         raise ValueError(f"{name} must be between 0 and 1")
     return parsed
+
+
+def _setting_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() in {"1", "true", "yes", "on"}
+    return bool(value)
 
 
 def _unique(values: Iterable[object] | str) -> list[str]:

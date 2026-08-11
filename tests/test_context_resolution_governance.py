@@ -12,11 +12,13 @@ from agentsorch.context_resolution import (
     ContextProviderResult,
     ContextResolutionReport,
     ContextResolutionRequest,
+    ContextResolutionPolicy,
     ContextResolver,
     CrossRepositoryPolicy,
     EvidenceCandidate,
     register_context_provider_adapter,
 )
+from agentsorch.context_ranking import evaluate_candidate, evaluation_ordering_key
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.github_issues import GitHubIssuesProvider
 from agentsorch.models import ContextProfileDefinition, PlanStep
@@ -115,6 +117,44 @@ class RecordingGitHubClient:
     ) -> tuple[dict[str, object], ...]:
         del repository, query, limit
         return ()
+
+
+class RecordingReferenceProvider:
+    adapter_id = "governance-reference-discovery"
+
+    def __init__(self, *, resolve_reference: bool = True) -> None:
+        self.resolve_reference = resolve_reference
+        self.modes: list[str] = []
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        self.modes.append(request.mode)
+        if request.mode == "reference" and not self.resolve_reference:
+            return ContextProviderResult(provider=definition.id, status="not_found")
+        source_ref = (
+            request.references[0].source_ref
+            if request.mode == "reference"
+            else f"repo://{definition.id}/discovered"
+        )
+        return ContextProviderResult(
+            provider=definition.id,
+            status="success",
+            candidates=(
+                EvidenceCandidate(
+                    id=f"{definition.id}-{request.mode}",
+                    provider=definition.id,
+                    source=source_ref,
+                    source_ref=source_ref,
+                    content=request.mode,
+                    knowledge_type="documentation",
+                    score=0.8,
+                    exact_reference=request.mode == "reference",
+                ),
+            ),
+        )
 
 
 def _contracts(goal: str) -> tuple[Demand, CanonicalContextState, PlanStep]:
@@ -344,6 +384,173 @@ def test_discovery_threshold_does_not_remove_explicit_reference(tmp_path: Path) 
     assert discovery.selected == ()
     assert any(item["reason"] == "below_min_discovery_relevance" for item in discovery.discarded)
     assert any(item.exact_reference for item in direct.selected)
+
+
+def test_direct_reference_success_skips_same_provider_discovery(tmp_path: Path) -> None:
+    direct = RecordingReferenceProvider()
+    register_context_provider_adapter(direct, replace=True)
+    definition = ContextProviderDefinition(
+        id="github-issues",
+        adapter=direct.adapter_id,
+        capabilities=("reference", "discovery"),
+    )
+
+    report = _resolve(
+        tmp_path,
+        goal="Implement according to #12",
+        definitions={"github-issues": definition},
+        providers=("github-issues",),
+    )
+
+    assert direct.modes == ["reference"]
+    skipped = next(item for item in report.provider_results if item.mode == "discovery")
+    assert skipped.status == "skipped"
+    assert skipped.metadata["reason"] == "direct_reference_resolved"
+
+
+@pytest.mark.parametrize("discovery_on_failure", [False, True])
+def test_reference_failure_discovery_requires_explicit_opt_in(
+    tmp_path: Path, discovery_on_failure: bool
+) -> None:
+    provider = RecordingReferenceProvider(resolve_reference=False)
+    provider.adapter_id = f"governance-reference-failure-{discovery_on_failure}"
+    register_context_provider_adapter(provider, replace=True)
+    definition = ContextProviderDefinition(
+        id="github-issues",
+        adapter=provider.adapter_id,
+        capabilities=("reference", "discovery"),
+        settings={"discovery_on_reference_failure": discovery_on_failure},
+    )
+
+    report = _resolve(
+        tmp_path,
+        goal="Implement according to #12",
+        definitions={"github-issues": definition},
+        providers=("github-issues",),
+    )
+
+    assert provider.modes == (
+        ["reference", "discovery"] if discovery_on_failure else ["reference"]
+    )
+    if not discovery_on_failure:
+        skipped = next(item for item in report.provider_results if item.mode == "discovery")
+        assert skipped.metadata["reason"] == "direct_reference_unresolved"
+
+
+def test_partial_reference_result_does_not_discover_by_default(tmp_path: Path) -> None:
+    provider = RecordingReferenceProvider()
+    provider.adapter_id = "governance-reference-partial"
+    register_context_provider_adapter(provider, replace=True)
+    definition = ContextProviderDefinition(
+        id="github-issues",
+        adapter=provider.adapter_id,
+        capabilities=("reference", "discovery"),
+    )
+
+    report = _resolve(
+        tmp_path,
+        goal="Implement according to #12 and #13",
+        definitions={"github-issues": definition},
+        providers=("github-issues",),
+    )
+
+    assert provider.modes == ["reference"]
+    skipped = next(item for item in report.provider_results if item.mode == "discovery")
+    assert skipped.metadata["reason"] == "direct_reference_unresolved"
+    assert [item["source_ref"] for item in report.unresolved_references] == [
+        "github://owner/repo/issues/13"
+    ]
+
+
+def test_reference_does_not_suppress_discovery_for_other_provider(tmp_path: Path) -> None:
+    direct = RecordingReferenceProvider()
+    direct.adapter_id = "governance-reference-owner"
+    discovery = RecordingReferenceProvider()
+    discovery.adapter_id = "governance-reference-other"
+    register_context_provider_adapter(direct, replace=True)
+    register_context_provider_adapter(discovery, replace=True)
+    definitions = {
+        "github-issues": ContextProviderDefinition(
+            id="github-issues",
+            adapter=direct.adapter_id,
+            capabilities=("reference", "discovery"),
+        ),
+        "local": ContextProviderDefinition(
+            id="local",
+            adapter=discovery.adapter_id,
+            capabilities=("discovery",),
+        ),
+    }
+
+    _resolve(
+        tmp_path,
+        goal="Implement according to #12",
+        definitions=definitions,
+        providers=("github-issues", "local"),
+    )
+
+    assert direct.modes == ["reference"]
+    assert discovery.modes == ["discovery"]
+
+
+def test_negative_authority_hint_is_an_explainable_penalty(tmp_path: Path) -> None:
+    policy = load_config(tmp_path, include_global=False).context_resolution
+    current = EvidenceCandidate(
+        id="current",
+        provider="fixture",
+        source="src/current.py",
+        knowledge_type="documentation",
+        content="current",
+        score=0.70,
+        authority_hints=("implementation",),
+    )
+    legacy = replace(
+        current,
+        id="legacy",
+        source="src/legacy.py",
+        content="legacy",
+        score=0.95,
+        authority_hints=("legacy",),
+    )
+
+    current_evaluation = evaluate_candidate(current, policy)
+    legacy_evaluation = evaluate_candidate(legacy, policy)
+
+    assert legacy_evaluation.penalty_total == 0.35
+    assert legacy_evaluation.penalties[0].reason == "authority_hint:legacy"
+    assert evaluation_ordering_key(current, current_evaluation) < evaluation_ordering_key(
+        legacy, legacy_evaluation
+    )
+
+
+def test_source_type_penalties_are_explicit_and_legacy_positive_weights_are_ignored() -> None:
+    policy = ContextResolutionPolicy.from_mapping(
+        {
+            "source_type_penalties": {"template": 0.40},
+            "source_type_weights": {"issue": 0.99, "process": -0.15},
+            "exact_reference_weight": 999,
+            "relationship_weight": 999,
+        }
+    )
+    baseline = ContextResolutionPolicy.from_mapping(
+        {"source_type_penalties": {"template": 0.40, "process": 0.15}}
+    )
+    issue = EvidenceCandidate(
+        id="issue",
+        provider="fixture",
+        source="github://owner/repo/issues/1",
+        source_ref="github://owner/repo/issues/1",
+        source_type="issue",
+        knowledge_type="documentation",
+        content="issue",
+        score=0.8,
+    )
+    template = replace(issue, id="template", source="template.md", source_type="template")
+    process = replace(issue, id="process", source="process.md", source_type="process")
+
+    assert evaluate_candidate(issue, policy) == evaluate_candidate(issue, baseline)
+    assert evaluate_candidate(template, policy).penalty_total == 0.40
+    assert evaluate_candidate(process, policy).penalty_total == 0.15
 
 
 def test_explicit_reference_failure_is_reported_and_projectable(tmp_path: Path) -> None:

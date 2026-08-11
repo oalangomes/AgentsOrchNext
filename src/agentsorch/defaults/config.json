@@ -34,8 +34,6 @@
       "allowed_owners": [],
       "allow_any_repository": false
     },
-    "exact_reference_weight": 0.75,
-    "relationship_weight": 0.25,
     "knowledge_type_weights": {
       "business_rules": 0.20,
       "decisions": 0.18,
@@ -44,13 +42,9 @@
       "documentation": 0.04,
       "configuration": 0.04
     },
-    "source_type_weights": {
-      "issue": 0.18,
-      "decision": 0.20,
-      "repository_file": 0.08,
-      "test": 0.10,
-      "process": -0.15,
-      "template": -0.40
+    "source_type_penalties": {
+      "process": 0.15,
+      "template": 0.40
     },
     "authority_hint_weights": {
       "canonical_contract": 0.45,

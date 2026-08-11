@@ -204,6 +204,12 @@ def test_v1_context_config_remains_compatible_and_network_policies_are_independe
             {
                 "policies": {"allow_network": True},
                 "context_resolution": {
+                    "exact_reference_weight": 999,
+                    "relationship_weight": 999,
+                    "source_type_weights": {
+                        "issue": 0.95,
+                        "legacy_document": -0.25,
+                    },
                     "source_policies": [
                         {"pattern": "legacy/**", "score_delta": -0.25}
                     ]
@@ -222,3 +228,7 @@ def test_v1_context_config_remains_compatible_and_network_policies_are_independe
     assert config.context_resolution.source_policies == (
         {"pattern": "legacy/**", "score_delta": -0.25},
     )
+    assert not hasattr(config.context_resolution, "exact_reference_weight")
+    assert not hasattr(config.context_resolution, "relationship_weight")
+    assert "issue" not in config.context_resolution.source_type_penalties
+    assert config.context_resolution.source_type_penalties["legacy_document"] == 0.25
