@@ -4,16 +4,18 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from agentsorch.configuration import load_config
+from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context_resolution import ContextResolver
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
-from agentsorch.models import UserRequest
+from agentsorch.models import ExecutionPlan, UserRequest
 from agentsorch.planner import Planner
 from agentsorch.state import StateReducer
 
 
-def _planned(workspace: Path):
+def _planned(
+    workspace: Path,
+) -> tuple[AgentsOrchConfig, Demand, ExecutionPlan, CanonicalContextState]:
     config = load_config(workspace, include_global=False)
     planner = Planner(
         coders=config.coders,
@@ -30,7 +32,13 @@ def _planned(workspace: Path):
     return config, demand, plan, state
 
 
-def _resolved_state(workspace: Path, config, demand: Demand, plan, state: CanonicalContextState):
+def _resolved_state(
+    workspace: Path,
+    config: AgentsOrchConfig,
+    demand: Demand,
+    plan: ExecutionPlan,
+    state: CanonicalContextState,
+) -> CanonicalContextState:
     step = plan.steps[0]
     profile = config.context_profiles[step.profile]
     report = ContextResolver(
@@ -73,7 +81,7 @@ def test_context_view_is_agent_free_and_state_bound(tmp_path: Path) -> None:
     assert payload["demand_id"] == demand.id
     assert payload["state_checksum"] == state.checksum
     assert "agent" not in payload
-    assert any(item["source"] == "src/payment.py" for item in payload["items"])
+    assert any(item.source == "src/payment.py" for item in view.items)
     json.loads(view.render())
 
 

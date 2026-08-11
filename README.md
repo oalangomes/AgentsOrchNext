@@ -52,6 +52,7 @@ Generated operational artifacts are JSON first-class:
   plans/plan-v1.json
   state/current.json
   state/state-vN.json
+  context-resolution/execute.json
   contexts/execute.json
   invocations/execute-attempt-1.json
   results/execute-attempt-1.json
@@ -61,6 +62,12 @@ Generated operational artifacts are JSON first-class:
 ```
 
 Human-owned repository configuration may still use YAML.
+
+Context Resolution V2 can compile repository evidence together with configured
+organizational sources before projection. The builtin read-only GitHub Issues
+provider supports explicit issue references, repository-scoped discovery and
+bounded relationship expansion; it is disabled until explicitly enabled. See
+[`docs/context-resolution.md`](docs/context-resolution.md).
 
 ## CLI
 

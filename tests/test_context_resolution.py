@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agentsorch.configuration import load_config
+from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context_resolution import ContextResolver, build_query_terms
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -50,7 +50,7 @@ RETRYABLE = {500, 502, 503, 504}
         path.write_text(content.strip() + "\n", encoding="utf-8")
 
 
-def _app(root: Path):
+def _app(root: Path) -> tuple[AgentsOrchConfig, Planner, Runtime]:
     config = load_config(root, include_global=False)
     planner = Planner(
         coders=config.coders,
@@ -142,6 +142,11 @@ def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path:
     resolution_path = run / "context-resolution" / "execute.json"
     assert resolution_path.is_file()
     resolution = json.loads(resolution_path.read_text(encoding="utf-8"))
+    assert resolution["schema_version"] == 2
+    assert set(resolution["query"]) == {
+        "exact_terms", "semantic_terms", "references", "hints"
+    }
+    assert "context_tokens_by_source_type" in resolution["telemetry"]
     assert resolution["metrics"]["selected_count"] > 0
     assert resolution["providers"][0]["provider"] == "local-semantic-code"
 

@@ -1,4 +1,18 @@
 providers:
+  github-issues:
+    adapter: github-issues
+    enabled: true
+    capabilities:
+      - reference
+      - discovery
+      - relationships
+    settings:
+      repository: current
+      token_env: AGENTSORCH_GITHUB_TOKEN
+      timeout_seconds: 8
+      search_results: 10
+      max_content_chars: 40000
+
   reusable-memory:
     adapter: local-memory
 

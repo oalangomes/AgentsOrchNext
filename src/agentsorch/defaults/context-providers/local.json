@@ -1,6 +1,6 @@
 {
   "adapter": "local-semantic-code",
   "enabled": true,
-  "capabilities": ["lexical", "semantic-classification", "code", "tests", "documentation"],
+  "capabilities": ["discovery", "lexical", "semantic-classification", "code", "tests", "documentation"],
   "settings": {}
 }

@@ -124,7 +124,7 @@ def test_replan_rebinds_executor_specific_defaults() -> None:
 
 
 def test_frozen_plan_rejects_missing_operational_execution_fields() -> None:
-    payload = {
+    payload: dict[str, object] = {
         "id": "plan-1",
         "demand_id": "demand-1",
         "steps": [

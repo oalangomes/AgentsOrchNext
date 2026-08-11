@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "1.1.0"
+SCHEMA_VERSION = "1.2.0"
 SCHEMA_BASE = "https://agentsorch.dev/schemas/v1"
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -160,12 +160,27 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
     "title": "ContextResolutionReport",
     "type": "object",
     "required": [
-        "schema_version", "step_id", "queries", "providers", "selected", "discarded",
-        "metrics", "generated_at",
+        "schema_version", "step_id", "request", "query", "references_detected", "queries",
+        "providers", "selected", "discarded", "relationships_followed",
+        "relationships_not_followed", "metrics", "telemetry", "generated_at",
+        "conflicts",
     ],
     "properties": {
-        "schema_version": {"const": 1},
+        "schema_version": {"const": 2},
         "step_id": {"type": "string", "minLength": 1},
+        "request": {"type": "object"},
+        "query": {
+            "type": "object",
+            "required": ["exact_terms", "semantic_terms", "references", "hints"],
+            "properties": {
+                "exact_terms": _STRING_LIST,
+                "semantic_terms": _STRING_LIST,
+                "references": {"type": "array", "items": {"type": "object"}},
+                "hints": _STRING_LIST,
+            },
+            "additionalProperties": False,
+        },
+        "references_detected": {"type": "array", "items": {"type": "object"}},
         "queries": _STRING_LIST,
         "providers": {
             "type": "array",
@@ -179,13 +194,18 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                     "metadata": {"type": "object"},
                     "duration_ms": {"type": "integer", "minimum": 0},
                     "error": {"type": "string"},
+                    "mode": {"enum": ["reference", "discovery"]},
                 },
                 "additionalProperties": False,
             },
         },
         "selected": {"type": "array", "items": {"type": "object"}},
         "discarded": {"type": "array", "items": {"type": "object"}},
+        "relationships_followed": {"type": "array", "items": {"type": "object"}},
+        "relationships_not_followed": {"type": "array", "items": {"type": "object"}},
         "metrics": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "telemetry": {"type": "object"},
+        "conflicts": {"type": "array", "items": {"type": "object"}},
         "generated_at": {"type": "string"},
     },
     "additionalProperties": False,

@@ -58,7 +58,7 @@ class FakeAdapter:
         )
 
 
-def _app(tmp_path: Path):
+def _app(tmp_path: Path) -> tuple[Planner, Runtime]:
     config_dir = tmp_path / ".agentsorch"
     config_dir.mkdir()
     (config_dir / "config.json").write_text(

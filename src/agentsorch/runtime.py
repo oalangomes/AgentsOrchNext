@@ -344,6 +344,7 @@ class Runtime:
                 "context.provider.completed",
                 step_id=step.id,
                 provider=provider_result.provider,
+                mode=provider_result.mode,
                 status=provider_result.status,
                 candidate_count=len(provider_result.candidates),
                 duration_ms=provider_result.duration_ms,

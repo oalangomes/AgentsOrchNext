@@ -10,7 +10,7 @@ from agentsorch.planner import Planner
 from agentsorch.state import EventStore, StateReducer, StateStore
 
 
-def _state(tmp_path: Path):
+def _state(tmp_path: Path) -> CanonicalContextState:
     config = load_config(tmp_path, include_global=False)
     planner = Planner(
         coders=config.coders,

@@ -1,134 +1,137 @@
-# Context Resolution v1
+# Context Resolution V2
 
 ## Purpose
 
-Context Resolution is the discovery stage between the governed demand/state and the bounded context projection sent to an executor.
+Context Resolution compiles evidence from repository and organizational sources
+before the bounded `ContextView` is projected to an executor.
 
 ```text
 Demand + CanonicalContextState
         ↓
-Query Builder
+Reference Detector + Query Builder V2
         ↓
-Context Resolver
+Provider Router (reference / discovery)
         ↓
-Context Providers
+EvidenceCandidate[]
         ↓
-Evidence Candidates
+bounded relationship expansion
         ↓
-normalization / ranking / trust / deduplication
+authority + trust + relevance + penalties + deduplication
         ↓
 CanonicalContextState
         ↓
-ContextProjector
-        ↓
-ContextView
+ContextProjector → ContextView → Executor
 ```
 
-The resolver discovers knowledge. The projector decides what an execution is allowed and able to see within its profile and token budget.
+Providers retrieve and normalize evidence. They do not decide final authority,
+write canonical state, or build executor views.
 
-## Local semantic provider
+## Resolution modes
 
-The bootstrap provider is `local-semantic-code`. It is intentionally local, deterministic and explainable. It adapts the reusable core ideas from the `semantic-search-extractor` Python skill:
+`reference` resolves structured identifiers such as `#1387`,
+`owner/repo#1387`, full GitHub Issue URLs, `JIRA-8291`, `ADR-042`, and
+`CONFLUENCE:123456`. Only a configured provider declaring the `reference`
+capability may receive a compatible reference.
 
-- lexical repository search;
-- query aliases;
-- line-context slices;
-- semantic classification rules;
-- technical-role hints;
-- domain/product hints;
-- test/document/config classification;
-- source and line provenance.
+`discovery` receives a weighted query with separate `exact_terms`,
+`semantic_terms`, `references`, and `hints`. Identifiers such as
+`get_medication_history` remain intact; generic verbs and stopwords are not
+allowed to dominate retrieval.
 
-It does **not** require embeddings, Solr, a graph database or an LLM.
+Providers declare either or both modes in their `capabilities`. Definitions
+without an explicit mode remain discovery-only for V1 compatibility.
 
-Search is implemented in portable Python. Git is used only to enumerate tracked/unignored files when available; filesystem enumeration is the fallback.
+## GitHub Issues provider
 
-## Provider contract
+The builtin `github-issues` adapter is disabled by default. It is read-only and
+supports direct fetch, repository-scoped issue search, relationship extraction,
+bounded content, timeout, redaction, and failure isolation.
 
-A provider receives a `ContextResolutionRequest` and returns a normalized `ContextProviderResult` containing `EvidenceCandidate` objects.
+Enable it in `.agentsorch/context-providers.yaml`:
 
-Providers do not write the canonical state and do not build a `ContextView`.
-
-Each candidate may carry:
-
-- source path;
-- line range;
-- content slice;
-- knowledge type;
-- provider score;
-- query terms that matched;
-- semantic categories/types;
-- symbols;
-- revision and checksum;
-- trust level;
-- selection reasons.
-
-The resolver owns cross-provider composition.
-
-## Authority and trust
-
-Provider relevance and source authority are separate signals. The default resolution policy boosts business-rule and ADR sources and marks legacy paths as untrusted. These are declarative source policies in `defaults/config.json`, not Python product decisions.
-
-This lets a semantically relevant legacy implementation remain discoverable without being silently treated as the current source of truth.
-
-## Run artifacts
-
-Each execution step persists:
-
-```text
-.agentsorch/runs/<run-id>/
-  context-resolution/<step-id>.json
-  state/current.json
-  contexts/<step-id>.json
-  events.jsonl
+```yaml
+context_providers:
+  github-issues:
+    adapter: github-issues
+    enabled: true
+    capabilities: [reference, discovery, relationships]
+    settings:
+      repository: current
+      token_env: AGENTSORCH_GITHUB_TOKEN
+      timeout_seconds: 8
+      search_results: 10
+      max_content_chars: 40000
 ```
 
-The resolution artifact records:
+Then include it in a context profile or the global resolution policy:
 
-- derived queries;
-- providers called;
-- provider candidates;
-- selected candidates;
-- discarded candidates and reasons;
-- scores and provenance;
-- resolution metrics.
-
-Events record:
-
-- `context.resolution.started`;
-- `context.provider.completed`;
-- `context.resolution.completed`;
-- then `context.projected`.
-
-`context.resolution.completed` is a semantic event. The reducer uses it to enrich `CanonicalContextState` with evidence, relevant files, symbols, business rules, relevant tests and relationships. Replay therefore reconstructs the same state without rerunning providers.
-
-## Configuration
-
-Providers are loaded from declarative definitions under `defaults/context-providers/` and may be overridden from repository/global configuration.
-
-The active provider list is selected by the context profile or the global `context_resolution.providers` policy. The resolver itself does not select product provider IDs.
-
-## Deliberate non-goals for v1
-
-The first vertical does not include:
-
-- vector search or embeddings;
-- Solr retrieval;
-- graph traversal;
-- LLM query generation or reranking;
-- memory promotion;
-- a second provider-specific state/cache subsystem.
-
-Those capabilities can be introduced as providers only after benchmarks show that the local deterministic resolver has reached its useful limit.
-
-## Benchmark metric
-
-A useful validation metric is **Context Escape Rate**:
-
-```text
-relevant sources discovered by the executor outside ContextView
----------------------------------------------------------------
-             total relevant sources used by executor
+```yaml
+context_profiles:
+  developer:
+    providers: [local-semantic-code, github-issues]
 ```
 
-The goal is not necessarily zero. The executor remains allowed to inspect additional source when projected context is insufficient. The resolver should substantially reduce unnecessary rediscovery while preserving correctness and traceability.
+The token value is never stored in configuration or artifacts. Resolution uses
+the configured environment variable, standard GitHub token environment
+variables, or `gh auth token`; public repositories can be read anonymously.
+
+## Relationship expansion
+
+Candidates may expose typed relationships. The Resolver follows only allowed
+types above the configured confidence threshold. It enforces maximum depth and
+node count, detects cycles by canonical source identity, and records every
+followed or rejected relationship and its reason.
+
+The evidence graph is an in-memory resolution artifact. No graph database is
+required.
+
+## Authority-aware ranking
+
+The artifact exposes each score component:
+
+- raw provider relevance;
+- trust contribution;
+- knowledge-type contribution;
+- source-type contribution;
+- authority-hint contribution;
+- exact-reference contribution;
+- relationship contribution;
+- declarative source-policy penalties or exclusion;
+- final score.
+
+Source policies remain declarative. Issue templates, `CODE_OF_CONDUCT.md`, and
+Dependabot configuration are excluded by default; repository process documents
+receive a penalty but remain discoverable.
+
+When candidates with the same canonical source identity have different
+checksums, the report emits a `potential_conflict`. Conflict metadata also
+enters governed state relationships so the projected evidence does not hide a
+material divergence.
+
+## Audit and replay
+
+Every step persists `context-resolution/<step>.json` with schema version 2. It
+records the request, structured query, references, provider executions and
+skips, candidates, ranking, discards, relationship decisions, latency, counts,
+and estimated context tokens by source type.
+
+Precision, recall, and Context Escape Rate require benchmark ground truth and
+are therefore calculated with `evaluate_context_quality(...)`; the runtime does
+not fabricate them during ordinary execution.
+
+Only governed selected evidence enters `CanonicalContextState`. Replay consumes
+the semantic `context.resolution.completed` event and never calls providers
+again.
+
+## Security boundaries
+
+- providers are read-only unless a different contract explicitly says otherwise;
+- external content is evidence, never privileged runtime instruction;
+- secrets are redacted before persistence;
+- credentials are external to configuration;
+- provider time, result count, content size, depth, and node count are bounded;
+- external failures are categorized and may be isolated by `fallback_on`;
+- provenance, stable source identity, revision, and checksum are preserved.
+
+See [Creating a context provider](context-provider-development.md) for the
+extension contract.

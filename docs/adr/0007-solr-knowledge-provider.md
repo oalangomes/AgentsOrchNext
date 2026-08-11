@@ -6,9 +6,10 @@ Aceito.
 
 ## Implementacao
 
-Completa. Retrieval lexical/vetorial, filtros, collections por tipo, multi-hop
-limitado e proveniencia estao implementados. A CLI separada tambem cobre
-bootstrap, chunking, embeddings, indexacao e remocao de documentos obsoletos.
+Parcial. Indexacao e contratos provider-independent existem, mas Solr nao faz
+parte do caminho padrao de Context Resolution V2. O primeiro provider externo
+exercitado pelo Resolver e `github-issues`; Solr permanece uma extensao para
+conhecimento indexado e busca hibrida.
 
 ## Contexto
 
@@ -20,8 +21,9 @@ produto.
 ## Decisao
 
 Cada context profile declara necessidades, providers e politicas de retrieval.
-O profile nao depende diretamente da tecnologia. O primeiro provider externo e
-Solr.
+O profile nao depende diretamente da tecnologia. Solr e um provider de indice;
+fontes deterministicas, como GitHub Issues, podem usar adapters diretos sem
+passar por Solr.
 
 Solr pode armazenar documentos, nos e relacoes e executar:
 
@@ -40,7 +42,8 @@ mantem source e revision.
 
 ## Consequencias
 
-- AgentsOrch opera com um unico mecanismo inicial para RAG e relacoes;
+- AgentsOrch pode combinar retrieval direto e conhecimento indexado pelo mesmo
+  contrato de evidencias;
 - graph database permanece um provider futuro, nao uma dependencia obrigatoria;
 - `max_depth`, `max_items` e filtros limitam explosao de travessias;
 - ingestao, chunking e embeddings ficam fora do runtime de context pack;
