@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 10 de agosto de 2026.
+Data de referencia: 11 de agosto de 2026.
 
 ## Recorte atual
 
@@ -22,6 +22,14 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - planner deterministico de um passo, baseado em profile + executor;
 - `CanonicalContextState` versionado e reconstruivel por eventos;
 - `ContextProjector` com include/exclude, prioridades e budget;
+- Context Resolution V2 com referencias deterministicas, discovery separado,
+  eligibility por relevance e precedencia estrutural por autoridade/trust;
+- provider read-only `github-issues`, desabilitado ate configuracao explicita;
+- rede de contexto independente da rede do executor e cross-repo deny-by-default;
+- GitHub Issues com source refs canonicas, chunking Markdown, classificacao por
+  sinais verificaveis e erros tipados;
+- expansion de relationships em memoria com limite de profundidade/nos,
+  deduplicacao, protecao contra ciclos e audit trail;
 - `ContextView` JSON sem campo `agent` obrigatorio;
 - Demand, Plan, State, Context, Invocation, Result e Receipt persistidos em JSON;
 - `events.jsonl` append-only;
@@ -40,7 +48,8 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
 - Solr, embeddings e retrieval vetorial;
-- graph providers e multi-hop;
+- graph database e graph providers externos (a expansao limitada de evidencias
+  do Resolver nao depende deles);
 - memory persistente;
 - Claude e Gemini como adapters builtin;
 - Hub, marketplace e federacao remota;

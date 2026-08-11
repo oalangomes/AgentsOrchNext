@@ -5,10 +5,9 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import re
-import subprocess
 import time
-from pathlib import Path
 from collections.abc import Iterable
+from pathlib import Path
 
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
@@ -16,6 +15,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     EvidenceCandidate,
 )
+from agentsorch.safe_repository_scan import SafeSource, scan_repository_text
 
 
 class LocalSemanticCodeProvider:
@@ -31,18 +31,50 @@ class LocalSemanticCodeProvider:
         started = time.monotonic()
         settings = definition.settings
         expanded_terms = _expand_terms(request.query_terms, settings)
-        files = tuple(_eligible_files(request.workspace, settings))
+        scan = scan_repository_text(
+            request.workspace,
+            include_patterns=_strings(
+                settings.get(
+                    "file_patterns",
+                    ["*.py", "*.md", "*.json", "*.yaml", "*.yml", "*.toml"],
+                )
+            ),
+            exclude_patterns=_strings(
+                settings.get(
+                    "exclude_dirs",
+                    [
+                        ".git",
+                        ".agentsorch",
+                        ".venv",
+                        "venv",
+                        "node_modules",
+                        "build",
+                        "dist",
+                        "__pycache__",
+                    ],
+                )
+            ),
+            max_files=_positive_int(
+                settings.get("max_files_scanned", 800), "max_files_scanned"
+            ),
+            max_file_bytes=_positive_int(
+                settings.get("max_file_bytes", 1_000_000), "max_file_bytes"
+            ),
+            max_total_bytes=_positive_int(
+                settings.get("max_total_bytes", 32_000_000), "max_total_bytes"
+            ),
+        )
         max_matches = _positive_int(settings.get("max_matches", request.max_candidates), "max_matches")
         context_lines = _non_negative_int(settings.get("context_lines", 1), "context_lines")
         candidates: list[EvidenceCandidate] = []
         scanned = 0
-        for path in files:
+        for source in scan.sources:
             if len(candidates) >= max_matches:
                 break
             scanned += 1
             found = _search_file(
                 workspace=request.workspace,
-                path=path,
+                source=source,
                 terms=expanded_terms,
                 definition=definition,
                 revision=request.revision,
@@ -63,8 +95,9 @@ class LocalSemanticCodeProvider:
                 "adapter": self.adapter_id,
                 "query_terms": list(expanded_terms),
                 "files_scanned": scanned,
-                "files_eligible": len(files),
+                "files_eligible": scan.eligible_files,
                 "portable_search": "python",
+                "safe_scan": scan.audit_mapping(),
             },
             duration_ms=duration_ms,
         )
@@ -73,7 +106,7 @@ class LocalSemanticCodeProvider:
 def _search_file(
     *,
     workspace: Path,
-    path: Path,
+    source: SafeSource,
     terms: tuple[str, ...],
     definition: ContextProviderDefinition,
     revision: str | None,
@@ -81,11 +114,9 @@ def _search_file(
     context_lines: int,
     limit: int,
 ) -> list[EvidenceCandidate]:
-    try:
-        content = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return []
-    relative = path.relative_to(workspace).as_posix()
+    del workspace
+    content = source.content
+    relative = source.relative
     lines = content.splitlines()
     lowered_path = relative.casefold()
     path_terms = tuple(term for term in terms if term.casefold() in lowered_path)
@@ -163,64 +194,6 @@ def _search_file(
             )
         )
     return results
-
-
-def _eligible_files(workspace: Path, settings: dict[str, object]) -> Iterable[Path]:
-    patterns = _strings(
-        settings.get("file_patterns", ["*.py", "*.md", "*.json", "*.yaml", "*.yml", "*.toml"])
-    )
-    excludes = _strings(
-        settings.get(
-            "exclude_dirs",
-            [".git", ".agentsorch", ".venv", "venv", "node_modules", "build", "dist", "__pycache__"],
-        )
-    )
-    max_files = _positive_int(settings.get("max_files_scanned", 800), "max_files_scanned")
-    max_file_bytes = _positive_int(settings.get("max_file_bytes", 1_000_000), "max_file_bytes")
-    yielded = 0
-    for path in _repository_files(workspace):
-        if yielded >= max_files:
-            return
-        try:
-            relative = path.relative_to(workspace).as_posix()
-            size = path.stat().st_size
-        except OSError:
-            continue
-        if _excluded(relative, excludes):
-            continue
-        if not _matches_file(relative, patterns):
-            continue
-        if size > max_file_bytes:
-            continue
-        yielded += 1
-        yield path
-
-
-def _repository_files(workspace: Path) -> Iterable[Path]:
-    try:
-        completed = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-            cwd=workspace,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        completed = None
-    if completed is not None and completed.returncode == 0:
-        for raw in completed.stdout.splitlines():
-            path = (workspace / raw).resolve()
-            try:
-                path.relative_to(workspace)
-            except ValueError:
-                continue
-            if path.is_file() and not path.is_symlink():
-                yield path
-        return
-    for path in sorted(workspace.rglob("*")):
-        if path.is_file() and not path.is_symlink():
-            yield path
 
 
 def _expand_terms(terms: tuple[str, ...], settings: dict[str, object]) -> tuple[str, ...]:
@@ -329,23 +302,6 @@ def _symbols(relative: str, line: str) -> list[str]:
     if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", stem):
         symbols.append(stem)
     return _unique(symbols)
-
-
-def _excluded(relative: str, excludes: list[str]) -> bool:
-    parts = relative.split("/")
-    for exclude in excludes:
-        if (
-            exclude in parts
-            or fnmatch.fnmatch(relative, exclude)
-            or fnmatch.fnmatch(relative, f"**/{exclude}/**")
-        ):
-            return True
-    return False
-
-
-def _matches_file(relative: str, patterns: list[str]) -> bool:
-    name = Path(relative).name
-    return any(fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(relative, pattern) for pattern in patterns)
 
 
 def _strings(value: object) -> list[str]:

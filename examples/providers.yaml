@@ -1,4 +1,20 @@
-providers:
+context_providers:
+  github-issues:
+    adapter: github-issues
+    enabled: true
+    requires_network: true
+    capabilities:
+      - reference
+      - discovery
+      - relationships
+    settings:
+      repository: current
+      token_env: AGENTSORCH_GITHUB_TOKEN
+      timeout_seconds: 8
+      search_results: 10
+      max_chunk_chars: 12000
+      max_chunks_per_issue: 20
+
   reusable-memory:
     adapter: local-memory
 
@@ -25,3 +41,12 @@ providers:
       endpoint: ${EMBEDDING_URL}
       model: text-embedding-model
       api_key_env: EMBEDDING_API_KEY
+
+context_resolution:
+  allow_network: true
+  min_discovery_relevance: 0.10
+  cross_repository:
+    enabled: false
+    allowed_repositories: []
+    allowed_owners: []
+    allow_any_repository: false

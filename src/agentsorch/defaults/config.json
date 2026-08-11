@@ -15,13 +15,25 @@
   },
   "context_resolution": {
     "enabled": true,
+    "allow_network": false,
     "providers": ["local-semantic-code"],
     "max_query_terms": 16,
     "max_candidates_per_provider": 60,
     "max_candidates": 100,
     "max_evidence": 24,
     "max_evidence_per_source": 3,
-    "fallback_on": ["timeout", "unavailable"],
+    "fallback_on": ["timeout", "unavailable", "rate_limited", "not_found"],
+    "relationship_max_depth": 2,
+    "relationship_max_nodes": 20,
+    "relationship_min_confidence": 0.75,
+    "allowed_relationship_types": ["depends_on", "blocked_by"],
+    "min_discovery_relevance": 0.10,
+    "cross_repository": {
+      "enabled": false,
+      "allowed_repositories": [],
+      "allowed_owners": [],
+      "allow_any_repository": false
+    },
     "knowledge_type_weights": {
       "business_rules": 0.20,
       "decisions": 0.18,
@@ -30,11 +42,30 @@
       "documentation": 0.04,
       "configuration": 0.04
     },
+    "source_type_penalties": {
+      "process": 0.15,
+      "template": 0.40
+    },
+    "authority_hint_weights": {
+      "canonical_contract": 0.45,
+      "requirement": 0.30,
+      "business_rule": 0.30,
+      "decision": 0.28,
+      "implementation": 0.12,
+      "legacy": -0.35
+    },
     "source_policies": [
-      {"pattern": "**/business-rules/**", "trust_level": "trusted", "knowledge_type": "business_rules", "score_delta": 0.30},
-      {"pattern": "**/adr/**", "trust_level": "trusted", "knowledge_type": "decisions", "score_delta": 0.25},
-      {"pattern": "legacy/**", "trust_level": "untrusted", "score_delta": -0.45},
-      {"pattern": "**/legacy/**", "trust_level": "untrusted", "score_delta": -0.45}
+      {"pattern": "**/business-rules/**", "trust": "trusted", "knowledge_type": "business_rules", "authority": 0.80},
+      {"pattern": "**/adr/**", "trust": "trusted", "knowledge_type": "decisions", "authority": 0.85},
+      {"pattern": "legacy/**", "trust": "untrusted", "penalty": 0.45},
+      {"pattern": "**/legacy/**", "trust": "untrusted", "penalty": 0.45},
+      {"pattern": ".github/ISSUE_TEMPLATE/**", "exclude": true},
+      {"pattern": ".github/CODE_OF_CONDUCT.md", "exclude": true},
+      {"pattern": ".github/dependabot.yml", "exclude": true},
+      {"pattern": "AGENTS.md", "penalty": 0.30},
+      {"pattern": "CODEX_RULES.md", "penalty": 0.30},
+      {"pattern": "**/AGENTS.md", "penalty": 0.30},
+      {"pattern": "**/CODEX_RULES.md", "penalty": 0.30}
     ]
   }
 }

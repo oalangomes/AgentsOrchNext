@@ -3,15 +3,23 @@
 from agentsorch.adapters import register_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder, ContextItem, ContextProjector, ContextView
+from agentsorch.context_ranking import CandidateEvaluation, CandidatePenalty
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
+    ContextQualityMetrics,
+    ContextQuery,
+    ContextReference,
     ContextResolutionPolicy,
     ContextResolutionReport,
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    EvidenceRelationship,
+    build_context_query,
     build_query_terms,
+    detect_references,
+    evaluate_context_quality,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import (
@@ -40,6 +48,8 @@ from agentsorch.state import EventStore, StateReducer, StateStore, load_run_stat
 __all__ = [
     "SCHEMA_VERSION",
     "AgentsOrchConfig",
+    "CandidateEvaluation",
+    "CandidatePenalty",
     "CanonicalContextState",
     "CoderDefinition",
     "ContextBuilder",
@@ -48,6 +58,9 @@ __all__ = [
     "ContextProjector",
     "ContextProviderDefinition",
     "ContextProviderResult",
+    "ContextQualityMetrics",
+    "ContextQuery",
+    "ContextReference",
     "ContextResolutionPolicy",
     "ContextResolutionReport",
     "ContextResolutionRequest",
@@ -58,6 +71,7 @@ __all__ = [
     "EventStore",
     "Evidence",
     "EvidenceCandidate",
+    "EvidenceRelationship",
     "ExecutionPlan",
     "ExecutionResult",
     "InvocationRecord",
@@ -72,7 +86,10 @@ __all__ = [
     "StateStore",
     "StepResult",
     "UserRequest",
+    "build_context_query",
     "build_query_terms",
+    "detect_references",
+    "evaluate_context_quality",
     "export_schemas",
     "load_config",
     "load_run_state",

@@ -33,6 +33,12 @@ arquitetura alvo e o que ja esta implementado no repositorio.
     comparacao controlada de aceite, seguranca, qualidade, custo e governanca.
 14. [Benchmark do AgentsOrch legado implementando a ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md):
     tentativa isolada, gates finais e lacunas operacionais do runtime anterior.
+15. [Context Resolution V2](context-resolution.md): providers multi-source,
+    referencias deterministicas, ranking por autoridade e evidence graph.
+16. [Criando um Context Provider](context-provider-development.md): contrato,
+    seguranca, falhas e testes de adapters externos.
+17. [Context Resolution V2 — Benchmark 003](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md):
+    gates reais de referencia explicita e discovery no NeuroTrack_MS.
 
 ## Decisoes arquiteturais
 

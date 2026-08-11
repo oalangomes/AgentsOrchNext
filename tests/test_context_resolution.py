@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agentsorch.configuration import load_config
+import pytest
+
+from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context_resolution import ContextResolver, build_query_terms
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -50,7 +52,7 @@ RETRYABLE = {500, 502, 503, 504}
         path.write_text(content.strip() + "\n", encoding="utf-8")
 
 
-def _app(root: Path):
+def _app(root: Path) -> tuple[AgentsOrchConfig, Planner, Runtime]:
     config = load_config(root, include_global=False)
     planner = Planner(
         coders=config.coders,
@@ -123,10 +125,55 @@ def test_local_semantic_provider_prioritizes_authoritative_sources(tmp_path: Pat
         item for item in report.selected if item.source == "legacy/old_payment_client.py"
     ]
     if composed_legacy:
-        assert all(item.trust_level == "untrusted" for item in composed_legacy)
+        evaluations = {item.candidate_id: item for item in report.evaluations}
+        assert all(evaluations[item.id].trust == 0 for item in composed_legacy)
 
 
-def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path: Path) -> None:
+def test_local_provider_preserves_provenance_redaction_and_scan_audit(tmp_path: Path) -> None:
+    source = tmp_path / "src" / "PaymentClient.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "api_key=fixture-sensitive-value\nclass PaymentClient:\n    pass\n",
+        encoding="utf-8",
+    )
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(text="Inspect PaymentClient")
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    state = CanonicalContextState.initial(run_id="run-test", demand=demand, plan=plan)
+
+    report = ContextResolver(
+        providers=config.context_providers,
+        policy=config.context_resolution,
+    ).resolve(
+        demand=demand,
+        step=plan.steps[0],
+        state=state,
+        profile=config.context_profiles[plan.steps[0].profile],
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    candidate = next(item for item in report.selected if item.source == "src/PaymentClient.py")
+    assert "fixture-sensitive-value" not in candidate.content
+    assert "[REDACTED]" in candidate.content
+    assert candidate.revision == "fixture-revision"
+    assert candidate.checksum and candidate.checksum.startswith("sha256:")
+    provider = report.provider_results[0]
+    assert provider.metadata["safe_scan"] == {
+        "discovered_files": 1,
+        "eligible_files": 1,
+        "files_read": 1,
+        "bytes_read": source.stat().st_size,
+        "skipped": {},
+        "truncated": False,
+        "truncation_reasons": [],
+    }
+
+
+def test_runtime_resolves_context_before_projection_and_persists_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_fixture(tmp_path)
     _, planner, runtime = _app(tmp_path)
     request = UserRequest(
@@ -142,6 +189,11 @@ def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path:
     resolution_path = run / "context-resolution" / "execute.json"
     assert resolution_path.is_file()
     resolution = json.loads(resolution_path.read_text(encoding="utf-8"))
+    assert resolution["schema_version"] == 2
+    assert set(resolution["query"]) == {
+        "exact_terms", "semantic_terms", "references", "hints"
+    }
+    assert "context_tokens_by_source_type" in resolution["telemetry"]
     assert resolution["metrics"]["selected_count"] > 0
     assert resolution["providers"][0]["provider"] == "local-semantic-code"
 
@@ -155,6 +207,12 @@ def test_runtime_resolves_context_before_projection_and_persists_audit(tmp_path:
     sources = {item["source"] for item in context["items"]}
     assert "src/payments/client.py" in sources
     assert "docs/business-rules/payment-retries.md" in sources
+
+    def unexpected_resolution(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise AssertionError("replay must not invoke context providers")
+
+    monkeypatch.setattr(ContextResolver, "resolve", unexpected_resolution)
     assert replay_run(run).checksum == state.checksum
 
     events = [

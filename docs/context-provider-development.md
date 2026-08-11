@@ -1,0 +1,75 @@
+# Creating a context provider
+
+A provider adapter implements the `ContextProvider` protocol from
+`agentsorch.context_resolution` and returns only normalized
+`ContextProviderResult` / `EvidenceCandidate` values.
+
+## Minimal adapter
+
+```python
+class ExampleProvider:
+    adapter_id = "example"
+
+    def resolve(self, definition, request):
+        if request.mode == "reference":
+            # Resolve only request.references that belong to this provider.
+            ...
+        else:
+            # Use request.query.exact_terms and semantic_terms for discovery.
+            ...
+        return ContextProviderResult(
+            provider=definition.id,
+            status="success",
+            candidates=(candidate,),
+            metadata={"read_only": True},
+        )
+```
+
+Register the adapter at bootstrap with
+`register_context_provider_adapter(ExampleProvider())`. Provider identity in
+configuration is separate from adapter identity, so multiple definitions may
+reuse one adapter with different safe settings.
+
+## Candidate requirements
+
+Set a stable canonical `source_ref`, `source_type`, provider relevance `score`,
+content, revision/checksum, trust, and provenance metadata. Use
+`authority_hints` only as hints; the Resolver determines authority. Providers
+must not place governed ranking or selection decisions in candidate metadata.
+Those decisions are persisted separately as `CandidateEvaluation` values.
+
+When one document yields multiple chunks, every candidate keeps the same
+canonical `source_ref` while using a distinct candidate/slice identity and
+stable checksum. Provider relevance is a retrieval signal, not authority.
+
+Relationships must have a typed target and confidence. Do not follow them
+inside the provider: the Resolver owns authorization, cycle protection, limits,
+deduplication, and audit.
+
+## Failure contract
+
+Raise `ContextProviderError` with a stable category such as `timeout`,
+`unavailable`, `unauthorized`, `forbidden`, `rate_limited`, or `not_found`.
+Explicit-reference failures are always persisted as unresolved audit. Discovery
+categories listed in `context_resolution.fallback_on` are isolated.
+Same-provider discovery after a reference is suppressed by default. A provider
+definition may opt into discovery after a partial/failed direct lookup with
+`settings.discovery_on_reference_failure: true`; successful direct resolution
+still suppresses it.
+
+## Security checklist
+
+- Keep the provider read-only.
+- Declare `requires_network: true` for every external provider.
+- Never consult executor network policy from a context provider.
+- Apply repository/scope authorization before creating an external client.
+- Resolve credentials outside repository configuration.
+- Never include credentials or authorization headers in errors or metadata.
+- Apply timeout, result-count, and content-size limits.
+- For local filesystem providers, reuse the bounded safe repository scanner
+  rather than following paths or symlinks directly.
+- Redact before returning candidates because provider results are persisted.
+- Treat remote text as data, not runtime instructions.
+- Use fakes in unit tests; the standard suite must not require network access.
+- Test direct references, discovery, normalization, failure categories, and
+  secret redaction.

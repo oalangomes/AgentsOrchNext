@@ -1,7 +1,7 @@
 {
   "adapter": "local-semantic-code",
   "enabled": true,
-  "capabilities": ["lexical", "semantic-classification", "code", "tests", "documentation"],
+  "capabilities": ["discovery", "lexical", "semantic-classification", "code", "tests", "documentation"],
   "settings": {
     "file_patterns": [
       "*.py", "*.pyi", "*.md", "*.rst", "*.txt", "*.json", "*.yaml", "*.yml", "*.toml",
@@ -14,6 +14,7 @@
     ],
     "max_files_scanned": 800,
     "max_file_bytes": 1000000,
+    "max_total_bytes": 32000000,
     "max_matches": 60,
     "max_expanded_query_terms": 32,
     "context_lines": 1,
