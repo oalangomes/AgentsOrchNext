@@ -22,6 +22,7 @@
   },
   "state_projection": {
     "include": [
+      "evidence",
       "relevant_files",
       "symbols",
       "business_rules",
@@ -30,7 +31,9 @@
       "relevant_tests",
       "relationships",
       "code",
-      "tests"
+      "tests",
+      "documentation",
+      "configuration"
     ],
     "exclude": []
   },
