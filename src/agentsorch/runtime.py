@@ -1,8 +1,4 @@
-"""Governed context-first runtime.
-
-The core runtime executes a plan through context profiles and executor adapters.
-It does not require or consult an agent registry.
-"""
+"""Governed context-first runtime."""
 
 from __future__ import annotations
 
@@ -20,6 +16,7 @@ from pathlib import Path
 from agentsorch.adapters import CoderAdapterError, get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, dump_json
 from agentsorch.context import ContextBuilder, ContextView
+from agentsorch.context_resolution import ContextResolutionReport, ContextResolver
 from agentsorch.contracts import (
     CanonicalContextState,
     Decision,
@@ -105,6 +102,7 @@ class RunStore:
         self.invocation_directory = self.directory / "invocations"
         self.step_result_directory = self.directory / "results"
         self.receipt_directory = self.directory / "receipts"
+        self.resolution_directory = self.directory / "context-resolution"
         for directory in (
             self.context_directory,
             self.plan_directory,
@@ -112,6 +110,7 @@ class RunStore:
             self.invocation_directory,
             self.step_result_directory,
             self.receipt_directory,
+            self.resolution_directory,
         ):
             directory.mkdir(parents=True, exist_ok=True)
         self.events_path = self.directory / "events.jsonl"
@@ -152,6 +151,11 @@ class RunStore:
             plan=plan,
         )
         self.state_store.save(self.state)
+
+    def write_context_resolution(self, report: ContextResolutionReport) -> Path:
+        path = self.resolution_directory / f"{report.step_id}.json"
+        self.write_json(str(path.relative_to(self.directory)), report.to_mapping())
+        return path
 
     def write_context(self, view: ContextView) -> Path:
         path = self.context_directory / f"{view.step_id}.json"
@@ -215,10 +219,15 @@ class Runtime:
         workspace: Path,
         config: AgentsOrchConfig,
         context_builder: ContextBuilder,
+        context_resolver: ContextResolver | None = None,
     ) -> None:
         self.workspace = workspace.resolve()
         self.config = config
         self.context_builder = context_builder
+        self.context_resolver = context_resolver or ContextResolver(
+            providers=config.context_providers,
+            policy=config.context_resolution,
+        )
 
     def execute(
         self,
@@ -309,6 +318,38 @@ class Runtime:
     ) -> StepResult:
         if store.state is None:
             raise RuntimeError("canonical state was not initialized")
+        profile = self.config.context_profiles.get(step.profile)
+        if profile is None:
+            raise RuntimeError(f"unknown context profile {step.profile!r}")
+        provider_ids = profile.providers or self.config.context_resolution.providers
+        store.event(
+            "context.resolution.started",
+            step_id=step.id,
+            profile=step.profile,
+            providers=list(provider_ids),
+        )
+        report = self.context_resolver.resolve(
+            demand=demand,
+            step=step,
+            state=store.state,
+            profile=profile,
+            workspace=self.workspace,
+            revision=_git_revision(self.workspace),
+        )
+        for provider_result in report.provider_results:
+            store.event(
+                "context.provider.completed",
+                step_id=step.id,
+                provider=provider_result.provider,
+                status=provider_result.status,
+                candidate_count=len(provider_result.candidates),
+                duration_ms=provider_result.duration_ms,
+                error=provider_result.error,
+            )
+        store.write_context_resolution(report)
+        store.event("context.resolution.completed", **report.state_event_data())
+        if store.state is None:
+            raise RuntimeError("canonical state missing after context resolution")
         view = self.context_builder.build(
             demand=demand,
             step=step,
@@ -393,7 +434,7 @@ class Runtime:
             "files_changed": changed_files,
             "tests_run": structured.get("tests_run", []),
             "residual_risks": structured.get("residual_risks", []),
-            **{key: value for key, value in structured.items() if key not in {"summary"}},
+            **{key: value for key, value in structured.items() if key != "summary"},
         }
         summary = str(structured.get("summary", coder_result.final_message)).strip()
         status = coder_result.status
