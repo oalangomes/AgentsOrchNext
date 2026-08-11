@@ -15,6 +15,7 @@ def test_public_schema_surface_is_context_first() -> None:
         "demand.schema.json",
         "execution-plan.schema.json",
         "canonical-context-state.schema.json",
+        "context-resolution.schema.json",
         "context-view.schema.json",
         "invocation.schema.json",
         "run-result.schema.json",
