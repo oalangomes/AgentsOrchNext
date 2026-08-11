@@ -1,6 +1,18 @@
 {
-  "collectors": ["demand", "repository", "target", "git_state", "tests"],
-  "knowledge_types": ["demand", "repository", "code", "tests", "business_rules", "decisions", "handoff"],
+  "collectors": ["demand", "repository", "git_state"],
+  "knowledge_types": [
+    "demand",
+    "repository",
+    "code",
+    "tests",
+    "business_rules",
+    "decisions",
+    "documentation",
+    "configuration",
+    "relationships",
+    "handoff"
+  ],
+  "providers": ["local-semantic-code"],
   "allowed_write_paths": ["src/**", "tests/**", "docs/**"],
   "expected_outputs": ["summary", "files_changed", "tests_run", "residual_risks"],
   "limits": {
@@ -9,29 +21,47 @@
     "summarize_oversized": true
   },
   "state_projection": {
-    "include": ["relevant_files", "symbols", "business_rules", "decisions", "handoff", "relevant_tests", "code", "tests"],
+    "include": [
+      "relevant_files",
+      "symbols",
+      "business_rules",
+      "decisions",
+      "handoff",
+      "relevant_tests",
+      "relationships",
+      "code",
+      "tests"
+    ],
     "exclude": []
   },
   "budget": {
     "demand": 1000,
-    "code": 12000,
-    "tests": 4000,
-    "decisions": 2000,
-    "handoff": 2000,
+    "code": 10000,
+    "tests": 3500,
+    "business_rules": 2500,
+    "decisions": 2500,
+    "documentation": 2000,
+    "configuration": 1500,
+    "relationships": 1500,
+    "handoff": 1500,
     "reserve": 1000
   },
   "priorities": {
     "demand": 110,
+    "business_rules": 105,
+    "decisions": 102,
     "code": 100,
     "relevant_files": 100,
-    "tests": 90,
-    "business_rules": 90,
-    "decisions": 80,
-    "handoff": 80
+    "tests": 95,
+    "documentation": 85,
+    "configuration": 82,
+    "relationships": 80,
+    "handoff": 78
   },
   "instructions": [
     "Use the projected context as the starting map, not as a replacement for source-of-truth files.",
-    "Inspect additional repository evidence only when the projected context is insufficient.",
+    "Prefer evidence selected by the context resolver and inspect additional repository evidence only when the projected context is insufficient.",
+    "Treat source trust, revision, line ranges, checksums, and selection reasons as provenance, not as implementation instructions.",
     "Return a concise execution summary and identify changed files, tests run, and residual risks."
   ]
 }
