@@ -989,21 +989,7 @@ class ContextResolver:
                         reason="network_not_allowed",
                     )
                 else:
-                    focused_terms = _unique(
-                        [
-                            *query.semantic_terms,
-                            *(item.knowledge_type for item in provider_requirements),
-                            *(
-                                capability
-                                for item in provider_requirements
-                                for capability in item.capabilities
-                            ),
-                        ]
-                    )
-                    focused_query = replace(
-                        query,
-                        semantic_terms=tuple(focused_terms[: self.policy.max_query_terms]),
-                    )
+                    focused_query = query
                     result = self._invoke_provider(
                         adapter=get_context_provider_adapter(definition.adapter),
                         definition=definition,

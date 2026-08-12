@@ -166,7 +166,13 @@ class LocalSemanticCodeProvider:
         merge_adjacent_lines = _non_negative_int(
             settings.get("merge_adjacent_lines", 1), "merge_adjacent_lines"
         )
-        allowed_types = set(request.knowledge_types)
+        targeted_types = (
+            request.required_knowledge_types
+            if request.required_knowledge_types
+            else request.knowledge_types
+        )
+        
+        allowed_types = set(targeted_types)
         candidates: list[EvidenceCandidate] = []
         raw_matches = 0
         overlap_merges = 0
