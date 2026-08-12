@@ -232,6 +232,35 @@ Cada pack registra a versao/checksum do estado usado, IDs das evidencias
 selecionadas e consumo por categoria. Isso permite comparar qualidade e custo
 de diferentes projections partindo do mesmo estado.
 
+## Composicao P1
+
+`ContextComposer`/`ContextProjector` trata budgets de categoria como targets. O
+primeiro pass respeita esses targets; um segundo pass pode usar budget global
+livre para evidência governada relevante, sem ultrapassar `max_input_tokens`.
+Requirements obrigatórios são considerados antes do preenchimento geral.
+
+Representações source/derived equivalentes não são enviadas integralmente em
+duplicidade: a representação bounded retida carrega referências de provenance.
+Na escolha da representação retida, authority e origem canônica precedem
+freshness/validity, que precedem a semântica source/derived e, por fim, a
+conveniência structured/compact. Uma representação derived não substitui uma
+source se isso reduzir authority/confiança. Evidência estruturada é projetada como
+campos relevantes em vez do JSON bruto.
+Quando uma evidência precisa ser reduzida, a extração usa query terms,
+authority e relevance disponíveis, sem headings de domínio hardcoded.
+
+O `ContextView` schema version 2 inclui `projection` com:
+
+- budget máximo, usado e livre, inclusive por knowledge type;
+- itens incluídos, compactados, truncados e omitidos, com motivo;
+- uso de redistribuição dinâmica;
+- compactação source/derived;
+- truncamento de evidência canônica;
+- requirements de coverage perdidos durante a projeção.
+
+Benchmarks podem calcular `evaluate_projection_recall(...)` com os IDs
+selecionados pelo Resolver. O runtime normal não inventa ground truth.
+
 ## Cache e sumarizacao
 
 Packs ficam em `.agentsorch/cache/context`. A chave inclui request, step,

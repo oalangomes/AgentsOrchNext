@@ -12,7 +12,7 @@
     "relationships",
     "handoff"
   ],
-  "providers": ["local-semantic-code"],
+  "providers": ["local-semantic-code", "repository-knowledge"],
   "allowed_write_paths": ["src/**", "tests/**", "docs/**"],
   "expected_outputs": ["summary", "files_changed", "tests_run", "residual_risks"],
   "limits": {
@@ -36,6 +36,37 @@
       "configuration"
     ],
     "exclude": []
+  },
+  "evidence_requirements": {
+    "implementation": {
+      "knowledge_type": "code",
+      "capabilities": ["implementation"],
+      "required": true,
+      "minimum_relevant": 1,
+      "target": 2,
+      "priority": 100
+    },
+    "tests": {
+      "knowledge_type": "tests",
+      "required": true,
+      "minimum_relevant": 1,
+      "target": 1,
+      "priority": 90
+    },
+    "business-rules": {
+      "knowledge_type": "business_rules",
+      "optional": true,
+      "minimum_relevant": 0,
+      "target": 1,
+      "priority": 80
+    },
+    "contracts": {
+      "knowledge_type": "contract",
+      "optional": true,
+      "minimum_relevant": 0,
+      "target": 1,
+      "priority": 75
+    }
   },
   "budget": {
     "demand": 1000,

@@ -1,7 +1,11 @@
 {
   "adapter": "local-semantic-code",
   "enabled": true,
-  "capabilities": ["discovery", "lexical", "semantic-classification", "code", "tests", "documentation"],
+  "capabilities": [
+    "discovery", "lexical", "semantic-classification", "code", "implementation",
+    "tests", "documentation", "business_rules", "decisions", "architecture",
+    "contract", "configuration"
+  ],
   "settings": {
     "file_patterns": [
       "*.py", "*.pyi", "*.md", "*.rst", "*.txt", "*.json", "*.yaml", "*.yml", "*.toml",
@@ -18,6 +22,7 @@
     "max_matches": 60,
     "max_expanded_query_terms": 32,
     "context_lines": 1,
+    "merge_adjacent_lines": 1,
     "default_knowledge_type": "code",
     "query_aliases": {
       "pagamento": ["payment", "payments"],

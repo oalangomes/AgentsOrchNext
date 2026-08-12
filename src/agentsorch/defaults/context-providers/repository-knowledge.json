@@ -1,0 +1,22 @@
+{
+  "adapter": "repository-knowledge",
+  "enabled": true,
+  "capabilities": [
+    "discovery",
+    "structured",
+    "code",
+    "tests",
+    "documentation",
+    "business_rules",
+    "decisions",
+    "architecture",
+    "contract",
+    "dependencies",
+    "configuration"
+  ],
+  "settings": {
+    "use_unknown_freshness": true,
+    "execute_refresh": false,
+    "execute_validators": false
+  }
+}

@@ -1,0 +1,4 @@
+default_profile: developer
+default_executor: codex
+policies:
+  require_confirmation: true

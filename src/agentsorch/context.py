@@ -10,12 +10,17 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.models import ContextProfileDefinition, ExecutionPlan, PlanStep
+from agentsorch.models import (
+    ContextProfileDefinition,
+    EvidenceRequirement,
+    ExecutionPlan,
+    PlanStep,
+)
 
 
 class ContextError(ValueError):
@@ -59,6 +64,7 @@ class ContextView:
     checksum: str
     generated_at: str
     instructions: tuple[str, ...] = ()
+    projection: dict[str, object] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -82,6 +88,7 @@ class ContextView:
             "truncated": self.truncated,
             "checksum": self.checksum,
             "generated_at": self.generated_at,
+            "projection": self.projection,
         }
 
     def render(self) -> str:
@@ -99,6 +106,43 @@ class RunContext:
     revision: str | None = None
 
 
+@dataclass(frozen=True)
+class ContextProjection:
+    items: tuple[ContextItem, ...]
+    estimated_tokens: int
+    truncated: bool
+    budget_usage: dict[str, int]
+    telemetry: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ProjectionRecallMetrics:
+    selected_total: int
+    projected_total: int
+    projected_selected: int
+    recall: float
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def evaluate_projection_recall(
+    selected_evidence_refs: tuple[str, ...],
+    view: ContextView,
+) -> ProjectionRecallMetrics:
+    """Offline metric; callers provide resolver-selected benchmark truth."""
+
+    selected = set(selected_evidence_refs)
+    projected = set(view.evidence_refs)
+    retained = selected.intersection(projected)
+    return ProjectionRecallMetrics(
+        selected_total=len(selected),
+        projected_total=len(projected),
+        projected_selected=len(retained),
+        recall=len(retained) / len(selected) if selected else 1.0,
+    )
+
+
 class ContextProjector:
     """Select a bounded, role-specific view from local and canonical items."""
 
@@ -109,43 +153,145 @@ class ContextProjector:
         profile: ContextProfileDefinition,
         max_tokens: int,
     ) -> tuple[tuple[ContextItem, ...], int, bool, dict[str, int]]:
+        """Compatibility surface for callers that predate composition telemetry."""
+
+        result = self.compose(items=items, profile=profile, max_tokens=max_tokens)
+        return result.items, result.estimated_tokens, result.truncated, result.budget_usage
+
+    def compose(
+        self,
+        *,
+        items: list[ContextItem],
+        profile: ContextProfileDefinition,
+        max_tokens: int,
+    ) -> ContextProjection:
         included = set(profile.state_include)
         excluded = set(profile.state_exclude)
         filtered: list[ContextItem] = []
+        actions: list[dict[str, object]] = []
         for item in items:
             if item.knowledge_type in excluded:
+                actions.append(_projection_action(item, "omitted", "profile_excluded"))
                 continue
             if bool(item.metadata.get("canonical_state")) and included:
                 logical_name = str(item.metadata.get("state_field", item.knowledge_type))
                 if logical_name not in included and item.knowledge_type not in included:
+                    actions.append(_projection_action(item, "omitted", "state_projection"))
                     continue
             filtered.append(item)
 
-        ordered = sorted(
-            enumerate(filtered),
-            key=lambda pair: (-profile.priorities.get(pair[1].knowledge_type, 0), pair[0]),
-        )
+        compacted, compaction_actions = _compact_equivalent_items(filtered)
+        actions.extend(compaction_actions)
+        ordered = sorted(compacted, key=lambda item: _composition_order(item, profile))
         selected: list[ContextItem] = []
         budget_usage: dict[str, int] = {}
         total = 0
-        truncated = False
-        for _, item in ordered:
+        deferred: list[tuple[ContextItem, str]] = []
+        selected_ids: set[str] = set()
+
+        required_order: list[ContextItem] = []
+        for requirement in sorted(
+            profile.evidence_requirements, key=lambda item: (-item.priority, item.id)
+        ):
+            matches = [
+                item for item in ordered if _item_matches_requirement(item, requirement)
+            ]
+            required_order.extend(matches[: requirement.minimum_relevant])
+        required_ids = {item.id for item in required_order}
+
+        def include_item(item: ContextItem, *, allow_reallocation: bool) -> bool:
+            nonlocal total
+            if item.id in selected_ids:
+                return True
             if len(selected) >= profile.max_items:
-                truncated = True
-                break
-            tokens = _estimate_tokens(item.content)
+                deferred.append((item, "max_items"))
+                return False
+            prepared = _compact_structured_item(item)
+            tokens = _estimate_tokens(prepared.content)
             category_cap = profile.category_budgets.get(item.knowledge_type)
             used = budget_usage.get(item.knowledge_type, 0)
-            if category_cap is not None and used + tokens > category_cap:
-                truncated = True
-                continue
+            if (
+                not allow_reallocation
+                and category_cap is not None
+                and used + tokens > category_cap
+            ):
+                deferred.append((item, "category_target"))
+                return False
             if total + tokens > max_tokens:
-                truncated = True
-                continue
-            selected.append(item)
+                available = max_tokens - total
+                if available <= 0:
+                    deferred.append((item, "global_budget"))
+                    return False
+                prepared = _truncate_item(prepared, available)
+                tokens = _estimate_tokens(prepared.content)
+                if tokens > available or not prepared.content.strip():
+                    deferred.append((item, "global_budget"))
+                    return False
+                actions.append(_projection_action(item, "truncated", "global_budget"))
+            selected.append(prepared)
+            selected_ids.add(item.id)
             total += tokens
             budget_usage[item.knowledge_type] = used + tokens
-        return tuple(selected), total, truncated, budget_usage
+            action = "compacted" if prepared.content != item.content else "included"
+            reason = (
+                "dynamic_budget_reallocation"
+                if allow_reallocation and category_cap is not None and used + tokens > category_cap
+                else "selected"
+            )
+            actions.append(_projection_action(item, action, reason, tokens=tokens))
+            return True
+
+        for item in required_order:
+            include_item(item, allow_reallocation=True)
+        for item in ordered:
+            if item.id not in required_ids:
+                include_item(item, allow_reallocation=False)
+
+        first_deferred = list(deferred)
+        deferred.clear()
+        for item, _ in first_deferred:
+            include_item(item, allow_reallocation=True)
+        for item, reason in deferred:
+            actions.append(_projection_action(item, "omitted", reason))
+
+        coverage_lost = [
+            requirement.id
+            for requirement in profile.evidence_requirements
+            if requirement.required
+            and sum(
+                _item_matches_requirement(item, requirement) for item in selected
+            )
+            < requirement.minimum_relevant
+        ]
+        truncated = any(item["action"] in {"truncated", "omitted"} for item in actions)
+        telemetry: dict[str, object] = {
+            "max_budget": max_tokens,
+            "used_budget": total,
+            "unused_budget": max(0, max_tokens - total),
+            "budget_by_knowledge_type": budget_usage,
+            "items_included": sum(item["action"] == "included" for item in actions),
+            "items_compacted": sum(item["action"] == "compacted" for item in actions),
+            "items_truncated": sum(item["action"] == "truncated" for item in actions),
+            "items_omitted": sum(item["action"] == "omitted" for item in actions),
+            "actions": actions,
+            "canonical_evidence_truncated": any(
+                item["action"] == "truncated" and item.get("canonical") for item in actions
+            ),
+            "coverage_requirements_lost": coverage_lost,
+            "source_derived_compaction_performed": any(
+                item.get("reason") == "source_derived_compaction" for item in actions
+            ),
+            "dynamic_budget_reallocation": any(
+                item.get("reason") == "dynamic_budget_reallocation" for item in actions
+            ),
+        }
+        return ContextProjection(
+            items=tuple(selected),
+            estimated_tokens=total,
+            truncated=truncated,
+            budget_usage=budget_usage,
+            telemetry=telemetry,
+        )
 
 
 class ContextBuilder:
@@ -173,11 +319,15 @@ class ContextBuilder:
             raise ContextError(f"unknown context profile {step.profile!r}")
         items = self._collect(demand=demand, profile=profile, state=state)
         max_tokens = min(step.max_context_tokens, profile.max_input_tokens)
-        selected, estimated_tokens, truncated, budget_usage = self.projector.project(
+        projection = self.projector.compose(
             items=items,
             profile=profile,
             max_tokens=max_tokens,
         )
+        selected = projection.items
+        estimated_tokens = projection.estimated_tokens
+        truncated = projection.truncated
+        budget_usage = projection.budget_usage
         evidence_refs = tuple(
             sorted(
                 {
@@ -209,10 +359,11 @@ class ContextBuilder:
             "estimated_tokens": estimated_tokens,
             "budget_usage": budget_usage,
             "truncated": truncated,
+            "projection": projection.telemetry,
         }
         checksum = _checksum(payload)
         return ContextView(
-            schema_version=1,
+            schema_version=2,
             profile=profile.id,
             step_id=step.id,
             demand_id=demand.id,
@@ -232,6 +383,7 @@ class ContextBuilder:
             checksum=checksum,
             generated_at=datetime.now(UTC).isoformat(),
             instructions=profile.instructions,
+            projection=projection.telemetry,
         )
 
     def _collect(
@@ -374,6 +526,7 @@ def _state_items(state: CanonicalContextState) -> list[ContextItem]:
                 title=evidence.title,
                 revision=evidence.revision,
                 metadata={
+                    **evidence.metadata,
                     "canonical_state": True,
                     "state_field": "evidence",
                     "evidence_id": evidence.id,
@@ -408,6 +561,232 @@ def _ignored(path: Path) -> bool:
 
 def _estimate_tokens(content: str) -> int:
     return max(1, len(content) // 4)
+
+
+def _composition_order(
+    item: ContextItem, profile: ContextProfileDefinition
+) -> tuple[float | int | str, ...]:
+    evaluation = item.metadata.get("evaluation", {})
+    evaluated = evaluation if isinstance(evaluation, dict) else {}
+    requirement_priority = max(
+        (
+            requirement.priority
+            for requirement in profile.evidence_requirements
+            if _item_matches_requirement(item, requirement)
+        ),
+        default=0,
+    )
+    return (
+        -requirement_priority,
+        -int(bool(item.metadata.get("exact_reference", False))),
+        -float(str(evaluated.get("authority", 0.0))),
+        -float(str(evaluated.get("relevance", item.metadata.get("score", 0.0)))),
+        -profile.priorities.get(item.knowledge_type, 0),
+        item.source.casefold(),
+        item.id,
+    )
+
+
+def _item_matches_requirement(item: ContextItem, requirement: EvidenceRequirement) -> bool:
+    capabilities_value = item.metadata.get("capabilities", [])
+    capabilities = (
+        {str(value) for value in capabilities_value}
+        if isinstance(capabilities_value, (list, tuple))
+        else set()
+    )
+    available = {item.knowledge_type, *capabilities}
+    desired = {requirement.knowledge_type, *requirement.capabilities}
+    return bool(available.intersection(desired))
+
+
+def _compact_equivalent_items(
+    items: list[ContextItem],
+) -> tuple[list[ContextItem], list[dict[str, object]]]:
+    groups: dict[str, list[ContextItem]] = {}
+    for item in items:
+        identity = str(item.metadata.get("knowledge_identity", "")).strip()
+        if not identity:
+            normalized = " ".join(item.content.casefold().split())
+            identity = (
+                "content:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+                if normalized
+                else f"item:{item.id}"
+            )
+        groups.setdefault(identity, []).append(item)
+    result: list[ContextItem] = []
+    actions: list[dict[str, object]] = []
+    for identity in sorted(groups):
+        group = groups[identity]
+        ordered = sorted(group, key=_equivalent_item_order)
+        retained = ordered[0]
+        if len(ordered) > 1:
+            provenance = [
+                {
+                    "id": item.id,
+                    "source": item.source,
+                    "source_ref": item.metadata.get("source_ref", item.source),
+                    "derived_from": item.metadata.get("derived_from", []),
+                }
+                for item in ordered
+            ]
+            retained = replace(
+                retained,
+                metadata={**retained.metadata, "compacted_representations": provenance},
+            )
+            for omitted in ordered[1:]:
+                actions.append(
+                    _projection_action(
+                        omitted,
+                        "omitted",
+                        "source_derived_compaction",
+                        retained_as=retained.id,
+                    )
+                )
+        result.append(retained)
+    return result, actions
+
+
+def _equivalent_item_order(
+    item: ContextItem,
+) -> tuple[float | int | str, ...]:
+    evaluation = item.metadata.get("evaluation", {})
+    evaluated = evaluation if isinstance(evaluation, dict) else {}
+    authority = float(str(evaluated.get("authority", 0.0)))
+    canonical_source = bool(
+        item.metadata.get("canonical_source")
+        or item.metadata.get("source_of_truth")
+    )
+    trust = int(
+        str(
+            evaluated.get(
+                "trust",
+                {"trusted": 3, "reviewed": 2, "untrusted": 0}.get(
+                    str(item.metadata.get("trust_level", "")),
+                    1,
+                ),
+            )
+        )
+    )
+    freshness = {
+        "fresh": 4,
+        "unknown": 3,
+        "stale": 2,
+        "invalid": 1,
+        "missing": 0,
+    }.get(str(item.metadata.get("artifact_freshness", "unknown")), 3)
+    validation = {
+        "valid": 4,
+        "unknown": 3,
+        "skipped": 2,
+        "unavailable": 2,
+        "invalid": 1,
+        "missing": 0,
+    }.get(str(item.metadata.get("artifact_validation", "unknown")), 3)
+    derived = bool(item.metadata.get("artifact_id") or item.metadata.get("derived_from"))
+    structured = bool(item.metadata.get("structured"))
+    return (
+        -authority,
+        -int(canonical_source),
+        -trust,
+        -freshness,
+        -validation,
+        int(derived),
+        -int(structured),
+        -int(bool(item.content)),
+        item.id,
+    )
+
+
+def _compact_structured_item(item: ContextItem) -> ContextItem:
+    if not bool(item.metadata.get("structured")):
+        return item
+    try:
+        payload = json.loads(item.content)
+    except (json.JSONDecodeError, TypeError):
+        return item
+    if not isinstance(payload, dict):
+        return item
+    preferred = (
+        "id",
+        "path",
+        "name",
+        "module",
+        "classification",
+        "category",
+        "exports",
+        "dependencies",
+        "consumers",
+        "imports",
+        "source_ref",
+    )
+    compacted = {key: payload[key] for key in preferred if key in payload}
+    if not compacted or len(compacted) == len(payload):
+        return item
+    return replace(
+        item,
+        content=json.dumps(compacted, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        metadata={**item.metadata, "structured_fields_omitted": len(payload) - len(compacted)},
+    )
+
+
+def _truncate_item(item: ContextItem, available_tokens: int) -> ContextItem:
+    max_chars = max(0, available_tokens * 4)
+    if len(item.content) <= max_chars:
+        return item
+    lines = item.content.splitlines()
+    query_terms_value = item.metadata.get("query_terms", [])
+    query_terms = (
+        [str(value).casefold() for value in query_terms_value]
+        if isinstance(query_terms_value, (list, tuple))
+        else []
+    )
+    ranked = sorted(
+        enumerate(lines),
+        key=lambda pair: (
+            -sum(term in pair[1].casefold() for term in query_terms),
+            pair[0],
+        ),
+    )
+    chosen: list[tuple[int, str]] = []
+    used = 0
+    for index, line in ranked:
+        cost = len(line) + 1
+        if used + cost > max_chars:
+            continue
+        chosen.append((index, line))
+        used += cost
+        if used >= max_chars:
+            break
+    content = "\n".join(line for _, line in sorted(chosen))
+    return replace(
+        item,
+        content=content,
+        metadata={
+            **item.metadata,
+            "projection_truncated": True,
+            "original_estimated_tokens": _estimate_tokens(item.content),
+        },
+    )
+
+
+def _projection_action(
+    item: ContextItem,
+    action: str,
+    reason: str,
+    **details: object,
+) -> dict[str, object]:
+    evaluation = item.metadata.get("evaluation", {})
+    evaluated = evaluation if isinstance(evaluation, dict) else {}
+    return {
+        "item_id": item.id,
+        "source": item.source,
+        "knowledge_type": item.knowledge_type,
+        "action": action,
+        "reason": reason,
+        "canonical": bool(item.metadata.get("canonical_state"))
+        and float(str(evaluated.get("authority", 0.0))) > 0,
+        **details,
+    }
 
 
 def _checksum(payload: object) -> str:

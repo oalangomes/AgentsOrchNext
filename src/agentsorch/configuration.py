@@ -13,6 +13,7 @@ import yaml
 
 from agentsorch.context_resolution import ContextProviderDefinition, ContextResolutionPolicy
 from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyDefinition
+from agentsorch.repository_knowledge import RepositoryKnowledgeManifest, load_repository_knowledge
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class AgentsOrchConfig:
     default_executor: str
     checksum: str
     sources: tuple[Path, ...]
+    repository_knowledge: RepositoryKnowledgeManifest
 
 
 def load_config(
@@ -67,7 +69,13 @@ def load_config(
     expanded = _expand_environment(merged)
     if not isinstance(expanded, dict):
         raise ValueError("expanded configuration must remain a mapping")
-    return _build_config({str(key): value for key, value in expanded.items()}, loaded_sources)
+    config = _build_config({str(key): value for key, value in expanded.items()}, loaded_sources)
+    knowledge = load_repository_knowledge(
+        workspace,
+        global_config_dir=_global_config_dir(),
+        include_global=include_global,
+    )
+    return AgentsOrchConfig(**{**config.__dict__, "repository_knowledge": knowledge})
 
 
 def config_template() -> dict[str, object]:
@@ -166,6 +174,7 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
         default_executor=default_executor,
         checksum=checksum,
         sources=tuple(sources),
+        repository_knowledge=RepositoryKnowledgeManifest(),
     )
 
 

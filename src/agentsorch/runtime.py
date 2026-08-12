@@ -230,6 +230,7 @@ class Runtime:
         self.context_resolver = context_resolver or ContextResolver(
             providers=config.context_providers,
             policy=config.context_resolution,
+            knowledge_manifest=config.repository_knowledge,
         )
 
     def execute(

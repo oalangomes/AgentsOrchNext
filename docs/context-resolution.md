@@ -1,4 +1,4 @@
-# Context Resolution V2
+# Context Resolution V2 + P1 governance
 
 ## Purpose
 
@@ -8,9 +8,9 @@ before the bounded `ContextView` is projected to an executor.
 ```text
 Demand + CanonicalContextState
         ↓
-Reference Detector + Query Builder V2
+Reference Detector + Governed Query Planner
         ↓
-Provider Router (reference / discovery)
+Repository Knowledge Manifest + Provider Router (reference / discovery / targeted)
         ↓
 EvidenceCandidate[]
         ↓
@@ -20,13 +20,113 @@ relevance eligibility
         ↓
 structural authority / trust / penalties + deduplication
         ↓
+Evidence Requirements + Coverage
+        ↓
 CanonicalContextState
         ↓
-ContextProjector → ContextView → Executor
+ContextComposer / Projector → ContextView → Executor
 ```
 
 Providers retrieve and normalize evidence. They do not decide final authority,
 write canonical state, or build executor views.
+
+## Governed query planning
+
+Query planning is deterministic and does not call an LLM, embeddings, or an
+external service. The planner classifies and ranks direct references, exact
+identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
+terms, and scope hints before applying `max_query_terms`. Repository identity
+terms remain hints instead of becoming ubiquitous lexical terms.
+
+`query_plan.considered` records every value, classification, destination,
+priority, selected/discarded decision, and reason. Consequently a late exact
+identifier can displace earlier instruction language, and the behavior can be
+diagnosed from the run artifact without reading planner code.
+
+## Repository Knowledge Manifest
+
+An optional `.agentsorch/repository-knowledge.yaml` (or JSON) declares
+repository-owned sources, derived/generated artifacts, vocabulary, aliases,
+topology, classification mappings, freshness inputs, refresh contracts, and
+validators. Configuration precedence is builtin defaults, global manifest,
+then repository manifest. Generic providers still work when no manifest exists.
+
+The builtin `repository-knowledge` provider consumes structured JSON and JSONL
+artifacts such as code inventories and dependency maps. JSONL is decoded as one
+JSON entity per non-empty line, preserving file order. It emits bounded
+`EvidenceCandidate` entries plus relationships and preserves the original
+repository classification in metadata. `derived_from` provenance names the
+source IDs; it never grants authority by filename.
+
+Freshness outcomes are `fresh`, `stale`, `unknown`, `missing`, or `invalid`.
+Deterministic revision/checksum signals take precedence; mtime is not treated as
+authority. When a configured source checksum cannot be observed because its
+sources are unavailable, freshness is `unknown` with
+`source_checksum_unavailable`; it is never inferred as `fresh`. Validator
+outcomes distinguish `valid`, `invalid`, `missing`,
+`skipped`, and `unavailable`. Generator and command-validator contracts are
+auditable, but retrieval never executes them. `plan_refresh(...)` only produces
+a dry-run proposal whose `execution_allowed` is false.
+
+The provider preserves every validator outcome in `artifacts_consulted` and
+also exposes a conservative aggregate as
+`EvidenceCandidate.metadata.artifact_validation`: no validators means
+`unknown`; all outcomes must be `valid` to produce `valid`; any `invalid`
+produces `invalid`; any required `missing` produces `missing`; and
+`unavailable`, `skipped`, or optional missing outcomes keep the aggregate
+`unknown`. A `json` validator checks only JSON syntax. The current repository
+contract does not define a safe executable schema-resolution mechanism, so a
+`schema` validator for an existing artifact returns `unavailable` with
+`schema_validation_not_implemented`; it never reports `valid_json` as schema
+validation.
+
+Artifact validation also governs provider eligibility and initial trust.
+Aggregates `invalid` and required `missing` block `EvidenceCandidate` emission;
+the artifact, aggregate and complete outcomes remain in `artifacts_consulted`
+with `evidence_eligibility: blocked` and an explicit exclusion reason.
+Validation `unknown` remains backward-compatible and usable when freshness
+allows, but emits only `reviewed` evidence. The repository-knowledge provider
+emits `trusted` evidence only for the conjunction `freshness == fresh` and
+`artifact_validation == valid`; every other usable combination is `reviewed`.
+Being structured, generated or derived never raises trust. Because schema
+validation remains deliberately unavailable, an artifact configured with a
+schema validator can still be used conservatively as `reviewed`, but not as
+`trusted`.
+
+## Evidence requirements and coverage
+
+Profiles declare information needs rather than provider quotas:
+
+```yaml
+context_profiles:
+  developer:
+    evidence_requirements:
+      implementation:
+        knowledge_type: code
+        capabilities: [implementation]
+        required: true
+        minimum_relevant: 1
+        target: 2
+        priority: 100
+      tests:
+        knowledge_type: tests
+        required: true
+        minimum_relevant: 1
+        target: 1
+        priority: 90
+```
+
+Minimums never bypass relevance eligibility. The coverage artifact records
+requested/found/selected/missing counts, providers attempted, artifacts
+consulted, targeted retrieval, and a typed reason such as
+`provider_not_capable`, `provider_unavailable`, `artifact_stale`,
+`artifact_missing`, `no_evidence_found`, `below_minimum_relevant`, or
+`discarded_globally`.
+
+When gaps remain, `max_targeted_passes` bounds focused retrieval. Only providers
+that declare the needed capability are invoked; structured providers run first,
+then raw local retrieval can act as fallback. The final selection remains a
+global Resolver decision.
 
 ## Resolution modes
 
@@ -130,6 +230,53 @@ records coverage, skipped-file reasons, bytes read, and truncation. A failed
 file read is isolated from the rest of the scan. Redaction, revision, and
 checksums are applied as before to returned evidence.
 
+The scanner limits define the safe eligible corpus. Retrieval evaluates every
+source actually read by the scanner before applying `max_matches` (also bounded
+by the request's provider candidate limit). `max_matches` is therefore an
+output Top-K limit, not a search stopping condition. Candidates use a stable
+ordering of local relevance, canonical source, line range, and candidate ID, so
+filesystem enumeration order cannot decide which files compete.
+
+The provider consumes the structured query directly. Exact terms, semantic
+terms, and hints remain separate through matching, scoring, candidate metadata,
+and audit output. Hints are never part of the lexical OR; a complete hint that
+matches a path may contribute only a `0.01` tie-break. References remain the
+responsibility of compatible reference providers.
+
+Local relevance uses the strongest signal in a region plus small, bounded
+coverage bonuses:
+
+- exact symbol: `0.90`;
+- exact identifier in content: `0.72`;
+- exact filename/path: `0.60`;
+- semantic filename/path: `0.50`;
+- semantic phrase: `0.45`;
+- isolated semantic word: `0.18`.
+
+Additional unique semantic concepts contribute up to `0.18`, additional exact
+coverage up to `0.08`, and a filename signal contributes `0.04`. Repeated
+occurrences of one generic word do not accumulate relevance. Explainable
+`selection_reasons` identify exact identifiers, symbols, filenames, semantic
+phrases, semantic words, and any path-only hint tie-break. These values are
+provider relevance only; authority, trust, source policy, relationships, and
+global ordering remain in the Resolver.
+
+Before Top-K selection, overlapping windows from the same source are merged.
+Directly adjacent windows are merged by default through
+`settings.merge_adjacent_lines` (set it to `0` for overlap-only behavior).
+Identical redacted regions in one source are deduplicated deterministically.
+The retained candidate preserves the combined terms/reasons/symbols and records
+all contributing `line_ranges` in metadata; distinct distant content remains a
+separate candidate.
+
+Provider metadata distinguishes scanner coverage from retrieval coverage with
+`files_eligible`, `files_evaluated`, `files_with_matches`, `raw_matches`,
+`consolidated_candidates`, `candidates_eligible_by_knowledge_type`,
+`candidates_returned`, `overlap_merges`, `duplicate_drops`,
+`scanner_truncated`, and `output_truncated`. It also records
+`exact_terms_used`, `semantic_terms_used`, and `hints_considered` without
+persisting additional source content.
+
 ## Cross-repository policy
 
 Only the current repository is readable by default. Cross-repository access is
@@ -201,17 +348,29 @@ checksums, the report emits a `potential_conflict`. Conflict metadata also
 enters governed state relationships so the projected evidence does not hide a
 material divergence.
 
+When the Projector compacts equivalent source and derived representations,
+authority and canonical source status continue to precede freshness/validation,
+source-versus-derived semantics, and structured/compact convenience. Validation
+can break a tie only after authority, canonicality, trust and freshness are
+equal; it cannot promote a lower-authority derived artifact over its source.
+
 ## Audit and replay
 
 Every step persists `context-resolution/<step>.json` with schema version 2. It
 records the request, structured query, references, provider executions and
 skips, normalized candidates, separate evaluations, unresolved references,
-discards, relationship decisions, latency, counts, and estimated context tokens
-by source type.
+discards, relationship decisions, coverage and targeted passes, latency,
+counts, and estimated context tokens by source type. Additive P1 fields preserve
+the V2 compatibility version.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does
 not fabricate them during ordinary execution.
+
+Offline pre-executor fixtures can measure retrieval precision and recall, but
+do not measure Context Escape Rate. CER requires a real executor plus ground
+truth for relevant sources the executor used outside the projected
+`ContextView`; an empty executor observation is not a zero-rate quality gate.
 
 Only governed selected evidence enters `CanonicalContextState`. Replay consumes
 the semantic `context.resolution.completed` event and never calls providers

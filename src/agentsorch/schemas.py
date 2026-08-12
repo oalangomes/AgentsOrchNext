@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "1.3.0"
+SCHEMA_VERSION = "1.4.0"
 SCHEMA_BASE = "https://agentsorch.dev/schemas/v1"
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -130,7 +130,7 @@ CONTEXT_VIEW_SCHEMA: dict[str, object] = {
         "checksum", "generated_at",
     ],
     "properties": {
-        "schema_version": {"const": 1},
+        "schema_version": {"enum": [1, 2]},
         "profile": {"type": "string", "minLength": 1},
         "step_id": {"type": "string", "minLength": 1},
         "demand_id": {"type": "string", "minLength": 1},
@@ -150,6 +150,7 @@ CONTEXT_VIEW_SCHEMA: dict[str, object] = {
         "truncated": {"type": "boolean"},
         "checksum": {"type": "string", "minLength": 1},
         "generated_at": {"type": "string"},
+        "projection": {"type": "object"},
     },
     "additionalProperties": False,
 }
@@ -160,8 +161,8 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
     "title": "ContextResolutionReport",
     "type": "object",
     "required": [
-        "schema_version", "step_id", "request", "query", "references_detected", "queries",
-        "providers", "candidates", "evaluations", "unresolved_references", "selected", "discarded", "relationships_followed",
+        "schema_version", "step_id", "request", "query", "query_plan", "references_detected", "queries",
+        "providers", "candidates", "evaluations", "unresolved_references", "coverage", "selected", "discarded", "relationships_followed",
         "relationships_not_followed", "metrics", "telemetry", "generated_at",
         "conflicts",
     ],
@@ -180,6 +181,20 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
             },
             "additionalProperties": False,
         },
+        "query_plan": {
+            "type": "object",
+            "required": [
+                "schema_version", "limit", "considered", "selected_count", "discarded_count"
+            ],
+            "properties": {
+                "schema_version": {"const": 1},
+                "limit": {"type": "integer", "minimum": 1},
+                "considered": {"type": "array", "items": {"type": "object"}},
+                "selected_count": {"type": "integer", "minimum": 0},
+                "discarded_count": {"type": "integer", "minimum": 0},
+            },
+            "additionalProperties": False,
+        },
         "references_detected": {"type": "array", "items": {"type": "object"}},
         "queries": _STRING_LIST,
         "providers": {
@@ -194,7 +209,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                     "metadata": {"type": "object"},
                     "duration_ms": {"type": "integer", "minimum": 0},
                     "error": {"type": "string"},
-                    "mode": {"enum": ["reference", "discovery"]},
+                    "mode": {"enum": ["reference", "discovery", "targeted"]},
                 },
                 "additionalProperties": False,
             },
@@ -231,6 +246,17 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
             },
         },
         "unresolved_references": {"type": "array", "items": {"type": "object"}},
+        "coverage": {
+            "type": "object",
+            "required": ["requirements", "gaps", "targeted_passes", "satisfied"],
+            "properties": {
+                "requirements": {"type": "array", "items": {"type": "object"}},
+                "gaps": _STRING_LIST,
+                "targeted_passes": {"type": "array", "items": {"type": "object"}},
+                "satisfied": {"type": "boolean"},
+            },
+            "additionalProperties": False,
+        },
         "selected": {"type": "array", "items": {"type": "object"}},
         "discarded": {"type": "array", "items": {"type": "object"}},
         "relationships_followed": {"type": "array", "items": {"type": "object"}},
@@ -293,6 +319,72 @@ RUN_RESULT_SCHEMA: dict[str, object] = {
     "additionalProperties": False,
 }
 
+REPOSITORY_KNOWLEDGE_SCHEMA: dict[str, object] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": f"{SCHEMA_BASE}/repository-knowledge.schema.json",
+    "title": "RepositoryKnowledgeManifest",
+    "type": "object",
+    "required": [
+        "schema_version",
+        "identity",
+        "vocabulary",
+        "sources",
+        "artifacts",
+        "metadata",
+        "loaded_from",
+    ],
+    "properties": {
+        "schema_version": {"const": 1},
+        "identity": {
+            "type": "object",
+            "required": ["terms"],
+            "properties": {"terms": _STRING_LIST},
+            "additionalProperties": False,
+        },
+        "vocabulary": {"type": "object"},
+        "sources": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "type", "paths"],
+                "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "type": {"type": "string", "minLength": 1},
+                    "paths": _STRING_LIST,
+                    "knowledge_types": _STRING_LIST,
+                    "classification": {"type": "string"},
+                    "metadata": {"type": "object"},
+                },
+                "additionalProperties": False,
+            },
+        },
+        "artifacts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "type", "path", "format", "knowledge_types"],
+                "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "type": {"type": "string", "minLength": 1},
+                    "path": {"type": "string", "minLength": 1},
+                    "format": {"type": "string", "minLength": 1},
+                    "knowledge_types": _STRING_LIST,
+                    "derived_from": _STRING_LIST,
+                    "classification": {"type": "string"},
+                    "refresh": {"type": "object"},
+                    "validators": {"type": "array", "items": {"type": "object"}},
+                    "freshness": {"type": "object"},
+                    "metadata": {"type": "object"},
+                },
+                "additionalProperties": False,
+            },
+        },
+        "metadata": {"type": "object"},
+        "loaded_from": _STRING_LIST,
+    },
+    "additionalProperties": False,
+}
+
 SCHEMAS: dict[str, dict[str, object]] = {
     "demand.schema.json": DEMAND_SCHEMA,
     "execution-plan.schema.json": EXECUTION_PLAN_SCHEMA,
@@ -301,6 +393,7 @@ SCHEMAS: dict[str, dict[str, object]] = {
     "context-view.schema.json": CONTEXT_VIEW_SCHEMA,
     "invocation.schema.json": INVOCATION_SCHEMA,
     "run-result.schema.json": RUN_RESULT_SCHEMA,
+    "repository-knowledge.schema.json": REPOSITORY_KNOWLEDGE_SCHEMA,
 }
 
 
