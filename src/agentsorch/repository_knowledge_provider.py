@@ -158,7 +158,12 @@ def _read_artifact(path: object, artifact_format: str) -> object:
 
     resolved = path if isinstance(path, Path) else Path(str(path))
     text = resolved.read_text(encoding="utf-8")
-    return json.loads(text) if artifact_format.casefold() in {"json", "jsonl"} else text
+    normalized_format = artifact_format.casefold()
+    if normalized_format == "json":
+        return json.loads(text)
+    if normalized_format == "jsonl":
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    return text
 
 
 def _entries_and_edges(payload: object) -> tuple[list[object], list[dict[str, object]]]:

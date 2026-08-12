@@ -241,7 +241,11 @@ Requirements obrigatórios são considerados antes do preenchimento geral.
 
 Representações source/derived equivalentes não são enviadas integralmente em
 duplicidade: a representação bounded retida carrega referências de provenance.
-Evidência estruturada é projetada como campos relevantes em vez do JSON bruto.
+Na escolha da representação retida, authority e origem canônica precedem
+freshness/validity, que precedem a semântica source/derived e, por fim, a
+conveniência structured/compact. Uma representação derived não substitui uma
+source se isso reduzir authority/confiança. Evidência estruturada é projetada como
+campos relevantes em vez do JSON bruto.
 Quando uma evidência precisa ser reduzida, a extração usa query terms,
 authority e relevance disponíveis, sem headings de domínio hardcoded.
 

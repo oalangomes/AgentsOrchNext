@@ -51,15 +51,19 @@ topology, classification mappings, freshness inputs, refresh contracts, and
 validators. Configuration precedence is builtin defaults, global manifest,
 then repository manifest. Generic providers still work when no manifest exists.
 
-The builtin `repository-knowledge` provider consumes structured JSON artifacts
-such as code inventories and dependency maps. It emits bounded
+The builtin `repository-knowledge` provider consumes structured JSON and JSONL
+artifacts such as code inventories and dependency maps. JSONL is decoded as one
+JSON entity per non-empty line, preserving file order. It emits bounded
 `EvidenceCandidate` entries plus relationships and preserves the original
 repository classification in metadata. `derived_from` provenance names the
 source IDs; it never grants authority by filename.
 
 Freshness outcomes are `fresh`, `stale`, `unknown`, `missing`, or `invalid`.
 Deterministic revision/checksum signals take precedence; mtime is not treated as
-authority. Validator outcomes distinguish `valid`, `invalid`, `missing`,
+authority. When a configured source checksum cannot be observed because its
+sources are unavailable, freshness is `unknown` with
+`source_checksum_unavailable`; it is never inferred as `fresh`. Validator
+outcomes distinguish `valid`, `invalid`, `missing`,
 `skipped`, and `unavailable`. Generator and command-validator contracts are
 auditable, but retrieval never executes them. `plan_refresh(...)` only produces
 a dry-run proposal whose `execution_allowed` is false.

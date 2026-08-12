@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from agentsorch.context_resolution import ContextQuery, ContextResolutionRequest
+from agentsorch.context_resolution import (
+    ContextProviderDefinition,
+    ContextQuery,
+    ContextResolutionRequest,
+)
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import PlanStep
 from agentsorch.repository_knowledge import (
+    KnowledgeArtifact,
+    KnowledgeSource,
+    RepositoryKnowledgeManifest,
     evaluate_artifact_freshness,
     load_repository_knowledge,
     plan_refresh,
@@ -16,7 +25,6 @@ from agentsorch.repository_knowledge import (
     validate_artifact_contracts,
 )
 from agentsorch.repository_knowledge_provider import RepositoryKnowledgeProvider
-from agentsorch.context_resolution import ContextProviderDefinition
 from agentsorch.schemas import validate
 
 
@@ -219,3 +227,110 @@ def test_manifest_merge_precedence_and_path_safety(tmp_path: Path) -> None:
     assert manifest.vocabulary.aliases == {"term": ("alias",)}
     with pytest.raises(ValueError, match="escapes workspace"):
         safe_repository_path(workspace, "../secret.txt")
+
+
+def test_source_checksum_requires_observable_sources(tmp_path: Path) -> None:
+    source_path = tmp_path / "src" / "service.py"
+    source_path.parent.mkdir()
+    source_path.write_text("def process_record():\n    return None\n", encoding="utf-8")
+    artifact_path = tmp_path / "generated" / "inventory.json"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text('{"items": []}', encoding="utf-8")
+    source = KnowledgeSource("application-code", "code", ("src/**/*.py",))
+    artifact = KnowledgeArtifact(
+        id="inventory",
+        type="generated_index",
+        path="generated/inventory.json",
+        format="json",
+        knowledge_types=("code",),
+        derived_from=(source.id,),
+    )
+    manifest = RepositoryKnowledgeManifest(sources=(source,), artifacts=(artifact,))
+    digest = hashlib.sha256()
+    digest.update(b"src/service.py")
+    digest.update(source_path.read_bytes())
+    matching_checksum = "sha256:" + digest.hexdigest()
+
+    fresh = evaluate_artifact_freshness(
+        manifest,
+        replace(artifact, freshness={"source_checksum": matching_checksum}),
+        tmp_path,
+    )
+    stale = evaluate_artifact_freshness(
+        manifest,
+        replace(artifact, freshness={"source_checksum": "sha256:" + "0" * 64}),
+        tmp_path,
+    )
+    source_path.unlink()
+    unknown = evaluate_artifact_freshness(
+        manifest,
+        replace(artifact, freshness={"source_checksum": matching_checksum}),
+        tmp_path,
+    )
+
+    assert fresh.status == "fresh"
+    assert fresh.reasons == ("deterministic_freshness_match",)
+    assert stale.status == "stale"
+    assert stale.reasons == ("source_checksum_changed",)
+    assert unknown.status == "unknown"
+    assert unknown.reasons == ("source_checksum_unavailable",)
+
+
+def test_structured_provider_parses_jsonl_in_order_and_marks_invalid_lines(
+    tmp_path: Path,
+) -> None:
+    artifact_path = tmp_path / "generated" / "modules.jsonl"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text(
+        '{"id":"module-a","exports":["shared_symbol"]}\n'
+        "\n"
+        '{"id":"module-b","imports":["shared_symbol"]}\n',
+        encoding="utf-8",
+    )
+    artifact = KnowledgeArtifact(
+        id="module-index",
+        type="generated_index",
+        path="generated/modules.jsonl",
+        format="jsonl",
+        knowledge_types=("code",),
+    )
+    manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
+    request = replace(
+        _request_for_manifest(tmp_path, manifest),
+        query=ContextQuery(exact_terms=("shared_symbol",)),
+    )
+    definition = ContextProviderDefinition(
+        id="repository-knowledge",
+        adapter="repository-knowledge",
+        capabilities=("discovery", "structured", "code"),
+    )
+    provider = RepositoryKnowledgeProvider()
+
+    result = provider.resolve(definition, request)
+
+    assert result.status == "success"
+    assert [item.metadata["entry_id"] for item in result.candidates] == [
+        "module-a",
+        "module-b",
+    ]
+    artifact_path.write_text(
+        '{"id":"module-a","exports":["shared_symbol"]}\nnot-json\n',
+        encoding="utf-8",
+    )
+
+    invalid = provider.resolve(definition, request)
+
+    assert invalid.status == "not_found"
+    assert invalid.candidates == ()
+    consulted = invalid.metadata["artifacts_consulted"]
+    assert isinstance(consulted, list)
+    assert consulted[0]["status"] == "invalid"
+    assert consulted[0]["reasons"] == ["structured_artifact_unreadable"]
+
+
+def _request_for_manifest(
+    workspace: Path,
+    manifest: RepositoryKnowledgeManifest,
+) -> ContextResolutionRequest:
+    base = _request(workspace)
+    return replace(base, knowledge_manifest=manifest, knowledge_types=("code",))

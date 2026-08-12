@@ -74,26 +74,33 @@ def test_composer_reallocates_budget_preserves_canonical_and_required_coverage()
     assert result.telemetry["unused_budget"] == 500 - result.estimated_tokens
 
 
-def test_composer_compacts_source_derived_and_structured_evidence() -> None:
-    identity = "api:medication-history"
+def test_composer_compaction_preserves_higher_authority_canonical_source() -> None:
+    identity = "api:account-history"
     source = _evidence(
         "openapi",
         "contract",
-        '{"path":"/history","operation":"get_medication_history","description":"canonical"}',
+        '{"path":"/history","operation":"read_account_history","description":"canonical"}',
         authority=0.9,
-        metadata={"knowledge_identity": identity, "knowledge_source_id": "api-contract"},
+        metadata={
+            "knowledge_identity": identity,
+            "knowledge_source_id": "api-contract",
+            "source_of_truth": True,
+        },
     )
     derived = _evidence(
         "api-docs",
         "contract",
-        '{"path":"/history","name":"get_medication_history","classification":"api","noise":"'
+        '{"path":"/history","name":"read_account_history","classification":"api","noise":"'
         + "x" * 1000
         + '"}',
+        authority=0.5,
         metadata={
             "knowledge_identity": identity,
             "artifact_id": "generated-api-docs",
             "derived_from": ["api-contract"],
             "structured": True,
+            "artifact_freshness": "fresh",
+            "artifact_validation": "valid",
         },
     )
     profile = replace(_profile(), evidence_requirements=(), category_budgets={})
@@ -104,10 +111,23 @@ def test_composer_compacts_source_derived_and_structured_evidence() -> None:
 
     assert len(result.items) == 1
     retained = result.items[0]
-    assert retained.id == "api-docs"
+    assert retained.id == "openapi"
     assert "noise" not in retained.content
     representations = cast(list[object], retained.metadata["compacted_representations"])
-    assert len(representations) == 2
+    assert representations == [
+        {
+            "id": "openapi",
+            "source": "contract/openapi.txt",
+            "source_ref": "contract/openapi.txt",
+            "derived_from": [],
+        },
+        {
+            "id": "api-docs",
+            "source": "contract/api-docs.txt",
+            "source_ref": "contract/api-docs.txt",
+            "derived_from": ["api-contract"],
+        },
+    ]
     assert result.telemetry["source_derived_compaction_performed"] is True
     assert result.estimated_tokens <= 200
 

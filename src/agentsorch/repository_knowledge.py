@@ -390,6 +390,14 @@ def evaluate_artifact_freshness(
         )
     observed_source_checksum = _source_checksum(manifest, artifact, workspace)
     expected_source_checksum = _optional_string(configured.get("source_checksum"))
+    if expected_source_checksum and observed_source_checksum is None:
+        return ArtifactFreshness(
+            artifact.id,
+            "unknown",
+            artifact.path,
+            ("source_checksum_unavailable",),
+            observed_checksum=observed,
+        )
     if (
         expected_source_checksum
         and observed_source_checksum
@@ -523,23 +531,33 @@ def _source_checksum(
     workspace: Path,
 ) -> str | None:
     sources_by_id = {item.id: item for item in manifest.sources}
+    if not artifact.derived_from:
+        return None
     paths: list[Path] = []
     for source_id in artifact.derived_from:
         source = sources_by_id.get(source_id)
         if source is None:
-            continue
+            return None
+        source_paths: list[Path] = []
         for pattern in source.paths:
-            paths.extend(
-                path
-                for path in workspace.glob(pattern)
-                if path.is_file() and _is_within(workspace, path)
-            )
-    if not paths:
-        return None
+            try:
+                source_paths.extend(
+                    path
+                    for path in workspace.glob(pattern)
+                    if path.is_file() and _is_within(workspace, path)
+                )
+            except OSError:
+                return None
+        if not source_paths:
+            return None
+        paths.extend(source_paths)
     digest = hashlib.sha256()
-    for path in sorted(set(paths)):
-        digest.update(path.relative_to(workspace).as_posix().encode("utf-8"))
-        digest.update(path.read_bytes())
+    try:
+        for path in sorted(set(paths)):
+            digest.update(path.relative_to(workspace).as_posix().encode("utf-8"))
+            digest.update(path.read_bytes())
+    except OSError:
+        return None
     return "sha256:" + digest.hexdigest()
 
 

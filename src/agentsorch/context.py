@@ -646,13 +646,55 @@ def _compact_equivalent_items(
     return result, actions
 
 
-def _equivalent_item_order(item: ContextItem) -> tuple[int, int, float, str]:
+def _equivalent_item_order(
+    item: ContextItem,
+) -> tuple[float | int | str, ...]:
     evaluation = item.metadata.get("evaluation", {})
     evaluated = evaluation if isinstance(evaluation, dict) else {}
+    authority = float(str(evaluated.get("authority", 0.0)))
+    canonical_source = bool(
+        item.metadata.get("canonical_source")
+        or item.metadata.get("source_of_truth")
+    )
+    trust = int(
+        str(
+            evaluated.get(
+                "trust",
+                {"trusted": 3, "reviewed": 2, "untrusted": 0}.get(
+                    str(item.metadata.get("trust_level", "")),
+                    1,
+                ),
+            )
+        )
+    )
+    freshness = {
+        "fresh": 4,
+        "unknown": 3,
+        "stale": 2,
+        "invalid": 1,
+        "missing": 0,
+    }.get(str(item.metadata.get("artifact_freshness", "unknown")), 3)
+    validation = {
+        "valid": 4,
+        "unknown": 3,
+        "skipped": 2,
+        "unavailable": 2,
+        "invalid": 1,
+        "missing": 0,
+    }.get(str(item.metadata.get("artifact_validation", "unknown")), 3)
     derived = bool(item.metadata.get("artifact_id") or item.metadata.get("derived_from"))
     structured = bool(item.metadata.get("structured"))
-    authority = float(str(evaluated.get("authority", 0.0)))
-    return (-int(structured or derived), -int(bool(item.content)), -authority, item.id)
+    return (
+        -authority,
+        -int(canonical_source),
+        -trust,
+        -freshness,
+        -validation,
+        int(derived),
+        -int(structured),
+        -int(bool(item.content)),
+        item.id,
+    )
 
 
 def _compact_structured_item(item: ContextItem) -> ContextItem:
