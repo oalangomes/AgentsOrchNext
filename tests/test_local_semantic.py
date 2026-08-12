@@ -14,6 +14,7 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.local_semantic import LocalSemanticCodeProvider
+from agentsorch.local_semantic_benchmark import evaluate_local_semantic_retrieval
 from agentsorch.models import PlanStep
 from agentsorch.safe_repository_scan import SafeScanResult, scan_repository_text
 
@@ -88,6 +89,27 @@ def _metadata_int(result: ContextProviderResult, key: str) -> int:
     value = result.metadata[key]
     assert isinstance(value, int)
     return value
+
+
+def _write_benchmark_004_corpus(root: Path, *, noise_prefix: str) -> None:
+    for index in range(12):
+        _write(root, f".github/{noise_prefix}-{index:02d}.md", "history\n")
+    _write(root, "README.md", "history\n" * 30)
+    _write(
+        root,
+        "docs/medication-history.md",
+        "Medication history documents authorization behavior.\n",
+    )
+    _write(
+        root,
+        "src/z-medication-service.js",
+        "export function getMedicationHistory() { return []; }\n",
+    )
+    _write(
+        root,
+        "tests/z-getMedicationHistoryTest.js",
+        "it('checks medication history authorization', () => {});\n",
+    )
 
 
 def test_corpus_wide_top_k_finds_late_best_match_and_ignores_scan_order(
@@ -270,24 +292,7 @@ def test_typed_scoring_prefers_symbol_then_filename_phrase_and_single_word(
 def test_benchmark_004_shape_keeps_relevant_code_docs_and_tests_above_noise(
     tmp_path: Path,
 ) -> None:
-    for index in range(12):
-        _write(tmp_path, f".github/a-process-{index:02d}.md", "history\n")
-    _write(tmp_path, "README.md", "history\n" * 30)
-    _write(
-        tmp_path,
-        "docs/medication-history.md",
-        "Medication history documents authorization behavior.\n",
-    )
-    _write(
-        tmp_path,
-        "src/z-medication-service.js",
-        "export function getMedicationHistory() { return []; }\n",
-    )
-    _write(
-        tmp_path,
-        "tests/z-getMedicationHistoryTest.js",
-        "it('checks medication history authorization', () => {});\n",
-    )
+    _write_benchmark_004_corpus(tmp_path, noise_prefix="a-process")
     result = LocalSemanticCodeProvider().resolve(
         _definition(max_matches=5, context_lines=1),
         _request(
@@ -311,3 +316,60 @@ def test_benchmark_004_shape_keeps_relevant_code_docs_and_tests_above_noise(
     assert result.metadata["files_evaluated"] == 16
     assert _metadata_int(result, "raw_matches") > _metadata_int(result, "consolidated_candidates")
     assert result.metadata["candidates_returned"] == 5
+    metrics = evaluate_local_semantic_retrieval(
+        result,
+        relevant_sources={
+            "src/z-medication-service.js",
+            "tests/z-getMedicationHistoryTest.js",
+            "docs/medication-history.md",
+        },
+    )
+    assert metrics.recall_at_10 == 1.0
+    assert metrics.precision_at_20 == 0.15
+    assert metrics.first_relevant_rank == 1
+    assert metrics.raw_matches == result.metadata["raw_matches"]
+    assert metrics.consolidated_candidates == result.metadata["consolidated_candidates"]
+    assert metrics.files_evaluated == 16
+
+
+def test_benchmark_relevant_order_is_invariant_to_irrelevant_file_renames(
+    tmp_path: Path,
+) -> None:
+    first_root = tmp_path / "first"
+    renamed_root = tmp_path / "renamed"
+    _write_benchmark_004_corpus(first_root, noise_prefix="a-process")
+    _write_benchmark_004_corpus(renamed_root, noise_prefix="x-renamed-noise")
+    definition = _definition(max_matches=5, context_lines=1)
+    provider = LocalSemanticCodeProvider()
+    first = provider.resolve(
+        definition,
+        _request(
+            first_root,
+            exact=("get_medication_history",),
+            semantic=("medication history", "authorization", "history"),
+            max_candidates=5,
+        ),
+    )
+    renamed = provider.resolve(
+        definition,
+        _request(
+            renamed_root,
+            exact=("get_medication_history",),
+            semantic=("medication history", "authorization", "history"),
+            max_candidates=5,
+        ),
+    )
+    relevant_sources = {
+        "src/z-medication-service.js",
+        "tests/z-getMedicationHistoryTest.js",
+        "docs/medication-history.md",
+    }
+
+    def relevant_order(result: ContextProviderResult) -> list[tuple[str, float]]:
+        return [
+            (candidate.source, candidate.score)
+            for candidate in result.candidates
+            if candidate.source in relevant_sources
+        ]
+
+    assert relevant_order(renamed) == relevant_order(first)

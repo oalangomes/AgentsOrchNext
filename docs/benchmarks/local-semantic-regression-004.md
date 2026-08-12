@@ -22,14 +22,40 @@ raw/consolidated/returned counts.
 
 ## Offline quality measures
 
-For a larger labeled corpus, compute these measures outside runtime from the
-ordered `ContextProviderResult.candidates`:
+For a larger labeled corpus, the offline evaluator computes these measures from
+the ordered `ContextProviderResult.candidates`:
 
 - `Recall@K = relevant sources in the first K / all labeled relevant sources`;
 - `Precision@K = relevant sources in the first K / K`;
 - `First Relevant Rank = one-based rank of the first labeled relevant source`.
 
-Use K values `10`, `20`, and `40` for recall and K `20` for precision. Record
-`raw_matches`, `consolidated_candidates`, and `files_evaluated` directly from
-provider metadata beside those ground-truth metrics. The runtime deliberately
-does not calculate recall or precision because it does not know the labels.
+The calculation is source-level: repeated candidates from one canonical source
+occupy only its first rank. `Precision@20` keeps `20` as its denominator even
+when the provider returns fewer candidates, making benchmark runs comparable.
+
+Save `ContextProviderResult.to_mapping()` as JSON and provide a ground-truth
+file such as:
+
+```json
+{
+  "relevant_sources": [
+    "src/important.py",
+    "tests/test_important.py"
+  ]
+}
+```
+
+Then run:
+
+```bash
+python -m agentsorch.local_semantic_benchmark \
+  provider-result.json \
+  --ground-truth ground-truth.json \
+  --output benchmark-metrics.json
+```
+
+The result contains `recall_at_10`, `recall_at_20`, `recall_at_40`,
+`precision_at_20`, `first_relevant_rank`, `raw_matches`,
+`consolidated_candidates`, and `files_evaluated`, plus supporting counts. The
+runtime deliberately does not calculate recall or precision because it does
+not know the labels. The evaluator never invokes a provider or executor.
