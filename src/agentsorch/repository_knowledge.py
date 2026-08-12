@@ -16,6 +16,7 @@ import yaml
 
 FreshnessStatus = Literal["fresh", "stale", "unknown", "missing", "invalid"]
 ValidationStatus = Literal["valid", "invalid", "missing", "skipped", "unavailable"]
+ArtifactValidationStatus = Literal["valid", "invalid", "missing", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -305,6 +306,7 @@ class ValidationOutcome:
     status: ValidationStatus
     reason: str
     command_executed: bool = False
+    required: bool = True
 
     def to_mapping(self) -> dict[str, object]:
         return asdict(self)
@@ -441,13 +443,18 @@ def validate_artifact_contracts(
                     validator.id,
                     status,
                     "artifact_exists" if path.is_file() else "artifact_missing",
+                    required=validator.required,
                 )
             )
-        elif validator.type in {"json", "schema"}:
+        elif validator.type == "json":
             if not path.is_file():
                 outcomes.append(
                     ValidationOutcome(
-                        artifact.id, validator.id, "missing", "artifact_missing"
+                        artifact.id,
+                        validator.id,
+                        "missing",
+                        "artifact_missing",
+                        required=validator.required,
                     )
                 )
                 continue
@@ -455,12 +462,38 @@ def validate_artifact_contracts(
                 json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 outcomes.append(
-                    ValidationOutcome(artifact.id, validator.id, "invalid", "invalid_json")
+                    ValidationOutcome(
+                        artifact.id,
+                        validator.id,
+                        "invalid",
+                        "invalid_json",
+                        required=validator.required,
+                    )
                 )
             else:
                 outcomes.append(
-                    ValidationOutcome(artifact.id, validator.id, "valid", "valid_json")
+                    ValidationOutcome(
+                        artifact.id,
+                        validator.id,
+                        "valid",
+                        "valid_json",
+                        required=validator.required,
+                    )
                 )
+        elif validator.type == "schema":
+            outcomes.append(
+                ValidationOutcome(
+                    artifact.id,
+                    validator.id,
+                    "unavailable" if path.is_file() else "missing",
+                    (
+                        "schema_validation_not_implemented"
+                        if path.is_file()
+                        else "artifact_missing"
+                    ),
+                    required=validator.required,
+                )
+            )
         elif validator.command:
             outcomes.append(
                 ValidationOutcome(
@@ -468,15 +501,37 @@ def validate_artifact_contracts(
                     validator.id,
                     "skipped",
                     "command_execution_requires_explicit_policy",
+                    required=validator.required,
                 )
             )
         else:
             outcomes.append(
                 ValidationOutcome(
-                    artifact.id, validator.id, "unavailable", "validator_not_supported"
+                    artifact.id,
+                    validator.id,
+                    "unavailable",
+                    "validator_not_supported",
+                    required=validator.required,
                 )
             )
     return tuple(outcomes)
+
+
+def aggregate_artifact_validation(
+    outcomes: Iterable[ValidationOutcome],
+) -> ArtifactValidationStatus:
+    """Aggregate validator outcomes without upgrading incomplete validation."""
+
+    evaluated = tuple(outcomes)
+    if not evaluated:
+        return "unknown"
+    if any(item.status == "invalid" for item in evaluated):
+        return "invalid"
+    if any(item.status == "missing" and item.required for item in evaluated):
+        return "missing"
+    if any(item.status != "valid" for item in evaluated):
+        return "unknown"
+    return "valid"
 
 
 def plan_refresh(

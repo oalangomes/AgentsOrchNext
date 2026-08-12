@@ -13,8 +13,10 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import stable_id
 from agentsorch.repository_knowledge import (
+    ArtifactValidationStatus,
     KnowledgeArtifact,
     RepositoryKnowledgeManifest,
+    aggregate_artifact_validation,
     evaluate_artifact_freshness,
     safe_repository_path,
     validate_artifact_contracts,
@@ -44,8 +46,10 @@ class RepositoryKnowledgeProvider:
                 continue
             freshness = evaluate_artifact_freshness(manifest, artifact, request.workspace)
             validations = validate_artifact_contracts(artifact, request.workspace)
+            validation_status = aggregate_artifact_validation(validations)
             record = freshness.to_mapping()
             record["validation"] = [item.to_mapping() for item in validations]
+            record["validation_status"] = validation_status
             consulted.append(record)
             if freshness.status in {"missing", "stale", "invalid"}:
                 continue
@@ -64,6 +68,7 @@ class RepositoryKnowledgeProvider:
                     request,
                     definition.id,
                     freshness.status,
+                    validation_status,
                 )
             )
         status = "success" if candidates else "not_found"
@@ -88,6 +93,7 @@ def _artifact_candidates(
     request: ContextResolutionRequest,
     provider_id: str,
     freshness: str,
+    validation: ArtifactValidationStatus,
 ) -> list[EvidenceCandidate]:
     entries, edges = _entries_and_edges(payload)
     candidates: list[EvidenceCandidate] = []
@@ -137,6 +143,7 @@ def _artifact_candidates(
                     "artifact_id": artifact.id,
                     "artifact_format": artifact.format,
                     "artifact_freshness": freshness,
+                    "artifact_validation": validation,
                     "structured": True,
                     "entry_id": entry_id,
                     "original_classification": original_classification,

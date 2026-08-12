@@ -132,6 +132,49 @@ def test_composer_compaction_preserves_higher_authority_canonical_source() -> No
     assert result.estimated_tokens <= 200
 
 
+def test_composer_uses_validation_after_equal_authority_and_freshness() -> None:
+    identity = "index:service-inventory"
+    unknown = _evidence(
+        "unknown-inventory",
+        "code",
+        '{"symbol":"process_record","validation":"unknown"}',
+        metadata={
+            "knowledge_identity": identity,
+            "artifact_id": "inventory-unknown",
+            "structured": True,
+            "artifact_freshness": "fresh",
+            "artifact_validation": "unknown",
+        },
+    )
+    valid = _evidence(
+        "valid-inventory",
+        "code",
+        '{"symbol":"process_record","validation":"valid"}',
+        metadata={
+            "knowledge_identity": identity,
+            "artifact_id": "inventory-valid",
+            "structured": True,
+            "artifact_freshness": "fresh",
+            "artifact_validation": "valid",
+        },
+    )
+    profile = replace(_profile(), evidence_requirements=(), category_budgets={})
+
+    result = ContextProjector().compose(
+        items=[unknown, valid], profile=profile, max_tokens=200
+    )
+
+    assert [item.id for item in result.items] == ["valid-inventory"]
+    representations = cast(
+        list[dict[str, object]],
+        result.items[0].metadata["compacted_representations"],
+    )
+    assert {item["id"] for item in representations} == {
+        "unknown-inventory",
+        "valid-inventory",
+    }
+
+
 def test_projection_recall_is_offline_and_uses_resolver_selected_refs(tmp_path: Path) -> None:
     config = load_config(tmp_path, include_global=False)
     view = ContextView(

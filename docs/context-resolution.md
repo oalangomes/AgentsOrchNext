@@ -68,6 +68,18 @@ outcomes distinguish `valid`, `invalid`, `missing`,
 auditable, but retrieval never executes them. `plan_refresh(...)` only produces
 a dry-run proposal whose `execution_allowed` is false.
 
+The provider preserves every validator outcome in `artifacts_consulted` and
+also exposes a conservative aggregate as
+`EvidenceCandidate.metadata.artifact_validation`: no validators means
+`unknown`; all outcomes must be `valid` to produce `valid`; any `invalid`
+produces `invalid`; any required `missing` produces `missing`; and
+`unavailable`, `skipped`, or optional missing outcomes keep the aggregate
+`unknown`. A `json` validator checks only JSON syntax. The current repository
+contract does not define a safe executable schema-resolution mechanism, so a
+`schema` validator for an existing artifact returns `unavailable` with
+`schema_validation_not_implemented`; it never reports `valid_json` as schema
+validation.
+
 ## Evidence requirements and coverage
 
 Profiles declare information needs rather than provider quotas:
@@ -323,6 +335,12 @@ checksums, the report emits a `potential_conflict`. Conflict metadata also
 enters governed state relationships so the projected evidence does not hide a
 material divergence.
 
+When the Projector compacts equivalent source and derived representations,
+authority and canonical source status continue to precede freshness/validation,
+source-versus-derived semantics, and structured/compact convenience. Validation
+can break a tie only after authority, canonicality, trust and freshness are
+equal; it cannot promote a lower-authority derived artifact over its source.
+
 ## Audit and replay
 
 Every step persists `context-resolution/<step>.json` with schema version 2. It
@@ -335,6 +353,11 @@ the V2 compatibility version.
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does
 not fabricate them during ordinary execution.
+
+Offline pre-executor fixtures can measure retrieval precision and recall, but
+do not measure Context Escape Rate. CER requires a real executor plus ground
+truth for relevant sources the executor used outside the projected
+`ContextView`; an empty executor observation is not a zero-rate quality gate.
 
 Only governed selected evidence enters `CanonicalContextState`. Replay consumes
 the semantic `context.resolution.completed` event and never calls providers

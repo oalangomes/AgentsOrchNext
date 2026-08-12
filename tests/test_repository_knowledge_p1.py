@@ -18,6 +18,10 @@ from agentsorch.repository_knowledge import (
     KnowledgeArtifact,
     KnowledgeSource,
     RepositoryKnowledgeManifest,
+    ValidationOutcome,
+    ValidationStatus,
+    ValidatorContract,
+    aggregate_artifact_validation,
     evaluate_artifact_freshness,
     load_repository_knowledge,
     plan_refresh,
@@ -196,12 +200,68 @@ def test_structured_provider_emits_candidates_relationships_and_original_classif
     assert candidate.source == "generated/dependency-map.json"
     assert candidate.metadata["original_classification"] == "application-service"
     assert candidate.metadata["derived_from"] == ["application-code"]
+    assert candidate.metadata["artifact_validation"] == "unknown"
     assert {item.type for item in candidate.relationships} == {"depends_on", "derived_from"}
     consulted = result.metadata["artifacts_consulted"]
     assert isinstance(consulted, list)
     dependency_record = next(item for item in consulted if item["artifact_id"] == "dependency-map")
     assert dependency_record["status"] == "fresh"
+    assert dependency_record["validation_status"] == "unknown"
+    assert [item["status"] for item in dependency_record["validation"]] == [
+        "valid",
+        "valid",
+        "skipped",
+    ]
     assert result.metadata["generator_commands_executed"] == 0
+
+
+def test_structured_provider_propagates_aggregate_validation_and_full_outcomes(
+    tmp_path: Path,
+) -> None:
+    artifact_path = tmp_path / "generated" / "inventory.json"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text(
+        '{"items":[{"id":"service","exports":["shared_symbol"]}]}',
+        encoding="utf-8",
+    )
+    artifact = KnowledgeArtifact(
+        id="inventory",
+        type="generated_index",
+        path="generated/inventory.json",
+        format="json",
+        knowledge_types=("code",),
+        validators=(ValidatorContract("valid-json", "json"),),
+    )
+    manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
+    request = replace(
+        _request_for_manifest(tmp_path, manifest),
+        query=ContextQuery(exact_terms=("shared_symbol",)),
+    )
+
+    result = RepositoryKnowledgeProvider().resolve(
+        ContextProviderDefinition(
+            id="repository-knowledge",
+            adapter="repository-knowledge",
+            capabilities=("discovery", "structured", "code"),
+        ),
+        request,
+    )
+
+    assert result.status == "success"
+    assert result.candidates[0].metadata["artifact_validation"] == "valid"
+    consulted = result.metadata["artifacts_consulted"]
+    assert isinstance(consulted, list)
+    assert consulted[0]["validation_status"] == "valid"
+    assert consulted[0]["validation"] == [
+        {
+            "artifact_id": "inventory",
+            "validator_id": "valid-json",
+            "status": "valid",
+            "reason": "valid_json",
+            "command_executed": False,
+            "required": True,
+        }
+    ]
 
 
 def test_manifest_merge_precedence_and_path_safety(tmp_path: Path) -> None:
@@ -274,6 +334,66 @@ def test_source_checksum_requires_observable_sources(tmp_path: Path) -> None:
     assert stale.reasons == ("source_checksum_changed",)
     assert unknown.status == "unknown"
     assert unknown.reasons == ("source_checksum_unavailable",)
+
+
+def test_artifact_validation_aggregation_is_conservative() -> None:
+    def outcome(
+        status: ValidationStatus,
+        *,
+        required: bool = True,
+    ) -> ValidationOutcome:
+        return ValidationOutcome(
+            "artifact",
+            f"validator-{status}",
+            status,
+            f"reason-{status}",
+            required=required,
+        )
+
+    assert aggregate_artifact_validation(()) == "unknown"
+    assert aggregate_artifact_validation((outcome("valid"),)) == "valid"
+    assert aggregate_artifact_validation((outcome("valid"), outcome("invalid"))) == "invalid"
+    assert aggregate_artifact_validation((outcome("valid"), outcome("missing"))) == "missing"
+    assert (
+        aggregate_artifact_validation((outcome("valid"), outcome("missing", required=False)))
+        == "unknown"
+    )
+    assert aggregate_artifact_validation((outcome("valid"), outcome("unavailable"))) == "unknown"
+    assert aggregate_artifact_validation((outcome("valid"), outcome("skipped"))) == "unknown"
+
+
+def test_json_and_schema_validators_have_distinct_semantics(tmp_path: Path) -> None:
+    artifact_path = tmp_path / "generated" / "inventory.json"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text('{"items": []}', encoding="utf-8")
+    artifact = KnowledgeArtifact(
+        id="inventory",
+        type="generated_index",
+        path="generated/inventory.json",
+        format="json",
+        knowledge_types=("code",),
+        validators=(
+            ValidatorContract("valid-json", "json"),
+            ValidatorContract("inventory-schema", "schema", schema="schemas/inventory.json"),
+        ),
+    )
+
+    valid_json = validate_artifact_contracts(artifact, tmp_path)
+
+    assert [(item.status, item.reason) for item in valid_json] == [
+        ("valid", "valid_json"),
+        ("unavailable", "schema_validation_not_implemented"),
+    ]
+    assert aggregate_artifact_validation(valid_json) == "unknown"
+
+    artifact_path.write_text("not-json", encoding="utf-8")
+    invalid_json = validate_artifact_contracts(artifact, tmp_path)
+
+    assert [(item.status, item.reason) for item in invalid_json] == [
+        ("invalid", "invalid_json"),
+        ("unavailable", "schema_validation_not_implemented"),
+    ]
+    assert aggregate_artifact_validation(invalid_json) == "invalid"
 
 
 def test_structured_provider_parses_jsonl_in_order_and_marks_invalid_lines(

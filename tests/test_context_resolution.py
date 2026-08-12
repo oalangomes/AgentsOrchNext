@@ -19,6 +19,9 @@ from agentsorch.runtime import Runtime
 from agentsorch.state import load_run_state, replay_run
 
 
+BENCHMARK_002_PRECISION_BASELINE = 5 / 7
+
+
 def _write_benchmark_002_corpus(root: Path) -> None:
     files = {
         "src/payments/client.py": """
@@ -113,10 +116,7 @@ def test_benchmark_002_offline_regression_discovers_authoritative_context(
         revision="fixture-revision",
     )
 
-    selected_sources = [item.source for item in report.selected]
-    assert "docs/business-rules/payment-retries.md" in selected_sources
-    assert "docs/adr/retry-backoff.md" in selected_sources
-    assert "src/payments/client.py" in selected_sources
+    selected_sources = {item.source for item in report.selected}
     assert any(item.knowledge_type == "business_rules" for item in report.selected)
     assert any(item.knowledge_type == "decisions" for item in report.selected)
 
@@ -127,11 +127,10 @@ def test_benchmark_002_offline_regression_discovers_authoritative_context(
         "docs/business-rules/payment-retries.md",
         "docs/adr/retry-backoff.md",
     }
+    assert relevant_sources <= selected_sources
     quality = evaluate_context_quality(report, relevant_sources=relevant_sources)
     assert quality.recall == 1.0
-    assert quality.precision == 5 / 7
-    assert quality.selected_relevant == 5
-    assert quality.executor_escaped == 0
+    assert quality.precision >= BENCHMARK_002_PRECISION_BASELINE
 
     legacy = [
         item

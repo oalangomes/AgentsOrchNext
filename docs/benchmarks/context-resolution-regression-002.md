@@ -26,9 +26,16 @@ test, business rule and ADR. The regression requires all five to reach governed
 selected context:
 
 - Context Recall: `1.0`;
-- Context Precision: `5/7` for the frozen corpus;
-- executor-discovered relevant sources: zero.
+- Context Precision acceptance floor: `>= 5/7`;
+- every labeled source must be present in the selected sources.
 
-Precision is intentionally pinned below `1.0`: the fixture preserves the
-generic README and conflicting legacy file so changes in filtering, trust or
-authority remain visible instead of silently making the corpus easier.
+The historical snapshot for this fixture is five relevant sources among seven
+selected sources (`5/7`). That snapshot is diagnostic, not an upper bound: a
+future retrieval improvement may select fewer irrelevant sources without
+failing the regression, provided recall remains `1.0` and precision does not
+fall below the historical baseline.
+
+Context Escape Rate is not measured in this offline fixture. The regression
+has no executor and therefore cannot observe sources used outside the
+`ContextView`; an end-to-end CER measurement requires a real executor plus
+labeled ground truth for the sources it actually used.
