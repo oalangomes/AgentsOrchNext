@@ -18,6 +18,7 @@
     "max_matches": 60,
     "max_expanded_query_terms": 32,
     "context_lines": 1,
+    "merge_adjacent_lines": 1,
     "default_knowledge_type": "code",
     "query_aliases": {
       "pagamento": ["payment", "payments"],

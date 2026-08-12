@@ -1,4 +1,4 @@
-"""Portable local lexical retrieval with semantic classification."""
+"""Portable local lexical retrieval with typed, deterministic relevance."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hashlib
 import re
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agentsorch.context_resolution import (
@@ -16,6 +17,101 @@ from agentsorch.context_resolution import (
     EvidenceCandidate,
 )
 from agentsorch.safe_repository_scan import SafeSource, scan_repository_text
+
+
+@dataclass(frozen=True)
+class LocalSearchQuery:
+    """Provider-local view that preserves the meaning of each query input."""
+
+    exact_terms: tuple[str, ...] = ()
+    semantic_terms: tuple[str, ...] = ()
+    hints: tuple[str, ...] = ()
+
+    @property
+    def terms(self) -> tuple[str, ...]:
+        return tuple(_unique([*self.exact_terms, *self.semantic_terms]))
+
+
+@dataclass(frozen=True)
+class _RawMatch:
+    start: int
+    end: int
+    matched_line: int
+    exact_terms: tuple[str, ...] = ()
+    semantic_phrases: tuple[str, ...] = ()
+    semantic_words: tuple[str, ...] = ()
+    filename_exact_terms: tuple[str, ...] = ()
+    filename_semantic_terms: tuple[str, ...] = ()
+    symbol_terms: tuple[str, ...] = ()
+    hint_terms: tuple[str, ...] = ()
+    symbols: tuple[str, ...] = ()
+
+
+@dataclass
+class _Region:
+    start: int
+    end: int
+    matched_lines: list[int] = field(default_factory=list)
+    exact_terms: list[str] = field(default_factory=list)
+    semantic_phrases: list[str] = field(default_factory=list)
+    semantic_words: list[str] = field(default_factory=list)
+    filename_exact_terms: list[str] = field(default_factory=list)
+    filename_semantic_terms: list[str] = field(default_factory=list)
+    symbol_terms: list[str] = field(default_factory=list)
+    hint_terms: list[str] = field(default_factory=list)
+    symbols: list[str] = field(default_factory=list)
+    line_ranges: list[tuple[int, int]] = field(default_factory=list)
+
+    @classmethod
+    def from_match(cls, match: _RawMatch) -> _Region:
+        region = cls(start=match.start, end=match.end)
+        region.absorb_match(match)
+        return region
+
+    def absorb_match(self, match: _RawMatch) -> None:
+        self.start = min(self.start, match.start)
+        self.end = max(self.end, match.end)
+        self.matched_lines = _unique_ints([*self.matched_lines, match.matched_line])
+        self.exact_terms = _unique([*self.exact_terms, *match.exact_terms])
+        self.semantic_phrases = _unique([*self.semantic_phrases, *match.semantic_phrases])
+        self.semantic_words = _unique([*self.semantic_words, *match.semantic_words])
+        self.filename_exact_terms = _unique(
+            [*self.filename_exact_terms, *match.filename_exact_terms]
+        )
+        self.filename_semantic_terms = _unique(
+            [*self.filename_semantic_terms, *match.filename_semantic_terms]
+        )
+        self.symbol_terms = _unique([*self.symbol_terms, *match.symbol_terms])
+        self.hint_terms = _unique([*self.hint_terms, *match.hint_terms])
+        self.symbols = _unique([*self.symbols, *match.symbols])
+        self.line_ranges = _unique_ranges([*self.line_ranges, (match.start, match.end)])
+
+    def absorb_region(self, other: _Region, *, extend_range: bool) -> None:
+        if extend_range:
+            self.start = min(self.start, other.start)
+            self.end = max(self.end, other.end)
+        self.matched_lines = _unique_ints([*self.matched_lines, *other.matched_lines])
+        self.exact_terms = _unique([*self.exact_terms, *other.exact_terms])
+        self.semantic_phrases = _unique([*self.semantic_phrases, *other.semantic_phrases])
+        self.semantic_words = _unique([*self.semantic_words, *other.semantic_words])
+        self.filename_exact_terms = _unique(
+            [*self.filename_exact_terms, *other.filename_exact_terms]
+        )
+        self.filename_semantic_terms = _unique(
+            [*self.filename_semantic_terms, *other.filename_semantic_terms]
+        )
+        self.symbol_terms = _unique([*self.symbol_terms, *other.symbol_terms])
+        self.hint_terms = _unique([*self.hint_terms, *other.hint_terms])
+        self.symbols = _unique([*self.symbols, *other.symbols])
+        self.line_ranges = _unique_ranges([*self.line_ranges, *other.line_ranges])
+
+
+@dataclass(frozen=True)
+class _FileSearchResult:
+    candidates: tuple[EvidenceCandidate, ...]
+    raw_matches: int
+    overlap_merges: int
+    duplicate_drops: int
 
 
 class LocalSemanticCodeProvider:
@@ -30,7 +126,7 @@ class LocalSemanticCodeProvider:
     ) -> ContextProviderResult:
         started = time.monotonic()
         settings = definition.settings
-        expanded_terms = _expand_terms(request.query_terms, settings)
+        query = _local_query(request, settings)
         scan = scan_repository_text(
             request.workspace,
             include_patterns=_strings(
@@ -54,9 +150,7 @@ class LocalSemanticCodeProvider:
                     ],
                 )
             ),
-            max_files=_positive_int(
-                settings.get("max_files_scanned", 800), "max_files_scanned"
-            ),
+            max_files=_positive_int(settings.get("max_files_scanned", 800), "max_files_scanned"),
             max_file_bytes=_positive_int(
                 settings.get("max_file_bytes", 1_000_000), "max_file_bytes"
             ),
@@ -64,38 +158,69 @@ class LocalSemanticCodeProvider:
                 settings.get("max_total_bytes", 32_000_000), "max_total_bytes"
             ),
         )
-        max_matches = _positive_int(settings.get("max_matches", request.max_candidates), "max_matches")
+        configured_limit = _positive_int(
+            settings.get("max_matches", request.max_candidates), "max_matches"
+        )
+        output_limit = min(configured_limit, request.max_candidates)
         context_lines = _non_negative_int(settings.get("context_lines", 1), "context_lines")
+        merge_adjacent_lines = _non_negative_int(
+            settings.get("merge_adjacent_lines", 1), "merge_adjacent_lines"
+        )
+        allowed_types = set(request.knowledge_types)
         candidates: list[EvidenceCandidate] = []
-        scanned = 0
+        raw_matches = 0
+        overlap_merges = 0
+        duplicate_drops = 0
+        files_with_matches = 0
+        consolidated_candidates = 0
         for source in scan.sources:
-            if len(candidates) >= max_matches:
-                break
-            scanned += 1
             found = _search_file(
-                workspace=request.workspace,
                 source=source,
-                terms=expanded_terms,
+                query=query,
                 definition=definition,
                 revision=request.revision,
                 settings=settings,
                 context_lines=context_lines,
-                limit=max_matches - len(candidates),
+                merge_adjacent_lines=merge_adjacent_lines,
             )
-            if request.knowledge_types:
-                allowed = set(request.knowledge_types)
-                found = [item for item in found if item.knowledge_type in allowed]
-            candidates.extend(found)
+            raw_matches += found.raw_matches
+            overlap_merges += found.overlap_merges
+            duplicate_drops += found.duplicate_drops
+            if found.candidates:
+                files_with_matches += 1
+            consolidated_candidates += len(found.candidates)
+            candidates.extend(
+                item
+                for item in found.candidates
+                if not allowed_types or item.knowledge_type in allowed_types
+            )
+
+        candidates.sort(key=_local_ordering_key)
+        returned = tuple(candidates[:output_limit])
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextProviderResult(
             provider=definition.id,
             status="success",
-            candidates=tuple(candidates),
+            candidates=returned,
             metadata={
                 "adapter": self.adapter_id,
-                "query_terms": list(expanded_terms),
-                "files_scanned": scanned,
+                "query_terms": list(query.terms),
+                "exact_terms_used": list(query.exact_terms),
+                "semantic_terms_used": list(query.semantic_terms),
+                "hints_considered": list(query.hints),
+                "files_scanned": len(scan.sources),
                 "files_eligible": scan.eligible_files,
+                "files_evaluated": len(scan.sources),
+                "files_with_matches": files_with_matches,
+                "raw_matches": raw_matches,
+                "consolidated_candidates": consolidated_candidates,
+                "candidates_eligible_by_knowledge_type": len(candidates),
+                "overlap_merges": overlap_merges,
+                "duplicate_drops": duplicate_drops,
+                "candidates_returned": len(returned),
+                "scanner_truncated": scan.truncated,
+                "output_truncated": len(candidates) > output_limit,
+                "output_limit": output_limit,
                 "portable_search": "python",
                 "safe_scan": scan.audit_mapping(),
             },
@@ -105,98 +230,227 @@ class LocalSemanticCodeProvider:
 
 def _search_file(
     *,
-    workspace: Path,
     source: SafeSource,
-    terms: tuple[str, ...],
+    query: LocalSearchQuery,
     definition: ContextProviderDefinition,
     revision: str | None,
     settings: dict[str, object],
     context_lines: int,
-    limit: int,
-) -> list[EvidenceCandidate]:
-    del workspace
+    merge_adjacent_lines: int,
+) -> _FileSearchResult:
     content = source.content
     relative = source.relative
-    lines = content.splitlines()
-    lowered_path = relative.casefold()
-    path_terms = tuple(term for term in terms if term.casefold() in lowered_path)
-    filename_only_emitted = False
-    results: list[EvidenceCandidate] = []
+    lines = content.splitlines() or [""]
+    filename_exact_terms = tuple(
+        term for term in query.exact_terms if _term_in_path(term, relative)
+    )
+    filename_semantic_terms = tuple(
+        term for term in query.semantic_terms if _term_in_path(term, relative)
+    )
+    hint_terms = tuple(term for term in query.hints if _hint_matches_path(term, relative))
+    raw_matches: list[_RawMatch] = []
     for index, line in enumerate(lines):
-        if len(results) >= limit:
-            break
-        lowered_line = line.casefold()
-        line_terms = tuple(term for term in terms if term.casefold() in lowered_line)
-        if line_terms:
-            matched_terms = tuple(_unique([*line_terms, *path_terms]))
-        elif path_terms and not filename_only_emitted:
-            matched_terms = path_terms
-            filename_only_emitted = True
-        else:
+        symbols = tuple(_symbols(line))
+        symbol_terms = tuple(
+            term
+            for term in query.exact_terms
+            if any(_same_identifier(term, symbol) for symbol in symbols)
+        )
+        exact_terms = tuple(term for term in query.exact_terms if _contains_term(line, term))
+        semantic_phrases = tuple(
+            term
+            for term in query.semantic_terms
+            if _is_phrase(term) and _contains_phrase(line, term)
+        )
+        semantic_words = tuple(
+            term
+            for term in query.semantic_terms
+            if not _is_phrase(term) and _contains_term(line, term)
+        )
+        content_match = bool(exact_terms or semantic_phrases or semantic_words or symbol_terms)
+        path_match = bool(filename_exact_terms or filename_semantic_terms)
+        if not content_match and (not path_match or raw_matches):
             continue
-        start_index = max(0, index - context_lines)
-        end_index = min(len(lines), index + context_lines + 1)
-        slice_content = _redact("\n".join(lines[start_index:end_index]).strip())
-        categories = _categorize(
-            relative=relative,
-            line=line,
-            slice_content=slice_content,
-            settings=settings,
-        )
-        semantic_types = _unique(
-            str(item.get("semantic_type"))
-            for item in categories
-            if item.get("semantic_type")
-        )
-        symbols = _symbols(relative, line)
-        reasons = [f"lexical:{term}" for term in matched_terms]
-        filename_matches = [
-            term for term in matched_terms if term.casefold() in Path(relative).name.casefold()
-        ]
-        if filename_matches:
-            reasons.extend(f"filename:{term}" for term in filename_matches)
-        for item in categories:
-            reason = item.get("reason")
-            if reason:
-                reasons.append(str(reason))
-        score = _score(
-            matched_terms=matched_terms,
-            filename_matches=tuple(filename_matches),
-            categories=categories,
-            symbols=symbols,
-        )
-        knowledge_type = _knowledge_type(relative, settings)
-        checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
-        candidate_id = hashlib.sha256(
-            f"{definition.id}:{relative}:{start_index + 1}:{end_index}:{checksum}".encode()
-        ).hexdigest()[:20]
-        results.append(
-            EvidenceCandidate(
-                id=f"candidate_{candidate_id}",
-                provider=definition.id,
-                source=relative,
-                knowledge_type=knowledge_type,
-                content=slice_content,
-                score=score,
-                query_terms=matched_terms,
-                selection_reasons=tuple(_unique(reasons)),
-                line_start=start_index + 1,
-                line_end=end_index,
-                revision=revision,
-                checksum=checksum,
-                trust_level="reviewed",
-                metadata={
-                    "categories": categories,
-                    "semantic_types": semantic_types,
-                    "symbols": symbols,
-                    "matched_line": index + 1,
-                },
+        start = max(1, index + 1 - context_lines)
+        end = min(len(lines), index + 1 + context_lines)
+        raw_matches.append(
+            _RawMatch(
+                start=start,
+                end=end,
+                matched_line=index + 1,
+                exact_terms=exact_terms,
+                semantic_phrases=semantic_phrases,
+                semantic_words=semantic_words,
+                filename_exact_terms=filename_exact_terms,
+                filename_semantic_terms=filename_semantic_terms,
+                symbol_terms=symbol_terms,
+                hint_terms=hint_terms,
+                symbols=symbols,
             )
         )
-    return results
+
+    regions, overlap_merges = _consolidate_overlaps(
+        raw_matches, merge_adjacent_lines=merge_adjacent_lines
+    )
+    regions, duplicate_drops = _drop_duplicate_regions(regions, lines)
+    candidates = tuple(
+        _candidate_from_region(
+            region=region,
+            lines=lines,
+            relative=relative,
+            definition=definition,
+            revision=revision,
+            settings=settings,
+        )
+        for region in regions
+    )
+    return _FileSearchResult(
+        candidates=candidates,
+        raw_matches=len(raw_matches),
+        overlap_merges=overlap_merges,
+        duplicate_drops=duplicate_drops,
+    )
 
 
-def _expand_terms(terms: tuple[str, ...], settings: dict[str, object]) -> tuple[str, ...]:
+def _consolidate_overlaps(
+    matches: list[_RawMatch], *, merge_adjacent_lines: int
+) -> tuple[list[_Region], int]:
+    regions: list[_Region] = []
+    merges = 0
+    for match in sorted(matches, key=lambda item: (item.start, item.end, item.matched_line)):
+        if regions and match.start <= regions[-1].end + merge_adjacent_lines:
+            regions[-1].absorb_match(match)
+            merges += 1
+        else:
+            regions.append(_Region.from_match(match))
+    return regions, merges
+
+
+def _drop_duplicate_regions(regions: list[_Region], lines: list[str]) -> tuple[list[_Region], int]:
+    unique: list[_Region] = []
+    by_content: dict[str, _Region] = {}
+    drops = 0
+    for region in regions:
+        content = _redact("\n".join(lines[region.start - 1 : region.end]).strip())
+        checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        existing = by_content.get(checksum)
+        if existing is None:
+            by_content[checksum] = region
+            unique.append(region)
+            continue
+        existing.absorb_region(region, extend_range=False)
+        drops += 1
+    return unique, drops
+
+
+def _candidate_from_region(
+    *,
+    region: _Region,
+    lines: list[str],
+    relative: str,
+    definition: ContextProviderDefinition,
+    revision: str | None,
+    settings: dict[str, object],
+) -> EvidenceCandidate:
+    slice_content = _redact("\n".join(lines[region.start - 1 : region.end]).strip())
+    matched_line_content = "\n".join(
+        lines[index - 1] for index in region.matched_lines if 0 < index <= len(lines)
+    )
+    categories = _categorize(
+        relative=relative,
+        line=matched_line_content,
+        slice_content=slice_content,
+        settings=settings,
+    )
+    semantic_types = _unique(
+        str(item.get("semantic_type")) for item in categories if item.get("semantic_type")
+    )
+    matched_terms = tuple(
+        _unique(
+            [
+                *region.exact_terms,
+                *region.symbol_terms,
+                *region.semantic_phrases,
+                *region.semantic_words,
+                *region.filename_exact_terms,
+                *region.filename_semantic_terms,
+            ]
+        )
+    )
+    reasons = [f"exact_identifier:{term}" for term in region.exact_terms]
+    reasons.extend(f"symbol:{term}" for term in region.symbol_terms)
+    reasons.extend(
+        f"filename:{term}"
+        for term in _unique([*region.filename_exact_terms, *region.filename_semantic_terms])
+    )
+    reasons.extend(f"semantic_phrase:{term}" for term in region.semantic_phrases)
+    reasons.extend(f"semantic_term:{term}" for term in region.semantic_words)
+    reasons.extend(f"hint_path:{term}" for term in region.hint_terms)
+    reasons.extend(
+        str(item["reason"]) for item in categories if str(item.get("reason", "")).strip()
+    )
+    score = _score(region)
+    checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
+    candidate_id = hashlib.sha256(
+        f"{definition.id}:{relative}:{region.start}:{region.end}:{checksum}".encode()
+    ).hexdigest()[:20]
+    return EvidenceCandidate(
+        id=f"candidate_{candidate_id}",
+        provider=definition.id,
+        source=relative,
+        knowledge_type=_knowledge_type(relative, settings),
+        content=slice_content,
+        score=score,
+        query_terms=matched_terms,
+        selection_reasons=tuple(_unique(reasons)),
+        line_start=region.start,
+        line_end=region.end,
+        revision=revision,
+        checksum=checksum,
+        trust_level="reviewed",
+        metadata={
+            "categories": categories,
+            "semantic_types": semantic_types,
+            "symbols": region.symbols,
+            "matched_lines": region.matched_lines,
+            "line_ranges": [list(item) for item in region.line_ranges],
+            "matched_terms_by_type": {
+                "exact": _unique([*region.exact_terms, *region.symbol_terms]),
+                "semantic_phrases": region.semantic_phrases,
+                "semantic_words": region.semantic_words,
+                "filename": _unique(
+                    [*region.filename_exact_terms, *region.filename_semantic_terms]
+                ),
+                "hints": region.hint_terms,
+            },
+        },
+    )
+
+
+def _local_query(
+    request: ContextResolutionRequest, settings: dict[str, object]
+) -> LocalSearchQuery:
+    max_terms = _positive_int(
+        settings.get("max_expanded_query_terms", 32), "max_expanded_query_terms"
+    )
+    exact = _expand_terms(request.query.exact_terms, settings, limit=max_terms)
+    semantic = _expand_terms(
+        request.query.semantic_terms,
+        settings,
+        limit=max(0, max_terms - len(exact)),
+    )
+    exact_keys = {item.casefold() for item in exact}
+    semantic = tuple(item for item in semantic if item.casefold() not in exact_keys)
+    return LocalSearchQuery(
+        exact_terms=exact,
+        semantic_terms=semantic,
+        hints=tuple(_unique(request.query.hints)),
+    )
+
+
+def _expand_terms(
+    terms: tuple[str, ...], settings: dict[str, object], *, limit: int
+) -> tuple[str, ...]:
     raw_aliases = settings.get("query_aliases", {})
     aliases = raw_aliases if isinstance(raw_aliases, dict) else {}
     expanded: list[str] = []
@@ -207,8 +461,7 @@ def _expand_terms(terms: tuple[str, ...], settings: dict[str, object]) -> tuple[
             expanded.append(raw)
         elif isinstance(raw, list):
             expanded.extend(str(item) for item in raw)
-    max_terms = _positive_int(settings.get("max_expanded_query_terms", 32), "max_expanded_query_terms")
-    return tuple(_unique(expanded)[:max_terms])
+    return tuple(_unique(expanded)[:limit])
 
 
 def _categorize(
@@ -222,7 +475,9 @@ def _categorize(
         file_pattern = str(raw_rule.get("file_pattern", "")).strip()
         if file_pattern and not re.search(file_pattern, relative, re.IGNORECASE):
             continue
-        target = relative if raw_rule.get("scope") == "file" else f"{relative}\n{line}\n{slice_content}"
+        target = (
+            relative if raw_rule.get("scope") == "file" else f"{relative}\n{line}\n{slice_content}"
+        )
         try:
             matched = re.search(pattern, target, re.IGNORECASE) is not None
         except re.error:
@@ -272,36 +527,100 @@ def _knowledge_type(relative: str, settings: dict[str, object]) -> str:
     return str(settings.get("default_knowledge_type", "code"))
 
 
-def _score(
-    *,
-    matched_terms: tuple[str, ...],
-    filename_matches: tuple[str, ...],
-    categories: list[dict[str, object]],
-    symbols: list[str],
-) -> float:
-    score = 0.45 + min(0.18, 0.04 * max(0, len(matched_terms) - 1))
-    if filename_matches:
-        score += 0.20
-    if symbols:
-        score += 0.08
-    if categories:
-        best = max(_float_value(item.get("confidence", 0.0)) for item in categories)
-        score += min(0.12, best * 0.12)
-    return min(score, 1.0)
+def _score(region: _Region) -> float:
+    """Return simple local relevance; governance remains in ContextResolver."""
+
+    signal_strengths: list[float] = []
+    if region.symbol_terms:
+        signal_strengths.append(0.90)
+    if region.exact_terms:
+        signal_strengths.append(0.72)
+    if region.filename_exact_terms:
+        signal_strengths.append(0.60)
+    if region.filename_semantic_terms:
+        signal_strengths.append(0.50)
+    if region.semantic_phrases:
+        signal_strengths.append(0.45)
+    if region.semantic_words:
+        signal_strengths.append(0.18)
+    if not signal_strengths:
+        return 0.0
+    semantic_coverage = len(_unique([*region.semantic_phrases, *region.semantic_words]))
+    exact_coverage = len(_unique([*region.exact_terms, *region.symbol_terms]))
+    coverage_bonus = min(0.18, 0.06 * max(0, semantic_coverage - 1))
+    coverage_bonus += min(0.08, 0.04 * max(0, exact_coverage - 1))
+    filename_bonus = (
+        0.04 if (region.filename_exact_terms or region.filename_semantic_terms) else 0.0
+    )
+    hint_tiebreak = 0.01 if region.hint_terms else 0.0
+    return min(1.0, max(signal_strengths) + coverage_bonus + filename_bonus + hint_tiebreak)
 
 
-def _symbols(relative: str, line: str) -> list[str]:
+def _symbols(line: str) -> list[str]:
     symbols: list[str] = []
     patterns = (
-        r"\b(?:class|def|function|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)",
-        r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:lambda|async\s+function)",
+        r"\b(?:class|def|function|interface|enum|struct|trait|type)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:lambda|async\s+function|function|\([^)]*\)\s*=>)",
     )
     for pattern in patterns:
         symbols.extend(re.findall(pattern, line))
-    stem = Path(relative).stem
-    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", stem):
-        symbols.append(stem)
     return _unique(symbols)
+
+
+def _contains_term(value: str, term: str) -> bool:
+    escaped = re.escape(term.strip())
+    if not escaped:
+        return False
+    return (
+        re.search(
+            rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])",
+            value,
+            re.IGNORECASE,
+        )
+        is not None
+    )
+
+
+def _contains_phrase(value: str, term: str) -> bool:
+    phrase = " ".join(_words(term))
+    haystack = " ".join(_words(value))
+    return bool(phrase) and f" {phrase} " in f" {haystack} "
+
+
+def _term_in_path(term: str, relative: str) -> bool:
+    normalized = _canonical_identifier(term)
+    return bool(normalized) and normalized in _canonical_identifier(relative)
+
+
+def _hint_matches_path(hint: str, relative: str) -> bool:
+    normalized = _canonical_identifier(hint)
+    return len(normalized) >= 4 and normalized in _canonical_identifier(relative)
+
+
+def _same_identifier(left: str, right: str) -> bool:
+    return _canonical_identifier(left) == _canonical_identifier(right)
+
+
+def _canonical_identifier(value: str) -> str:
+    return "".join(character for character in value.casefold() if character.isalnum())
+
+
+def _words(value: str) -> list[str]:
+    return re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+", value.casefold())
+
+
+def _is_phrase(term: str) -> bool:
+    return len(_words(term)) > 1
+
+
+def _local_ordering_key(candidate: EvidenceCandidate) -> tuple[object, ...]:
+    return (
+        -candidate.score,
+        candidate.source.casefold(),
+        candidate.line_start or 0,
+        candidate.line_end or 0,
+        candidate.id,
+    )
 
 
 def _strings(value: object) -> list[str]:
@@ -356,3 +675,11 @@ def _non_negative_int(value: object, name: str) -> int:
 
 def _unique(values: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(str(item) for item in values if str(item).strip()))
+
+
+def _unique_ints(values: Iterable[int]) -> list[int]:
+    return list(dict.fromkeys(values))
+
+
+def _unique_ranges(values: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    return list(dict.fromkeys(values))

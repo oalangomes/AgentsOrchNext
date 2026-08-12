@@ -130,6 +130,53 @@ records coverage, skipped-file reasons, bytes read, and truncation. A failed
 file read is isolated from the rest of the scan. Redaction, revision, and
 checksums are applied as before to returned evidence.
 
+The scanner limits define the safe eligible corpus. Retrieval evaluates every
+source actually read by the scanner before applying `max_matches` (also bounded
+by the request's provider candidate limit). `max_matches` is therefore an
+output Top-K limit, not a search stopping condition. Candidates use a stable
+ordering of local relevance, canonical source, line range, and candidate ID, so
+filesystem enumeration order cannot decide which files compete.
+
+The provider consumes the structured query directly. Exact terms, semantic
+terms, and hints remain separate through matching, scoring, candidate metadata,
+and audit output. Hints are never part of the lexical OR; a complete hint that
+matches a path may contribute only a `0.01` tie-break. References remain the
+responsibility of compatible reference providers.
+
+Local relevance uses the strongest signal in a region plus small, bounded
+coverage bonuses:
+
+- exact symbol: `0.90`;
+- exact identifier in content: `0.72`;
+- exact filename/path: `0.60`;
+- semantic filename/path: `0.50`;
+- semantic phrase: `0.45`;
+- isolated semantic word: `0.18`.
+
+Additional unique semantic concepts contribute up to `0.18`, additional exact
+coverage up to `0.08`, and a filename signal contributes `0.04`. Repeated
+occurrences of one generic word do not accumulate relevance. Explainable
+`selection_reasons` identify exact identifiers, symbols, filenames, semantic
+phrases, semantic words, and any path-only hint tie-break. These values are
+provider relevance only; authority, trust, source policy, relationships, and
+global ordering remain in the Resolver.
+
+Before Top-K selection, overlapping windows from the same source are merged.
+Directly adjacent windows are merged by default through
+`settings.merge_adjacent_lines` (set it to `0` for overlap-only behavior).
+Identical redacted regions in one source are deduplicated deterministically.
+The retained candidate preserves the combined terms/reasons/symbols and records
+all contributing `line_ranges` in metadata; distinct distant content remains a
+separate candidate.
+
+Provider metadata distinguishes scanner coverage from retrieval coverage with
+`files_eligible`, `files_evaluated`, `files_with_matches`, `raw_matches`,
+`consolidated_candidates`, `candidates_eligible_by_knowledge_type`,
+`candidates_returned`, `overlap_merges`, `duplicate_drops`,
+`scanner_truncated`, and `output_truncated`. It also records
+`exact_terms_used`, `semantic_terms_used`, and `hints_considered` without
+persisting additional source content.
+
 ## Cross-repository policy
 
 Only the current repository is readable by default. Cross-repository access is
