@@ -13,6 +13,50 @@ TrustLevel = Literal["trusted", "reviewed", "untrusted"]
 
 
 @dataclass(frozen=True)
+class EvidenceRequirement:
+    """Information need declared by a profile, independent of provider identity."""
+
+    id: str
+    knowledge_type: str
+    required: bool = True
+    minimum_relevant: int = 0
+    target: int = 0
+    priority: int = 0
+    capabilities: tuple[str, ...] = ()
+
+    @classmethod
+    def from_mapping(cls, requirement_id: str, data: object) -> EvidenceRequirement:
+        raw = _mapping(data, f"evidence_requirements.{requirement_id}")
+        optional = bool(raw.get("optional", False))
+        required = bool(raw.get("required", not optional))
+        minimum = _non_negative_int(raw, "minimum_relevant", 0)
+        target = _non_negative_int(raw, "target", minimum)
+        if target < minimum:
+            raise ValueError(
+                f"evidence requirement {requirement_id!r} target cannot be below minimum"
+            )
+        return cls(
+            id=requirement_id,
+            knowledge_type=str(raw.get("knowledge_type", requirement_id)),
+            required=required,
+            minimum_relevant=minimum,
+            target=target,
+            priority=int(str(raw.get("priority", 0))),
+            capabilities=_tuple_of_str(raw, "capabilities", required=False),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "knowledge_type": self.knowledge_type,
+            "required": self.required,
+            "minimum_relevant": self.minimum_relevant,
+            "target": self.target,
+            "priority": self.priority,
+            "capabilities": list(self.capabilities),
+        }
+
+
+@dataclass(frozen=True)
 class AgentDefinition:
     """Optional extension contract for repo-owned/adopted agents.
 
@@ -119,6 +163,7 @@ class ContextProfileDefinition:
     max_depth: int = 1
     retrieval_filters: dict[str, object] = field(default_factory=dict)
     summarize_oversized: bool = True
+    evidence_requirements: tuple[EvidenceRequirement, ...] = ()
 
     @classmethod
     def from_mapping(cls, profile_id: str, data: dict[str, object]) -> ContextProfileDefinition:
@@ -127,6 +172,7 @@ class ContextProfileDefinition:
         budget = _mapping(data.get("budget"), "budget")
         priorities = _mapping(data.get("priorities"), "priorities")
         graph = _mapping(data.get("graph_retrieval"), "graph_retrieval")
+        raw_requirements = _mapping(data.get("evidence_requirements"), "evidence_requirements")
         return cls(
             id=profile_id,
             collectors=_tuple_of_str(data, "collectors", required=False),
@@ -145,6 +191,10 @@ class ContextProfileDefinition:
             max_depth=_positive_int(graph, "max_depth", 1),
             retrieval_filters=_mapping(data.get("retrieval_filters"), "retrieval_filters"),
             summarize_oversized=bool(limits.get("summarize_oversized", True)),
+            evidence_requirements=tuple(
+                EvidenceRequirement.from_mapping(requirement_id, value)
+                for requirement_id, value in sorted(raw_requirements.items())
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -165,6 +215,9 @@ class ContextProfileDefinition:
             "budget": self.category_budgets,
             "priorities": self.priorities,
             "instructions": list(self.instructions),
+            "evidence_requirements": {
+                item.id: item.to_mapping() for item in self.evidence_requirements
+            },
         }
 
 

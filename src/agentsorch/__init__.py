@@ -2,11 +2,20 @@
 
 from agentsorch.adapters import register_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, load_config
-from agentsorch.context import ContextBuilder, ContextItem, ContextProjector, ContextView
+from agentsorch.context import (
+    ContextBuilder,
+    ContextItem,
+    ContextProjection,
+    ContextProjector,
+    ContextView,
+    ProjectionRecallMetrics,
+    evaluate_projection_recall,
+)
 from agentsorch.context_ranking import CandidateEvaluation, CandidatePenalty
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
+    CoverageReport,
     ContextQualityMetrics,
     ContextQuery,
     ContextReference,
@@ -15,6 +24,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    EvidenceCoverage,
     EvidenceRelationship,
     build_context_query,
     build_query_terms,
@@ -35,12 +45,24 @@ from agentsorch.contracts import (
 from agentsorch.models import (
     CoderDefinition,
     ContextProfileDefinition,
+    EvidenceRequirement,
     ExecutionPlan,
     PlanStep,
     PolicyDefinition,
     UserRequest,
 )
 from agentsorch.planner import Planner
+from agentsorch.query_planning import QueryConsideration, QueryPlanningReport
+from agentsorch.repository_knowledge import (
+    ArtifactFreshness,
+    KnowledgeArtifact,
+    KnowledgeSource,
+    RepositoryKnowledgeManifest,
+    ValidationOutcome,
+    evaluate_artifact_freshness,
+    load_repository_knowledge,
+    plan_refresh,
+)
 from agentsorch.runtime import RunResult, Runtime, StepResult
 from agentsorch.schemas import SCHEMA_VERSION, export_schemas
 from agentsorch.state import EventStore, StateReducer, StateStore, load_run_state, replay_run
@@ -48,6 +70,7 @@ from agentsorch.state import EventStore, StateReducer, StateStore, load_run_stat
 __all__ = [
     "SCHEMA_VERSION",
     "AgentsOrchConfig",
+    "ArtifactFreshness",
     "CandidateEvaluation",
     "CandidatePenalty",
     "CanonicalContextState",
@@ -55,6 +78,7 @@ __all__ = [
     "ContextBuilder",
     "ContextItem",
     "ContextProfileDefinition",
+    "ContextProjection",
     "ContextProjector",
     "ContextProviderDefinition",
     "ContextProviderResult",
@@ -66,19 +90,28 @@ __all__ = [
     "ContextResolutionRequest",
     "ContextResolver",
     "ContextView",
+    "CoverageReport",
     "Decision",
     "Demand",
     "EventStore",
     "Evidence",
     "EvidenceCandidate",
+    "EvidenceCoverage",
     "EvidenceRelationship",
+    "EvidenceRequirement",
     "ExecutionPlan",
     "ExecutionResult",
     "InvocationRecord",
+    "KnowledgeArtifact",
+    "KnowledgeSource",
     "PlanStep",
     "Planner",
     "PolicyDefinition",
+    "ProjectionRecallMetrics",
+    "QueryConsideration",
+    "QueryPlanningReport",
     "Receipt",
+    "RepositoryKnowledgeManifest",
     "RunEvent",
     "RunResult",
     "Runtime",
@@ -86,13 +119,18 @@ __all__ = [
     "StateStore",
     "StepResult",
     "UserRequest",
+    "ValidationOutcome",
     "build_context_query",
     "build_query_terms",
     "detect_references",
+    "evaluate_artifact_freshness",
     "evaluate_context_quality",
+    "evaluate_projection_recall",
     "export_schemas",
     "load_config",
+    "load_repository_knowledge",
     "load_run_state",
+    "plan_refresh",
     "register_coder_adapter",
     "register_context_provider_adapter",
     "replay_run",

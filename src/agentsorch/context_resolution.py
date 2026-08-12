@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 import re
 import subprocess
@@ -25,7 +24,12 @@ from agentsorch.context_ranking import (
     evaluate_candidate,
     evaluation_ordering_key,
 )
-from agentsorch.models import ContextProfileDefinition, PlanStep
+from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
+from agentsorch.query_planning import QueryPlanningReport, plan_query_terms
+from agentsorch.repository_knowledge import (
+    RepositoryKnowledgeManifest,
+    load_repository_knowledge,
+)
 
 
 class ContextResolutionError(ValueError):
@@ -38,7 +42,7 @@ class ContextProviderError(ContextResolutionError):
         self.category = category
 
 
-ResolutionMode = Literal["reference", "discovery"]
+ResolutionMode = Literal["reference", "discovery", "targeted"]
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,7 @@ class ContextQuery:
     semantic_terms: tuple[str, ...] = ()
     references: tuple[ContextReference, ...] = ()
     hints: tuple[str, ...] = ()
+    planning: QueryPlanningReport | None = None
 
     @property
     def terms(self) -> tuple[str, ...]:
@@ -107,6 +112,8 @@ class ContextProviderDefinition:
 
     def supports(self, mode: ResolutionMode) -> bool:
         declared_modes = {item for item in self.capabilities if item in {"reference", "discovery"}}
+        if mode == "targeted":
+            mode = "discovery"
         return mode in declared_modes if declared_modes else mode == "discovery"
 
     @classmethod
@@ -179,6 +186,7 @@ class ContextResolutionPolicy:
     relationship_min_confidence: float
     allowed_relationship_types: tuple[str, ...]
     min_discovery_relevance: float
+    max_targeted_passes: int
     cross_repository: CrossRepositoryPolicy
 
     @classmethod
@@ -255,6 +263,7 @@ class ContextResolutionPolicy:
                 data.get("min_discovery_relevance", 0.10),
                 "min_discovery_relevance",
             ),
+            max_targeted_passes=_non_negative_int(data, "max_targeted_passes", 1),
             cross_repository=CrossRepositoryPolicy.from_mapping(data.get("cross_repository")),
         )
 
@@ -272,6 +281,8 @@ class ContextResolutionRequest:
     mode: ResolutionMode = "discovery"
     references: tuple[ContextReference, ...] = ()
     resolution_depth: int = 0
+    required_knowledge_types: tuple[str, ...] = ()
+    knowledge_manifest: RepositoryKnowledgeManifest | None = None
 
     @property
     def query_terms(self) -> tuple[str, ...]:
@@ -341,6 +352,49 @@ class ContextProviderResult:
 
 
 @dataclass(frozen=True)
+class EvidenceCoverage:
+    requirement_id: str
+    knowledge_type: str
+    required: bool
+    minimum_relevant: int
+    target: int
+    priority: int
+    found: int
+    selected: int
+    missing: int
+    providers_attempted: tuple[str, ...] = ()
+    artifacts_consulted: tuple[str, ...] = ()
+    targeted_retrieval: bool = False
+    status: str = "satisfied"
+    reason: str | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in asdict(self).items()
+            if value not in (None, (), {}, [])
+        }
+
+
+@dataclass(frozen=True)
+class CoverageReport:
+    requirements: tuple[EvidenceCoverage, ...] = ()
+    targeted_passes: tuple[dict[str, object], ...] = ()
+
+    @property
+    def gaps(self) -> tuple[EvidenceCoverage, ...]:
+        return tuple(item for item in self.requirements if item.missing > 0)
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "requirements": [item.to_mapping() for item in self.requirements],
+            "gaps": [item.requirement_id for item in self.gaps],
+            "targeted_passes": list(self.targeted_passes),
+            "satisfied": not any(item.required and item.missing for item in self.requirements),
+        }
+
+
+@dataclass(frozen=True)
 class ContextResolutionReport:
     step_id: str
     queries: tuple[str, ...]
@@ -358,6 +412,7 @@ class ContextResolutionReport:
     candidates: tuple[EvidenceCandidate, ...] = ()
     evaluations: tuple[CandidateEvaluation, ...] = ()
     unresolved_references: tuple[dict[str, object], ...] = ()
+    coverage: CoverageReport = field(default_factory=CoverageReport)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -365,12 +420,14 @@ class ContextResolutionReport:
             "step_id": self.step_id,
             "request": self.request,
             "query": self.query.to_mapping(),
+            "query_plan": self.query.planning.to_mapping() if self.query.planning else {},
             "references_detected": [item.to_mapping() for item in self.query.references],
             "queries": list(self.queries),
             "providers": [item.to_mapping() for item in self.provider_results],
             "candidates": [item.to_mapping() for item in self.candidates],
             "evaluations": [item.to_mapping() for item in self.evaluations],
             "unresolved_references": list(self.unresolved_references),
+            "coverage": self.coverage.to_mapping(),
             "selected": [item.to_mapping() for item in self.selected],
             "discarded": list(self.discarded),
             "relationships_followed": list(self.relationships_followed),
@@ -444,6 +501,7 @@ class ContextResolutionReport:
                 "unresolved_references": len(self.unresolved_references),
                 "relationships_followed": len(self.relationships_followed),
                 "conflicts": len(self.conflicts),
+                "coverage": self.coverage.to_mapping(),
             },
         }
 
@@ -526,9 +584,11 @@ class ContextResolver:
         *,
         providers: dict[str, ContextProviderDefinition],
         policy: ContextResolutionPolicy,
+        knowledge_manifest: RepositoryKnowledgeManifest | None = None,
     ) -> None:
         self.providers = providers
         self.policy = policy
+        self.knowledge_manifest = knowledge_manifest
 
     def resolve(
         self,
@@ -542,11 +602,15 @@ class ContextResolver:
     ) -> ContextResolutionReport:
         started = time.monotonic()
         repository_hint = _repository_hint(demand.repository, workspace)
+        knowledge_manifest = self.knowledge_manifest or load_repository_knowledge(workspace)
         query = build_context_query(
             demand=demand,
             state=state,
             repository=repository_hint,
             limit=self.policy.max_query_terms,
+            repository_identity_terms=knowledge_manifest.identity_terms,
+            domain_terms=knowledge_manifest.vocabulary.domains,
+            aliases=knowledge_manifest.vocabulary.aliases,
         )
         provider_ids = profile.providers or self.policy.providers
         if not self.policy.enabled:
@@ -640,6 +704,7 @@ class ContextResolver:
                         max_candidates=self.policy.max_candidates_per_provider,
                         mode="reference",
                         references=tuple(authorized_references),
+                        knowledge_manifest=knowledge_manifest,
                     ),
                 )
                 provider_results.append(result)
@@ -720,6 +785,7 @@ class ContextResolver:
                             knowledge_types=profile.knowledge_types,
                             max_candidates=self.policy.max_candidates_per_provider,
                             mode="discovery",
+                            knowledge_manifest=knowledge_manifest,
                         ),
                     )
                     provider_results.append(result)
@@ -734,6 +800,41 @@ class ContextResolver:
                     )
                 )
 
+        preliminary_normalized, _ = self._compose(candidates)
+        preliminary_ranked, preliminary_evaluations = self._evaluate_and_rank(
+            preliminary_normalized
+        )
+        preliminary_selected, _, _ = self._select(
+            preliminary_ranked,
+            preliminary_evaluations,
+            requirements=profile.evidence_requirements,
+        )
+        preliminary_coverage = self._build_coverage(
+            requirements=profile.evidence_requirements,
+            candidates=preliminary_ranked,
+            evaluations=preliminary_evaluations,
+            selected=preliminary_selected,
+            provider_results=tuple(provider_results),
+        )
+        targeted_results: list[ContextProviderResult] = []
+        targeted_passes: tuple[dict[str, object], ...] = ()
+        if preliminary_coverage.gaps and self.policy.max_targeted_passes:
+            targeted_results, targeted_passes = self._targeted_retrieve(
+                gaps=preliminary_coverage.gaps,
+                query=query,
+                demand=demand,
+                step=step,
+                state=state,
+                profile=profile,
+                workspace=workspace,
+                revision=revision,
+                provider_ids=provider_ids,
+                knowledge_manifest=knowledge_manifest,
+            )
+            provider_results.extend(targeted_results)
+            for result in targeted_results:
+                candidates.extend(result.candidates[: self.policy.max_candidates_per_provider])
+
         expanded, expansion_results, followed, not_followed = self._expand_relationships(
             initial=tuple(candidates),
             query=query,
@@ -745,13 +846,26 @@ class ContextResolver:
             revision=revision,
             provider_ids=provider_ids,
             repository_hint=repository_hint,
+            knowledge_manifest=knowledge_manifest,
         )
         provider_results.extend(expansion_results)
         candidates.extend(expanded)
         normalized, composition_discarded = self._compose(candidates)
         conflicts = _detect_conflicts(normalized)
         ranked, evaluations = self._evaluate_and_rank(normalized)
-        selected, selection_discarded, evaluations = self._select(ranked, evaluations)
+        selected, selection_discarded, evaluations = self._select(
+            ranked,
+            evaluations,
+            requirements=profile.evidence_requirements,
+        )
+        coverage = self._build_coverage(
+            requirements=profile.evidence_requirements,
+            candidates=ranked,
+            evaluations=evaluations,
+            selected=selected,
+            provider_results=tuple(provider_results),
+            targeted_passes=targeted_passes,
+        )
         discarded = (*composition_discarded, *selection_discarded)
         resolved_references = {
             item.source_identity
@@ -828,7 +942,187 @@ class ContextResolver:
             candidates=normalized,
             evaluations=evaluations,
             unresolved_references=unresolved_references,
+            coverage=coverage,
         )
+
+    def _targeted_retrieve(
+        self,
+        *,
+        gaps: tuple[EvidenceCoverage, ...],
+        query: ContextQuery,
+        demand: Demand,
+        step: PlanStep,
+        state: CanonicalContextState,
+        profile: ContextProfileDefinition,
+        workspace: Path,
+        revision: str | None,
+        provider_ids: tuple[str, ...],
+        knowledge_manifest: RepositoryKnowledgeManifest,
+    ) -> tuple[list[ContextProviderResult], tuple[dict[str, object], ...]]:
+        results: list[ContextProviderResult] = []
+        audit: list[dict[str, object]] = []
+        remaining = {item.requirement_id: item.missing for item in gaps}
+        requirements = {item.id: item for item in profile.evidence_requirements}
+        ordered_providers = sorted(
+            provider_ids,
+            key=lambda provider_id: (
+                "structured" not in self.providers[provider_id].capabilities,
+                provider_id,
+            ),
+        )
+        for pass_index in range(1, self.policy.max_targeted_passes + 1):
+            pass_attempts = 0
+            for provider_id in ordered_providers:
+                definition = self.providers[provider_id]
+                provider_requirements = tuple(
+                    requirements[requirement_id]
+                    for requirement_id, missing in remaining.items()
+                    if missing > 0
+                    and _provider_supports_requirement(definition, requirements[requirement_id])
+                )
+                if not provider_requirements or not definition.enabled:
+                    continue
+                if definition.requires_network and not self.policy.allow_network:
+                    result = _blocked_provider_result(
+                        definition,
+                        mode="targeted",
+                        reason="network_not_allowed",
+                    )
+                else:
+                    focused_terms = _unique(
+                        [
+                            *query.semantic_terms,
+                            *(item.knowledge_type for item in provider_requirements),
+                            *(
+                                capability
+                                for item in provider_requirements
+                                for capability in item.capabilities
+                            ),
+                        ]
+                    )
+                    focused_query = replace(
+                        query,
+                        semantic_terms=tuple(focused_terms[: self.policy.max_query_terms]),
+                    )
+                    result = self._invoke_provider(
+                        adapter=get_context_provider_adapter(definition.adapter),
+                        definition=definition,
+                        request=ContextResolutionRequest(
+                            demand=demand,
+                            step=step,
+                            state=state,
+                            workspace=workspace,
+                            revision=revision,
+                            query=focused_query,
+                            knowledge_types=profile.knowledge_types,
+                            max_candidates=self.policy.max_candidates_per_provider,
+                            mode="targeted",
+                            required_knowledge_types=tuple(
+                                item.knowledge_type for item in provider_requirements
+                            ),
+                            knowledge_manifest=knowledge_manifest,
+                        ),
+                    )
+                results.append(result)
+                pass_attempts += 1
+                for requirement in provider_requirements:
+                    eligible_found = sum(
+                        candidate.score >= self.policy.min_discovery_relevance
+                        and _candidate_matches_requirement(candidate, None, requirement)
+                        for candidate in result.candidates
+                    )
+                    remaining[requirement.id] = max(
+                        0, remaining[requirement.id] - eligible_found
+                    )
+                audit.append(
+                    {
+                        "pass": pass_index,
+                        "provider": provider_id,
+                        "requirements": [item.id for item in provider_requirements],
+                        "status": result.status,
+                        "candidate_count": len(result.candidates),
+                        "structured_first": "structured" in definition.capabilities,
+                    }
+                )
+                if not any(remaining.values()):
+                    break
+            if not any(remaining.values()) or pass_attempts == 0:
+                break
+        return results, tuple(audit)
+
+    def _build_coverage(
+        self,
+        *,
+        requirements: tuple[EvidenceRequirement, ...],
+        candidates: tuple[EvidenceCandidate, ...],
+        evaluations: tuple[CandidateEvaluation, ...],
+        selected: tuple[EvidenceCandidate, ...],
+        provider_results: tuple[ContextProviderResult, ...],
+        targeted_passes: tuple[dict[str, object], ...] = (),
+    ) -> CoverageReport:
+        evaluation_by_id = {item.candidate_id: item for item in evaluations}
+        rows: list[EvidenceCoverage] = []
+        for requirement in sorted(requirements, key=lambda item: (-item.priority, item.id)):
+            found = sum(
+                bool(evaluation_by_id[item.id].relevance_eligible)
+                and _candidate_matches_requirement(
+                    item, evaluation_by_id[item.id], requirement
+                )
+                for item in candidates
+            )
+            selected_count = sum(
+                _candidate_matches_requirement(
+                    item, evaluation_by_id.get(item.id), requirement
+                )
+                for item in selected
+            )
+            providers_attempted = tuple(
+                _unique(
+                    result.provider
+                    for result in provider_results
+                    if _provider_supports_requirement(
+                        self.providers[result.provider], requirement
+                    )
+                )
+            )
+            artifacts = tuple(
+                _unique(
+                    str(record.get("artifact_id"))
+                    for result in provider_results
+                    for record in _mapping_values(result.metadata.get("artifacts_consulted", []))
+                    if record.get("artifact_id")
+                )
+            )
+            missing = max(0, requirement.minimum_relevant - selected_count)
+            reason = _coverage_failure_reason(
+                requirement=requirement,
+                found=found,
+                selected=selected_count,
+                provider_results=provider_results,
+                providers_attempted=providers_attempted,
+            ) if missing else None
+            rows.append(
+                EvidenceCoverage(
+                    requirement_id=requirement.id,
+                    knowledge_type=requirement.knowledge_type,
+                    required=requirement.required,
+                    minimum_relevant=requirement.minimum_relevant,
+                    target=requirement.target,
+                    priority=requirement.priority,
+                    found=found,
+                    selected=selected_count,
+                    missing=missing,
+                    providers_attempted=providers_attempted,
+                    artifacts_consulted=artifacts,
+                    targeted_retrieval=any(
+                        requirement.id in _string_values(item.get("requirements", []))
+                        for item in targeted_passes
+                    ),
+                    status=("gap" if missing and requirement.required else "optional_gap" if missing else "satisfied"),
+                    reason=reason,
+                )
+            )
+        return CoverageReport(requirements=tuple(rows), targeted_passes=targeted_passes)
 
     def _invoke_provider(
         self,
@@ -879,6 +1173,7 @@ class ContextResolver:
         revision: str | None,
         provider_ids: tuple[str, ...],
         repository_hint: str | None,
+        knowledge_manifest: RepositoryKnowledgeManifest,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -993,6 +1288,7 @@ class ContextResolver:
                         mode="reference",
                         references=(reference,),
                         resolution_depth=depth + 1,
+                        knowledge_manifest=knowledge_manifest,
                     ),
                 )
                 results.append(result)
@@ -1093,6 +1389,8 @@ class ContextResolver:
         self,
         candidates: tuple[EvidenceCandidate, ...],
         evaluations: tuple[CandidateEvaluation, ...],
+        *,
+        requirements: tuple[EvidenceRequirement, ...] = (),
     ) -> tuple[
         tuple[EvidenceCandidate, ...],
         tuple[dict[str, object], ...],
@@ -1103,7 +1401,24 @@ class ContextResolver:
         per_source: dict[str, int] = {}
         considered = 0
         evaluation_by_id = {item.candidate_id: item for item in evaluations}
-        for item in candidates:
+        ordered_candidates: list[EvidenceCandidate] = []
+        for requirement in sorted(requirements, key=lambda item: (-item.priority, item.id)):
+            matches = [
+                item
+                for item in candidates
+                if _candidate_matches_requirement(
+                    item, evaluation_by_id[item.id], requirement
+                )
+                and evaluation_by_id[item.id].relevance_eligible
+                and not evaluation_by_id[item.id].excluded
+            ]
+            ordered_candidates.extend(matches[: requirement.minimum_relevant])
+        ordered_candidates.extend(candidates)
+        seen_candidates: set[str] = set()
+        for item in ordered_candidates:
+            if item.id in seen_candidates:
+                continue
+            seen_candidates.add(item.id)
             evaluation = evaluation_by_id[item.id]
             if evaluation.excluded:
                 discarded.append(
@@ -1153,53 +1468,40 @@ def build_context_query(
     state: CanonicalContextState,
     repository: str | None = None,
     limit: int = 16,
+    repository_identity_terms: tuple[str, ...] = (),
+    domain_terms: tuple[str, ...] = (),
+    aliases: dict[str, tuple[str, ...]] | None = None,
 ) -> ContextQuery:
-    """Build a deterministic V2 query while preserving references and identifiers."""
+    """Build a deterministic governed query ranked by retrieval value."""
 
     values = [demand.goal, demand.intent or "", demand.target or "", *demand.constraints]
     values.extend(state.symbols)
     values.extend(state.relevant_files)
     combined = "\n".join(str(item) for item in values if str(item).strip())
     references = detect_references(combined, repository=repository)
-    exact: list[str] = []
-    semantic: list[str] = []
-    for value in values:
-        raw_tokens = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ./-]{2,}", str(value))
-        meaningful_words: list[str] = []
-        for raw in raw_tokens:
-            cleaned = raw.strip("./-")
-            if not cleaned:
-                continue
-            if _looks_like_identifier(cleaned):
-                exact.append(cleaned)
-            pieces = _split_identifier(cleaned)
-            for piece in pieces:
-                normalized = piece.casefold()
-                if (
-                    len(piece) >= 3
-                    and normalized not in _STOP_WORDS
-                    and normalized not in _GENERIC_QUERY_TERMS
-                ):
-                    semantic.append(piece)
-                    meaningful_words.append(piece)
-        for left, right in itertools.pairwise(meaningful_words):
-            phrase = f"{left} {right}"
-            if len(left) >= 4 and len(right) >= 4:
-                semantic.append(phrase)
-    exact = _unique(exact)
-    semantic = _unique(semantic)
-    exact_limited = exact[:limit]
-    semantic_limited = semantic[: max(0, limit - len(exact_limited))]
-    hints = _unique(
+    hints = tuple(_unique(
         item
         for item in (demand.intent, demand.target, repository)
         if item not in (None, "", "current")
+    ))
+    repository_terms = tuple(
+        _unique([*repository_identity_terms, *(repository.split("/") if repository else ())])
+    )
+    planned = plan_query_terms(
+        (str(item) for item in values),
+        limit=limit,
+        repository_identity_terms=repository_terms,
+        domain_terms=domain_terms,
+        aliases=aliases,
+        hints=hints,
+        direct_references=(item.source_ref for item in references),
     )
     return ContextQuery(
-        exact_terms=tuple(exact_limited),
-        semantic_terms=tuple(semantic_limited),
+        exact_terms=planned.exact_terms,
+        semantic_terms=planned.semantic_terms,
         references=references,
-        hints=tuple(hints),
+        hints=planned.hints,
+        planning=planned.report,
     )
 
 
@@ -1538,6 +1840,64 @@ def _evaluated_trust_level(
     )
 
 
+def _candidate_matches_requirement(
+    candidate: EvidenceCandidate,
+    evaluation: CandidateEvaluation | None,
+    requirement: EvidenceRequirement,
+) -> bool:
+    knowledge_type = evaluation.knowledge_type if evaluation else candidate.knowledge_type
+    desired = {requirement.knowledge_type, *requirement.capabilities}
+    capabilities = {
+        knowledge_type,
+        candidate.knowledge_type,
+        *_string_values(candidate.metadata.get("capabilities", [])),
+    }
+    return bool(desired.intersection(capabilities))
+
+
+def _provider_supports_requirement(
+    definition: ContextProviderDefinition,
+    requirement: EvidenceRequirement,
+) -> bool:
+    desired = {requirement.knowledge_type, *requirement.capabilities}
+    return bool(desired.intersection(definition.capabilities)) and definition.supports(
+        "targeted"
+    )
+
+
+def _coverage_failure_reason(
+    *,
+    requirement: EvidenceRequirement,
+    found: int,
+    selected: int,
+    provider_results: tuple[ContextProviderResult, ...],
+    providers_attempted: tuple[str, ...],
+) -> str:
+    if not providers_attempted:
+        return "provider_not_capable"
+    relevant_results = [
+        item for item in provider_results if item.provider in providers_attempted
+    ]
+    if relevant_results and all(
+        item.status in {"unavailable", "blocked", "skipped"} for item in relevant_results
+    ):
+        return "provider_unavailable"
+    artifact_statuses = [
+        str(record.get("status"))
+        for result in relevant_results
+        for record in _mapping_values(result.metadata.get("artifacts_consulted", []))
+    ]
+    if artifact_statuses and all(item == "stale" for item in artifact_statuses):
+        return "artifact_stale"
+    if artifact_statuses and all(item == "missing" for item in artifact_statuses):
+        return "artifact_missing"
+    if found == 0:
+        return "no_evidence_found"
+    if selected < requirement.minimum_relevant and found >= requirement.minimum_relevant:
+        return "discarded_globally"
+    return "below_minimum_relevant"
+
+
 def _source_ref(candidate: EvidenceCandidate) -> str:
     canonical = candidate.source_ref or candidate.source
     if candidate.line_start is None:
@@ -1684,11 +2044,14 @@ def _detect_conflicts(
 def _ensure_builtin_adapters() -> None:
     from agentsorch.local_semantic import LocalSemanticCodeProvider
     from agentsorch.github_issues import GitHubIssuesProvider
+    from agentsorch.repository_knowledge_provider import RepositoryKnowledgeProvider
 
     if "local-semantic-code" not in _PROVIDER_ADAPTERS:
         register_context_provider_adapter(LocalSemanticCodeProvider())
     if "github-issues" not in _PROVIDER_ADAPTERS:
         register_context_provider_adapter(GitHubIssuesProvider())
+    if "repository-knowledge" not in _PROVIDER_ADAPTERS:
+        register_context_provider_adapter(RepositoryKnowledgeProvider())
 
 
 def _utc_now() -> str:

@@ -1,4 +1,4 @@
-# Context Resolution V2
+# Context Resolution V2 + P1 governance
 
 ## Purpose
 
@@ -8,9 +8,9 @@ before the bounded `ContextView` is projected to an executor.
 ```text
 Demand + CanonicalContextState
         ↓
-Reference Detector + Query Builder V2
+Reference Detector + Governed Query Planner
         ↓
-Provider Router (reference / discovery)
+Repository Knowledge Manifest + Provider Router (reference / discovery / targeted)
         ↓
 EvidenceCandidate[]
         ↓
@@ -20,13 +20,84 @@ relevance eligibility
         ↓
 structural authority / trust / penalties + deduplication
         ↓
+Evidence Requirements + Coverage
+        ↓
 CanonicalContextState
         ↓
-ContextProjector → ContextView → Executor
+ContextComposer / Projector → ContextView → Executor
 ```
 
 Providers retrieve and normalize evidence. They do not decide final authority,
 write canonical state, or build executor views.
+
+## Governed query planning
+
+Query planning is deterministic and does not call an LLM, embeddings, or an
+external service. The planner classifies and ranks direct references, exact
+identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
+terms, and scope hints before applying `max_query_terms`. Repository identity
+terms remain hints instead of becoming ubiquitous lexical terms.
+
+`query_plan.considered` records every value, classification, destination,
+priority, selected/discarded decision, and reason. Consequently a late exact
+identifier can displace earlier instruction language, and the behavior can be
+diagnosed from the run artifact without reading planner code.
+
+## Repository Knowledge Manifest
+
+An optional `.agentsorch/repository-knowledge.yaml` (or JSON) declares
+repository-owned sources, derived/generated artifacts, vocabulary, aliases,
+topology, classification mappings, freshness inputs, refresh contracts, and
+validators. Configuration precedence is builtin defaults, global manifest,
+then repository manifest. Generic providers still work when no manifest exists.
+
+The builtin `repository-knowledge` provider consumes structured JSON artifacts
+such as code inventories and dependency maps. It emits bounded
+`EvidenceCandidate` entries plus relationships and preserves the original
+repository classification in metadata. `derived_from` provenance names the
+source IDs; it never grants authority by filename.
+
+Freshness outcomes are `fresh`, `stale`, `unknown`, `missing`, or `invalid`.
+Deterministic revision/checksum signals take precedence; mtime is not treated as
+authority. Validator outcomes distinguish `valid`, `invalid`, `missing`,
+`skipped`, and `unavailable`. Generator and command-validator contracts are
+auditable, but retrieval never executes them. `plan_refresh(...)` only produces
+a dry-run proposal whose `execution_allowed` is false.
+
+## Evidence requirements and coverage
+
+Profiles declare information needs rather than provider quotas:
+
+```yaml
+context_profiles:
+  developer:
+    evidence_requirements:
+      implementation:
+        knowledge_type: code
+        capabilities: [implementation]
+        required: true
+        minimum_relevant: 1
+        target: 2
+        priority: 100
+      tests:
+        knowledge_type: tests
+        required: true
+        minimum_relevant: 1
+        target: 1
+        priority: 90
+```
+
+Minimums never bypass relevance eligibility. The coverage artifact records
+requested/found/selected/missing counts, providers attempted, artifacts
+consulted, targeted retrieval, and a typed reason such as
+`provider_not_capable`, `provider_unavailable`, `artifact_stale`,
+`artifact_missing`, `no_evidence_found`, `below_minimum_relevant`, or
+`discarded_globally`.
+
+When gaps remain, `max_targeted_passes` bounds focused retrieval. Only providers
+that declare the needed capability are invoked; structured providers run first,
+then raw local retrieval can act as fallback. The final selection remains a
+global Resolver decision.
 
 ## Resolution modes
 
@@ -253,8 +324,9 @@ material divergence.
 Every step persists `context-resolution/<step>.json` with schema version 2. It
 records the request, structured query, references, provider executions and
 skips, normalized candidates, separate evaluations, unresolved references,
-discards, relationship decisions, latency, counts, and estimated context tokens
-by source type.
+discards, relationship decisions, coverage and targeted passes, latency,
+counts, and estimated context tokens by source type. Additive P1 fields preserve
+the V2 compatibility version.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does

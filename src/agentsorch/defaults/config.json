@@ -16,7 +16,7 @@
   "context_resolution": {
     "enabled": true,
     "allow_network": false,
-    "providers": ["local-semantic-code"],
+    "providers": ["local-semantic-code", "repository-knowledge"],
     "max_query_terms": 16,
     "max_candidates_per_provider": 60,
     "max_candidates": 100,
@@ -28,6 +28,7 @@
     "relationship_min_confidence": 0.75,
     "allowed_relationship_types": ["depends_on", "blocked_by"],
     "min_discovery_relevance": 0.10,
+    "max_targeted_passes": 1,
     "cross_repository": {
       "enabled": false,
       "allowed_repositories": [],

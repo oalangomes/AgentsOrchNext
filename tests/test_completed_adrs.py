@@ -19,6 +19,7 @@ def test_public_schema_surface_is_context_first() -> None:
         "context-view.schema.json",
         "invocation.schema.json",
         "run-result.schema.json",
+        "repository-knowledge.schema.json",
     }
     plan_schema = SCHEMAS["execution-plan.schema.json"]
     properties = plan_schema["properties"]
