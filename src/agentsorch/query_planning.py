@@ -278,6 +278,7 @@ _GENERIC_INSTRUCTIONS = {
     "preservar",
     "execute",
     "executar",
+    "existentes",
     "seguindo",
     "should",
     "update",
@@ -305,6 +306,7 @@ _FUNCTION_WORDS = {
     "for",
     "from",
     "in",
+    "já",
     "no",
     "nos",
     "of",
@@ -335,10 +337,12 @@ _ARCHITECTURE_WORDS = {
     "architectural",
     "arquitetura",
     "arquitetural",
+    "arquiteturais",
     "authority",
     "canonical",
     "contract",
     "contrato",
+    "contratos",
     "dependency",
     "dependencies",
     "dependência",
@@ -577,12 +581,12 @@ def _offer_clause_candidates(
                     section,
                     proximity,
                     phrase=True,
-                ) + (2 if informative_count == 2 else 0)
+                ) + max(0, 5 - len(phrase_tokens))
                 offer(
                     _Candidate(
                         phrase,
                         classification,
-                        min(94, priority),
+                        min(95, priority),
                         "semantic",
                         source=semantic_source,
                         origin=origin,
@@ -787,6 +791,11 @@ def plan_query_terms(
     translation_attempts: list[tuple[str, str, str, bool]] = []
     translation_failures: list[QueryTranslationFailure] = []
     translation_runtime: dict[str, object] = {}
+    identifier_concepts = {
+        item.value.casefold()
+        for item in candidates.values()
+        if item.source == "identifier_derived"
+    }
     unavailable_reason: str | None = None
     if translation.enabled and translator is None:
         unavailable_reason = "provider_unavailable"
@@ -819,6 +828,10 @@ def plan_query_terms(
                     continue
                 key = ("semantic", translated.casefold())
                 added = key not in candidates
+                translated_words = {
+                    item.casefold() for item in _TOKEN_RE.findall(translated)
+                }
+                identifier_aligned = bool(translated_words & identifier_concepts)
                 translation_attempts.append(
                     (candidate.value, translated, target_language, added)
                 )
@@ -826,13 +839,17 @@ def plan_query_terms(
                     _Candidate(
                         translated,
                         candidate.classification,
-                        max(48, candidate.priority - 10),
+                        max(48, candidate.priority - 10 + (8 if identifier_aligned else 0)),
                         "semantic",
                         "translation_expansion",
                         "translation_expansion",
                         candidate.origin,
                         candidate.section,
-                        (*candidate.signals, "translation_expansion"),
+                        (
+                            *candidate.signals,
+                            "translation_expansion",
+                            *(("identifier_alignment",) if identifier_aligned else ()),
+                        ),
                         candidate.value,
                     )
                 )

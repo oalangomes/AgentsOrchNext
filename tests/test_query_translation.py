@@ -641,7 +641,9 @@ Antes de concluir, execute os testes relevantes e informe os arquivos alterados.
     by_value = {item.value: item for item in query.planning.considered}
     assert by_value["histórico de registros"].section == "domain_behavior"
     assert "adjacent_to_identifier" in by_value["histórico de registros"].signals
+    assert by_value["decisões arquiteturais"].classification == "architecture_concept"
     assert by_value["record history"].derived_from == "histórico de registros"
+    assert "identifier_alignment" in by_value["record history"].signals
 
 
 def test_context_resolver_passes_translation_expansion_to_local_semantic_code(
