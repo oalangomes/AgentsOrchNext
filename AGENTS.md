@@ -58,3 +58,10 @@ Detalhamento operacional em `CODEX_RULES.md`.
 - Configuracao de runtime do produto fica em `.agentsorch/`.
 - Preserve Demand, planos versionados, eventos, snapshots e receipts auditaveis.
 - Context packs continuam tipados por perfil e devem respeitar budgets e evidence refs.
+
+## Architecture Guardian - somente desenvolvimento
+- Para precheck ou review arquitetural do proprio AgentsOrch, use explicitamente `$agentsorch-architecture-guardian`.
+- A skill fica em `skills/agentsorch-architecture-guardian/` e revisa mudancas contra os invariantes context-first do projeto.
+- Ela e ferramenta de desenvolvimento para Codex/OpenAI; nao e agente builtin do produto, `AgentDefinition`, ContextProfile, provider, executor ou entrada de registry.
+- Nunca integre essa skill em `src/agentsorch`, defaults de runtime, instalacao do produto ou catalogo de agentes para torna-la executavel pelo AgentsOrch.
+- Por padrao o Guardian revisa e desafia; implementacao continua responsabilidade do coder, salvo pedido explicito posterior.

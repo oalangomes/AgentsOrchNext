@@ -1,0 +1,6 @@
+interface:
+  display_name: "AgentsOrch Architecture Guardian"
+  short_description: "Review changes against context-first architecture"
+  default_prompt: "Use $agentsorch-architecture-guardian in REVIEW mode to inspect the current task, branch, diff, or PR against the AgentsOrch architecture invariants. Report blockers, major concerns, missing regression proof, and scope drift. Do not modify code unless explicitly requested after the review."
+policy:
+  allow_implicit_invocation: false
