@@ -11,6 +11,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    ResolutionMode,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -24,7 +25,7 @@ def _write(root: Path, relative: str, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def _contracts(root: Path) -> tuple[Demand, CanonicalContextState, PlanStep]:
+def _contracts() -> tuple[Demand, CanonicalContextState, PlanStep]:
     demand = Demand(id="demand-targeted", goal="Implement get_medication_history with tests")
     state = CanonicalContextState(
         run_id="run-targeted",
@@ -51,10 +52,10 @@ def _request(
     *,
     required_knowledge_types: tuple[str, ...] = (),
     knowledge_types: tuple[str, ...] = ("code", "tests", "configuration"),
-    mode: str = "targeted",
+    mode: ResolutionMode = "targeted",
     max_candidates: int = 2,
 ) -> ContextResolutionRequest:
-    demand, state, step = _contracts(root)
+    demand, state, step = _contracts()
     return ContextResolutionRequest(
         demand=demand,
         step=step,
@@ -243,7 +244,7 @@ def test_resolver_passes_missing_knowledge_types_to_targeted_provider(tmp_path: 
             ),
         ),
     )
-    demand, state, step = _contracts(tmp_path)
+    demand, state, step = _contracts()
 
     report = ContextResolver(
         providers={"recording": definition},
