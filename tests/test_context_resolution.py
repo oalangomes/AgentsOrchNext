@@ -7,7 +7,11 @@ import pytest
 
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
-from agentsorch.context_resolution import ContextResolver, build_query_terms
+from agentsorch.context_resolution import (
+    ContextResolver,
+    build_query_terms,
+    evaluate_context_quality,
+)
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import UserRequest
 from agentsorch.planner import Planner
@@ -15,7 +19,7 @@ from agentsorch.runtime import Runtime
 from agentsorch.state import load_run_state, replay_run
 
 
-def _write_fixture(root: Path) -> None:
+def _write_benchmark_002_corpus(root: Path) -> None:
     files = {
         "src/payments/client.py": """
 class PaymentClient:
@@ -83,8 +87,10 @@ def test_query_builder_is_deterministic_and_keeps_identifiers(tmp_path: Path) ->
     assert len(terms) <= config.context_resolution.max_query_terms
 
 
-def test_local_semantic_provider_prioritizes_authoritative_sources(tmp_path: Path) -> None:
-    _write_fixture(tmp_path)
+def test_benchmark_002_offline_regression_discovers_authoritative_context(
+    tmp_path: Path,
+) -> None:
+    _write_benchmark_002_corpus(tmp_path)
     config, planner, _ = _app(tmp_path)
     request = UserRequest(
         text="Implement the payment client retry policy with idempotency and backoff"
@@ -113,6 +119,19 @@ def test_local_semantic_provider_prioritizes_authoritative_sources(tmp_path: Pat
     assert "src/payments/client.py" in selected_sources
     assert any(item.knowledge_type == "business_rules" for item in report.selected)
     assert any(item.knowledge_type == "decisions" for item in report.selected)
+
+    relevant_sources = {
+        "src/payments/client.py",
+        "src/payments/retry_policy.py",
+        "tests/test_payments.py",
+        "docs/business-rules/payment-retries.md",
+        "docs/adr/retry-backoff.md",
+    }
+    quality = evaluate_context_quality(report, relevant_sources=relevant_sources)
+    assert quality.recall == 1.0
+    assert quality.precision == 5 / 7
+    assert quality.selected_relevant == 5
+    assert quality.executor_escaped == 0
 
     legacy = [
         item
@@ -174,7 +193,7 @@ def test_local_provider_preserves_provenance_redaction_and_scan_audit(tmp_path: 
 def test_runtime_resolves_context_before_projection_and_persists_audit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _write_fixture(tmp_path)
+    _write_benchmark_002_corpus(tmp_path)
     _, planner, runtime = _app(tmp_path)
     request = UserRequest(
         text="Implement the payment client retry policy with idempotency and backoff"

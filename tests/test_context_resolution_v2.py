@@ -8,6 +8,7 @@ from agentsorch.context_resolution import (
     ContextProviderDefinition,
     ContextProviderError,
     ContextProviderResult,
+    ContextResolutionReport,
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
@@ -54,6 +55,78 @@ class FakeGitHubClient:
         assert repository == "owner/repo"
         assert "get_medication_history" in query
         return (self.issues[1387],)[:limit]
+
+
+class Benchmark003GitHubClient:
+    """Frozen NeuroTrack-shaped issue graph with no network dependency."""
+
+    def __init__(self) -> None:
+        self.issues = {
+            1385: FakeGitHubClient._issue(
+                1385,
+                "Canonical medication history contract",
+                (
+                    "Medication history uses medications:read. Default period is 30 days and "
+                    "maximum period is 180 days. Pagination defaults to 20 and is limited to 50. "
+                    "The cursor is opaque.\nDepends on #1389 and #1390."
+                ),
+            ),
+            1386: FakeGitHubClient._issue(
+                1386,
+                "Governed authorization",
+                "Authorization requires an active grant.\nDepends on #1391 and #1393.",
+            ),
+            1387: FakeGitHubClient._issue(
+                1387,
+                "Read-only get_medication_history capability",
+                "External assistants use a read-only capability.\nDepends on #1385 and #1386.",
+            ),
+            1388: FakeGitHubClient._issue(
+                1388,
+                "Medication history observability",
+                "Operational telemetry for the medication history capability.",
+            ),
+            1389: FakeGitHubClient._issue(
+                1389,
+                "Medication history response mapping",
+                "Map the governed contract into the read-only response.",
+            ),
+            1390: FakeGitHubClient._issue(
+                1390,
+                "Medication history repository query",
+                "Query medication history without mutating clinical data.",
+            ),
+            1391: FakeGitHubClient._issue(
+                1391,
+                "Grant validation",
+                "Validate the grant before reading medication history.",
+            ),
+            1392: FakeGitHubClient._issue(
+                1392,
+                "Medication history audit trail",
+                "Audit read-only medication history access.",
+            ),
+            1393: FakeGitHubClient._issue(
+                1393,
+                "External assistant authorization tests",
+                "Test governed authorization for external assistants.",
+            ),
+        }
+        self.get_calls: list[int] = []
+        self.search_calls: list[str] = []
+
+    def get_issue(self, repository: str, number: int) -> dict[str, object]:
+        assert repository == "owner/repo"
+        self.get_calls.append(number)
+        return self.issues[number]
+
+    def search_issues(
+        self, repository: str, query: str, *, limit: int
+    ) -> tuple[dict[str, object], ...]:
+        assert repository == "owner/repo"
+        assert "get_medication_history" in query
+        self.search_calls.append(query)
+        return tuple(self.issues[number] for number in (1387, 1388, 1392))[:limit]
 
 
 class FixtureProvider:
@@ -294,21 +367,15 @@ def test_reference_expansion_is_bounded_deduplicated_and_audited(tmp_path: Path)
     assert report.metrics["relationship_expansion_count"] == 2
 
 
-def test_benchmark_003_rules_arrive_before_executor_discovery(tmp_path: Path) -> None:
+def _resolve_benchmark_003(
+    tmp_path: Path,
+    *,
+    goal: str,
+) -> tuple[ContextResolutionReport, Benchmark003GitHubClient]:
     config = load_config(tmp_path, include_global=False)
     demand, state, step = _runtime_contracts()
-    demand = replace(
-        demand,
-        goal=(
-            "Implemente a capability read-only get_medication_history para external assistants "
-            "com autorização governada"
-        ),
-    )
-    client = FakeGitHubClient()
-    client.issues[1385]["body"] = (
-        "Grant authorization with medications:read. Default 30 days, maximum 180 days. "
-        "Pagination defaults to 20 and is limited to 50. Cursor is opaque."
-    )
+    demand = replace(demand, goal=goal)
+    client = Benchmark003GitHubClient()
     provider = GitHubIssuesProvider(lambda definition, request: client)
     provider.adapter_id = "benchmark-github-v2"
     register_context_provider_adapter(provider, replace=True)
@@ -328,18 +395,93 @@ def test_benchmark_003_rules_arrive_before_executor_discovery(tmp_path: Path) ->
         knowledge_types=("business_rules",),
     )
 
-    report = resolver.resolve(
-        demand=demand,
-        step=step,
-        state=state,
-        profile=profile,
-        workspace=tmp_path,
-        revision="abc123",
+    return (
+        resolver.resolve(
+            demand=demand,
+            step=step,
+            state=state,
+            profile=profile,
+            workspace=tmp_path,
+            revision="benchmark-003-fixture",
+        ),
+        client,
+    )
+
+
+def test_benchmark_003_explicit_reference_gate_is_offline_and_deterministic(
+    tmp_path: Path,
+) -> None:
+    report, client = _resolve_benchmark_003(
+        tmp_path,
+        goal="Implemente get_medication_history conforme #1387.",
+    )
+
+    selected_sources = {item.source_identity for item in report.selected}
+    compiled = "\n".join(item.content for item in report.selected)
+    assert report.metrics["reference_count"] == 1
+    assert report.metrics["resolved_reference_count"] == 1
+    assert report.metrics["unresolved_reference_count"] == 0
+    assert report.metrics["relationship_expansion_count"] == 6
+    assert len(selected_sources) == 7
+    assert client.search_calls == []
+    assert client.get_calls[0] == 1387
+    assert len(client.get_calls) == 7
+    assert any(
+        result.mode == "discovery"
+        and result.status == "skipped"
+        and result.metadata["reason"] == "direct_reference_resolved"
+        for result in report.provider_results
+    )
+    for critical_rule in (
+        "grant",
+        "medications:read",
+        "30 days",
+        "180 days",
+        "20",
+        "50",
+        "opaque",
+    ):
+        assert critical_rule in compiled
+
+    quality = evaluate_context_quality(
+        report,
+        relevant_sources={
+            "github://owner/repo/issues/1385",
+            "github://owner/repo/issues/1386",
+            "github://owner/repo/issues/1387",
+        },
+    )
+    assert quality.recall == 1.0
+    assert quality.precision == 3 / 7
+    assert quality.executor_escaped == 0
+
+
+def test_benchmark_003_discovery_gate_is_offline_and_deterministic(
+    tmp_path: Path,
+) -> None:
+    report, client = _resolve_benchmark_003(
+        tmp_path,
+        goal=(
+            "Implemente uma capability read-only get_medication_history para external "
+            "assistants com autorização governada, paginação e limites de período."
+        ),
     )
 
     compiled = "\n".join(item.content for item in report.selected)
     assert report.metrics["reference_count"] == 0
-    for critical_rule in ("medications:read", "30 days", "180 days", "20", "50", "opaque"):
+    assert report.metrics["relationship_expansion_count"] == 6
+    assert len({item.source_identity for item in report.selected}) == 9
+    assert len(client.search_calls) == 1
+    assert len(client.get_calls) == 6
+    for critical_rule in (
+        "grant",
+        "medications:read",
+        "30 days",
+        "180 days",
+        "20",
+        "50",
+        "opaque",
+    ):
         assert critical_rule in compiled
     quality = evaluate_context_quality(
         report,
@@ -349,9 +491,9 @@ def test_benchmark_003_rules_arrive_before_executor_discovery(tmp_path: Path) ->
             "github://owner/repo/issues/1387",
         },
     )
-    assert quality.precision == 1.0
     assert quality.recall == 1.0
-    assert quality.escape_rate <= 0.20
+    assert quality.precision == 1 / 3
+    assert quality.executor_escaped == 0
 
 
 def test_relationship_depth_limit_is_recorded(tmp_path: Path) -> None:
