@@ -231,6 +231,7 @@ class Runtime:
             providers=config.context_providers,
             policy=config.context_resolution,
             knowledge_manifest=config.repository_knowledge,
+            query_planning=config.query_planning,
         )
 
     def execute(

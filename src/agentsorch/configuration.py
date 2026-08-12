@@ -6,13 +6,14 @@ import copy
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from agentsorch.context_resolution import ContextProviderDefinition, ContextResolutionPolicy
 from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyDefinition
+from agentsorch.query_planning import QueryPlanningPolicy
 from agentsorch.repository_knowledge import RepositoryKnowledgeManifest, load_repository_knowledge
 
 
@@ -28,6 +29,7 @@ class AgentsOrchConfig:
     checksum: str
     sources: tuple[Path, ...]
     repository_knowledge: RepositoryKnowledgeManifest
+    query_planning: QueryPlanningPolicy = field(default_factory=QueryPlanningPolicy)
 
 
 def load_config(
@@ -125,6 +127,7 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
     raw_executors = _expect_mapping(payload.get("executors", {}))
     raw_providers = _expect_mapping(payload.get("context_providers", {}))
     raw_resolution = _expect_mapping(payload.get("context_resolution", {}))
+    raw_query_planning = _expect_mapping(payload.get("query_planning", {}))
     default_profile = _required_config_string(payload, "default_profile")
     default_executor = _required_config_string(payload, "default_executor")
 
@@ -169,6 +172,7 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
         coders=executors,
         context_providers=providers,
         context_resolution=resolution,
+        query_planning=QueryPlanningPolicy.from_mapping(raw_query_planning),
         policy=PolicyDefinition.from_mapping(_expect_mapping(payload.get("policies", {}))),
         default_profile=default_profile,
         default_executor=default_executor,

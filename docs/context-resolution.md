@@ -39,9 +39,38 @@ terms, and scope hints before applying `max_query_terms`. Repository identity
 terms remain hints instead of becoming ubiquitous lexical terms.
 
 `query_plan.considered` records every value, classification, destination,
-priority, selected/discarded decision, and reason. Consequently a late exact
+priority, source, selected/discarded decision, and reason. Consequently a late exact
 identifier can displace earlier instruction language, and the behavior can be
 diagnosed from the run artifact without reading planner code.
+
+Semantic query translation is an optional planning-stage expansion. It is
+disabled by default and never changes `exact_terms`, references, paths,
+repository/product hints, or identifier-derived concepts. Original semantic
+terms remain in the query; translated terms have lower priority than direct
+references, identifiers, domain/architecture concepts, and repository aliases,
+and consume the same bounded `max_query_terms` budget.
+
+Enable the local Argos provider in `.agentsorch/config.yaml` only after
+installing the optional package and a PT→EN Argos language package separately:
+
+```yaml
+query_planning:
+  translation:
+    enabled: true
+    provider: argos
+    source_language: pt
+    target_languages: [en]
+```
+
+Install the optional Python dependency with `pip install 'agentsorch[translation]'`.
+AgentsOrch never downloads or installs language packages during resolution.
+Missing dependencies, missing installed language pairs, and translation errors
+are fail-open: providers receive the original query and resolution continues.
+`telemetry.query_translation` records the configured languages/provider,
+considered terms, selected or deduplicated expansions, and typed failure reason.
+`query_plan.considered[*].source` distinguishes original input (`user`),
+repository aliases, identifier-derived terms, and `translation_expansion`. The
+persisted query-plan schema remains at version 1 for compatibility.
 
 ## Repository Knowledge Manifest
 

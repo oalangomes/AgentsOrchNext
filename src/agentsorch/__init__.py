@@ -52,7 +52,14 @@ from agentsorch.models import (
     UserRequest,
 )
 from agentsorch.planner import Planner
-from agentsorch.query_planning import QueryConsideration, QueryPlanningReport
+from agentsorch.query_planning import (
+    QueryConsideration,
+    QueryPlanningPolicy,
+    QueryPlanningReport,
+    QueryTranslationPolicy,
+    QueryTranslationReport,
+)
+from agentsorch.query_translation import ArgosQueryTranslator, QueryTranslator
 from agentsorch.repository_knowledge import (
     ArtifactFreshness,
     KnowledgeArtifact,
@@ -70,6 +77,7 @@ from agentsorch.state import EventStore, StateReducer, StateStore, load_run_stat
 __all__ = [
     "SCHEMA_VERSION",
     "AgentsOrchConfig",
+    "ArgosQueryTranslator",
     "ArtifactFreshness",
     "CandidateEvaluation",
     "CandidatePenalty",
@@ -109,7 +117,11 @@ __all__ = [
     "PolicyDefinition",
     "ProjectionRecallMetrics",
     "QueryConsideration",
+    "QueryPlanningPolicy",
     "QueryPlanningReport",
+    "QueryTranslationPolicy",
+    "QueryTranslationReport",
+    "QueryTranslator",
     "Receipt",
     "RepositoryKnowledgeManifest",
     "RunEvent",

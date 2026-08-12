@@ -13,6 +13,14 @@
     "retention_days": 30,
     "max_retained_runs": 100
   },
+  "query_planning": {
+    "translation": {
+      "enabled": false,
+      "provider": "argos",
+      "source_language": "pt",
+      "target_languages": ["en"]
+    }
+  },
   "context_resolution": {
     "enabled": true,
     "allow_network": false,

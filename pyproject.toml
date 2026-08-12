@@ -25,6 +25,9 @@ dev = [
   "types-jsonschema>=4.19",
   "types-PyYAML>=6.0",
 ]
+translation = [
+  "argostranslate>=1.9",
+]
 
 [project.scripts]
 agentsorch = "agentsorch.cli:main"
