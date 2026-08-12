@@ -25,7 +25,12 @@ from agentsorch.context_ranking import (
     evaluation_ordering_key,
 )
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
-from agentsorch.query_planning import QueryPlanningPolicy, QueryPlanningReport, plan_query_terms
+from agentsorch.query_planning import (
+    QueryInput,
+    QueryPlanningPolicy,
+    QueryPlanningReport,
+    plan_query_terms,
+)
 from agentsorch.query_translation import (
     QueryTranslationUnavailableError,
     QueryTranslator,
@@ -1483,10 +1488,15 @@ def build_context_query(
 ) -> ContextQuery:
     """Build a deterministic governed query ranked by retrieval value."""
 
-    values = [demand.goal, demand.intent or "", demand.target or "", *demand.constraints]
-    values.extend(state.symbols)
-    values.extend(state.relevant_files)
-    combined = "\n".join(str(item) for item in values if str(item).strip())
+    values = [
+        QueryInput(demand.goal, "demand_goal"),
+        QueryInput(demand.intent or "", "demand_intent"),
+        QueryInput(demand.target or "", "demand_target"),
+        *(QueryInput(item, "demand_constraint") for item in demand.constraints),
+        *(QueryInput(item, "state_symbol") for item in state.symbols),
+        *(QueryInput(item, "state_relevant_file") for item in state.relevant_files),
+    ]
+    combined = "\n".join(item.text for item in values if item.text.strip())
     references = detect_references(combined, repository=repository)
     hints = tuple(_unique(
         item
@@ -1497,7 +1507,7 @@ def build_context_query(
         _unique([*repository_identity_terms, *(repository.split("/") if repository else ())])
     )
     planned = plan_query_terms(
-        (str(item) for item in values),
+        values,
         limit=limit,
         repository_identity_terms=repository_terms,
         domain_terms=domain_terms,

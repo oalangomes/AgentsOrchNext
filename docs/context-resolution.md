@@ -38,6 +38,14 @@ identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
 terms, and scope hints before applying `max_query_terms`. Repository identity
 terms remain hints instead of becoming ubiquitous lexical terms.
 
+Demand inputs retain their origin (`goal`, `intent`, `target`, constraint, state
+symbol, or relevant file). Goal text is segmented by paragraph, sentence, and
+clause. Semantic phrases preserve internal connectors such as `de` and `of`,
+never cross punctuation or coordinating conjunctions, and are ranked using
+their section, proximity to an explicit identifier, and repository vocabulary.
+Functional/domain behavior precedes architecture constraints; completion
+instructions receive a strong penalty.
+
 `query_plan.considered` records every value, classification, destination,
 priority, source, selected/discarded decision, and reason. Consequently a late exact
 identifier can displace earlier instruction language, and the behavior can be
@@ -60,7 +68,19 @@ query_planning:
     provider: argos
     source_language: pt
     target_languages: [en]
+    max_workers: 2
+    cache:
+      enabled: true
+      max_entries: 512
+    warm_up: false
 ```
+
+`max_workers` is bounded from 1 to 4 and defaults to 1. With more than one
+worker, the first cache miss loads/warms the local session before the remaining
+misses run concurrently, preserving input order. The in-memory LRU translation
+cache is scoped to the resolver process, bounded by `max_entries`, keyed by
+language pair and normalized term, and never stores failures. The Argos session
+is also reused per language pair. No cache is persisted to disk.
 
 Install the optional Python dependency with `pip install 'agentsorch[translation]'`.
 AgentsOrch never downloads or installs language packages during resolution.
@@ -68,6 +88,9 @@ Missing dependencies, missing installed language pairs, and translation errors
 are fail-open: providers receive the original query and resolution continues.
 `telemetry.query_translation` records the configured languages/provider,
 considered terms, selected or deduplicated expansions, and typed failure reason.
+Runtime telemetry also includes requested/unique terms, cache hits and misses,
+session reuse, configured workers, whether parallel execution or warm-up
+occurred, and translation duration.
 `query_plan.considered[*].source` distinguishes original input (`user`),
 repository aliases, identifier-derived terms, and `translation_expansion`. The
 persisted query-plan schema remains at version 1 for compatibility.

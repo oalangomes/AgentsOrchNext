@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from threading import Lock
+import time
 from typing import cast
 
 import pytest
@@ -133,6 +135,11 @@ def test_translation_configuration_is_disabled_by_default_and_can_be_enabled(
     provider: argos
     source_language: pt
     target_languages: [en]
+    max_workers: 2
+    cache:
+      enabled: true
+      max_entries: 128
+    warm_up: true
 """,
         encoding="utf-8",
     )
@@ -143,7 +150,27 @@ def test_translation_configuration_is_disabled_by_default_and_can_be_enabled(
         provider="argos",
         source_language="pt",
         target_languages=("en",),
+        max_workers=2,
+        cache_enabled=True,
+        cache_max_entries=128,
+        warm_up=True,
     )
+
+
+def test_translation_configuration_rejects_unbounded_worker_count(tmp_path: Path) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        """query_planning:
+  translation:
+    enabled: true
+    max_workers: 8
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="max_workers must be between 1 and 4"):
+        load_config(tmp_path, include_global=False)
 
 
 def test_argos_is_loaded_lazily_and_missing_dependency_is_typed(
@@ -224,6 +251,184 @@ def test_argos_reports_missing_installed_language_pair(monkeypatch: pytest.Monke
     assert raised.value.reason == "language_pair_unavailable"
 
 
+def test_argos_batch_reuses_session_and_translation_cache_with_bounded_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Translation:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.active = 0
+            self.max_active = 0
+            self.lock = Lock()
+
+        def translate(self, text: str) -> str:
+            with self.lock:
+                self.calls += 1
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+            time.sleep(0.01)
+            with self.lock:
+                self.active -= 1
+            return f"translated:{text}"
+
+    translation = Translation()
+
+    class Language:
+        def __init__(self, code: str) -> None:
+            self.code = code
+
+        def get_translation(self, target: Language) -> Translation | None:
+            return translation if self.code == "pt" and target.code == "en" else None
+
+    class InstalledModule:
+        loads = 0
+
+        @classmethod
+        def get_installed_languages(cls) -> list[Language]:
+            cls.loads += 1
+            return [Language("pt"), Language("en")]
+
+    monkeypatch.setattr(
+        "agentsorch.query_translation.importlib.import_module",
+        lambda name: InstalledModule,
+    )
+    translator = ArgosQueryTranslator()
+    texts = ("primeiro", "segundo", "terceiro", "quarto")
+
+    first = translator.translate_many(
+        texts,
+        source_language="pt",
+        target_language="en",
+        max_workers=2,
+        cache_enabled=True,
+        cache_max_entries=16,
+        warm_up=False,
+    )
+    second = translator.translate_many(
+        texts,
+        source_language="pt",
+        target_language="en",
+        max_workers=2,
+        cache_enabled=True,
+        cache_max_entries=16,
+        warm_up=False,
+    )
+
+    assert [item.translated_text for item in first.outcomes] == [
+        f"translated:{text}" for text in texts
+    ]
+    assert [item.translated_text for item in second.outcomes] == [
+        f"translated:{text}" for text in texts
+    ]
+    assert first.metrics.parallel_execution is True
+    assert first.metrics.warm_up_performed is True
+    assert first.metrics.cache_misses == 4
+    assert second.metrics.cache_hits == 4
+    assert second.metrics.session_cache_hit is True
+    assert translation.calls == 4
+    assert translation.max_active == 2
+    assert InstalledModule.loads == 1
+
+
+def test_argos_translation_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Translation:
+        calls = 0
+
+        def translate(self, text: str) -> str:
+            self.calls += 1
+            return text.upper()
+
+    translation = Translation()
+
+    class Language:
+        def __init__(self, code: str) -> None:
+            self.code = code
+
+        def get_translation(self, target: Language) -> Translation | None:
+            return translation if self.code == "pt" and target.code == "en" else None
+
+    class InstalledModule:
+        @staticmethod
+        def get_installed_languages() -> list[Language]:
+            return [Language("pt"), Language("en")]
+
+    monkeypatch.setattr(
+        "agentsorch.query_translation.importlib.import_module",
+        lambda name: InstalledModule(),
+    )
+    translator = ArgosQueryTranslator()
+    for text in ("one", "two", "three", "one"):
+        translator.translate_many(
+            (text,),
+            source_language="pt",
+            target_language="en",
+            max_workers=1,
+            cache_enabled=True,
+            cache_max_entries=2,
+            warm_up=False,
+        )
+
+    assert translation.calls == 4
+
+
+def test_argos_batch_isolates_term_failure_and_does_not_cache_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Translation:
+        def __init__(self) -> None:
+            self.calls: dict[str, int] = {}
+
+        def translate(self, text: str) -> str:
+            self.calls[text] = self.calls.get(text, 0) + 1
+            if text == "falha":
+                raise RuntimeError("invalid local input")
+            return text.upper()
+
+    translation = Translation()
+
+    class Language:
+        def __init__(self, code: str) -> None:
+            self.code = code
+
+        def get_translation(self, target: Language) -> Translation | None:
+            return translation if self.code == "pt" and target.code == "en" else None
+
+    class InstalledModule:
+        @staticmethod
+        def get_installed_languages() -> list[Language]:
+            return [Language("pt"), Language("en")]
+
+    monkeypatch.setattr(
+        "agentsorch.query_translation.importlib.import_module",
+        lambda name: InstalledModule(),
+    )
+    translator = ArgosQueryTranslator()
+
+    first = translator.translate_many(
+        ("válido", "falha"),
+        source_language="pt",
+        target_language="en",
+        max_workers=2,
+        cache_enabled=True,
+        cache_max_entries=8,
+        warm_up=False,
+    )
+    second = translator.translate_many(
+        ("válido", "falha"),
+        source_language="pt",
+        target_language="en",
+        max_workers=2,
+        cache_enabled=True,
+        cache_max_entries=8,
+        warm_up=False,
+    )
+
+    assert first.outcomes[0].translated_text == "VÁLIDO"
+    assert isinstance(first.outcomes[1].error, RuntimeError)
+    assert second.metrics.cache_hits == 1
+    assert translation.calls == {"válido": 1, "falha": 2}
+
+
 def test_semantic_terms_and_phrases_are_expanded_without_replacing_originals() -> None:
     translator = FakeTranslator(
         {
@@ -254,20 +459,20 @@ def test_identifiers_paths_and_repository_identity_are_never_translated() -> Non
     translator = FakeTranslator({})
 
     query = _query(
-        "Ajuste get_medication_history em src/medication/history.py para NeuroTrack",
+        "Ajuste get_medication_history em src/medication/history.py para ProductIdentity",
         translator,
-        repository="owner/NeuroTrack",
-        repository_identity_terms=("NeuroTrack",),
+        repository="owner/ProductIdentity",
+        repository_identity_terms=("ProductIdentity",),
     )
 
     called = {item[0] for item in translator.calls}
     assert "get_medication_history" not in called
     assert "src/medication/history.py" not in called
-    assert "NeuroTrack" not in called
+    assert "ProductIdentity" not in called
     assert "get_medication_history" in query.exact_terms
     assert "src/medication/history.py" in query.exact_terms
-    assert "NeuroTrack" in query.hints
-    assert "NeuroTrack" not in query.terms
+    assert "ProductIdentity" in query.hints
+    assert "ProductIdentity" not in query.terms
 
 
 def test_urls_references_and_product_hints_are_not_sent_to_translation() -> None:
@@ -364,13 +569,13 @@ def test_unavailable_or_failing_translation_is_fail_open_and_audited() -> None:
     }
 
 
-def test_benchmark_006_shape_preserves_identifier_originals_and_knowledge_aliases() -> None:
+def test_long_portuguese_demand_preserves_identifier_originals_and_knowledge_aliases() -> None:
     translator = FakeTranslator(
         {
-            "histórico medicações": "medication history",
+            "histórico de medicações": "medication history",
             "histórico": "history",
             "medicações": "medications",
-            "regras autorização": "authorization rules",
+            "regras de autorização": "authorization rules",
             "regras": "rules",
             "autorização": "authorization",
         }
@@ -392,6 +597,53 @@ def test_benchmark_006_shape_preserves_identifier_originals_and_knowledge_aliase
     )
 
 
+def test_structured_long_demand_prioritizes_functional_concepts_without_product_knowledge() -> None:
+    translator = FakeTranslator(
+        {
+            "histórico de registros": "record history",
+            "sujeito autorizado": "authorized subject",
+            "regras de autorização": "authorization rules",
+            "assistentes externos": "external assistants",
+        }
+    )
+    goal = """Implemente a capability read-only get_resource_history para assistentes externos do ProductIdentity.
+
+A capability deve permitir consultar o histórico de registros de um sujeito autorizado, seguindo os contratos, decisões arquiteturais, regras de autorização, padrões de domínio e limites já existentes no repositório.
+
+Reutilize os serviços e abstrações existentes. Não crie uma arquitetura paralela nem atalhos de acesso aos dados.
+
+A implementação deve preservar a separação entre transporte, aplicação, autorização e domínio.
+
+Antes de concluir, execute os testes relevantes e informe os arquivos alterados."""
+
+    query = _query(
+        goal,
+        translator,
+        repository="owner/ProductIdentity_Service",
+        repository_identity_terms=("ProductIdentity_Service",),
+    )
+
+    assert query.exact_terms == ("get_resource_history",)
+    assert "ProductIdentity" in query.hints
+    assert "ProductIdentity" not in query.terms
+    assert {
+        "histórico de registros",
+        "sujeito autorizado",
+        "regras de autorização",
+        "assistentes externos",
+        "record history",
+        "authorized subject",
+        "authorization rules",
+        "external assistants",
+    } <= set(query.semantic_terms)
+    assert "arquitetura paralela nem" not in query.semantic_terms
+    assert query.planning is not None
+    by_value = {item.value: item for item in query.planning.considered}
+    assert by_value["histórico de registros"].section == "domain_behavior"
+    assert "adjacent_to_identifier" in by_value["histórico de registros"].signals
+    assert by_value["record history"].derived_from == "histórico de registros"
+
+
 def test_context_resolver_passes_translation_expansion_to_local_semantic_code(
     tmp_path: Path,
 ) -> None:
@@ -407,7 +659,7 @@ def test_context_resolver_passes_translation_expansion_to_local_semantic_code(
         encoding="utf-8",
     )
     (tmp_path / "docs" / "product.md").write_text(
-        "NeuroTrack NeuroTrack NeuroTrack product overview\n",
+        "ProductIdentity ProductIdentity ProductIdentity product overview\n",
         encoding="utf-8",
     )
     config = load_config(tmp_path, include_global=False)
@@ -421,7 +673,7 @@ def test_context_resolver_passes_translation_expansion_to_local_semantic_code(
     register_context_provider_adapter(LocalSemanticCodeProvider(), replace=True)
     demand = Demand(
         id="demand-translation",
-        repository="owner/NeuroTrack",
+        repository="owner/ProductIdentity",
         goal="Consultar histórico de medicações e regras de autorização",
     )
     step = PlanStep(
@@ -435,8 +687,8 @@ def test_context_resolver_passes_translation_expansion_to_local_semantic_code(
     )
     translator = FakeTranslator(
         {
-            "histórico medicações": "medication history",
-            "regras autorização": "authorization rules",
+            "histórico de medicações": "medication history",
+            "regras de autorização": "authorization rules",
             "histórico": "history",
             "medicações": "medication",
             "regras": "rules",

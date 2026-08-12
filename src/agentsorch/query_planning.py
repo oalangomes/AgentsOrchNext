@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-from agentsorch.query_translation import QueryTranslationUnavailableError, QueryTranslator
+from agentsorch.query_translation import (
+    BatchQueryTranslator,
+    QueryTranslationBatch,
+    QueryTranslationBatchMetrics,
+    QueryTranslationOutcome,
+    QueryTranslationUnavailableError,
+    QueryTranslator,
+)
 
 
 QueryClassification = Literal[
@@ -15,6 +24,9 @@ QueryClassification = Literal[
     "exact_identifier",
     "path",
     "architecture_concept",
+    "functional_objective",
+    "behavioral_constraint",
+    "completion_instruction",
     "domain_concept",
     "semantic_phrase",
     "semantic_term",
@@ -22,6 +34,12 @@ QueryClassification = Literal[
     "product_identity",
     "generic_instruction",
 ]
+
+
+@dataclass(frozen=True)
+class QueryInput:
+    text: str
+    origin: str = "user"
 
 
 @dataclass(frozen=True)
@@ -33,6 +51,10 @@ class QueryConsideration:
     priority: int
     destination: str
     source: str = "user"
+    origin: str = "user"
+    section: str = "unspecified"
+    signals: tuple[str, ...] = ()
+    derived_from: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
         return asdict(self)
@@ -70,6 +92,10 @@ class QueryTranslationPolicy:
     provider: str = "argos"
     source_language: str = "pt"
     target_languages: tuple[str, ...] = ("en",)
+    max_workers: int = 1
+    cache_enabled: bool = True
+    cache_max_entries: int = 512
+    warm_up: bool = False
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryTranslationPolicy:
@@ -83,6 +109,16 @@ class QueryTranslationPolicy:
         provider = str(data.get("provider", "argos")).strip()
         source_language = str(data.get("source_language", "pt")).strip()
         target_languages = tuple(str(item).strip() for item in targets if str(item).strip())
+        max_workers = _bounded_int(data.get("max_workers", 1), "max_workers", minimum=1, maximum=4)
+        cache = data.get("cache", {})
+        if not isinstance(cache, dict):
+            raise ValueError("query_planning.translation.cache must be an object")
+        cache_max_entries = _bounded_int(
+            cache.get("max_entries", 512),
+            "cache.max_entries",
+            minimum=1,
+            maximum=100_000,
+        )
         if not provider:
             raise ValueError("query_planning.translation.provider must not be empty")
         if not source_language:
@@ -94,6 +130,10 @@ class QueryTranslationPolicy:
             provider=provider,
             source_language=source_language,
             target_languages=target_languages,
+            max_workers=max_workers,
+            cache_enabled=bool(cache.get("enabled", True)),
+            cache_max_entries=cache_max_entries,
+            warm_up=bool(data.get("warm_up", False)),
         )
 
 
@@ -143,6 +183,7 @@ class QueryTranslationReport:
     expansions: tuple[QueryTranslationExpansion, ...] = ()
     failures: tuple[QueryTranslationFailure, ...] = ()
     reason: str | None = None
+    runtime: dict[str, object] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -154,6 +195,7 @@ class QueryTranslationReport:
             "considered_terms": list(self.considered_terms),
             "expansions": [item.to_mapping() for item in self.expansions],
             "failures": [item.to_mapping() for item in self.failures],
+            "runtime": self.runtime,
             **({"reason": self.reason} if self.reason else {}),
         }
 
@@ -174,13 +216,25 @@ class _Candidate:
     destination: str
     reason: str = "high_information"
     source: str = "user"
+    origin: str = "user"
+    section: str = "unspecified"
+    signals: tuple[str, ...] = ()
+    derived_from: str | None = None
 
     @property
     def key(self) -> tuple[str, str]:
         return self.destination, self.value.casefold()
 
 
-_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ./-]{2,}")
+@dataclass(frozen=True)
+class _SegmentToken:
+    value: str
+    normalized: str
+    informative: bool
+    boundary: bool = False
+
+
+_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ./-]*")
 _PATH_RE = re.compile(r"(?:^|[\s`'\"])([\w.-]+(?:/[\w.*{}-]+)+)")
 _URL_RE = re.compile(r"(?:https?|github)://[^\s`'\"]+")
 _CAMEL_RE = re.compile(r"[a-z0-9][A-Z]")
@@ -210,6 +264,8 @@ _GENERIC_INSTRUCTIONS = {
     "implement",
     "implementation",
     "identifier",
+    "inform",
+    "informe",
     "melhore",
     "melhorar",
     "must",
@@ -220,6 +276,8 @@ _GENERIC_INSTRUCTIONS = {
     "precisam",
     "preserve",
     "preservar",
+    "execute",
+    "executar",
     "seguindo",
     "should",
     "update",
@@ -264,6 +322,12 @@ _FUNCTION_WORDS = {
     "uma",
     "with",
     "without",
+    "o",
+    "os",
+    "ao",
+    "aos",
+    "nem",
+    "nor",
 }
 
 _ARCHITECTURE_WORDS = {
@@ -286,9 +350,315 @@ _ARCHITECTURE_WORDS = {
     "transport",
 }
 
+_PHRASE_BOUNDARIES = {"and", "e", "nem", "nor", "or", "ou"}
+
+
+def _identity_keys(values: Iterable[str]) -> set[str]:
+    keys: set[str] = set()
+    for raw in values:
+        value = raw.strip()
+        if not value:
+            continue
+        keys.add(value.casefold())
+        for component in re.split(r"[/_.-]+", value):
+            if len(component) >= 3:
+                keys.add(component.casefold())
+    return keys
+
+
+def _anchor_paragraphs(paragraphs: tuple[str, ...], identities: set[str]) -> set[int]:
+    result: set[int] = set()
+    for index, paragraph in enumerate(paragraphs):
+        if any(
+            _is_identifier(token.strip("./-"))
+            and token.strip("./-").casefold() not in identities
+            for token in _TOKEN_RE.findall(paragraph)
+        ):
+            result.add(index)
+    return result
+
+
+def _anchor_proximity(paragraph_index: int, anchors: set[int]) -> int | None:
+    return min((abs(paragraph_index - anchor) for anchor in anchors), default=None)
+
+
+def _section_for(
+    origin: str,
+    paragraph: str,
+    *,
+    paragraph_index: int,
+    paragraph_count: int,
+) -> str:
+    if origin in {"demand_intent", "demand_target"}:
+        return "functional_objective"
+    if origin == "demand_constraint":
+        return "behavioral_constraint"
+    if origin.startswith("state_"):
+        return "state_context"
+    words = [item.casefold() for item in _TOKEN_RE.findall(paragraph)]
+    generic_ratio = (
+        sum(item in _GENERIC_INSTRUCTIONS for item in words) / len(words) if words else 0.0
+    )
+    if paragraph_index == 0:
+        return "functional_objective"
+    if paragraph_index == 1:
+        return "domain_behavior"
+    if paragraph_index >= max(2, paragraph_count - 2) and generic_ratio >= 0.12:
+        return "completion_instruction"
+    if any(item in _ARCHITECTURE_WORDS for item in words):
+        return "architecture_constraint"
+    return "behavioral_constraint"
+
+
+def _offer_clause_candidates(
+    clause: str,
+    *,
+    offer: Callable[[_Candidate], None],
+    discarded: dict[tuple[str, str], _Candidate],
+    identities: set[str],
+    domains: set[str],
+    semantic_source: str,
+    origin: str,
+    section: str,
+    proximity: int | None,
+) -> None:
+    tokens: list[_SegmentToken] = []
+    for raw in _TOKEN_RE.findall(clause):
+        cleaned = raw.strip("./-")
+        if not cleaned:
+            continue
+        normalized = cleaned.casefold()
+        if normalized in identities:
+            offer(
+                _Candidate(
+                    cleaned,
+                    "repository_identity",
+                    52,
+                    "hint",
+                    "identity_is_scope_hint",
+                    "repository_identity",
+                    origin,
+                    section,
+                    ("repository_identity",),
+                )
+            )
+            tokens.append(_SegmentToken(cleaned, normalized, False, True))
+            continue
+        if _is_path(raw):
+            offer(
+                _Candidate(
+                    raw,
+                    "path",
+                    94,
+                    "exact",
+                    "path_preserved",
+                    origin=origin,
+                    section="exact_reference",
+                    signals=("explicit_path",),
+                )
+            )
+            tokens.append(_SegmentToken(cleaned, normalized, False, True))
+            continue
+        if _is_identifier(cleaned):
+            offer(
+                _Candidate(
+                    cleaned,
+                    "exact_identifier",
+                    96,
+                    "exact",
+                    "identifier_preserved",
+                    origin=origin,
+                    section="exact_reference",
+                    signals=("explicit_identifier",),
+                )
+            )
+            for part in _identifier_parts(cleaned):
+                identifier_classification: QueryClassification = (
+                    "domain_concept" if part.casefold() in domains else "semantic_term"
+                )
+                offer(
+                    _Candidate(
+                        part,
+                        identifier_classification,
+                        78 if identifier_classification == "domain_concept" else 72,
+                        "semantic",
+                        "identifier_concept",
+                        "identifier_derived",
+                        origin,
+                        section,
+                        ("identifier_derived",),
+                        cleaned,
+                    )
+                )
+            tokens.append(_SegmentToken(cleaned, normalized, False, True))
+            continue
+        if normalized in _GENERIC_INSTRUCTIONS:
+            discarded.setdefault(
+                ("discarded", normalized),
+                _Candidate(
+                    cleaned,
+                    "generic_instruction",
+                    0,
+                    "discarded",
+                    "low_information",
+                    origin=origin,
+                    section=section,
+                    signals=("generic_instruction",),
+                ),
+            )
+            tokens.append(_SegmentToken(cleaned, normalized, False, True))
+            continue
+        if normalized in _FUNCTION_WORDS:
+            tokens.append(
+                _SegmentToken(
+                    cleaned,
+                    normalized,
+                    False,
+                    normalized in _PHRASE_BOUNDARIES,
+                )
+            )
+            continue
+
+        if normalized in _ARCHITECTURE_WORDS:
+            classification: QueryClassification = "architecture_concept"
+        elif normalized in domains or section == "domain_behavior":
+            classification = "domain_concept"
+        elif section == "completion_instruction":
+            classification = "completion_instruction"
+        elif section in {"behavioral_constraint", "architecture_constraint"}:
+            classification = "behavioral_constraint"
+        else:
+            classification = "semantic_term"
+        signals = _importance_signals(section, proximity, phrase=False)
+        offer(
+            _Candidate(
+                cleaned,
+                classification,
+                _semantic_priority(classification, section, proximity, phrase=False),
+                "semantic",
+                source=semantic_source,
+                origin=origin,
+                section=section,
+                signals=signals,
+            )
+        )
+        tokens.append(_SegmentToken(cleaned, normalized, True))
+
+    for group in _token_groups(tokens):
+        for start in range(len(group)):
+            if not group[start].informative:
+                continue
+            informative_count = 0
+            for end in range(start, min(len(group), start + 5)):
+                if group[end].informative:
+                    informative_count += 1
+                if informative_count < 2 or not group[end].informative:
+                    continue
+                if informative_count > 3:
+                    break
+                phrase_tokens = group[start : end + 1]
+                phrase = " ".join(item.value for item in phrase_tokens)
+                informative_words = {
+                    item.normalized for item in phrase_tokens if item.informative
+                }
+                if informative_words & _ARCHITECTURE_WORDS:
+                    classification = "architecture_concept"
+                elif informative_words & domains or section == "domain_behavior":
+                    classification = "domain_concept"
+                elif section == "functional_objective":
+                    classification = "functional_objective"
+                elif section == "completion_instruction":
+                    classification = "completion_instruction"
+                else:
+                    classification = "behavioral_constraint"
+                signals = _importance_signals(section, proximity, phrase=True)
+                priority = _semantic_priority(
+                    classification,
+                    section,
+                    proximity,
+                    phrase=True,
+                ) + (2 if informative_count == 2 else 0)
+                offer(
+                    _Candidate(
+                        phrase,
+                        classification,
+                        min(94, priority),
+                        "semantic",
+                        source=semantic_source,
+                        origin=origin,
+                        section=section,
+                        signals=signals,
+                    )
+                )
+
+
+def _token_groups(tokens: list[_SegmentToken]) -> tuple[tuple[_SegmentToken, ...], ...]:
+    groups: list[tuple[_SegmentToken, ...]] = []
+    current: list[_SegmentToken] = []
+    for token in tokens:
+        if token.boundary:
+            if current:
+                groups.append(tuple(current))
+                current = []
+            continue
+        current.append(token)
+    if current:
+        groups.append(tuple(current))
+    return tuple(groups)
+
+
+def _semantic_priority(
+    classification: QueryClassification,
+    section: str,
+    proximity: int | None,
+    *,
+    phrase: bool,
+) -> int:
+    if phrase:
+        base = {
+            "functional_objective": 82,
+            "domain_concept": 82,
+            "architecture_concept": 76,
+            "behavioral_constraint": 68,
+            "completion_instruction": 42,
+        }.get(classification, 76)
+    else:
+        base = {
+            "domain_concept": 70,
+            "architecture_concept": 68,
+            "behavioral_constraint": 54,
+            "completion_instruction": 30,
+        }.get(classification, 56)
+    section_boost = {
+        "functional_objective": 8,
+        "domain_behavior": 7,
+        "state_context": 4,
+        "architecture_constraint": 0,
+        "behavioral_constraint": -2,
+        "completion_instruction": -12,
+    }.get(section, 0)
+    proximity_boost = 5 if proximity == 0 else 3 if proximity == 1 else 0
+    return min(92, base + section_boost + proximity_boost)
+
+
+def _importance_signals(
+    section: str,
+    proximity: int | None,
+    *,
+    phrase: bool,
+) -> tuple[str, ...]:
+    signals = [section]
+    if phrase:
+        signals.append("multiword_concept")
+    if proximity == 0:
+        signals.append("same_paragraph_as_identifier")
+    elif proximity == 1:
+        signals.append("adjacent_to_identifier")
+    return tuple(signals)
+
 
 def plan_query_terms(
-    values: Iterable[str],
+    values: Iterable[str | QueryInput],
     *,
     limit: int,
     repository_identity_terms: Iterable[str] = (),
@@ -304,9 +674,13 @@ def plan_query_terms(
     if limit <= 0:
         raise ValueError("query term limit must be positive")
     translation = translation or QueryTranslationPolicy()
+    identity_values = tuple(item for item in repository_identity_terms if item.strip())
+    normalized_inputs = tuple(
+        value if isinstance(value, QueryInput) else QueryInput(str(value)) for value in values
+    )
     hint_values = tuple(item for item in hints if item and item.strip())
     hint_keys = {item.casefold() for item in hint_values}
-    identities = {item.casefold() for item in repository_identity_terms if item.strip()}
+    identities = _identity_keys(identity_values)
     domains = {item.casefold() for item in domain_terms if item.strip()}
     candidates: dict[tuple[str, str], _Candidate] = {}
     discarded: dict[tuple[str, str], _Candidate] = {}
@@ -318,7 +692,7 @@ def plan_query_terms(
 
     for reference in direct_references:
         offer(_Candidate(reference, "direct_reference", 100, "reference", "explicit_reference"))
-    for identity in repository_identity_terms:
+    for identity in identity_values:
         if identity.strip():
             offer(
                 _Candidate(
@@ -330,126 +704,54 @@ def plan_query_terms(
                 )
             )
 
-    for value in values:
-        text = str(value).strip()
+    for query_input in normalized_inputs:
+        text = query_input.text.strip()
         if not text:
             continue
-        semantic_source = "product_hint" if text.casefold() in hint_keys else "user"
-        protected_spans = [match.span() for match in _URL_RE.finditer(text)]
+        semantic_source = (
+            "product_hint"
+            if query_input.origin == "demand_target" or text.casefold() in hint_keys
+            else "user"
+        )
+        semantic_text = _URL_RE.sub(" ", text)
         for match in _PATH_RE.finditer(text):
             path = match.group(1).strip(".,:;)")
-            offer(_Candidate(path, "path", 94, "exact", "path_preserved"))
-            protected_spans.append(match.span(1))
-
-        meaningful: list[str] = []
-        for token_match in _TOKEN_RE.finditer(text):
-            if any(_spans_overlap(token_match.span(), span) for span in protected_spans):
-                continue
-            raw = token_match.group(0)
-            cleaned = raw.strip("./-")
-            if len(cleaned) < 3:
-                continue
-            normalized = cleaned.casefold()
-            if normalized in identities:
-                offer(
-                    _Candidate(
-                        cleaned,
-                        "repository_identity",
-                        52,
-                        "hint",
-                        "identity_is_scope_hint",
-                    )
-                )
-                continue
-            if _is_path(raw):
-                offer(_Candidate(raw, "path", 94, "exact", "path_preserved"))
-                continue
-            if _is_identifier(cleaned):
-                offer(
-                    _Candidate(
-                        cleaned,
-                        "exact_identifier",
-                        96,
-                        "exact",
-                        "identifier_preserved",
-                    )
-                )
-                for part in _identifier_parts(cleaned):
-                    part_classification: QueryClassification = (
-                        "domain_concept" if part.casefold() in domains else "semantic_term"
-                    )
-                    offer(
-                        _Candidate(
-                            part,
-                            part_classification,
-                            78 if part_classification == "domain_concept" else 72,
-                            "semantic",
-                            "identifier_concept",
-                            "identifier_derived",
-                        )
-                    )
-                continue
-            if normalized in _FUNCTION_WORDS or normalized in _GENERIC_INSTRUCTIONS:
-                discarded.setdefault(
-                    ("discarded", normalized),
-                    _Candidate(
-                        cleaned,
-                        "generic_instruction",
-                        0,
-                        "discarded",
-                        "low_information",
-                    ),
-                )
-                continue
-            meaningful.append(cleaned)
-            semantic_classification: QueryClassification
-            priority: int
-            if normalized in _ARCHITECTURE_WORDS:
-                semantic_classification, priority = "architecture_concept", 78
-            elif normalized in domains:
-                semantic_classification, priority = "domain_concept", 74
-            else:
-                semantic_classification, priority = "semantic_term", 58
             offer(
                 _Candidate(
-                    cleaned,
-                    semantic_classification,
-                    priority,
-                    "semantic",
-                    source=semantic_source,
+                    path,
+                    "path",
+                    94,
+                    "exact",
+                    "path_preserved",
+                    origin=query_input.origin,
+                    section="exact_reference",
+                    signals=("explicit_path",),
                 )
             )
-
-        phrase_words = _unique_casefold(meaningful)
-        for size in (3, 2):
-            for start in range(len(phrase_words) - size + 1):
-                words = phrase_words[start : start + size]
-                if any(word.casefold() in _GENERIC_INSTRUCTIONS for word in words):
-                    continue
-                phrase = " ".join(words)
-                phrase_classification: QueryClassification = (
-                    "architecture_concept"
-                    if any(word.casefold() in _ARCHITECTURE_WORDS for word in words)
-                    else "domain_concept"
-                    if any(word.casefold() in domains for word in words)
-                    else "semantic_phrase"
-                )
-                base_priority = (
-                    90
-                    if phrase_classification == "architecture_concept"
-                    else 88
-                    if phrase_classification == "domain_concept"
-                    else 82
-                )
-                priority = base_priority + (2 if size == 2 else 0)
-                offer(
-                    _Candidate(
-                        phrase,
-                        phrase_classification,
-                        priority,
-                        "semantic",
-                        source=semantic_source,
-                    )
+            semantic_text = semantic_text.replace(match.group(1), " ")
+        paragraphs = tuple(
+            item.strip() for item in re.split(r"\n\s*\n", semantic_text) if item.strip()
+        )
+        anchor_paragraphs = _anchor_paragraphs(paragraphs, identities)
+        for paragraph_index, paragraph in enumerate(paragraphs):
+            section = _section_for(
+                query_input.origin,
+                paragraph,
+                paragraph_index=paragraph_index,
+                paragraph_count=len(paragraphs),
+            )
+            proximity = _anchor_proximity(paragraph_index, anchor_paragraphs)
+            for clause in re.split(r"[,;.!?\n]+", paragraph):
+                _offer_clause_candidates(
+                    clause,
+                    offer=offer,
+                    discarded=discarded,
+                    identities=identities,
+                    domains=domains,
+                    semantic_source=semantic_source,
+                    origin=query_input.origin,
+                    section=section,
+                    proximity=proximity,
                 )
 
     for raw, raw_aliases in sorted((aliases or {}).items()):
@@ -464,6 +766,10 @@ def plan_query_terms(
                     "semantic",
                     "repository_alias",
                     "repository_alias",
+                    origin="repository_knowledge",
+                    section="repository_alias",
+                    signals=("repository_alias",),
+                    derived_from=raw,
                 )
             )
 
@@ -473,37 +779,42 @@ def plan_query_terms(
             for item in candidates.values()
             if item.destination == "semantic"
             and item.source == "user"
+            and item.classification != "completion_instruction"
             and _is_translatable_semantic(item.value)
         ),
         key=_candidate_order,
     )[:limit]
     translation_attempts: list[tuple[str, str, str, bool]] = []
     translation_failures: list[QueryTranslationFailure] = []
+    translation_runtime: dict[str, object] = {}
     unavailable_reason: str | None = None
     if translation.enabled and translator is None:
         unavailable_reason = "provider_unavailable"
     elif translation.enabled and translator is not None:
-        for candidate in translatable:
-            if unavailable_reason:
-                break
-            for target_language in translation.target_languages:
-                try:
-                    translated = translator.translate(
-                        candidate.value,
-                        source_language=translation.source_language,
-                        target_language=target_language,
-                    ).strip()
-                except QueryTranslationUnavailableError as exc:
-                    unavailable_reason = exc.reason
-                    translation_failures.append(
-                        QueryTranslationFailure(candidate.value, target_language, exc.reason)
+        runtime_by_target: dict[str, dict[str, object]] = {}
+        for target_language in translation.target_languages:
+            batch = _translate_many(
+                translator,
+                tuple(candidate.value for candidate in translatable),
+                source_language=translation.source_language,
+                target_language=target_language,
+                policy=translation,
+            )
+            runtime_by_target[target_language] = batch.metrics.to_mapping()
+            for candidate, outcome in zip(translatable, batch.outcomes, strict=True):
+                if outcome.error is not None:
+                    reason = (
+                        outcome.error.reason
+                        if isinstance(outcome.error, QueryTranslationUnavailableError)
+                        else "translation_failed"
                     )
-                    break
-                except Exception:  # noqa: BLE001 - translation is deliberately fail-open
+                    if isinstance(outcome.error, QueryTranslationUnavailableError):
+                        unavailable_reason = reason
                     translation_failures.append(
-                        QueryTranslationFailure(candidate.value, target_language, "translation_failed")
+                        QueryTranslationFailure(candidate.value, target_language, reason)
                     )
                     continue
+                translated = (outcome.translated_text or "").strip()
                 if not translated or translated.casefold() == candidate.value.casefold():
                     continue
                 key = ("semantic", translated.casefold())
@@ -514,13 +825,22 @@ def plan_query_terms(
                 offer(
                     _Candidate(
                         translated,
-                        "semantic_phrase" if " " in translated else "semantic_term",
-                        48,
+                        candidate.classification,
+                        max(48, candidate.priority - 10),
                         "semantic",
                         "translation_expansion",
                         "translation_expansion",
+                        candidate.origin,
+                        candidate.section,
+                        (*candidate.signals, "translation_expansion"),
+                        candidate.value,
                     )
                 )
+        translation_runtime = (
+            next(iter(runtime_by_target.values()))
+            if len(runtime_by_target) == 1
+            else {"targets": runtime_by_target}
+        )
 
     for value in hint_values:
         if value and value.casefold() not in identities:
@@ -561,6 +881,10 @@ def plan_query_terms(
                 priority=item.priority,
                 destination=item.destination,
                 source=item.source,
+                origin=item.origin,
+                section=item.section,
+                signals=item.signals,
+                derived_from=item.derived_from,
             )
         )
     expansions = tuple(
@@ -585,6 +909,7 @@ def plan_query_terms(
         expansions=expansions,
         failures=tuple(translation_failures),
         unavailable_reason=unavailable_reason,
+        runtime=translation_runtime,
     )
     return PlannedQueryTerms(
         exact_terms=tuple(item.value for item in chosen if item.destination == "exact"),
@@ -595,6 +920,60 @@ def plan_query_terms(
             limit=limit,
             considered=tuple(considered),
             translation=translation_report,
+        ),
+    )
+
+
+def _translate_many(
+    translator: QueryTranslator,
+    texts: tuple[str, ...],
+    *,
+    source_language: str,
+    target_language: str,
+    policy: QueryTranslationPolicy,
+) -> QueryTranslationBatch:
+    if isinstance(translator, BatchQueryTranslator):
+        return translator.translate_many(
+            texts,
+            source_language=source_language,
+            target_language=target_language,
+            max_workers=policy.max_workers,
+            cache_enabled=policy.cache_enabled,
+            cache_max_entries=policy.cache_max_entries,
+            warm_up=policy.warm_up,
+        )
+
+    started = time.monotonic()
+
+    def execute(text: str) -> QueryTranslationOutcome:
+        try:
+            translated = translator.translate(
+                text,
+                source_language=source_language,
+                target_language=target_language,
+            )
+        except Exception as exc:  # noqa: BLE001 - planner translation is fail-open
+            return QueryTranslationOutcome(text, error=exc)
+        return QueryTranslationOutcome(text, translated_text=translated)
+
+    workers = min(policy.max_workers, len(texts))
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="query-translation") as pool:
+            outcomes = tuple(pool.map(execute, texts))
+    else:
+        outcomes = tuple(execute(text) for text in texts)
+    return QueryTranslationBatch(
+        outcomes=outcomes,
+        metrics=QueryTranslationBatchMetrics(
+            terms_requested=len(texts),
+            unique_terms=len(set(texts)),
+            cache_hits=0,
+            cache_misses=len(set(texts)),
+            session_cache_hit=False,
+            max_workers=policy.max_workers,
+            parallel_execution=workers > 1,
+            warm_up_performed=False,
+            duration_ms=int((time.monotonic() - started) * 1000),
         ),
     )
 
@@ -610,7 +989,7 @@ def _bounded_lexical_selection(
     translation_enabled: bool,
     translation_attempts: list[tuple[str, str, str, bool]],
 ) -> list[_Candidate]:
-    chosen = list(lexical[:limit])
+    chosen = [item for item in lexical if item.source != "translation_expansion"][:limit]
     if not translation_enabled or not translation_attempts:
         return chosen
 
@@ -631,9 +1010,7 @@ def _bounded_lexical_selection(
         key=_candidate_order,
     )
     quota = max(1, limit // 4)
-    selected_translation_count = sum(
-        item.source == "translation_expansion" for item in chosen
-    )
+    selected_translation_count = 0
     protected_sources: set[tuple[str, str]] = set()
     for translation_candidate in translation_candidates:
         if selected_translation_count >= quota:
@@ -643,19 +1020,24 @@ def _bounded_lexical_selection(
         if source_key not in chosen_keys or translation_candidate.key in chosen_keys:
             continue
         protected_sources.add(source_key)
+        if len(chosen) < limit:
+            chosen.append(translation_candidate)
+            selected_translation_count += 1
+            continue
         replacement_index = next(
             (
                 index
                 for index in range(len(chosen) - 1, -1, -1)
                 if chosen[index].source == "user"
-                and chosen[index].classification in {"semantic_phrase", "semantic_term"}
+                and chosen[index].destination == "semantic"
                 and chosen[index].key not in protected_sources
             ),
             None,
         )
         if replacement_index is None:
             continue
-        chosen[replacement_index] = translation_candidate
+        else:
+            chosen[replacement_index] = translation_candidate
         selected_translation_count += 1
     return sorted(chosen, key=_candidate_order)
 
@@ -688,6 +1070,7 @@ def _translation_report(
     expansions: tuple[QueryTranslationExpansion, ...],
     failures: tuple[QueryTranslationFailure, ...],
     unavailable_reason: str | None,
+    runtime: dict[str, object],
 ) -> QueryTranslationReport:
     selected_expansions = tuple(item for item in expansions if item.selected)
     if not policy.enabled:
@@ -716,7 +1099,30 @@ def _translation_report(
         expansions=expansions,
         failures=failures,
         reason=reason,
+        runtime=runtime,
     )
+
+
+def _bounded_int(
+    value: object,
+    name: str,
+    *,
+    minimum: int,
+    maximum: int,
+) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"query_planning.translation.{name} must be an integer")
+    try:
+        parsed = int(str(value))
+    except ValueError as exc:
+        raise ValueError(
+            f"query_planning.translation.{name} must be an integer"
+        ) from exc
+    if not minimum <= parsed <= maximum:
+        raise ValueError(
+            f"query_planning.translation.{name} must be between {minimum} and {maximum}"
+        )
+    return parsed
 
 
 def _identifier_parts(value: str) -> list[str]:
