@@ -80,6 +80,19 @@ contract does not define a safe executable schema-resolution mechanism, so a
 `schema_validation_not_implemented`; it never reports `valid_json` as schema
 validation.
 
+Artifact validation also governs provider eligibility and initial trust.
+Aggregates `invalid` and required `missing` block `EvidenceCandidate` emission;
+the artifact, aggregate and complete outcomes remain in `artifacts_consulted`
+with `evidence_eligibility: blocked` and an explicit exclusion reason.
+Validation `unknown` remains backward-compatible and usable when freshness
+allows, but emits only `reviewed` evidence. The repository-knowledge provider
+emits `trusted` evidence only for the conjunction `freshness == fresh` and
+`artifact_validation == valid`; every other usable combination is `reviewed`.
+Being structured, generated or derived never raises trust. Because schema
+validation remains deliberately unavailable, an artifact configured with a
+schema validator can still be used conservatively as `reviewed`, but not as
+`trusted`.
+
 ## Evidence requirements and coverage
 
 Profiles declare information needs rather than provider quotas:

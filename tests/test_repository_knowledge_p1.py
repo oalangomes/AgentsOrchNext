@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from agentsorch import repository_knowledge_provider
 from agentsorch.context_resolution import (
     ContextProviderDefinition,
     ContextQuery,
@@ -201,12 +202,14 @@ def test_structured_provider_emits_candidates_relationships_and_original_classif
     assert candidate.metadata["original_classification"] == "application-service"
     assert candidate.metadata["derived_from"] == ["application-code"]
     assert candidate.metadata["artifact_validation"] == "unknown"
+    assert candidate.trust_level == "reviewed"
     assert {item.type for item in candidate.relationships} == {"depends_on", "derived_from"}
     consulted = result.metadata["artifacts_consulted"]
     assert isinstance(consulted, list)
     dependency_record = next(item for item in consulted if item["artifact_id"] == "dependency-map")
     assert dependency_record["status"] == "fresh"
     assert dependency_record["validation_status"] == "unknown"
+    assert dependency_record["evidence_eligibility"] == "eligible"
     assert [item["status"] for item in dependency_record["validation"]] == [
         "valid",
         "valid",
@@ -231,6 +234,7 @@ def test_structured_provider_propagates_aggregate_validation_and_full_outcomes(
         format="json",
         knowledge_types=("code",),
         validators=(ValidatorContract("valid-json", "json"),),
+        freshness={"source_revision": "r1", "generated_revision": "r1"},
     )
     manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
     request = replace(
@@ -248,10 +252,13 @@ def test_structured_provider_propagates_aggregate_validation_and_full_outcomes(
     )
 
     assert result.status == "success"
+    assert result.candidates[0].metadata["artifact_freshness"] == "fresh"
     assert result.candidates[0].metadata["artifact_validation"] == "valid"
+    assert result.candidates[0].trust_level == "trusted"
     consulted = result.metadata["artifacts_consulted"]
     assert isinstance(consulted, list)
     assert consulted[0]["validation_status"] == "valid"
+    assert consulted[0]["evidence_eligibility"] == "eligible"
     assert consulted[0]["validation"] == [
         {
             "artifact_id": "inventory",
@@ -262,6 +269,112 @@ def test_structured_provider_propagates_aggregate_validation_and_full_outcomes(
             "required": True,
         }
     ]
+
+    unknown_freshness_manifest = RepositoryKnowledgeManifest(
+        artifacts=(replace(artifact, freshness={}),)
+    )
+    unknown_freshness = RepositoryKnowledgeProvider().resolve(
+        ContextProviderDefinition(
+            id="repository-knowledge",
+            adapter="repository-knowledge",
+            capabilities=("discovery", "structured", "code"),
+        ),
+        replace(request, knowledge_manifest=unknown_freshness_manifest),
+    )
+
+    assert unknown_freshness.candidates[0].metadata["artifact_freshness"] == "unknown"
+    assert unknown_freshness.candidates[0].metadata["artifact_validation"] == "valid"
+    assert unknown_freshness.candidates[0].trust_level == "reviewed"
+
+
+def test_structured_provider_blocks_fresh_artifact_with_invalid_validation(
+    tmp_path: Path,
+) -> None:
+    artifact_path = tmp_path / "generated" / "inventory.json"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text("not-json", encoding="utf-8")
+    artifact = KnowledgeArtifact(
+        id="inventory",
+        type="generated_index",
+        path="generated/inventory.json",
+        format="json",
+        knowledge_types=("code",),
+        validators=(ValidatorContract("valid-json", "json"),),
+        freshness={"source_revision": "r1", "generated_revision": "r1"},
+    )
+    manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
+
+    result = RepositoryKnowledgeProvider().resolve(
+        ContextProviderDefinition(
+            id="repository-knowledge",
+            adapter="repository-knowledge",
+            capabilities=("discovery", "structured", "code"),
+        ),
+        _request_for_manifest(tmp_path, manifest),
+    )
+
+    assert result.status == "not_found"
+    assert result.candidates == ()
+    consulted = result.metadata["artifacts_consulted"]
+    assert isinstance(consulted, list)
+    assert consulted[0]["status"] == "fresh"
+    assert consulted[0]["validation_status"] == "invalid"
+    assert consulted[0]["evidence_eligibility"] == "blocked"
+    assert consulted[0]["evidence_exclusion_reason"] == "artifact_validation_invalid"
+    assert consulted[0]["validation"][0]["reason"] == "invalid_json"
+
+
+def test_structured_provider_blocks_fresh_artifact_with_required_validation_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifact_path = tmp_path / "generated" / "inventory.json"
+    artifact_path.parent.mkdir()
+    artifact_path.write_text(
+        '{"items":[{"id":"service","exports":["shared_symbol"]}]}',
+        encoding="utf-8",
+    )
+    artifact = KnowledgeArtifact(
+        id="inventory",
+        type="generated_index",
+        path="generated/inventory.json",
+        format="json",
+        knowledge_types=("code",),
+        validators=(ValidatorContract("required-input", "required"),),
+        freshness={"source_revision": "r1", "generated_revision": "r1"},
+    )
+    manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
+    missing = ValidationOutcome(
+        artifact.id,
+        "required-input",
+        "missing",
+        "required_validation_input_missing",
+        required=True,
+    )
+    monkeypatch.setattr(
+        repository_knowledge_provider,
+        "validate_artifact_contracts",
+        lambda candidate, workspace: (missing,),
+    )
+
+    result = RepositoryKnowledgeProvider().resolve(
+        ContextProviderDefinition(
+            id="repository-knowledge",
+            adapter="repository-knowledge",
+            capabilities=("discovery", "structured", "code"),
+        ),
+        _request_for_manifest(tmp_path, manifest),
+    )
+
+    assert result.status == "not_found"
+    assert result.candidates == ()
+    consulted = result.metadata["artifacts_consulted"]
+    assert isinstance(consulted, list)
+    assert consulted[0]["status"] == "fresh"
+    assert consulted[0]["validation_status"] == "missing"
+    assert consulted[0]["evidence_eligibility"] == "blocked"
+    assert consulted[0]["evidence_exclusion_reason"] == "artifact_validation_missing"
+    assert consulted[0]["validation"] == [missing.to_mapping()]
 
 
 def test_manifest_merge_precedence_and_path_safety(tmp_path: Path) -> None:
@@ -413,6 +526,7 @@ def test_structured_provider_parses_jsonl_in_order_and_marks_invalid_lines(
         path="generated/modules.jsonl",
         format="jsonl",
         knowledge_types=("code",),
+        freshness={"source_revision": "r1", "generated_revision": "r1"},
     )
     manifest = RepositoryKnowledgeManifest(artifacts=(artifact,))
     request = replace(
@@ -429,6 +543,8 @@ def test_structured_provider_parses_jsonl_in_order_and_marks_invalid_lines(
     result = provider.resolve(definition, request)
 
     assert result.status == "success"
+    assert all(item.metadata["artifact_validation"] == "unknown" for item in result.candidates)
+    assert all(item.trust_level == "reviewed" for item in result.candidates)
     assert [item.metadata["entry_id"] for item in result.candidates] == [
         "module-a",
         "module-b",

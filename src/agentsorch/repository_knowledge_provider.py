@@ -14,6 +14,7 @@ from agentsorch.context_resolution import (
 from agentsorch.contracts import stable_id
 from agentsorch.repository_knowledge import (
     ArtifactValidationStatus,
+    FreshnessStatus,
     KnowledgeArtifact,
     RepositoryKnowledgeManifest,
     aggregate_artifact_validation,
@@ -50,8 +51,17 @@ class RepositoryKnowledgeProvider:
             record = freshness.to_mapping()
             record["validation"] = [item.to_mapping() for item in validations]
             record["validation_status"] = validation_status
+            exclusion_reason = _artifact_exclusion_reason(
+                freshness.status,
+                validation_status,
+            )
+            record["evidence_eligibility"] = (
+                "eligible" if exclusion_reason is None else "blocked"
+            )
+            if exclusion_reason is not None:
+                record["evidence_exclusion_reason"] = exclusion_reason
             consulted.append(record)
-            if freshness.status in {"missing", "stale", "invalid"}:
+            if exclusion_reason is not None:
                 continue
             path = safe_repository_path(request.workspace, artifact.path)
             try:
@@ -92,7 +102,7 @@ def _artifact_candidates(
     payload: object,
     request: ContextResolutionRequest,
     provider_id: str,
-    freshness: str,
+    freshness: FreshnessStatus,
     validation: ArtifactValidationStatus,
 ) -> list[EvidenceCandidate]:
     entries, edges = _entries_and_edges(payload)
@@ -136,7 +146,7 @@ def _artifact_candidates(
                 score=min(1.0, 0.55 + 0.08 * len(matched)),
                 query_terms=matched,
                 selection_reasons=("structured_artifact",),
-                trust_level="reviewed" if freshness == "unknown" else "trusted",
+                trust_level=_artifact_trust_level(freshness, validation),
                 authority_hints=(),
                 relationships=tuple(relationships),
                 metadata={
@@ -158,6 +168,24 @@ def _artifact_candidates(
             )
         )
     return candidates
+
+
+def _artifact_exclusion_reason(
+    freshness: FreshnessStatus,
+    validation: ArtifactValidationStatus,
+) -> str | None:
+    if freshness in {"missing", "stale", "invalid"}:
+        return f"artifact_freshness_{freshness}"
+    if validation in {"invalid", "missing"}:
+        return f"artifact_validation_{validation}"
+    return None
+
+
+def _artifact_trust_level(
+    freshness: FreshnessStatus,
+    validation: ArtifactValidationStatus,
+) -> str:
+    return "trusted" if freshness == "fresh" and validation == "valid" else "reviewed"
 
 
 def _read_artifact(path: object, artifact_format: str) -> object:
