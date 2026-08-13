@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import pytest
+
 from agentsorch.context_resolution import build_context_query
 from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.query_planning import QueryPlanningPolicy
 
 
 def _state() -> CanonicalContextState:
@@ -64,3 +67,98 @@ def test_query_planner_is_deterministic_and_stable_under_generic_rewording() -> 
     assert query_a.exact_terms == query_b.exact_terms
     assert query_a.semantic_terms == query_b.semantic_terms
     assert query_a.to_mapping() == query_repeat.to_mapping()
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    ("get_medication_history", "getMedicationHistory", "GetMedicationHistory"),
+)
+def test_identifier_concepts_receive_bounded_protected_slots(identifier: str) -> None:
+    query = build_context_query(
+        demand=Demand(
+            id="demand-query",
+            goal=(
+                f"Implement {identifier} with broad architectural orchestration, "
+                "delivery governance, observability, compatibility, and documentation"
+            ),
+        ),
+        state=_state(),
+        limit=3,
+    )
+
+    assert query.exact_terms == (identifier,)
+    assert {item.casefold() for item in query.semantic_terms} == {
+        "medication",
+        "history",
+    }
+    assert query.planning is not None
+    by_value = {item.value.casefold(): item for item in query.planning.considered}
+    assert by_value[identifier.casefold()].budget_decision == (
+        "protected_exact_identifier_slot"
+    )
+    for concept in ("medication", "history"):
+        consideration = by_value[concept]
+        assert consideration.protected is True
+        assert consideration.required is False
+        assert consideration.derived_from == identifier
+        assert consideration.budget_decision == "protected_identifier_concept_slot"
+    assert any(
+        item.budget_decision == "query_budget_exhausted"
+        for item in query.planning.considered
+        if not item.selected and item.destination == "semantic"
+    )
+    signals = {item.value.casefold(): item for item in query.signals}
+    assert signals[identifier.casefold()].required is True
+    assert signals["medication"].weight == 0.72
+    assert signals["history"].protected is True
+
+
+def test_generic_repository_scope_is_a_hint_not_a_competing_lexical_term() -> None:
+    query = build_context_query(
+        demand=Demand(
+            id="demand-query",
+            goal=(
+                "Implement account history in the repository repositório projeto codebase"
+            ),
+        ),
+        state=_state(),
+        limit=4,
+    )
+
+    scope_terms = {"repository", "repositório", "projeto", "codebase"}
+    assert not scope_terms.intersection(item.casefold() for item in query.terms)
+    assert scope_terms <= {item.casefold() for item in query.hints}
+    assert query.planning is not None
+    considerations = {
+        item.value.casefold(): item for item in query.planning.considered
+    }
+    for term in scope_terms:
+        assert considerations[term].classification == "scope_hint"
+        assert considerations[term].destination == "hint"
+        assert considerations[term].weight == 0.3
+    scope_signals = {
+        item.value.casefold(): item
+        for item in query.signals
+        if item.classification == "scope_hint"
+    }
+    assert set(scope_signals) == scope_terms
+
+
+def test_identifier_budget_policy_is_configurable_and_bounded() -> None:
+    policy = QueryPlanningPolicy.from_mapping(
+        {
+            "identifier_budget": {
+                "max_exact_identifiers": 2,
+                "max_derived_concepts": 3,
+                "max_concepts_per_identifier": 1,
+            }
+        }
+    )
+
+    assert policy.identifier_budget.max_exact_identifiers == 2
+    assert policy.identifier_budget.max_derived_concepts == 3
+    assert policy.identifier_budget.max_concepts_per_identifier == 1
+    with pytest.raises(ValueError, match="max_derived_concepts must be between 0 and 64"):
+        QueryPlanningPolicy.from_mapping(
+            {"identifier_budget": {"max_derived_concepts": 65}}
+        )

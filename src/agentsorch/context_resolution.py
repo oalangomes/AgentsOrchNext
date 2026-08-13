@@ -29,6 +29,7 @@ from agentsorch.query_planning import (
     QueryInput,
     QueryPlanningPolicy,
     QueryPlanningReport,
+    QuerySignal,
     plan_query_terms,
 )
 from agentsorch.query_translation import (
@@ -110,6 +111,7 @@ class ContextQuery:
     semantic_terms: tuple[str, ...] = ()
     references: tuple[ContextReference, ...] = ()
     hints: tuple[str, ...] = ()
+    signals: tuple[QuerySignal, ...] = ()
     planning: QueryPlanningReport | None = None
 
     @property
@@ -122,6 +124,7 @@ class ContextQuery:
             "semantic_terms": list(self.semantic_terms),
             "references": [item.to_mapping() for item in self.references],
             "hints": list(self.hints),
+            "signals": [item.to_mapping() for item in self.signals],
         }
 
 
@@ -1039,6 +1042,7 @@ class ContextResolver:
             relationships_followed=followed,
             relationships_not_followed=not_followed,
             telemetry={
+                "query_signals": [item.to_mapping() for item in query.signals],
                 "query_translation": (
                     query.planning.translation.to_mapping() if query.planning else {}
                 ),
@@ -1671,6 +1675,7 @@ def build_context_query(
         aliases=aliases,
         hints=hints,
         direct_references=(item.source_ref for item in references),
+        identifier_budget=(query_planning or QueryPlanningPolicy()).identifier_budget,
         translation=(query_planning or QueryPlanningPolicy()).translation,
         translator=query_translator,
     )
@@ -1679,6 +1684,7 @@ def build_context_query(
         semantic_terms=planned.semantic_terms,
         references=references,
         hints=planned.hints,
+        signals=planned.signals,
         planning=planned.report,
     )
 

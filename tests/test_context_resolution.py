@@ -209,7 +209,11 @@ def test_runtime_resolves_context_before_projection_and_persists_audit(
     resolution = json.loads(resolution_path.read_text(encoding="utf-8"))
     assert resolution["schema_version"] == 2
     assert set(resolution["query"]) == {
-        "exact_terms", "semantic_terms", "references", "hints"
+        "exact_terms",
+        "semantic_terms",
+        "references",
+        "hints",
+        "signals",
     }
     assert "context_tokens_by_source_type" in resolution["telemetry"]
     assert resolution["metrics"]["selected_count"] > 0

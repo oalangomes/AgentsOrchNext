@@ -57,9 +57,11 @@ from agentsorch.models import (
 from agentsorch.planner import Planner
 from agentsorch.query_planning import (
     QueryConsideration,
+    QueryIdentifierBudgetPolicy,
     QueryInput,
     QueryPlanningPolicy,
     QueryPlanningReport,
+    QuerySignal,
     QueryTranslationPolicy,
     QueryTranslationReport,
 )
@@ -130,9 +132,11 @@ __all__ = [
     "PolicyDefinition",
     "ProjectionRecallMetrics",
     "QueryConsideration",
+    "QueryIdentifierBudgetPolicy",
     "QueryInput",
     "QueryPlanningPolicy",
     "QueryPlanningReport",
+    "QuerySignal",
     "QueryTranslationBatch",
     "QueryTranslationBatchMetrics",
     "QueryTranslationOutcome",

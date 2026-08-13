@@ -224,19 +224,46 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
         "request": {"type": "object"},
         "query": {
             "type": "object",
-            "required": ["exact_terms", "semantic_terms", "references", "hints"],
+            "required": ["exact_terms", "semantic_terms", "references", "hints", "signals"],
             "properties": {
                 "exact_terms": _STRING_LIST,
                 "semantic_terms": _STRING_LIST,
                 "references": {"type": "array", "items": {"type": "object"}},
                 "hints": _STRING_LIST,
+                "signals": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "value", "type", "classification", "priority", "weight",
+                            "origin", "source", "section", "signals", "derived_from",
+                            "protected", "required"
+                        ],
+                        "properties": {
+                            "value": {"type": "string", "minLength": 1},
+                            "type": {"enum": ["exact", "semantic", "reference", "hint"]},
+                            "classification": {"type": "string", "minLength": 1},
+                            "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+                            "weight": {"type": "number", "minimum": 0, "maximum": 1},
+                            "origin": {"type": "string", "minLength": 1},
+                            "source": {"type": "string", "minLength": 1},
+                            "section": {"type": "string", "minLength": 1},
+                            "signals": _STRING_LIST,
+                            "derived_from": {"type": ["string", "null"]},
+                            "protected": {"type": "boolean"},
+                            "required": {"type": "boolean"},
+                        },
+                        "additionalProperties": False,
+                    },
+                },
             },
             "additionalProperties": False,
         },
         "query_plan": {
             "type": "object",
             "required": [
-                "schema_version", "limit", "considered", "selected_count", "discarded_count"
+                "schema_version", "limit", "considered", "selected_count", "discarded_count",
+                "protection"
             ],
             "properties": {
                 "schema_version": {"const": 1},
@@ -244,6 +271,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                 "considered": {"type": "array", "items": {"type": "object"}},
                 "selected_count": {"type": "integer", "minimum": 0},
                 "discarded_count": {"type": "integer", "minimum": 0},
+                "protection": {"type": "object"},
             },
             "additionalProperties": False,
         },

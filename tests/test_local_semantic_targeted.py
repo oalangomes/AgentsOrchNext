@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from agentsorch.configuration import load_config
 from agentsorch.context_resolution import (
@@ -12,6 +13,7 @@ from agentsorch.context_resolution import (
     ContextResolver,
     EvidenceCandidate,
     ResolutionMode,
+    build_context_query,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -187,6 +189,82 @@ def test_generic_code_match_does_not_gain_implementation_capability(tmp_path: Pa
     assert candidate.knowledge_type == "code"
     assert candidate.query_alignment_score == 0.18
     assert candidate.capabilities == ()
+
+
+def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact_match(
+    tmp_path: Path,
+) -> None:
+    relevant = {
+        "src/medicationUsageHistoryService.js": (
+            "export class MedicationUsageHistoryService {\n"
+            "  // medication history application behavior\n"
+            "}\n"
+        ),
+        "src/medicationHistoryController.js": (
+            "export function medicationHistoryController() {\n"
+            "  // expose medication history through transport\n"
+            "}\n"
+        ),
+        "tests/medicationUsageHistoryService.test.js": (
+            "it('returns medication history', () => { expect(true).toBe(true) })\n"
+        ),
+    }
+    for relative, content in relevant.items():
+        _write(tmp_path, relative, content)
+    for index in range(40):
+        _write(
+            tmp_path,
+            f"legacy/repository/noise_{index:02d}.js",
+            "// repository project codebase legacy validation helper\n"
+            f"export const legacyNoise{index} = true;\n",
+        )
+
+    demand, state, _ = _contracts()
+    demand = replace(
+        demand,
+        goal=(
+            "Implemente get_medication_history no repositório repository project "
+            "codebase preservando compatibilidade e documentação"
+        ),
+    )
+    query = build_context_query(demand=demand, state=state, limit=4)
+    request = replace(
+        _request(
+            tmp_path,
+            mode="discovery",
+            knowledge_types=("code", "tests"),
+            max_candidates=10,
+        ),
+        demand=demand,
+        query=query,
+    )
+
+    result = LocalSemanticCodeProvider().resolve(_definition(), request)
+
+    assert "get_medication_history" in query.exact_terms
+    assert {"medication", "history"} <= {
+        item.casefold() for item in query.semantic_terms
+    }
+    assert not {"repository", "project", "codebase"}.intersection(
+        item.casefold() for item in query.terms
+    )
+    assert all(
+        "get_medication_history" not in content for content in relevant.values()
+    )
+    returned_sources = {item.source for item in result.candidates}
+    assert set(relevant) <= returned_sources
+    assert not any(source.startswith("legacy/") for source in returned_sources)
+    assert result.metadata["query_signals_used"]
+    for candidate in result.candidates:
+        matched = cast(
+            list[dict[str, object]], candidate.metadata["matched_query_signals"]
+        )
+        assert any(
+            item["classification"] in {"semantic_term", "domain_concept"}
+            and item["protected"] is True
+            and item["derived_from"] == "get_medication_history"
+            for item in matched
+        )
 
 
 def test_discovery_without_required_types_keeps_profile_wide_knowledge_types(

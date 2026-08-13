@@ -17,6 +17,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     EvidenceCandidate,
 )
+from agentsorch.query_planning import QuerySignal
 from agentsorch.safe_repository_scan import SafeSource, scan_repository_text
 
 
@@ -27,6 +28,7 @@ class LocalSearchQuery:
     exact_terms: tuple[str, ...] = ()
     semantic_terms: tuple[str, ...] = ()
     hints: tuple[str, ...] = ()
+    signals: tuple[QuerySignal, ...] = ()
 
     @property
     def terms(self) -> tuple[str, ...]:
@@ -215,6 +217,7 @@ class LocalSemanticCodeProvider:
                 "exact_terms_used": list(query.exact_terms),
                 "semantic_terms_used": list(query.semantic_terms),
                 "hints_considered": list(query.hints),
+                "query_signals_used": [item.to_mapping() for item in query.signals],
                 "files_scanned": len(scan.sources),
                 "files_eligible": scan.eligible_files,
                 "files_evaluated": len(scan.sources),
@@ -308,6 +311,7 @@ def _search_file(
             definition=definition,
             revision=revision,
             settings=settings,
+            query=query,
         )
         for region in regions
     )
@@ -358,6 +362,7 @@ def _candidate_from_region(
     definition: ContextProviderDefinition,
     revision: str | None,
     settings: dict[str, object],
+    query: LocalSearchQuery,
 ) -> EvidenceCandidate:
     slice_content = _redact("\n".join(lines[region.start - 1 : region.end]).strip())
     matched_line_content = "\n".join(
@@ -383,6 +388,12 @@ def _candidate_from_region(
                 *region.filename_semantic_terms,
             ]
         )
+    )
+    matched_signal_values = {
+        item.casefold() for item in (*matched_terms, *region.hint_terms)
+    }
+    matched_query_signals = tuple(
+        signal for signal in query.signals if signal.value.casefold() in matched_signal_values
     )
     reasons = [f"exact_identifier:{term}" for term in region.exact_terms]
     reasons.extend(f"symbol:{term}" for term in region.symbol_terms)
@@ -439,6 +450,9 @@ def _candidate_from_region(
                 ),
                 "hints": region.hint_terms,
             },
+            "matched_query_signals": [
+                item.to_mapping() for item in matched_query_signals
+            ],
         },
     )
 
@@ -449,9 +463,21 @@ def _local_query(
     max_terms = _positive_int(
         settings.get("max_expanded_query_terms", 32), "max_expanded_query_terms"
     )
-    exact = _expand_terms(request.query.exact_terms, settings, limit=max_terms)
+    structured_exact = tuple(
+        item.value for item in request.query.signals if item.type == "exact"
+    )
+    structured_semantic = tuple(
+        item.value for item in request.query.signals if item.type == "semantic"
+    )
+    structured_hints = tuple(
+        item.value for item in request.query.signals if item.type == "hint"
+    )
+    exact_inputs = structured_exact or request.query.exact_terms
+    semantic_inputs = structured_semantic or request.query.semantic_terms
+    hint_inputs = structured_hints or request.query.hints
+    exact = _expand_terms(exact_inputs, settings, limit=max_terms)
     semantic = _expand_terms(
-        request.query.semantic_terms,
+        semantic_inputs,
         settings,
         limit=max(0, max_terms - len(exact)),
     )
@@ -460,7 +486,8 @@ def _local_query(
     return LocalSearchQuery(
         exact_terms=exact,
         semantic_terms=semantic,
-        hints=tuple(_unique(request.query.hints)),
+        hints=tuple(_unique(hint_inputs)),
+        signals=request.query.signals,
     )
 
 
