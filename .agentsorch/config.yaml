@@ -2,3 +2,11 @@ default_profile: developer
 default_executor: codex
 policies:
   require_confirmation: true
+
+query_planning:
+translation:
+  enabled: true
+  provider: argos
+  source_language: pt
+  target_languages:
+    - en

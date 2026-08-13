@@ -16,7 +16,7 @@
       ".git", ".agentsorch", ".venv", "venv", "node_modules", "build", "dist", "target",
       "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"
     ],
-    "max_files_scanned": 800,
+    "max_files_scanned": 1000,
     "max_file_bytes": 1000000,
     "max_total_bytes": 32000000,
     "max_matches": 60,

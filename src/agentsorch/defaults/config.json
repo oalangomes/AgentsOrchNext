@@ -13,14 +13,28 @@
     "retention_days": 30,
     "max_retained_runs": 100
   },
+  "query_planning": {
+    "translation": {
+      "enabled": false,
+      "provider": "argos",
+      "source_language": "pt",
+      "target_languages": ["en"],
+      "max_workers": 1,
+      "cache": {
+        "enabled": true,
+        "max_entries": 512
+      },
+      "warm_up": false
+    }
+  },
   "context_resolution": {
     "enabled": true,
     "allow_network": false,
     "providers": ["local-semantic-code", "repository-knowledge"],
-    "max_query_terms": 16,
+    "max_query_terms": 20,
     "max_candidates_per_provider": 60,
     "max_candidates": 100,
-    "max_evidence": 24,
+    "max_evidence": 30,
     "max_evidence_per_source": 3,
     "fallback_on": ["timeout", "unavailable", "rate_limited", "not_found"],
     "relationship_max_depth": 2,

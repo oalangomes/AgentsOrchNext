@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import io
+import json
 import urllib.error
 from email.message import Message
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import pytest
 
@@ -48,6 +49,38 @@ class FakeGitHubClient:
         assert repository == "owner/repo"
         assert "get_medication_history" in query
         return (self.issues[1387],)[:limit]
+
+
+class FakeHTTPResponse:
+    def __init__(self, payload: dict[str, object]) -> None:
+        self.payload = payload
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        del args
+
+    def read(self) -> bytes:
+        return json.dumps(self.payload).encode("utf-8")
+
+
+def _http_error(
+    status: int,
+    *,
+    headers: dict[str, str] | None = None,
+    body: bytes = b"failure",
+) -> urllib.error.HTTPError:
+    response_headers = Message()
+    for name, value in (headers or {}).items():
+        response_headers[name] = value
+    return urllib.error.HTTPError(
+        "https://api.github.com/test",
+        status,
+        "failure",
+        response_headers,
+        io.BytesIO(body),
+    )
 
 
 def _issue(
@@ -306,7 +339,13 @@ def test_github_http_errors_are_typed_without_persisting_headers(
         )
 
     monkeypatch.setattr("urllib.request.urlopen", fail)
-    client = GitHubRESTIssueClient(token="secret-token")
+    client = GitHubRESTIssueClient(
+        token=f"secret-token-{status}-{expected}",
+        api_url=f"https://api.github.com/test/{status}/{expected}",
+        max_rate_limit_retries=0,
+        max_rate_limit_wait_seconds=0,
+        rate_limit_jitter_seconds=0,
+    )
 
     with pytest.raises(GitHubIssueClientError) as raised:
         client.get_issue("owner/repo", 12)
@@ -314,6 +353,151 @@ def test_github_http_errors_are_typed_without_persisting_headers(
     assert raised.value.category == expected
     assert "secret-token" not in str(raised.value)
     assert "X-RateLimit" not in str(raised.value)
+
+
+def test_github_rate_limit_retry_honors_retry_after_without_real_sleep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+    sleeps: list[float] = []
+
+    def request(request: object, *, timeout: float) -> object:
+        nonlocal calls
+        del request, timeout
+        calls += 1
+        if calls == 1:
+            raise _http_error(
+                429,
+                headers={"Retry-After": "2", "X-RateLimit-Resource": "core"},
+            )
+        return FakeHTTPResponse(_issue(12, "Recovered", "Body"))
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    client = GitHubRESTIssueClient(
+        token="retry-after-token",
+        api_url="https://api.github.com/retry-after-test",
+        max_rate_limit_retries=1,
+        max_rate_limit_wait_seconds=10,
+        rate_limit_jitter_seconds=0,
+        sleeper=sleeps.append,
+        clock=lambda: 100.0,
+    )
+
+    issue = client.get_issue("owner/repo", 12)
+
+    assert issue["number"] == 12
+    assert calls == 2
+    assert sleeps == [2.0]
+    assert client.rate_limit_metadata() == {
+        "rate_limit": {"retries": 1, "waited_seconds": 2.0}
+    }
+
+
+def test_github_rate_limit_reset_beyond_wait_budget_fails_without_sleeping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+
+    def fail(request: object, *, timeout: float) -> object:
+        del request, timeout
+        raise _http_error(
+            403,
+            headers={
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "200",
+                "X-RateLimit-Resource": "search",
+            },
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+    client = GitHubRESTIssueClient(
+        token="reset-budget-token",
+        api_url="https://api.github.com/reset-budget-test",
+        max_rate_limit_retries=2,
+        max_rate_limit_wait_seconds=30,
+        rate_limit_jitter_seconds=0,
+        sleeper=sleeps.append,
+        clock=lambda: 100.0,
+    )
+
+    with pytest.raises(GitHubIssueClientError) as raised:
+        client.get_issue("owner/repo", 12)
+
+    assert raised.value.category == "rate_limited"
+    assert raised.value.metadata == {
+        "rate_limit": {
+            "remaining": 0,
+            "reset_at": 200,
+            "resource": "search",
+            "source": "rate_limit_reset",
+            "retries": 0,
+            "waited_seconds": 0.0,
+            "retry_after_seconds": 100.0,
+            "retry_at": 200,
+        }
+    }
+    assert sleeps == []
+
+
+def test_github_secondary_rate_limit_body_uses_minimum_backoff_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(request: object, *, timeout: float) -> object:
+        del request, timeout
+        raise _http_error(403, body=b'You have exceeded a secondary rate limit.')
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+    client = GitHubRESTIssueClient(
+        token="secondary-limit-token",
+        api_url="https://api.github.com/secondary-limit-test",
+        max_rate_limit_retries=0,
+        max_rate_limit_wait_seconds=0,
+        rate_limit_jitter_seconds=0,
+        clock=lambda: 500.0,
+    )
+
+    with pytest.raises(GitHubIssueClientError) as raised:
+        client.get_issue("owner/repo", 12)
+
+    rate_limit = raised.value.metadata["rate_limit"]
+    assert isinstance(rate_limit, dict)
+    assert rate_limit["source"] == "secondary_backoff"
+    assert rate_limit["retry_after_seconds"] == 60.0
+    assert rate_limit["retry_at"] == 560
+
+
+def test_github_provider_audits_successful_rate_limit_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    calls = 0
+
+    def request(request: object, *, timeout: float) -> object:
+        nonlocal calls
+        del request, timeout
+        calls += 1
+        if calls == 1:
+            raise _http_error(429, headers={"Retry-After": "1"})
+        return FakeHTTPResponse(_issue(1387, "Recovered", "Body"))
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    client = GitHubRESTIssueClient(
+        token="provider-audit-token",
+        api_url="https://api.github.com/provider-audit-test",
+        max_rate_limit_retries=1,
+        max_rate_limit_wait_seconds=5,
+        rate_limit_jitter_seconds=0,
+        sleeper=lambda delay: None,
+        clock=lambda: 100.0,
+    )
+
+    result = GitHubIssuesProvider(lambda definition, request: client).resolve(
+        _definition(),
+        _request(tmp_path, mode="reference"),
+    )
+
+    assert result.status == "success"
+    assert result.metadata["rate_limit"] == {"retries": 1, "waited_seconds": 1.0}
 
 
 @pytest.mark.parametrize(
@@ -370,3 +554,7 @@ def test_builtin_github_provider_is_available_but_disabled_by_default(tmp_path: 
     assert definition.requires_network is True
     assert definition.supports("reference") is True
     assert definition.supports("discovery") is True
+    assert definition.settings["max_rate_limit_retries"] == 2
+    assert definition.settings["max_rate_limit_wait_seconds"] == 120
+    assert definition.settings["secondary_rate_limit_wait_seconds"] == 60
+    assert definition.settings["rate_limit_jitter_seconds"] == 1

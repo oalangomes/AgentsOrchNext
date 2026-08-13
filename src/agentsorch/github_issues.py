@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
+import random
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from email.message import Message
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 from agentsorch.context_resolution import (
@@ -28,9 +33,35 @@ from agentsorch.contracts import content_checksum
 
 
 class GitHubIssueClientError(RuntimeError):
-    def __init__(self, message: str, *, category: str = "unavailable") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        category: str = "unavailable",
+        metadata: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.category = category
+        self.metadata = dict(metadata or {})
+
+
+class _GitHubRequestGovernor:
+    """Serialize requests and share server-directed cooldowns within one process."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.blocked_until = 0.0
+
+
+_GOVERNORS_LOCK = threading.Lock()
+_GOVERNORS: dict[str, _GitHubRequestGovernor] = {}
+
+
+def _request_governor(api_url: str, token: str | None) -> _GitHubRequestGovernor:
+    credential = hashlib.sha256((token or "anonymous").encode("utf-8")).hexdigest()
+    key = f"{api_url.rstrip('/')}:{credential}"
+    with _GOVERNORS_LOCK:
+        return _GOVERNORS.setdefault(key, _GitHubRequestGovernor())
 
 
 class GitHubIssueClient(Protocol):
@@ -50,10 +81,46 @@ class GitHubRESTIssueClient:
         token: str | None,
         api_url: str = "https://api.github.com",
         timeout_seconds: float = 8.0,
+        max_rate_limit_retries: int = 2,
+        max_rate_limit_wait_seconds: float = 120.0,
+        secondary_rate_limit_wait_seconds: float = 60.0,
+        rate_limit_jitter_seconds: float = 1.0,
+        sleeper: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.time,
+        jitter: Callable[[float, float], float] = random.uniform,
     ) -> None:
+        if max_rate_limit_retries < 0:
+            raise ValueError("max_rate_limit_retries must not be negative")
+        wait_settings = (
+            max_rate_limit_wait_seconds,
+            secondary_rate_limit_wait_seconds,
+            rate_limit_jitter_seconds,
+        )
+        if any(not math.isfinite(value) or value < 0 for value in wait_settings):
+            raise ValueError("GitHub rate limit wait settings must not be negative")
         self.token = token
         self.api_url = api_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.max_rate_limit_retries = max_rate_limit_retries
+        self.max_rate_limit_wait_seconds = max_rate_limit_wait_seconds
+        self.secondary_rate_limit_wait_seconds = secondary_rate_limit_wait_seconds
+        self.rate_limit_jitter_seconds = rate_limit_jitter_seconds
+        self._sleep = sleeper
+        self._clock = clock
+        self._jitter = jitter
+        self._governor = _request_governor(self.api_url, token)
+        self._rate_limit_retries = 0
+        self._rate_limit_wait_seconds = 0.0
+
+    def rate_limit_metadata(self) -> dict[str, object]:
+        if self._rate_limit_retries == 0 and self._rate_limit_wait_seconds == 0:
+            return {}
+        return {
+            "rate_limit": {
+                "retries": self._rate_limit_retries,
+                "waited_seconds": round(self._rate_limit_wait_seconds, 3),
+            }
+        }
 
     def get_issue(self, repository: str, number: int) -> dict[str, object]:
         payload = self._request_json(f"/repos/{repository}/issues/{number}")
@@ -92,41 +159,233 @@ class GitHubRESTIssueClient:
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         request = urllib.request.Request(f"{self.api_url}{path}", headers=headers, method="GET")
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            response_headers: Message = exc.headers or Message()
-            rate_limited = exc.code == 429 or (
-                exc.code == 403
-                and (
-                    str(response_headers.get("X-RateLimit-Remaining", "")) == "0"
-                    or bool(response_headers.get("Retry-After"))
-                )
+        queue_started = self._clock()
+        acquired = self._governor.lock.acquire(timeout=self.max_rate_limit_wait_seconds)
+        if not acquired:
+            delay = max(0.0, self._governor.blocked_until - self._clock())
+            raise GitHubIssueClientError(
+                "GitHub Issues request exceeded the shared rate limit queue budget",
+                category="rate_limited",
+                metadata=self._rate_limit_failure_metadata(
+                    details={"source": "shared_queue"},
+                    delay=delay,
+                    retries=0,
+                    waited=self.max_rate_limit_wait_seconds,
+                ),
             )
-            category = {
-                401: "unauthorized",
-                404: "not_found",
-                422: "invalid_reference",
-            }.get(exc.code, "rate_limited" if rate_limited else "forbidden" if exc.code == 403 else "unavailable")
+        queue_wait = max(0.0, self._clock() - queue_started)
+        self._rate_limit_wait_seconds += queue_wait
+        try:
+            self._wait_for_shared_cooldown()
+            waited = self._rate_limit_wait_seconds
+            retries = 0
+            while True:
+                try:
+                    with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+                        return json.loads(response.read().decode("utf-8"))
+                except urllib.error.HTTPError as exc:
+                    response_headers: Message = exc.headers or Message()
+                    response_excerpt = exc.read(4096).decode("utf-8", errors="replace")
+                    rate_limited = _is_rate_limited(
+                        exc.code,
+                        response_headers,
+                        response_excerpt,
+                    )
+                    category = {
+                        401: "unauthorized",
+                        404: "not_found",
+                        422: "invalid_reference",
+                    }.get(
+                        exc.code,
+                        "rate_limited"
+                        if rate_limited
+                        else "forbidden"
+                        if exc.code == 403
+                        else "unavailable",
+                    )
+                    if not rate_limited:
+                        raise GitHubIssueClientError(
+                            f"GitHub Issues request failed with HTTP {exc.code}",
+                            category=category,
+                        ) from exc
+                    delay, details = self._rate_limit_delay(response_headers, retries)
+                    self._governor.blocked_until = max(
+                        self._governor.blocked_until,
+                        self._clock() + delay,
+                    )
+                    metadata = self._rate_limit_failure_metadata(
+                        details=details,
+                        delay=delay,
+                        retries=retries,
+                        waited=waited,
+                    )
+                    if (
+                        retries >= self.max_rate_limit_retries
+                        or self._rate_limit_wait_seconds + delay
+                        > self.max_rate_limit_wait_seconds
+                    ):
+                        raise GitHubIssueClientError(
+                            f"GitHub Issues request failed with HTTP {exc.code}",
+                            category="rate_limited",
+                            metadata=metadata,
+                        ) from exc
+                    self._sleep(delay)
+                    waited += delay
+                    retries += 1
+                    self._rate_limit_retries += 1
+                    self._rate_limit_wait_seconds += delay
+                    self._governor.blocked_until = min(
+                        self._governor.blocked_until,
+                        self._clock(),
+                    )
+                except (TimeoutError, urllib.error.URLError) as exc:
+                    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+                    category = "timeout" if isinstance(reason, TimeoutError) else "unavailable"
+                    raise GitHubIssueClientError(
+                        f"GitHub Issues request failed: {type(exc).__name__}",
+                        category=category,
+                    ) from exc
+                except json.JSONDecodeError as exc:
+                    raise GitHubIssueClientError("GitHub returned invalid JSON") from exc
+        finally:
+            self._governor.lock.release()
+
+    def _wait_for_shared_cooldown(self) -> None:
+        delay = max(0.0, self._governor.blocked_until - self._clock())
+        if delay == 0:
+            return
+        metadata = self._rate_limit_failure_metadata(
+            details={"source": "shared_cooldown"},
+            delay=delay,
+            retries=0,
+            waited=self._rate_limit_wait_seconds,
+        )
+        if self._rate_limit_wait_seconds + delay > self.max_rate_limit_wait_seconds:
             raise GitHubIssueClientError(
-                f"GitHub Issues request failed with HTTP {exc.code}",
-                category=category,
-            ) from exc
-        except (TimeoutError, urllib.error.URLError) as exc:
-            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-            category = "timeout" if isinstance(reason, TimeoutError) else "unavailable"
-            raise GitHubIssueClientError(
-                f"GitHub Issues request failed: {type(exc).__name__}",
-                category=category,
-            ) from exc
-        except json.JSONDecodeError as exc:
-            raise GitHubIssueClientError("GitHub returned invalid JSON") from exc
+                "GitHub Issues request deferred by a shared rate limit cooldown",
+                category="rate_limited",
+                metadata=metadata,
+            )
+        self._sleep(delay)
+        self._rate_limit_wait_seconds += delay
+        self._governor.blocked_until = min(self._governor.blocked_until, self._clock())
+
+    def _rate_limit_delay(
+        self,
+        headers: Message,
+        retry: int,
+    ) -> tuple[float, dict[str, object]]:
+        remaining = _header_int(headers, "X-RateLimit-Remaining")
+        reset_at = _header_float(headers, "X-RateLimit-Reset")
+        retry_after = _retry_after_seconds(headers.get("Retry-After"), self._clock())
+        resource = str(headers.get("X-RateLimit-Resource", "")).strip()
+        details: dict[str, object] = {}
+        if remaining is not None:
+            details["remaining"] = remaining
+        if reset_at is not None:
+            details["reset_at"] = int(reset_at)
+        if resource:
+            details["resource"] = resource
+        if retry_after is not None:
+            base_delay = retry_after
+            details["source"] = "retry_after"
+        elif remaining == 0 and reset_at is not None:
+            base_delay = max(0.0, reset_at - self._clock())
+            details["source"] = "rate_limit_reset"
+        else:
+            base_delay = self.secondary_rate_limit_wait_seconds * (2**retry)
+            details["source"] = "secondary_backoff"
+        jitter = (
+            self._jitter(0.0, self.rate_limit_jitter_seconds)
+            if self.rate_limit_jitter_seconds
+            else 0.0
+        )
+        return base_delay + jitter, details
+
+    def _rate_limit_failure_metadata(
+        self,
+        *,
+        details: dict[str, object],
+        delay: float,
+        retries: int,
+        waited: float,
+    ) -> dict[str, object]:
+        return {
+            "rate_limit": {
+                **details,
+                "retries": retries,
+                "waited_seconds": round(waited, 3),
+                "retry_after_seconds": round(delay, 3),
+                "retry_at": math.ceil(self._clock() + delay),
+            }
+        }
+
+
+def _is_rate_limited(status: int, headers: Message, response_excerpt: str) -> bool:
+    if status == 429:
+        return True
+    if status != 403:
+        return False
+    if str(headers.get("X-RateLimit-Remaining", "")).strip() == "0":
+        return True
+    if headers.get("Retry-After"):
+        return True
+    normalized = response_excerpt.casefold()
+    return any(
+        marker in normalized
+        for marker in (
+            "rate limit exceeded",
+            "secondary rate limit",
+            "abuse detection mechanism",
+        )
+    )
+
+
+def _header_int(headers: Message, name: str) -> int | None:
+    value = str(headers.get(name, "")).strip()
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
+
+
+def _header_float(headers: Message, name: str) -> float | None:
+    value = str(headers.get(name, "")).strip()
+    try:
+        parsed = float(value) if value else None
+        return parsed if parsed is None or math.isfinite(parsed) else None
+    except ValueError:
+        return None
+
+
+def _retry_after_seconds(value: str | None, now: float) -> float | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed_seconds = float(raw)
+        return max(0.0, parsed_seconds) if math.isfinite(parsed_seconds) else None
+    except ValueError:
+        try:
+            parsed = parsedate_to_datetime(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(0.0, parsed.timestamp() - now)
 
 
 GitHubClientFactory = Callable[
     [ContextProviderDefinition, ContextResolutionRequest], GitHubIssueClient
 ]
+
+
+def _client_rate_limit_metadata(client: GitHubIssueClient) -> dict[str, object]:
+    metadata_method = getattr(client, "rate_limit_metadata", None)
+    if not callable(metadata_method):
+        return {}
+    value = metadata_method()
+    if not isinstance(value, dict):
+        return {}
+    return {str(key): item for key, item in value.items()}
 
 
 class GitHubIssuesProvider:
@@ -230,7 +489,12 @@ class GitHubIssuesProvider:
                     "read_only": True,
                 }
         except GitHubIssueClientError as exc:
-            raise ContextProviderError(str(exc), category=exc.category) from exc
+            raise ContextProviderError(
+                str(exc),
+                category=exc.category,
+                metadata=exc.metadata,
+            ) from exc
+        metadata.update(_client_rate_limit_metadata(client))
         return ContextProviderResult(
             provider=definition.id,
             status=status,
@@ -277,7 +541,11 @@ class GitHubIssuesProvider:
                 )
             except GitHubIssueClientError as exc:
                 failures.append(
-                    {"source_ref": reference.source_ref, "category": exc.category}
+                    {
+                        "source_ref": reference.source_ref,
+                        "category": exc.category,
+                        **exc.metadata,
+                    }
                 )
             if len(candidates) >= max_candidates:
                 break
@@ -639,10 +907,45 @@ def _default_client_factory(
     timeout = float(str(definition.settings.get("timeout_seconds", 8.0)))
     if timeout <= 0:
         raise ContextProviderError("GitHub Issues timeout must be positive")
+    max_rate_limit_retries = min(
+        _non_negative_int(
+            definition.settings.get("max_rate_limit_retries", 2),
+            "max_rate_limit_retries",
+        ),
+        5,
+    )
+    max_rate_limit_wait_seconds = min(
+        _non_negative_float(
+            definition.settings.get("max_rate_limit_wait_seconds", 120),
+            "max_rate_limit_wait_seconds",
+        ),
+        3600.0,
+    )
+    secondary_rate_limit_wait_seconds = min(
+        max(
+            _non_negative_float(
+                definition.settings.get("secondary_rate_limit_wait_seconds", 60),
+                "secondary_rate_limit_wait_seconds",
+            ),
+            60.0,
+        ),
+        900.0,
+    )
+    rate_limit_jitter_seconds = min(
+        _non_negative_float(
+            definition.settings.get("rate_limit_jitter_seconds", 1),
+            "rate_limit_jitter_seconds",
+        ),
+        30.0,
+    )
     return GitHubRESTIssueClient(
         token=token,
         api_url=api_url,
         timeout_seconds=min(timeout, 60.0),
+        max_rate_limit_retries=max_rate_limit_retries,
+        max_rate_limit_wait_seconds=max_rate_limit_wait_seconds,
+        secondary_rate_limit_wait_seconds=secondary_rate_limit_wait_seconds,
+        rate_limit_jitter_seconds=rate_limit_jitter_seconds,
     )
 
 
@@ -698,6 +1001,20 @@ def _positive_int(value: object, name: str) -> int:
     parsed = int(str(value))
     if parsed < 1:
         raise ContextProviderError(f"GitHub Issues {name} must be positive")
+    return parsed
+
+
+def _non_negative_int(value: object, name: str) -> int:
+    parsed = int(str(value))
+    if parsed < 0:
+        raise ContextProviderError(f"GitHub Issues {name} must not be negative")
+    return parsed
+
+
+def _non_negative_float(value: object, name: str) -> float:
+    parsed = float(str(value))
+    if not math.isfinite(parsed) or parsed < 0:
+        raise ContextProviderError(f"GitHub Issues {name} must not be negative")
     return parsed
 
 

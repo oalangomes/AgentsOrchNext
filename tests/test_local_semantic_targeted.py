@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+from agentsorch.configuration import load_config
+from agentsorch.context_resolution import (
+    ContextProviderDefinition,
+    ContextProviderResult,
+    ContextQuery,
+    ContextResolutionRequest,
+    ContextResolver,
+    EvidenceCandidate,
+    ResolutionMode,
+    register_context_provider_adapter,
+)
+from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.local_semantic import LocalSemanticCodeProvider
+from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
+
+
+def _write(root: Path, relative: str, content: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _contracts() -> tuple[Demand, CanonicalContextState, PlanStep]:
+    demand = Demand(id="demand-targeted", goal="Implement get_medication_history with tests")
+    state = CanonicalContextState(
+        run_id="run-targeted",
+        demand_id=demand.id,
+        plan_id="plan-targeted",
+        plan_version=1,
+        version=0,
+        scope={},
+    ).with_checksum()
+    step = PlanStep(
+        id="execute",
+        objective="retrieve targeted local evidence",
+        profile="developer",
+        executor="codex",
+        max_context_tokens=10_000,
+        sandbox="read-only",
+        timeout_seconds=30,
+    )
+    return demand, state, step
+
+
+def _request(
+    root: Path,
+    *,
+    required_knowledge_types: tuple[str, ...] = (),
+    knowledge_types: tuple[str, ...] = ("code", "tests", "configuration"),
+    mode: ResolutionMode = "targeted",
+    max_candidates: int = 2,
+) -> ContextResolutionRequest:
+    demand, state, step = _contracts()
+    return ContextResolutionRequest(
+        demand=demand,
+        step=step,
+        state=state,
+        workspace=root,
+        revision="fixture-revision",
+        query=ContextQuery(
+            exact_terms=("get_medication_history",),
+            semantic_terms=("medication history",),
+        ),
+        knowledge_types=knowledge_types,
+        max_candidates=max_candidates,
+        mode=mode,
+        required_knowledge_types=required_knowledge_types,
+    )
+
+
+def _definition() -> ContextProviderDefinition:
+    return ContextProviderDefinition(
+        id="local-semantic-code",
+        adapter="local-semantic-code",
+        capabilities=(
+            "discovery",
+            "code",
+            "implementation",
+            "tests",
+            "configuration",
+        ),
+        settings={
+            "file_patterns": ["*.js", "*.json"],
+            "exclude_dirs": [".git"],
+            "max_files_scanned": 100,
+            "max_file_bytes": 100_000,
+            "max_total_bytes": 1_000_000,
+            "max_matches": 10,
+            "max_expanded_query_terms": 32,
+            "context_lines": 0,
+            "merge_adjacent_lines": 1,
+            "default_knowledge_type": "code",
+            "knowledge_type_rules": [
+                {"pattern": "tests/**", "knowledge_type": "tests"},
+                {"pattern": "docs/**", "knowledge_type": "configuration"},
+            ],
+        },
+    )
+
+
+def _write_targeted_fixture(root: Path) -> None:
+    _write(
+        root,
+        "docs/postman.json",
+        '{"operation": "get_medication_history"}\n',
+    )
+    _write(
+        root,
+        "src/medicationUsageHistoryService.js",
+        "// medication history service\nexport const history = [];\n",
+    )
+    _write(
+        root,
+        "tests/medicationUsageHistoryService.test.js",
+        "// medication history authorization test\nit('reads authorized history', () => {});\n",
+    )
+
+
+def test_targeted_local_retrieval_filters_required_knowledge_types_before_top_k(
+    tmp_path: Path,
+) -> None:
+    _write_targeted_fixture(tmp_path)
+
+    result = LocalSemanticCodeProvider().resolve(
+        _definition(),
+        _request(
+            tmp_path,
+            required_knowledge_types=("code", "tests"),
+            max_candidates=2,
+        ),
+    )
+
+    returned_types = {candidate.knowledge_type for candidate in result.candidates}
+    returned_sources = {candidate.source for candidate in result.candidates}
+
+    assert returned_types == {"code", "tests"}
+    assert "src/medicationUsageHistoryService.js" in returned_sources
+    assert "tests/medicationUsageHistoryService.test.js" in returned_sources
+    assert "docs/postman.json" not in returned_sources
+    assert result.metadata["candidates_eligible_by_knowledge_type"] == 2
+    assert result.metadata["candidates_returned"] == 2
+
+
+def test_discovery_without_required_types_keeps_profile_wide_knowledge_types(
+    tmp_path: Path,
+) -> None:
+    _write_targeted_fixture(tmp_path)
+
+    result = LocalSemanticCodeProvider().resolve(
+        _definition(),
+        _request(
+            tmp_path,
+            required_knowledge_types=(),
+            mode="discovery",
+            max_candidates=3,
+        ),
+    )
+
+    returned_sources = {candidate.source for candidate in result.candidates}
+
+    assert "docs/postman.json" in returned_sources
+    assert {candidate.knowledge_type for candidate in result.candidates} == {
+        "code",
+        "tests",
+        "configuration",
+    }
+
+
+class RecordingTargetedProvider:
+    adapter_id = "recording-targeted-provider"
+
+    def __init__(self) -> None:
+        self.requests: list[ContextResolutionRequest] = []
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        self.requests.append(request)
+        if request.mode != "targeted":
+            return ContextProviderResult(
+                provider=definition.id,
+                status="success",
+                candidates=(),
+            )
+        return ContextProviderResult(
+            provider=definition.id,
+            status="success",
+            candidates=(
+                EvidenceCandidate(
+                    id="targeted-code",
+                    provider=definition.id,
+                    source="src/history.js",
+                    knowledge_type="code",
+                    content="medication history implementation",
+                    score=0.9,
+                ),
+                EvidenceCandidate(
+                    id="targeted-tests",
+                    provider=definition.id,
+                    source="tests/history.test.js",
+                    knowledge_type="tests",
+                    content="medication history tests",
+                    score=0.9,
+                ),
+            ),
+        )
+
+
+def test_resolver_passes_missing_knowledge_types_to_targeted_provider(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    adapter = RecordingTargetedProvider()
+    register_context_provider_adapter(adapter, replace=True)
+    definition = ContextProviderDefinition(
+        id="recording",
+        adapter=adapter.adapter_id,
+        capabilities=("discovery", "code", "implementation", "tests"),
+    )
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=("recording",),
+        knowledge_types=("code", "tests", "configuration"),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                minimum_relevant=1,
+                target=1,
+                priority=100,
+                capabilities=("implementation",),
+            ),
+            EvidenceRequirement(
+                "tests",
+                "tests",
+                minimum_relevant=1,
+                target=1,
+                priority=90,
+            ),
+        ),
+    )
+    demand, state, step = _contracts()
+
+    report = ContextResolver(
+        providers={"recording": definition},
+        policy=replace(
+            config.context_resolution,
+            providers=("recording",),
+            max_targeted_passes=1,
+        ),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    targeted_requests = [request for request in adapter.requests if request.mode == "targeted"]
+    assert len(targeted_requests) == 1
+    assert targeted_requests[0].required_knowledge_types == ("code", "tests")
+
+    coverage = {item.requirement_id: item for item in report.coverage.requirements}
+    assert coverage["implementation"].status == "satisfied"
+    assert coverage["tests"].status == "satisfied"

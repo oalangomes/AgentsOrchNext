@@ -25,7 +25,17 @@ from agentsorch.context_ranking import (
     evaluation_ordering_key,
 )
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
-from agentsorch.query_planning import QueryPlanningReport, plan_query_terms
+from agentsorch.query_planning import (
+    QueryInput,
+    QueryPlanningPolicy,
+    QueryPlanningReport,
+    plan_query_terms,
+)
+from agentsorch.query_translation import (
+    QueryTranslationUnavailableError,
+    QueryTranslator,
+    create_query_translator,
+)
 from agentsorch.repository_knowledge import (
     RepositoryKnowledgeManifest,
     load_repository_knowledge,
@@ -37,9 +47,16 @@ class ContextResolutionError(ValueError):
 
 
 class ContextProviderError(ContextResolutionError):
-    def __init__(self, message: str, *, category: str = "failed") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        category: str = "failed",
+        metadata: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.category = category
+        self.metadata = dict(metadata or {})
 
 
 ResolutionMode = Literal["reference", "discovery", "targeted"]
@@ -585,10 +602,21 @@ class ContextResolver:
         providers: dict[str, ContextProviderDefinition],
         policy: ContextResolutionPolicy,
         knowledge_manifest: RepositoryKnowledgeManifest | None = None,
+        query_planning: QueryPlanningPolicy | None = None,
+        query_translator: QueryTranslator | None = None,
     ) -> None:
         self.providers = providers
         self.policy = policy
         self.knowledge_manifest = knowledge_manifest
+        self.query_planning = query_planning or QueryPlanningPolicy()
+        self.query_translator = query_translator
+        if self.query_planning.translation.enabled and self.query_translator is None:
+            try:
+                self.query_translator = create_query_translator(
+                    self.query_planning.translation.provider
+                )
+            except QueryTranslationUnavailableError:
+                self.query_translator = None
 
     def resolve(
         self,
@@ -611,6 +639,8 @@ class ContextResolver:
             repository_identity_terms=knowledge_manifest.identity_terms,
             domain_terms=knowledge_manifest.vocabulary.domains,
             aliases=knowledge_manifest.vocabulary.aliases,
+            query_planning=self.query_planning,
+            query_translator=self.query_translator,
         )
         provider_ids = profile.providers or self.policy.providers
         if not self.policy.enabled:
@@ -926,6 +956,9 @@ class ContextResolver:
             relationships_followed=followed,
             relationships_not_followed=not_followed,
             telemetry={
+                "query_translation": (
+                    query.planning.translation.to_mapping() if query.planning else {}
+                ),
                 "candidate_count_by_provider": _count_by(candidates, lambda item: item.provider),
                 "selected_count_by_provider": _count_by(selected, lambda item: item.provider),
                 "provider_latency_ms": {
@@ -989,21 +1022,7 @@ class ContextResolver:
                         reason="network_not_allowed",
                     )
                 else:
-                    focused_terms = _unique(
-                        [
-                            *query.semantic_terms,
-                            *(item.knowledge_type for item in provider_requirements),
-                            *(
-                                capability
-                                for item in provider_requirements
-                                for capability in item.capabilities
-                            ),
-                        ]
-                    )
-                    focused_query = replace(
-                        query,
-                        semantic_terms=tuple(focused_terms[: self.policy.max_query_terms]),
-                    )
+                    focused_query = query
                     result = self._invoke_provider(
                         adapter=get_context_provider_adapter(definition.adapter),
                         definition=definition,
@@ -1143,6 +1162,7 @@ class ContextResolver:
                 error=str(exc),
                 mode=request.mode,
                 metadata={
+                    **exc.metadata,
                     "failure_isolated": (
                         request.mode == "reference" or exc.category in self.policy.fallback_on
                     ),
@@ -1471,13 +1491,20 @@ def build_context_query(
     repository_identity_terms: tuple[str, ...] = (),
     domain_terms: tuple[str, ...] = (),
     aliases: dict[str, tuple[str, ...]] | None = None,
+    query_planning: QueryPlanningPolicy | None = None,
+    query_translator: QueryTranslator | None = None,
 ) -> ContextQuery:
     """Build a deterministic governed query ranked by retrieval value."""
 
-    values = [demand.goal, demand.intent or "", demand.target or "", *demand.constraints]
-    values.extend(state.symbols)
-    values.extend(state.relevant_files)
-    combined = "\n".join(str(item) for item in values if str(item).strip())
+    values = [
+        QueryInput(demand.goal, "demand_goal"),
+        QueryInput(demand.intent or "", "demand_intent"),
+        QueryInput(demand.target or "", "demand_target"),
+        *(QueryInput(item, "demand_constraint") for item in demand.constraints),
+        *(QueryInput(item, "state_symbol") for item in state.symbols),
+        *(QueryInput(item, "state_relevant_file") for item in state.relevant_files),
+    ]
+    combined = "\n".join(item.text for item in values if item.text.strip())
     references = detect_references(combined, repository=repository)
     hints = tuple(_unique(
         item
@@ -1488,13 +1515,15 @@ def build_context_query(
         _unique([*repository_identity_terms, *(repository.split("/") if repository else ())])
     )
     planned = plan_query_terms(
-        (str(item) for item in values),
+        values,
         limit=limit,
         repository_identity_terms=repository_terms,
         domain_terms=domain_terms,
         aliases=aliases,
         hints=hints,
         direct_references=(item.source_ref for item in references),
+        translation=(query_planning or QueryPlanningPolicy()).translation,
+        translator=query_translator,
     )
     return ContextQuery(
         exact_terms=planned.exact_terms,
