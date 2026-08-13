@@ -224,7 +224,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
         "request": {"type": "object"},
         "query": {
             "type": "object",
-            "required": ["exact_terms", "semantic_terms", "references", "hints", "signals"],
+            "required": ["exact_terms", "semantic_terms", "references", "hints"],
             "properties": {
                 "exact_terms": _STRING_LIST,
                 "semantic_terms": _STRING_LIST,
@@ -262,8 +262,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
         "query_plan": {
             "type": "object",
             "required": [
-                "schema_version", "limit", "considered", "selected_count", "discarded_count",
-                "protection"
+                "schema_version", "limit", "considered", "selected_count", "discarded_count"
             ],
             "properties": {
                 "schema_version": {"const": 1},

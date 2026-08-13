@@ -43,7 +43,10 @@ The retrieval boundary receives first-class `QuerySignal` values with `value`,
 `section`, `derived_from`, `protected`, `required`, and semantic `signals`.
 Legacy `exact_terms`, `semantic_terms`, and `hints` remain available for
 provider compatibility, but providers no longer need to reconstruct intent
-from those arrays.
+from those arrays. New reports always emit `query.signals` and
+`query_plan.protection`. Both remain optional in the V2 JSON Schema so artifacts
+created before structured query signals continue to validate; this additive
+change does not introduce a schema V3.
 
 Demand inputs retain their origin (`goal`, `intent`, `target`, constraint, state
 symbol, or relevant file). Goal text is segmented by paragraph, sentence, and
@@ -59,26 +62,31 @@ decision, and reason. Consequently a late exact identifier can displace earlier
 instruction language, and the behavior can be diagnosed from the run artifact
 without reading planner code.
 
-Identifier protection is a bounded slot policy, not a score boost. By default,
-at most the ceiling of half the total lexical budget (and never more than four slots) is
-reserved for exact identifiers. Remaining slots may protect at most six useful
-derived concepts globally and two per protected identifier. The planner fills
-all other slots by priority. This guarantees survival for common forms such as
-`get_medication_history` → `medication` + `history` without marking every
-possible fragment as required. The policy is configurable:
+Identifier protection is a bounded slot policy, not a score boost. Structural,
+high-certainty values are allocated first: direct references remain outside the
+lexical budget, while exact identifiers and explicit paths receive at most
+eight protected structural slots by default. Remaining slots may protect at
+most six useful derived concepts globally and two per protected identifier.
+The planner fills all other slots by priority and considers translations last.
+This guarantees survival for common forms such as `get_medication_history` →
+`medication` + `history` without allowing derived concepts to evict an explicit
+path or marking every possible fragment as required. The policy is configurable:
 
 ```yaml
 query_planning:
   identifier_budget:
+    max_structural_signals: 8
     max_exact_identifiers: 4
     max_derived_concepts: 6
     max_concepts_per_identifier: 2
 ```
 
-Generic repository-scope nouns such as `repository`, `repositório`, `project`,
-`projeto`, and `codebase` are typed as `scope_hint` and stay outside the lexical
-budget. Concrete repository identities continue to be `repository_identity`
-hints. Neither competes with functional/domain concepts.
+High-confidence repository-scope nouns `repository`, `repositório`, and
+`codebase` are typed as `scope_hint` and stay outside the lexical budget.
+Ambiguous `project`/`projeto` are demoted only when adjacent structure establishes
+repository scope, such as `repository/project`; otherwise they remain semantic
+concepts (for example, `project history`). Concrete repository identities
+continue to be `repository_identity` hints.
 
 Semantic query translation is an optional planning-stage expansion. It is
 disabled by default and never changes `exact_terms`, references, paths,

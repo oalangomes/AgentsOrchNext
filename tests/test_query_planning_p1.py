@@ -118,14 +118,14 @@ def test_generic_repository_scope_is_a_hint_not_a_competing_lexical_term() -> No
         demand=Demand(
             id="demand-query",
             goal=(
-                "Implement account history in the repository repositório projeto codebase"
+                "Search this repository/project and repositório/projeto codebase"
             ),
         ),
         state=_state(),
         limit=4,
     )
 
-    scope_terms = {"repository", "repositório", "projeto", "codebase"}
+    scope_terms = {"repository", "project", "repositório", "projeto", "codebase"}
     assert not scope_terms.intersection(item.casefold() for item in query.terms)
     assert scope_terms <= {item.casefold() for item in query.hints}
     assert query.planning is not None
@@ -144,10 +144,68 @@ def test_generic_repository_scope_is_a_hint_not_a_competing_lexical_term() -> No
     assert set(scope_signals) == scope_terms
 
 
+@pytest.mark.parametrize("term", ("project", "projeto"))
+def test_ambiguous_project_term_remains_a_functional_concept(term: str) -> None:
+    query = build_context_query(
+        demand=Demand(
+            id="demand-query",
+            goal=f"Implement {term} history",
+        ),
+        state=_state(),
+        limit=4,
+    )
+
+    assert term in {item.casefold() for item in query.semantic_terms}
+    assert term not in {item.casefold() for item in query.hints}
+    assert query.planning is not None
+    consideration = next(
+        item for item in query.planning.considered if item.value.casefold() == term
+    )
+    assert consideration.destination == "semantic"
+    assert consideration.classification != "scope_hint"
+
+
+def test_structural_path_precedes_bounded_identifier_concepts() -> None:
+    demand = Demand(
+        id="demand-query",
+        goal="Implement get_medication_history in src/medication/history.py",
+    )
+
+    bounded = build_context_query(demand=demand, state=_state(), limit=3)
+    expanded = build_context_query(demand=demand, state=_state(), limit=4)
+
+    assert bounded.exact_terms == (
+        "get_medication_history",
+        "src/medication/history.py",
+    )
+    assert len(bounded.semantic_terms) == 1
+    assert bounded.semantic_terms[0].casefold() in {"medication", "history"}
+    assert {item.casefold() for item in expanded.semantic_terms} == {
+        "medication",
+        "history",
+    }
+    bounded_signals = {item.value: item for item in bounded.signals}
+    assert bounded_signals["get_medication_history"].protected is True
+    assert bounded_signals["src/medication/history.py"].protected is True
+    assert bounded.planning is not None
+    by_value = {item.value: item for item in bounded.planning.considered}
+    assert by_value["src/medication/history.py"].budget_decision == (
+        "protected_explicit_path_slot"
+    )
+    derived = [
+        item
+        for item in bounded.planning.considered
+        if item.source == "identifier_derived"
+    ]
+    assert sum(item.protected for item in derived) == 1
+    assert any(item.budget_decision == "query_budget_exhausted" for item in derived)
+
+
 def test_identifier_budget_policy_is_configurable_and_bounded() -> None:
     policy = QueryPlanningPolicy.from_mapping(
         {
             "identifier_budget": {
+                "max_structural_signals": 3,
                 "max_exact_identifiers": 2,
                 "max_derived_concepts": 3,
                 "max_concepts_per_identifier": 1,
@@ -156,6 +214,7 @@ def test_identifier_budget_policy_is_configurable_and_bounded() -> None:
     )
 
     assert policy.identifier_budget.max_exact_identifiers == 2
+    assert policy.identifier_budget.max_structural_signals == 3
     assert policy.identifier_budget.max_derived_concepts == 3
     assert policy.identifier_budget.max_concepts_per_identifier == 1
     with pytest.raises(ValueError, match="max_derived_concepts must be between 0 and 64"):

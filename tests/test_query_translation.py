@@ -550,6 +550,29 @@ def test_bounded_planning_reserves_room_for_expansion_without_dropping_its_sourc
         assert expansion.translated_term in query.semantic_terms
 
 
+def test_translation_never_replaces_structural_or_identifier_protected_slots() -> None:
+    query = _query(
+        (
+            "Implemente get_medication_history em src/medication/history.py "
+            "com histórico detalhado"
+        ),
+        PrefixTranslator(),
+        limit=3,
+    )
+
+    assert query.exact_terms == (
+        "get_medication_history",
+        "src/medication/history.py",
+    )
+    assert len(query.semantic_terms) == 1
+    protected = {item.value for item in query.signals if item.protected}
+    assert set(query.exact_terms) <= protected
+    assert query.semantic_terms[0] in protected
+    assert not any(
+        item.source == "translation_expansion" for item in query.signals
+    )
+
+
 def test_unavailable_or_failing_translation_is_fail_open_and_audited() -> None:
     demand = Demand(id="demand-translation", goal="consultar histórico médico")
     baseline = build_context_query(demand=demand, state=_state())

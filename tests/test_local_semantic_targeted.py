@@ -191,9 +191,7 @@ def test_generic_code_match_does_not_gain_implementation_capability(tmp_path: Pa
     assert candidate.capabilities == ()
 
 
-def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact_match(
-    tmp_path: Path,
-) -> None:
+def _write_noisy_identifier_fixture(root: Path) -> dict[str, str]:
     relevant = {
         "src/medicationUsageHistoryService.js": (
             "export class MedicationUsageHistoryService {\n"
@@ -210,23 +208,34 @@ def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact
         ),
     }
     for relative, content in relevant.items():
-        _write(tmp_path, relative, content)
+        _write(root, relative, content)
     for index in range(40):
         _write(
-            tmp_path,
+            root,
             f"legacy/repository/noise_{index:02d}.js",
             "// repository project codebase legacy validation helper\n"
             f"export const legacyNoise{index} = true;\n",
         )
+    return relevant
 
-    demand, state, _ = _contracts()
-    demand = replace(
+
+def _noisy_identifier_demand(demand: Demand) -> Demand:
+    return replace(
         demand,
         goal=(
             "Implemente get_medication_history no repositório repository project "
             "codebase preservando compatibilidade e documentação"
         ),
     )
+
+
+def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact_match(
+    tmp_path: Path,
+) -> None:
+    relevant = _write_noisy_identifier_fixture(tmp_path)
+
+    demand, state, _ = _contracts()
+    demand = _noisy_identifier_demand(demand)
     query = build_context_query(demand=demand, state=state, limit=4)
     request = replace(
         _request(
@@ -265,6 +274,86 @@ def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact
             and item["derived_from"] == "get_medication_history"
             for item in matched
         )
+
+
+def test_noisy_identifier_signals_satisfy_real_implementation_and_tests_coverage(
+    tmp_path: Path,
+) -> None:
+    relevant = _write_noisy_identifier_fixture(tmp_path)
+    config = load_config(tmp_path, include_global=False)
+    register_context_provider_adapter(LocalSemanticCodeProvider(), replace=True)
+    demand, state, step = _contracts()
+    demand = _noisy_identifier_demand(demand)
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=("local-semantic-code",),
+        knowledge_types=("code", "tests"),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                minimum_relevant=1,
+                target=1,
+                priority=100,
+                capabilities=("implementation",),
+            ),
+            EvidenceRequirement(
+                "tests",
+                "tests",
+                minimum_relevant=1,
+                target=1,
+                priority=90,
+            ),
+        ),
+    )
+
+    report = ContextResolver(
+        providers={"local-semantic-code": _definition()},
+        policy=replace(
+            config.context_resolution,
+            providers=("local-semantic-code",),
+            max_query_terms=4,
+            max_candidates_per_provider=20,
+            max_candidates=20,
+            max_evidence=10,
+            max_targeted_passes=0,
+        ),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    assert {"medication", "history"} <= {
+        item.value.casefold()
+        for item in report.query.signals
+        if item.source == "identifier_derived" and item.protected
+    }
+    discovery = next(
+        item
+        for item in report.provider_results
+        if item.provider == "local-semantic-code" and item.mode == "discovery"
+    )
+    discovered_sources = {item.source for item in discovery.candidates}
+    assert set(relevant) <= discovered_sources
+    assert not any(source.startswith("legacy/") for source in discovered_sources)
+
+    coverage = {item.requirement_id: item for item in report.coverage.requirements}
+    implementation_sources = {
+        item.source for item in coverage["implementation"].satisfied_by
+    }
+    test_sources = {item.source for item in coverage["tests"].satisfied_by}
+    assert coverage["implementation"].status == "satisfied"
+    assert "src/medicationUsageHistoryService.js" in implementation_sources
+    assert coverage["tests"].status == "satisfied"
+    assert "tests/medicationUsageHistoryService.test.js" in test_sources
+    assert not any(
+        source.startswith("legacy/")
+        for source in implementation_sources | test_sources
+    )
 
 
 def test_discovery_without_required_types_keeps_profile_wide_knowledge_types(

@@ -183,6 +183,7 @@ class QueryTranslationPolicy:
 class QueryIdentifierBudgetPolicy:
     """Bounded slots that prevent identifier intent from being crowded out."""
 
+    max_structural_signals: int = 8
     max_exact_identifiers: int = 4
     max_derived_concepts: int = 6
     max_concepts_per_identifier: int = 2
@@ -194,6 +195,12 @@ class QueryIdentifierBudgetPolicy:
         if not isinstance(data, dict):
             raise ValueError("query_planning.identifier_budget must be an object")
         return cls(
+            max_structural_signals=_bounded_planning_int(
+                data.get("max_structural_signals", 8),
+                "identifier_budget.max_structural_signals",
+                minimum=1,
+                maximum=64,
+            ),
             max_exact_identifiers=_bounded_planning_int(
                 data.get("max_exact_identifiers", 4),
                 "identifier_budget.max_exact_identifiers",
@@ -441,16 +448,14 @@ _ARCHITECTURE_WORDS = {
 
 _PHRASE_BOUNDARIES = {"and", "e", "nem", "nor", "or", "ou"}
 
-# These terms describe where to search, not what capability or behavior to find.
-# Keep the vocabulary intentionally small; repository-specific identity belongs in
-# RepositoryKnowledgeManifest instead of this portable planner.
-_REPOSITORY_SCOPE_TERMS = {
+# High-confidence repository scope is intentionally narrow. Ambiguous terms are
+# demoted only when adjacent structure makes their scope meaning explicit.
+_HIGH_CONFIDENCE_SCOPE_TERMS = {
     "codebase",
-    "project",
-    "projeto",
     "repository",
     "repositório",
 }
+_CONTEXTUAL_SCOPE_TERMS = {"project", "projeto"}
 
 
 def _identity_keys(values: Iterable[str]) -> set[str]:
@@ -523,7 +528,8 @@ def _offer_clause_candidates(
     proximity: int | None,
 ) -> None:
     tokens: list[_SegmentToken] = []
-    for raw in _TOKEN_RE.findall(clause):
+    raw_tokens = _TOKEN_RE.findall(clause)
+    for token_index, raw in enumerate(raw_tokens):
         cleaned = raw.strip("./-")
         if not cleaned:
             continue
@@ -544,20 +550,22 @@ def _offer_clause_candidates(
             )
             tokens.append(_SegmentToken(cleaned, normalized, False, True))
             continue
-        if normalized in _REPOSITORY_SCOPE_TERMS:
-            offer(
-                _Candidate(
-                    cleaned,
-                    "scope_hint",
-                    30,
-                    "hint",
-                    "generic_repository_scope",
-                    "scope_hint",
-                    origin,
-                    section,
-                    ("repository_scope", "low_information"),
+        scope_values = _scope_hint_values(raw_tokens, token_index)
+        if scope_values:
+            for scope_value in scope_values:
+                offer(
+                    _Candidate(
+                        scope_value,
+                        "scope_hint",
+                        30,
+                        "hint",
+                        "generic_repository_scope",
+                        "scope_hint",
+                        origin,
+                        section,
+                        ("repository_scope", "low_information"),
+                    )
                 )
-            )
             tokens.append(_SegmentToken(cleaned, normalized, False, True))
             continue
         if _is_path(raw):
@@ -723,6 +731,42 @@ def _token_groups(tokens: list[_SegmentToken]) -> tuple[tuple[_SegmentToken, ...
     return tuple(groups)
 
 
+def _scope_hint_values(raw_tokens: list[str], token_index: int) -> tuple[str, ...]:
+    components = tuple(
+        item for item in re.split(r"[/_.-]+", raw_tokens[token_index]) if item
+    )
+    normalized = {item.casefold() for item in components}
+    high_confidence = normalized & _HIGH_CONFIDENCE_SCOPE_TERMS
+    contextual = normalized & _CONTEXTUAL_SCOPE_TERMS
+    adjacent_high_confidence: set[str] = set()
+    for adjacent_index in (token_index - 1, token_index + 1):
+        if not 0 <= adjacent_index < len(raw_tokens):
+            continue
+        adjacent_high_confidence.update(
+            item.casefold()
+            for item in re.split(r"[/_.-]+", raw_tokens[adjacent_index])
+            if item
+        )
+    contextual_scope = contextual if (
+        high_confidence
+        or adjacent_high_confidence.intersection(_HIGH_CONFIDENCE_SCOPE_TERMS)
+    ) else set()
+    selected = high_confidence | contextual_scope
+    return tuple(item for item in components if item.casefold() in selected)
+
+
+def _is_repository_scope_compound(value: str) -> bool:
+    components = {
+        item.casefold() for item in re.split(r"[/_.-]+", value) if item
+    }
+    allowed = _HIGH_CONFIDENCE_SCOPE_TERMS | _CONTEXTUAL_SCOPE_TERMS
+    return (
+        len(components) > 1
+        and components <= allowed
+        and bool(components & _HIGH_CONFIDENCE_SCOPE_TERMS)
+    )
+
+
 def _semantic_priority(
     classification: QueryClassification,
     section: str,
@@ -834,6 +878,8 @@ def plan_query_terms(
         semantic_text = _URL_RE.sub(" ", text)
         for match in _PATH_RE.finditer(text):
             path = match.group(1).strip(".,:;)")
+            if _is_repository_scope_compound(path):
+                continue
             offer(
                 _Candidate(
                     path,
@@ -1107,7 +1153,8 @@ def plan_query_terms(
             limit=limit,
             considered=tuple(considered),
             protection={
-                "strategy": "bounded_identifier_slots",
+                "strategy": "structural_then_bounded_identifier_slots",
+                "max_structural_signals": identifier_budget.max_structural_signals,
                 "max_exact_identifiers": identifier_budget.max_exact_identifiers,
                 "max_derived_concepts": identifier_budget.max_derived_concepts,
                 "max_concepts_per_identifier": (
@@ -1116,6 +1163,10 @@ def plan_query_terms(
                 "protected_count": len(protections),
                 "protected_exact_identifiers": sum(
                     reason == "protected_exact_identifier_slot"
+                    for reason in protections.values()
+                ),
+                "protected_explicit_paths": sum(
+                    reason == "protected_explicit_path_slot"
                     for reason in protections.values()
                 ),
                 "protected_identifier_concepts": sum(
@@ -1195,7 +1246,7 @@ def _bounded_lexical_selection(
     translation_attempts: list[tuple[str, str, str, bool]],
 ) -> tuple[list[_Candidate], dict[tuple[str, str], str]]:
     non_translation = [item for item in lexical if item.source != "translation_expansion"]
-    protected, protections = _protected_identifier_slots(
+    protected, protections = _protected_query_slots(
         non_translation,
         limit=limit,
         policy=identifier_budget,
@@ -1261,27 +1312,43 @@ def _bounded_lexical_selection(
     return sorted(chosen, key=_candidate_order), protections
 
 
-def _protected_identifier_slots(
+def _protected_query_slots(
     lexical: list[_Candidate],
     *,
     limit: int,
     policy: QueryIdentifierBudgetPolicy,
 ) -> tuple[list[_Candidate], dict[tuple[str, str], str]]:
-    """Reserve bounded slots before ordinary priority and translation compete."""
+    """Reserve structural signals, then bounded identifier-derived concepts."""
 
     identifiers = [
         item for item in lexical if item.classification == "exact_identifier"
     ]
     exact_slot_limit = min(
         policy.max_exact_identifiers,
-        max(1, (limit + 1) // 2),
         len(identifiers),
     )
     protected_identifiers = identifiers[:exact_slot_limit]
-    protected: list[_Candidate] = list(protected_identifiers)
+    protected_identifier_keys = {item.key for item in protected_identifiers}
+    structural = sorted(
+        (
+            item
+            for item in lexical
+            if item.key in protected_identifier_keys or item.classification == "path"
+        ),
+        key=_candidate_order,
+    )[: min(limit, policy.max_structural_signals)]
+    protected = list(structural)
     protections = {
-        item.key: "protected_exact_identifier_slot" for item in protected_identifiers
+        item.key: (
+            "protected_exact_identifier_slot"
+            if item.classification == "exact_identifier"
+            else "protected_explicit_path_slot"
+        )
+        for item in structural
     }
+    protected_identifiers = [
+        item for item in protected_identifiers if item.key in protections
+    ]
 
     remaining_slots = limit - len(protected)
     concept_slot_limit = min(policy.max_derived_concepts, remaining_slots)
