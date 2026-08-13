@@ -1,0 +1,86 @@
+{
+  "baseline": "LocalSemantic K=80",
+  "run_id": "run_0c0be7f60133",
+  "candidate_budget": 80,
+  "discovery": {
+    "candidates_found": 898,
+    "candidates_returned": 80,
+    "cutoff_score": 0.54,
+    "output_truncated": true
+  },
+  "targeted": {
+    "candidates_found": 248,
+    "candidates_returned": 80,
+    "cutoff_score": 0.54,
+    "output_truncated": true
+  },
+  "ground_truth_pre_cutoff_ranks": [
+    {
+      "mode": "discovery",
+      "source": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+      "pre_cutoff_rank": 223,
+      "score": 0.54,
+      "returned": false
+    },
+    {
+      "mode": "discovery",
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "pre_cutoff_rank": 230,
+      "score": 0.54,
+      "returned": false
+    },
+    {
+      "mode": "discovery",
+      "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
+      "pre_cutoff_rank": 12,
+      "score": 0.6,
+      "returned": true
+    },
+    {
+      "mode": "targeted",
+      "source": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+      "pre_cutoff_rank": 93,
+      "score": 0.54,
+      "returned": false
+    },
+    {
+      "mode": "targeted",
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "pre_cutoff_rank": 100,
+      "score": 0.54,
+      "returned": false
+    },
+    {
+      "mode": "targeted",
+      "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
+      "pre_cutoff_rank": null,
+      "score": null,
+      "returned": false
+    }
+  ],
+  "ground_truth": {
+    "implementation": "MISS",
+    "tests": "PASS"
+  },
+  "false_coverage": 0,
+  "conflicts": 0,
+  "context_view_tokens": 9064,
+  "contamination": 0,
+  "executor_called": false,
+  "governance_correct": true,
+  "ready_for_issue_9": true,
+  "comparison_to_k60": {
+    "control_run_id_with_rank_telemetry": "run_a7d37ddc4e2d",
+    "additional_candidates_returned_per_pass": 20,
+    "pre_cutoff_order_changed": false,
+    "new_ground_truth_sources_returned": [],
+    "implementation_satisfaction_changed": false,
+    "tests_satisfaction_changed": false,
+    "false_coverage_delta": 0,
+    "conflict_delta": 0,
+    "context_view_token_delta": 0,
+    "contamination_delta": 0,
+    "executor_called_changed": false
+  },
+  "interpretation": "The larger candidate budget exposed 20 more already-ranked candidates per LocalSemantic pass. It did not change ranking, requirement satisfaction, coverage, or ContextView."
+}

@@ -245,6 +245,7 @@ def _retrieval_diagnostics(
     returned: tuple[SearchResult, ...],
 ) -> dict[str, object]:
     return {
+        "candidate_order_before_cutoff": _candidate_order(candidates, returned),
         "candidate_sources_before_cutoff": _candidate_sources(candidates),
         "candidate_sources_returned": _candidate_sources(returned),
         "score_distribution_before_cutoff": _score_distribution(candidates),
@@ -254,6 +255,24 @@ def _retrieval_diagnostics(
         "query_signal_matches_before_cutoff": _query_signal_match_counts(candidates),
         "query_signal_matches_returned": _query_signal_match_counts(returned),
     }
+
+
+def _candidate_order(
+    candidates: Iterable[SearchResult],
+    returned: Iterable[SearchResult],
+) -> list[dict[str, object]]:
+    returned_ids = {item.id for item in returned}
+    return [
+        {
+            "id": item.id,
+            "source": item.source,
+            "source_ref": item.source_identity,
+            "pre_cutoff_rank": rank,
+            "score": round(item.score, 4),
+            "returned": item.id in returned_ids,
+        }
+        for rank, item in enumerate(candidates, start=1)
+    ]
 
 
 def _candidate_sources(

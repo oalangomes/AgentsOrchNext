@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import cast
 
@@ -150,7 +150,74 @@ def test_knowledge_search_provider_normalizes_backend_results(tmp_path: Path) ->
     assert result.candidates[0].source_identity == "src/needle.py"
     assert result.candidates[0].metadata["search_result_id"] == "search_result_fixture"
     assert result.candidates[0].metadata["matched_query_signals"]
-    assert backend.calls[0][2][0].id == "implementation"
+    search_requirement = backend.calls[0][2][0]
+    assert search_requirement.id == "implementation"
+    assert search_requirement.knowledge_type == "code"
+    assert search_requirement.capabilities == ("implementation",)
+    assert search_requirement.priority == 100
+    assert search_requirement.target == 1
+    assert "min_alignment_score" not in search_requirement.to_mapping()
+    assert not {"satisfied_requirements", "coverage"}.intersection(
+        result.metadata
+    )
+
+
+def test_search_requirement_contains_only_retrieval_allocation_hints() -> None:
+    assert {item.name for item in fields(SearchRequirement)} == {
+        "id",
+        "knowledge_type",
+        "capabilities",
+        "required",
+        "minimum_relevant",
+        "target",
+        "priority",
+    }
+    assert not {"satisfied_requirements", "coverage"}.intersection(
+        {item.name for item in fields(SearchResult)}
+    )
+
+
+def test_provider_passes_code_and_tests_as_distinct_allocation_hints(
+    tmp_path: Path,
+) -> None:
+    backend = FixtureSearchBackend("requirement-aware")
+    register_knowledge_search_backend(backend, replace=True)
+    request = replace(
+        _request(tmp_path),
+        evidence_requirements=(
+            EvidenceRequirement(
+                id="tests",
+                knowledge_type="tests",
+                minimum_relevant=1,
+                target=2,
+                priority=90,
+            ),
+            EvidenceRequirement(
+                id="implementation",
+                knowledge_type="code",
+                minimum_relevant=1,
+                target=3,
+                priority=100,
+                capabilities=("implementation",),
+            ),
+        ),
+    )
+
+    KnowledgeSearchProvider().resolve(
+        ContextProviderDefinition(
+            id="search",
+            adapter="knowledge-search",
+            capabilities=("discovery", "code", "tests", "implementation"),
+            settings={"backend": backend.backend_id},
+        ),
+        request,
+    )
+
+    requirements = backend.calls[0][2]
+    assert [(item.id, item.knowledge_type, item.target, item.priority) for item in requirements] == [
+        ("tests", "tests", 2, 90),
+        ("implementation", "code", 3, 100),
+    ]
 
 
 def test_same_search_intent_can_be_sent_to_multiple_backends(tmp_path: Path) -> None:
@@ -305,3 +372,83 @@ def test_builtin_configuration_selects_local_backend_declaratively(
 
     assert definition.adapter == "knowledge-search"
     assert definition.settings["backend"] == "local-semantic"
+    assert "max_matches" not in definition.settings
+    assert load_config(
+        tmp_path, include_global=False
+    ).context_resolution.max_candidates_per_provider == 80
+
+
+def test_explicit_candidate_budget_overrides_builtin_default(tmp_path: Path) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        "context_resolution:\n  max_candidates_per_provider: 7\n",
+        encoding="utf-8",
+    )
+
+    config = load_config(tmp_path, include_global=False)
+
+    assert config.context_resolution.max_candidates_per_provider == 7
+
+
+def test_local_backend_never_exceeds_scope_and_reports_stable_pre_cutoff_order(
+    tmp_path: Path,
+) -> None:
+    for index in range(6):
+        (tmp_path / f"candidate-{index}.py").write_text(
+            "needle = True\n", encoding="utf-8"
+        )
+    settings = {
+        "file_patterns": ["*.py"],
+        "exclude_dirs": [".git"],
+        "max_files_scanned": 10,
+        "max_file_bytes": 100_000,
+        "max_total_bytes": 1_000_000,
+        "max_matches": 10,
+        "context_lines": 0,
+        "merge_adjacent_lines": 1,
+        "default_knowledge_type": "code",
+    }
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision="fixture-revision",
+        repository=None,
+        knowledge_types=("code",),
+        max_results=3,
+        settings=settings,
+    )
+
+    response = LocalSemanticBackend().search(
+        SearchIntent(semantic_terms=("needle",)), scope, ()
+    )
+
+    assert len(response.results) == 3
+    assert response.metadata["candidates_found_before_cutoff"] == 6
+    assert response.metadata["candidates_returned"] == 3
+    assert response.metadata["output_limit"] == 3
+    assert response.metadata["output_truncated"] is True
+    assert response.metadata["cutoff_score"] == response.results[-1].score
+    ordered = cast(
+        list[dict[str, object]],
+        response.metadata["candidate_order_before_cutoff"],
+    )
+    assert [item["pre_cutoff_rank"] for item in ordered] == list(range(1, 7))
+    assert [item["source"] for item in ordered[:3]] == [
+        item.source for item in response.results
+    ]
+    assert [item["returned"] for item in ordered] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+
+    explicit_lower_cap = LocalSemanticBackend().search(
+        SearchIntent(semantic_terms=("needle",)),
+        replace(scope, max_results=5, settings={**settings, "max_matches": 2}),
+        (),
+    )
+    assert len(explicit_lower_cap.results) == 2
+    assert explicit_lower_cap.metadata["output_limit"] == 2

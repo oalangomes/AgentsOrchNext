@@ -66,7 +66,7 @@ class SearchIntent:
 
 @dataclass(frozen=True)
 class SearchRequirement:
-    """Retrieval-facing subset of an evidence requirement; never a coverage decision."""
+    """Retrieval allocation hint; never a satisfaction or coverage decision."""
 
     id: str
     knowledge_type: str
@@ -75,7 +75,6 @@ class SearchRequirement:
     minimum_relevant: int = 1
     target: int = 1
     priority: int = 0
-    min_alignment_score: float = 0.45
 
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
@@ -85,7 +84,11 @@ class SearchRequirement:
 
 @dataclass(frozen=True)
 class SearchScope:
-    """Authorized and bounded corpus scope supplied to a search backend."""
+    """Authorized corpus scope and retrieval candidate budget.
+
+    ``max_results`` bounds candidates returned to the core. It is independent
+    from Resolver evidence selection and the Projector's item/token budgets.
+    """
 
     workspace: Path
     revision: str | None
@@ -265,7 +268,6 @@ class KnowledgeSearchProvider:
                 minimum_relevant=item.minimum_relevant,
                 target=item.target,
                 priority=item.priority,
-                min_alignment_score=item.min_alignment_score,
             )
             for item in request.evidence_requirements
         )

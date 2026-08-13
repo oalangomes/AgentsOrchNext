@@ -264,7 +264,7 @@ class ContextResolutionPolicy:
             allow_network=bool(data.get("allow_network", False)),
             providers=tuple(str(item) for item in raw_providers if str(item).strip()),
             max_query_terms=_positive_int(data, "max_query_terms", 16),
-            max_candidates_per_provider=_positive_int(data, "max_candidates_per_provider", 60),
+            max_candidates_per_provider=_positive_int(data, "max_candidates_per_provider", 80),
             max_candidates=_positive_int(data, "max_candidates", 100),
             max_evidence=_positive_int(data, "max_evidence", 24),
             max_evidence_per_source=_positive_int(data, "max_evidence_per_source", 3),

@@ -382,6 +382,12 @@ output Top-K limit, not a search stopping condition. Candidates use a stable
 ordering of local relevance, canonical source, line range, and candidate ID, so
 filesystem enumeration order cannot decide which files compete.
 
+The builtin retrieval candidate budget is 80 and is supplied through
+`SearchScope.max_results`. It bounds candidates returned to the Resolver; it is
+not the Resolver's selected-evidence budget and is not the Projector's final
+ContextView item/token budget. Explicit configuration can override the
+candidate budget without changing LocalSemantic scoring or ordering.
+
 The provider consumes `QuerySignal` values directly, with the legacy arrays as
 a fallback for existing callers. Exact terms, semantic terms, and hints remain
 separate through matching, scoring, candidate metadata, and audit output.

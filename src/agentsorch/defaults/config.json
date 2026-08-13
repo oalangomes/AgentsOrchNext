@@ -38,7 +38,7 @@
     "allow_network": false,
     "providers": ["local-semantic-code", "repository-knowledge"],
     "max_query_terms": 20,
-    "max_candidates_per_provider": 60,
+    "max_candidates_per_provider": 80,
     "max_candidates": 100,
     "max_evidence": 30,
     "max_evidence_per_source": 3,
