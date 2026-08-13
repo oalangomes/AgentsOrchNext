@@ -45,6 +45,7 @@ class CanonicalRequirementProvider:
                     knowledge_type="business_rules",
                     content="Only an authorized subject may inspect invoice history.",
                     score=0.95,
+                    query_alignment_score=0.95,
                     trust_level="trusted",
                     authority_hints=("canonical_contract", "requirement"),
                     relationships=(

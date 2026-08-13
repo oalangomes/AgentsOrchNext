@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agentsorch.context_resolution import (
+    CapabilitySource,
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -396,6 +397,12 @@ def _candidate_from_region(
         str(item["reason"]) for item in categories if str(item.get("reason", "")).strip()
     )
     score = _score(region)
+    knowledge_type = _knowledge_type(relative, settings)
+    capabilities, capability_sources = _candidate_capabilities(
+        knowledge_type=knowledge_type,
+        semantic_types=semantic_types,
+        region=region,
+    )
     checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
     candidate_id = hashlib.sha256(
         f"{definition.id}:{relative}:{region.start}:{region.end}:{checksum}".encode()
@@ -404,9 +411,12 @@ def _candidate_from_region(
         id=f"candidate_{candidate_id}",
         provider=definition.id,
         source=relative,
-        knowledge_type=_knowledge_type(relative, settings),
+        knowledge_type=knowledge_type,
         content=slice_content,
         score=score,
+        query_alignment_score=score,
+        capabilities=capabilities,
+        capability_sources=capability_sources,
         query_terms=matched_terms,
         selection_reasons=tuple(_unique(reasons)),
         line_start=region.start,
@@ -531,6 +541,22 @@ def _knowledge_type(relative: str, settings: dict[str, object]) -> str:
         if pattern and fnmatch.fnmatch(relative, pattern):
             return str(raw_rule.get("knowledge_type", "code"))
     return str(settings.get("default_knowledge_type", "code"))
+
+
+def _candidate_capabilities(
+    *,
+    knowledge_type: str,
+    semantic_types: list[str],
+    region: _Region,
+) -> tuple[tuple[str, ...], dict[str, CapabilitySource]]:
+    capabilities: list[str] = []
+    if knowledge_type == "code" and (
+        region.symbol_terms
+        or {"behavior", "entity", "role"}.intersection(semantic_types)
+    ):
+        capabilities.append("implementation")
+    normalized = tuple(sorted(set(capabilities)))
+    return normalized, {item: "provider_classification" for item in normalized}
 
 
 def _score(region: _Region) -> float:

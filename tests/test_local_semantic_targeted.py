@@ -99,6 +99,13 @@ def _definition() -> ContextProviderDefinition:
                 {"pattern": "tests/**", "knowledge_type": "tests"},
                 {"pattern": "docs/**", "knowledge_type": "configuration"},
             ],
+            "technical_roles": [
+                {
+                    "token": "Service",
+                    "role": "business_service",
+                    "confidence": 0.95,
+                }
+            ],
         },
     )
 
@@ -144,6 +151,42 @@ def test_targeted_local_retrieval_filters_required_knowledge_types_before_top_k(
     assert "docs/postman.json" not in returned_sources
     assert result.metadata["candidates_eligible_by_knowledge_type"] == 2
     assert result.metadata["candidates_returned"] == 2
+    implementation = next(
+        item for item in result.candidates if item.source == "src/medicationUsageHistoryService.js"
+    )
+    assert implementation.query_alignment_score is not None
+    assert implementation.query_alignment_score >= 0.45
+    assert implementation.capabilities == ("implementation",)
+    assert implementation.capability_sources == {
+        "implementation": "provider_classification"
+    }
+
+
+def test_generic_code_match_does_not_gain_implementation_capability(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "agents/legacy/ci-check.js",
+        "// repository validation helper\nexport const check = true;\n",
+    )
+    request = replace(
+        _request(
+            tmp_path,
+            mode="discovery",
+            knowledge_types=("code",),
+            max_candidates=5,
+        ),
+        query=ContextQuery(
+            exact_terms=("get_medication_history",),
+            semantic_terms=("repository",),
+        ),
+    )
+
+    result = LocalSemanticCodeProvider().resolve(_definition(), request)
+
+    candidate = next(item for item in result.candidates if item.source == "agents/legacy/ci-check.js")
+    assert candidate.knowledge_type == "code"
+    assert candidate.query_alignment_score == 0.18
+    assert candidate.capabilities == ()
 
 
 def test_discovery_without_required_types_keeps_profile_wide_knowledge_types(
@@ -200,6 +243,9 @@ class RecordingTargetedProvider:
                     knowledge_type="code",
                     content="medication history implementation",
                     score=0.9,
+                    query_alignment_score=0.9,
+                    capabilities=("implementation",),
+                    capability_sources={"implementation": "provider_declared"},
                 ),
                 EvidenceCandidate(
                     id="targeted-tests",
@@ -208,6 +254,7 @@ class RecordingTargetedProvider:
                     knowledge_type="tests",
                     content="medication history tests",
                     score=0.9,
+                    query_alignment_score=0.9,
                 ),
             ),
         )

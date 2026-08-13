@@ -158,6 +158,7 @@ context_profiles:
         capabilities: [implementation]
         required: true
         minimum_relevant: 1
+        min_alignment_score: 0.45
         target: 2
         priority: 100
       tests:
@@ -175,10 +176,38 @@ consulted, targeted retrieval, and a typed reason such as
 `artifact_missing`, `no_evidence_found`, `below_minimum_relevant`, or
 `discarded_globally`.
 
+Requirement satisfaction is conjunctive: the candidate must be eligible, have
+the exact effective `knowledge_type`, meet the requirement alignment threshold,
+and prove one of the requested candidate capabilities when capabilities are
+declared. `knowledge_type: code` therefore never proves `implementation` by
+itself. Every requirement records selected `satisfied_by` decisions and
+aggregate `rejected_by_reason` counts.
+
+Three scores have deliberately separate contracts. `EvidenceCandidate.score`
+is the provider-native retrieval score used by ranking.
+`EvidenceCandidate.query_alignment_score` is the provider-normalized `0..1`
+alignment between evidence and query. `RequirementSatisfaction.alignment_score`
+is the effective alignment for one requirement, derived from normalized query
+alignment or compatible structural evidence. The Resolver never converts a
+provider-native score into query alignment. Explicit references may provide
+structural alignment; only semantically compatible relationships do so
+(`implements` for an implementation requirement, for example). `related_to`,
+`depends_on`, `blocked_by`, and generic references do not bypass the threshold.
+
+Provider capabilities only route retrieval. Candidate capabilities prove an
+evidence role and carry per-capability provenance: `provider_declared`,
+`provider_classification`, `legacy_metadata`, or an explicitly audited
+`inferred_compatibility`. Requirement capabilities declare which proven role is
+needed. Provider capabilities are never copied automatically to candidates.
+
 When gaps remain, `max_targeted_passes` bounds focused retrieval. Only providers
 that declare the needed capability are invoked; structured providers run first,
 then raw local retrieval can act as fallback. The final selection remains a
 global Resolver decision.
+Targeted results are evaluated with the same candidate × requirement decision
+used by preliminary coverage, selection, and final coverage. Each attempt
+records the gap before and after, satisfying candidate count, and rejection
+counts; weak or unproven results never close the gap.
 
 ## Resolution modes
 

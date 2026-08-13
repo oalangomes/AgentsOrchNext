@@ -33,7 +33,13 @@ reuse one adapter with different safe settings.
 ## Candidate requirements
 
 Set a stable canonical `source_ref`, `source_type`, provider relevance `score`,
-content, revision/checksum, trust, and provenance metadata. Use
+content, revision/checksum, trust, and provenance metadata. When the provider
+can normalize query alignment, emit `query_alignment_score` in `0..1`; never
+expose a backend-native score as normalized alignment without provider-owned
+normalization. Emit candidate `capabilities` only when the evidence declares or
+deterministically proves a role, and preserve each origin in
+`capability_sources`. A provider definition capability means the provider can
+search for that role and must never be copied automatically to candidates. Use
 `authority_hints` only as hints; the Resolver determines authority. Providers
 must not place governed ranking or selection decisions in candidate metadata.
 Those decisions are persisted separately as `CandidateEvaluation` values.

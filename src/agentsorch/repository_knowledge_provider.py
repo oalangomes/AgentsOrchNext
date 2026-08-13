@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from agentsorch.context_resolution import (
+    CapabilitySource,
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -131,6 +132,11 @@ def _artifact_candidates(
         knowledge_type = _entry_knowledge_type(entry, artifact)
         source_ref = f"knowledge://{artifact.id}/{entry_id}"
         original_classification = _entry_classification(entry, artifact)
+        capabilities, capability_sources = _entry_capabilities(
+            entry,
+            knowledge_type=knowledge_type,
+        )
+        query_alignment_score = min(1.0, 0.55 + 0.08 * len(matched))
         candidates.append(
             EvidenceCandidate(
                 id=stable_id(
@@ -143,7 +149,10 @@ def _artifact_candidates(
                 source_type=artifact.type,
                 knowledge_type=knowledge_type,
                 content=rendered,
-                score=min(1.0, 0.55 + 0.08 * len(matched)),
+                score=query_alignment_score,
+                query_alignment_score=query_alignment_score,
+                capabilities=capabilities,
+                capability_sources=capability_sources,
                 query_terms=matched,
                 selection_reasons=("structured_artifact",),
                 trust_level=_artifact_trust_level(freshness, validation),
@@ -228,6 +237,30 @@ def _entry_identity(entry: object, ordinal: int) -> str:
             if value not in (None, ""):
                 return str(value)
     return f"entry-{ordinal}"
+
+
+def _entry_capabilities(
+    entry: object,
+    *,
+    knowledge_type: str,
+) -> tuple[tuple[str, ...], dict[str, CapabilitySource]]:
+    declared: tuple[str, ...] = ()
+    if isinstance(entry, dict):
+        raw_capabilities = entry.get("capabilities", [])
+        if isinstance(raw_capabilities, (list, tuple)):
+            declared = tuple(
+                sorted({str(item).strip() for item in raw_capabilities if str(item).strip()})
+            )
+    sources: dict[str, CapabilitySource] = {
+        capability: "provider_declared" for capability in declared
+    }
+    implementation_signals = ("exports", "symbols", "functions", "classes")
+    if knowledge_type == "code" and isinstance(entry, dict) and any(
+        entry.get(signal) for signal in implementation_signals
+    ):
+        sources.setdefault("implementation", "provider_classification")
+    capabilities = tuple(sorted(sources))
+    return capabilities, sources
 
 
 def _entry_knowledge_type(entry: object, artifact: KnowledgeArtifact) -> str:

@@ -13,6 +13,7 @@ from agentsorch.context import (
 )
 from agentsorch.context_ranking import CandidateEvaluation, CandidatePenalty
 from agentsorch.context_resolution import (
+    CapabilitySource,
     ContextProviderDefinition,
     ContextProviderResult,
     CoverageReport,
@@ -26,10 +27,12 @@ from agentsorch.context_resolution import (
     EvidenceCandidate,
     EvidenceCoverage,
     EvidenceRelationship,
+    RequirementSatisfaction,
     build_context_query,
     build_query_terms,
     detect_references,
     evaluate_context_quality,
+    evaluate_requirement_satisfaction,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import (
@@ -91,6 +94,7 @@ __all__ = [
     "CandidateEvaluation",
     "CandidatePenalty",
     "CanonicalContextState",
+    "CapabilitySource",
     "CoderDefinition",
     "ContextBuilder",
     "ContextItem",
@@ -137,6 +141,7 @@ __all__ = [
     "QueryTranslator",
     "Receipt",
     "RepositoryKnowledgeManifest",
+    "RequirementSatisfaction",
     "RunEvent",
     "RunResult",
     "Runtime",
@@ -151,6 +156,7 @@ __all__ = [
     "evaluate_artifact_freshness",
     "evaluate_context_quality",
     "evaluate_projection_recall",
+    "evaluate_requirement_satisfaction",
     "export_schemas",
     "load_config",
     "load_repository_knowledge",

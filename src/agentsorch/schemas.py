@@ -7,10 +7,62 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-SCHEMA_VERSION = "1.4.0"
+SCHEMA_VERSION = "1.5.0"
 SCHEMA_BASE = "https://agentsorch.dev/schemas/v1"
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
+_CAPABILITY_SOURCE = {
+    "enum": [
+        "provider_declared",
+        "provider_classification",
+        "legacy_metadata",
+        "inferred_compatibility",
+    ]
+}
+_EVIDENCE_CANDIDATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "score": {"type": "number"},
+        "query_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "capabilities": _STRING_LIST,
+        "capability_sources": {
+            "type": "object",
+            "additionalProperties": _CAPABILITY_SOURCE,
+        },
+    },
+}
+_REQUIREMENT_SATISFACTION_SCHEMA = {
+    "type": "object",
+    "required": [
+        "satisfied",
+        "candidate_id",
+        "source",
+        "source_ref",
+        "knowledge_type",
+        "alignment_score",
+        "alignment_source",
+        "match_basis",
+        "reasons",
+    ],
+    "properties": {
+        "satisfied": {"const": True},
+        "candidate_id": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "source_ref": {"type": "string", "minLength": 1},
+        "knowledge_type": {"type": "string", "minLength": 1},
+        "query_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "alignment_source": {"type": "string", "minLength": 1},
+        "matched_capabilities": _STRING_LIST,
+        "matched_capability_sources": {
+            "type": "object",
+            "additionalProperties": _CAPABILITY_SOURCE,
+        },
+        "match_basis": _STRING_LIST,
+        "reasons": _STRING_LIST,
+    },
+    "additionalProperties": False,
+}
 
 DEMAND_SCHEMA: dict[str, object] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -205,7 +257,10 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                 "properties": {
                     "provider": {"type": "string", "minLength": 1},
                     "status": {"type": "string", "minLength": 1},
-                    "candidates": {"type": "array", "items": {"type": "object"}},
+                    "candidates": {
+                        "type": "array",
+                        "items": _EVIDENCE_CANDIDATE_SCHEMA,
+                    },
                     "metadata": {"type": "object"},
                     "duration_ms": {"type": "integer", "minimum": 0},
                     "error": {"type": "string"},
@@ -214,7 +269,7 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
                 "additionalProperties": False,
             },
         },
-        "candidates": {"type": "array", "items": {"type": "object"}},
+        "candidates": {"type": "array", "items": _EVIDENCE_CANDIDATE_SCHEMA},
         "evaluations": {
             "type": "array",
             "items": {
@@ -250,14 +305,32 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
             "type": "object",
             "required": ["requirements", "gaps", "targeted_passes", "satisfied"],
             "properties": {
-                "requirements": {"type": "array", "items": {"type": "object"}},
+                "requirements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "satisfied_by": {
+                                "type": "array",
+                                "items": _REQUIREMENT_SATISFACTION_SCHEMA,
+                            },
+                            "rejected_by_reason": {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                },
+                            },
+                        },
+                    },
+                },
                 "gaps": _STRING_LIST,
                 "targeted_passes": {"type": "array", "items": {"type": "object"}},
                 "satisfied": {"type": "boolean"},
             },
             "additionalProperties": False,
         },
-        "selected": {"type": "array", "items": {"type": "object"}},
+        "selected": {"type": "array", "items": _EVIDENCE_CANDIDATE_SCHEMA},
         "discarded": {"type": "array", "items": {"type": "object"}},
         "relationships_followed": {"type": "array", "items": {"type": "object"}},
         "relationships_not_followed": {"type": "array", "items": {"type": "object"}},
