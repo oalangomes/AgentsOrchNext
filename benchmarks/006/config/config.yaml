@@ -1,0 +1,32 @@
+default_profile: developer
+default_executor: codex
+
+policies:
+  require_confirmation: true
+  allow_network: false
+
+context_resolution:
+  allow_network: true
+  providers:
+    - local-semantic-code
+    - repository-knowledge
+    - github-issues
+
+context_profiles:
+  developer:
+    providers:
+      - local-semantic-code
+      - repository-knowledge
+      - github-issues
+
+context_providers:
+  github-issues:
+    enabled: true
+
+query_planning:
+  translation:
+    enabled: true
+    provider: argos
+    source_language: pt
+    target_languages:
+      - en

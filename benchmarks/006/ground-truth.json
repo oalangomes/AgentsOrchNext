@@ -1,0 +1,26 @@
+{
+  "baseline": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+  "identifier": "get_medication_history",
+  "protected_identifier_concepts": ["medication", "history"],
+  "required_candidates": [
+    "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+    "src/modules/medicationUsage/controllers/medicationUsageController.js",
+    "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+  ],
+  "satisfying_sources": {
+    "implementation": [
+      "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "src/modules/medicationUsage/controllers/medicationUsageController.js"
+    ],
+    "tests": [
+      "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+    ]
+  },
+  "required_github_issues": [1385, 1386, 1387],
+  "contamination_markers": [
+    "benchmark006-demand.txt",
+    "validate-benchmark006.py",
+    "benchmarks/006/demand.txt",
+    "benchmarks/006/ground-truth.json"
+  ]
+}
