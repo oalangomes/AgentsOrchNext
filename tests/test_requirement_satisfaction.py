@@ -361,3 +361,33 @@ def test_single_identifier_concept_requires_an_exact_match() -> None:
     assert decision.satisfied is False
     assert decision.query_support is not None
     assert decision.query_support.reason == "single_concept_requires_exact_match"
+
+
+def test_local_filename_and_content_matches_do_not_fake_compound_structure() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    mixed = _candidate(
+        "mixed",
+        query_terms=("order", "history"),
+        metadata={
+            "matched_terms_by_type": {
+                "filename": ["order"],
+                "semantic_phrases": [],
+                "semantic_words": ["order", "history"],
+            }
+        },
+    )
+
+    decision = evaluate_requirement_satisfaction(
+        mixed,
+        _evaluation(mixed),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.coverage_ratio == 1.0
+    assert decision.query_support.reason == (
+        "protected_concepts_not_structurally_co_located"
+    )

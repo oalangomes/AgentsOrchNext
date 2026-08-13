@@ -2298,14 +2298,37 @@ def _evaluate_query_intent_support(
     )
     total = len(concepts)
     coverage = len(matched) / total if total else 0.0
-    sufficient = exact_match or (total >= 2 and len(matched) == total)
+    complete_concept_coverage = total >= 2 and len(matched) == total
+    typed_matches = candidate.metadata.get("matched_terms_by_type")
+    structural_co_location: bool | None = None
+    if isinstance(typed_matches, dict):
+        filename_values = {
+            item.casefold() for item in _string_values(typed_matches.get("filename", []))
+        }
+        semantic_phrases = tuple(
+            item.casefold()
+            for item in _string_values(typed_matches.get("semantic_phrases", []))
+        )
+        concept_values = {signal.value.casefold() for signal in concepts}
+        structural_co_location = concept_values <= filename_values or any(
+            concept_values <= {part.casefold() for part in _split_identifier(phrase)}
+            for phrase in semantic_phrases
+        )
+    sufficient = exact_match or (
+        complete_concept_coverage
+        and (structural_co_location is not False)
+    )
     reason = (
         "exact_structural_match"
         if exact_match
+        else "protected_concepts_structurally_co_located"
+        if sufficient and structural_co_location is True
         else "protected_concepts_covered"
         if sufficient
         else "single_concept_requires_exact_match"
         if total < 2
+        else "protected_concepts_not_structurally_co_located"
+        if complete_concept_coverage and structural_co_location is False
         else "protected_concepts_missing"
     )
     return QueryIntentSupport(
