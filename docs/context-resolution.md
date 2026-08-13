@@ -357,8 +357,10 @@ The default secondary-limit delay is never reduced below GitHub's recommended
 `local-semantic-code` is the **Portable / Local Search Backend**: the baseline
 and zero-infrastructure fallback for offline use. It is deliberately frozen as
 a small lexical implementation. Future strategic retrieval work belongs behind
-`KnowledgeSearchBackend` (for example Solr), not in an expanding local search
-engine. Accepted LocalSemantic evolution is limited to bug fixes, safe reads,
+the implemented `KnowledgeSearchBackend` contract (for example Solr), not in an
+expanding local search engine. The declarative provider now selects
+`adapter: knowledge-search` with `settings.backend: local-semantic`; the legacy
+adapter ID remains compatible. Accepted LocalSemantic evolution is limited to bug fixes, safe reads,
 revision/checksum handling, filters, telemetry, `QuerySignal` compatibility,
 and regressions needed to protect the baseline. BM25, sophisticated stemming,
 fuzzy search, ANN/vector indexes, complex inverted indexes, Learning-to-Rank,

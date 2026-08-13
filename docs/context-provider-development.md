@@ -31,6 +31,12 @@ Register the adapter at bootstrap with
 configuration is separate from adapter identity, so multiple definitions may
 reuse one adapter with different safe settings.
 
+Search implementations should not create another provider-specific retrieval
+contract. Implement `KnowledgeSearchBackend` and register it with
+`register_knowledge_search_backend`; the builtin `KnowledgeSearchProvider`
+owns the conversion from `SearchResult` to `EvidenceCandidate`. See
+[Knowledge Search backends](knowledge-search.md).
+
 ## Candidate requirements
 
 Set a stable canonical `source_ref`, `source_type`, provider relevance `score`,
