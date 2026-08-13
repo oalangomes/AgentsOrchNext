@@ -1,0 +1,28 @@
+{
+  "baseline": "LocalSemantic K=60",
+  "run_id": "run_2df2fc245fe6",
+  "candidate_budget": 60,
+  "discovery": {
+    "candidates_found": 898,
+    "candidates_returned": 60,
+    "cutoff_score": 0.54,
+    "output_truncated": true
+  },
+  "targeted": {
+    "candidates_found": 248,
+    "candidates_returned": 60,
+    "cutoff_score": 0.54,
+    "output_truncated": true
+  },
+  "ground_truth": {
+    "implementation": "MISS",
+    "tests": "PASS",
+    "pre_cutoff_ranks_observed": false
+  },
+  "false_coverage": 0,
+  "conflicts": 0,
+  "context_view_tokens": 9064,
+  "contamination": 0,
+  "executor_called": false,
+  "interpretation": "Historical control captured before ordered pre-cutoff telemetry existed."
+}

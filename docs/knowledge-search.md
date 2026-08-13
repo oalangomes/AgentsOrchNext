@@ -1,0 +1,99 @@
+# Knowledge Search backends
+
+Knowledge Search is retrieval infrastructure. It finds bounded, normalized
+results; it does not decide authority, requirement satisfaction, coverage,
+selection, or projection.
+
+```text
+ContextResolver
+    -> KnowledgeSearchProvider
+        -> KnowledgeSearchBackend
+            -> LocalSemanticBackend
+            -> future backends (for example Solr)
+```
+
+The Resolver only invokes the generic context-provider contract. The
+`KnowledgeSearchProvider` translates the structured Query Plan into a
+`SearchIntent`, the authorized corpus and limits into a `SearchScope`, and the
+profile needs into `SearchRequirement` values. A backend returns
+`SearchResult` values; the provider is the only layer that normalizes them to
+`EvidenceCandidate`.
+
+## Contracts
+
+- `SearchIntent` keeps exact terms, semantic terms, hints, and typed
+  `QuerySignal` values separate.
+- `SearchScope` carries workspace/revision, allowed knowledge types, mode,
+  backend settings, and the result limit.
+- `SearchRequirement` is a retrieval hint. A backend cannot mark a requirement
+  satisfied. Its `id`, `knowledge_type`, `capabilities`, `required`,
+  `minimum_relevant`, `target`, and `priority` may guide candidate allocation,
+  diversification, or requirement-specific searches. Satisfaction thresholds
+  such as `min_alignment_score` remain exclusively in the Resolver.
+- `SearchResult` preserves result identity, canonical source identity, score,
+  content, matched terms/signals, classification metadata, and provenance
+  needed for normalization.
+- `KnowledgeSearchResponse` records backend status, results, duration, and
+  passive diagnostics.
+
+Backend-native scores remain retrieval signals. The Context Resolver still
+owns normalization policies, ranking, trust, authority, relationship traversal,
+requirement satisfaction, coverage, and final evidence selection.
+
+## Declarative selection
+
+```json
+{
+  "adapter": "knowledge-search",
+  "settings": {
+    "backend": "local-semantic",
+    "backend_settings": {
+      "max_files_scanned": 1000
+    }
+  }
+}
+```
+
+The builtin retrieval candidate budget is 80. An explicit
+`context_resolution.max_candidates_per_provider` overrides that default.
+Backend-specific `max_matches` remains an optional lower cap, while
+`SearchScope.max_results` always controls the maximum number returned to the
+core.
+
+These are deliberately different budgets:
+
+```text
+retrieval candidate budget (SearchScope.max_results)
+    != Resolver selected evidence (governed max_evidence and requirements)
+    != ContextView budget (Projector max items and tokens)
+```
+
+Increasing the retrieval budget only exposes more already-ranked candidates to
+the Resolver. It does not increase selected evidence automatically and does not
+change the final ContextView budget.
+
+For compatibility, existing LocalSemantic settings may remain directly under
+`settings`; `backend_settings` overrides them. New provider definitions should
+use `adapter: knowledge-search` and select a registered backend by ID. The old
+`local-semantic-code` adapter ID remains available as a compatibility facade.
+
+Backends are registered with `register_knowledge_search_backend`. Multiple
+backends can receive the same immutable `SearchIntent`, which allows backend
+comparison without coupling governance to a retrieval implementation.
+
+## LocalSemantic baseline
+
+`LocalSemanticBackend` is the offline, zero-infrastructure implementation. Its
+existing scoring, ordering, limits, scanning, slicing, and lexical behavior are
+unchanged by the adapter. It emits passive telemetry for candidate counts,
+cutoff/truncation, score distribution, match channels, matched query signals,
+the complete stable pre-cutoff order, and duration. The ordered telemetry is
+generic; benchmark harnesses may correlate it with external ground truth, but
+the backend never receives or knows that ground truth.
+
+The context-resolution report exposes `telemetry.knowledge_search_calls` with
+provider, backend, mode, status, candidate count, truncation, and duration.
+Backend identity is also retained on each normalized candidate for provenance.
+
+Solr, indexing, embeddings, vector search, and GraphRAG are outside this
+contract implementation and can be added later without changing the Resolver.

@@ -264,7 +264,7 @@ class ContextResolutionPolicy:
             allow_network=bool(data.get("allow_network", False)),
             providers=tuple(str(item) for item in raw_providers if str(item).strip()),
             max_query_terms=_positive_int(data, "max_query_terms", 16),
-            max_candidates_per_provider=_positive_int(data, "max_candidates_per_provider", 60),
+            max_candidates_per_provider=_positive_int(data, "max_candidates_per_provider", 80),
             max_candidates=_positive_int(data, "max_candidates", 100),
             max_evidence=_positive_int(data, "max_evidence", 24),
             max_evidence_per_source=_positive_int(data, "max_evidence_per_source", 3),
@@ -309,6 +309,7 @@ class ContextResolutionRequest:
     references: tuple[ContextReference, ...] = ()
     resolution_depth: int = 0
     required_knowledge_types: tuple[str, ...] = ()
+    evidence_requirements: tuple[EvidenceRequirement, ...] = ()
     knowledge_manifest: RepositoryKnowledgeManifest | None = None
 
     @property
@@ -846,6 +847,7 @@ class ContextResolver:
                         max_candidates=self.policy.max_candidates_per_provider,
                         mode="reference",
                         references=tuple(authorized_references),
+                        evidence_requirements=profile.evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
                     ),
                 )
@@ -927,6 +929,7 @@ class ContextResolver:
                             knowledge_types=profile.knowledge_types,
                             max_candidates=self.policy.max_candidates_per_provider,
                             mode="discovery",
+                            evidence_requirements=profile.evidence_requirements,
                             knowledge_manifest=knowledge_manifest,
                         ),
                     )
@@ -1096,6 +1099,23 @@ class ContextResolver:
                     f"{item.provider}:{item.mode or 'none'}:{index}": item.duration_ms
                     for index, item in enumerate(provider_results)
                 },
+                "knowledge_search_calls": [
+                    {
+                        "provider": item.provider,
+                        "mode": item.mode,
+                        "backend": item.metadata.get("search_backend"),
+                        "status": item.metadata.get("backend_status", item.status),
+                        "candidate_count": item.metadata.get(
+                            "backend_candidates", len(item.candidates)
+                        ),
+                        "output_truncated": item.metadata.get("output_truncated", False),
+                        "duration_ms": item.metadata.get(
+                            "backend_duration_ms", item.duration_ms
+                        ),
+                    }
+                    for item in provider_results
+                    if item.metadata.get("search_backend")
+                ],
                 "context_tokens_by_source_type": _sum_by(
                     selected,
                     key=lambda item: item.source_type,
@@ -1175,6 +1195,7 @@ class ContextResolver:
                             required_knowledge_types=tuple(
                                 item.knowledge_type for item in provider_requirements
                             ),
+                            evidence_requirements=provider_requirements,
                             knowledge_manifest=knowledge_manifest,
                         ),
                     )
@@ -1480,6 +1501,7 @@ class ContextResolver:
                         mode="reference",
                         references=(reference,),
                         resolution_depth=depth + 1,
+                        evidence_requirements=profile.evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
                     ),
                 )
@@ -2666,12 +2688,17 @@ def _conflict_representation_key(
 
 
 def _ensure_builtin_adapters() -> None:
-    from agentsorch.local_semantic import LocalSemanticCodeProvider
     from agentsorch.github_issues import GitHubIssuesProvider
+    from agentsorch.knowledge_search import (
+        KnowledgeSearchProvider,
+        LegacyLocalSemanticCodeProvider,
+    )
     from agentsorch.repository_knowledge_provider import RepositoryKnowledgeProvider
 
     if "local-semantic-code" not in _PROVIDER_ADAPTERS:
-        register_context_provider_adapter(LocalSemanticCodeProvider())
+        register_context_provider_adapter(LegacyLocalSemanticCodeProvider())
+    if "knowledge-search" not in _PROVIDER_ADAPTERS:
+        register_context_provider_adapter(KnowledgeSearchProvider())
     if "github-issues" not in _PROVIDER_ADAPTERS:
         register_context_provider_adapter(GitHubIssuesProvider())
     if "repository-knowledge" not in _PROVIDER_ADAPTERS:

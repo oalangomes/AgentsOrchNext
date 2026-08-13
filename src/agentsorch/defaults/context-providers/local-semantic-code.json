@@ -1,5 +1,5 @@
 {
-  "adapter": "local-semantic-code",
+  "adapter": "knowledge-search",
   "enabled": true,
   "capabilities": [
     "discovery", "lexical", "semantic-classification", "code", "implementation",
@@ -7,6 +7,7 @@
     "contract", "configuration"
   ],
   "settings": {
+    "backend": "local-semantic",
     "file_patterns": [
       "*.py", "*.pyi", "*.md", "*.rst", "*.txt", "*.json", "*.yaml", "*.yml", "*.toml",
       "*.java", "*.kt", "*.kts", "*.js", "*.jsx", "*.ts", "*.tsx", "*.go", "*.rs", "*.cs",
@@ -19,7 +20,6 @@
     "max_files_scanned": 1000,
     "max_file_bytes": 1000000,
     "max_total_bytes": 32000000,
-    "max_matches": 60,
     "max_expanded_query_terms": 32,
     "context_lines": 1,
     "merge_adjacent_lines": 1,

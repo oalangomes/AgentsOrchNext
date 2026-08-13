@@ -22,6 +22,35 @@ def _require(checks: dict[str, bool], name: str, condition: object) -> None:
     checks[name] = bool(condition)
 
 
+def _ground_truth_ranks(
+    provider_results: list[dict[str, Any]], required_sources: set[str]
+) -> list[dict[str, Any]]:
+    ranks: list[dict[str, Any]] = []
+    for provider_result in provider_results:
+        ordered = provider_result.get("metadata", {}).get(
+            "candidate_order_before_cutoff", []
+        )
+        for source in sorted(required_sources):
+            matches = [item for item in ordered if item.get("source") == source]
+            best = min(
+                matches,
+                key=lambda item: int(item.get("pre_cutoff_rank", sys.maxsize)),
+                default=None,
+            )
+            ranks.append(
+                {
+                    "mode": provider_result.get("mode"),
+                    "source": source,
+                    "pre_cutoff_rank": (
+                        best.get("pre_cutoff_rank") if best is not None else None
+                    ),
+                    "score": best.get("score") if best is not None else None,
+                    "returned": bool(best and best.get("returned")),
+                }
+            )
+    return ranks
+
+
 def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     truth = _load(truth_path)
     resolution = _load(run_dir / "context-resolution" / "execute.json")
@@ -73,6 +102,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     }
     diagnostic_keys = {
         "candidates_found_before_cutoff",
+        "candidate_order_before_cutoff",
         "candidates_returned",
         "cutoff_score",
         "score_distribution_before_cutoff",
@@ -219,6 +249,15 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     ready_for_issue_8 = governance_correct and (
         pre_solr_context_gate or local_semantic_limit
     )
+    output_limits = {
+        int(value)
+        for item in local_provider_results
+        if (value := item.get("metadata", {}).get("output_limit")) is not None
+    }
+    candidate_budget = max(output_limits) if output_limits else None
+    ground_truth_ranks = _ground_truth_ranks(
+        local_provider_results, required_candidates
+    )
     report = {
         "passed": pre_solr_context_gate,
         "interpretation": {
@@ -227,14 +266,17 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
             "FALSE_COVERAGE": sum(len(items) for items in false_coverage.values()),
             "LOCAL_SEMANTIC_LIMIT": "CONFIRMED" if local_semantic_limit else "NOT_CONFIRMED",
             "READY_FOR_ISSUE_8": "YES" if ready_for_issue_8 else "NO",
+            "READY_FOR_ISSUE_9": "YES" if governance_correct else "NO",
         },
         "checks": checks,
         "metrics": {
             "candidate_count": len(candidates),
+            "candidate_budget": candidate_budget,
             "ground_truth_candidates": sorted(required_candidates.intersection(candidate_sources)),
             "ground_truth_sources_before_cutoff": sorted(
                 required_candidates.intersection(sources_before_cutoff)
             ),
+            "ground_truth_pre_cutoff_ranks": ground_truth_ranks,
             "local_semantic_passes": [
                 {
                     "mode": item.get("mode"),
@@ -248,6 +290,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
                     "output_truncated": item.get("metadata", {}).get(
                         "output_truncated"
                     ),
+                    "output_limit": item.get("metadata", {}).get("output_limit"),
                     "score_distribution": item.get("metadata", {}).get(
                         "score_distribution_before_cutoff"
                     ),
@@ -279,6 +322,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
             ),
             "targeted_passes": len(resolution.get("coverage", {}).get("targeted_passes", [])),
             "contamination": contamination,
+            "executor_called": not checks["runtime.executor_not_called"],
         },
     }
     return ready_for_issue_8, report

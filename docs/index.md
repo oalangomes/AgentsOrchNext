@@ -37,13 +37,15 @@ arquitetura alvo e o que ja esta implementado no repositorio.
     referencias deterministicas, ranking por autoridade e evidence graph.
 16. [Criando um Context Provider](context-provider-development.md): contrato,
     seguranca, falhas e testes de adapters externos.
-17. [Context Resolution V2 — Benchmark 003](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md):
+17. [Knowledge Search backends](knowledge-search.md): contrato substituivel de
+    retrieval, normalizacao e configuracao declarativa de backend.
+18. [Context Resolution V2 — Benchmark 003](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md):
     gates reais de referencia explicita e discovery no NeuroTrack_MS.
-18. [Regressao offline — Benchmark 002](benchmarks/context-resolution-regression-002.md):
+19. [Regressao offline — Benchmark 002](benchmarks/context-resolution-regression-002.md):
     corpus sintetico para discovery local, authority e ground truth.
-19. [Regressao offline — Benchmark 003](benchmarks/context-resolution-regression-003.md):
+20. [Regressao offline — Benchmark 003](benchmarks/context-resolution-regression-003.md):
     grafo congelado de issues para referencia direta e discovery sem rede.
-20. [Regressao offline — Benchmark 004](benchmarks/local-semantic-regression-004.md):
+21. [Regressao offline — Benchmark 004](benchmarks/local-semantic-regression-004.md):
     Top-K global, consolidacao e metricas do provider local.
 
 ## Decisoes arquiteturais

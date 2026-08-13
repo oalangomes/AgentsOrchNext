@@ -11,12 +11,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agentsorch.context_resolution import (
-    CapabilitySource,
-    ContextProviderDefinition,
-    ContextProviderResult,
-    ContextResolutionRequest,
-    EvidenceCandidate,
+from agentsorch.knowledge_search import (
+    KnowledgeSearchResponse,
+    LegacyLocalSemanticCodeProvider,
+    SearchIntent,
+    SearchCapabilitySource,
+    SearchRequirement,
+    SearchResult,
+    SearchScope,
 )
 from agentsorch.query_planning import QuerySignal
 from agentsorch.safe_repository_scan import SafeSource, scan_repository_text
@@ -112,27 +114,28 @@ class _Region:
 
 @dataclass(frozen=True)
 class _FileSearchResult:
-    candidates: tuple[EvidenceCandidate, ...]
+    candidates: tuple[SearchResult, ...]
     raw_matches: int
     overlap_merges: int
     duplicate_drops: int
 
 
-class LocalSemanticCodeProvider:
-    """Deterministic local provider adapted from SemanticSearchExtractor ideas."""
+class LocalSemanticBackend:
+    """Deterministic local backend adapted from SemanticSearchExtractor ideas."""
 
-    adapter_id = "local-semantic-code"
+    backend_id = "local-semantic"
 
-    def resolve(
+    def search(
         self,
-        definition: ContextProviderDefinition,
-        request: ContextResolutionRequest,
-    ) -> ContextProviderResult:
+        intent: SearchIntent,
+        scope: SearchScope,
+        requirements: tuple[SearchRequirement, ...],
+    ) -> KnowledgeSearchResponse:
         started = time.monotonic()
-        settings = definition.settings
-        query = _local_query(request, settings)
+        settings = scope.settings
+        query = _local_query(intent, settings)
         scan = scan_repository_text(
-            request.workspace,
+            scope.workspace,
             include_patterns=_strings(
                 settings.get(
                     "file_patterns",
@@ -163,21 +166,15 @@ class LocalSemanticCodeProvider:
             ),
         )
         configured_limit = _positive_int(
-            settings.get("max_matches", request.max_candidates), "max_matches"
+            settings.get("max_matches", scope.max_results), "max_matches"
         )
-        output_limit = min(configured_limit, request.max_candidates)
+        output_limit = min(configured_limit, scope.max_results)
         context_lines = _non_negative_int(settings.get("context_lines", 1), "context_lines")
         merge_adjacent_lines = _non_negative_int(
             settings.get("merge_adjacent_lines", 1), "merge_adjacent_lines"
         )
-        targeted_types = (
-            request.required_knowledge_types
-            if request.required_knowledge_types
-            else request.knowledge_types
-        )
-        
-        allowed_types = set(targeted_types)
-        candidates: list[EvidenceCandidate] = []
+        allowed_types = set(scope.knowledge_types)
+        candidates: list[SearchResult] = []
         raw_matches = 0
         overlap_merges = 0
         duplicate_drops = 0
@@ -187,8 +184,8 @@ class LocalSemanticCodeProvider:
             found = _search_file(
                 source=source,
                 query=query,
-                definition=definition,
-                revision=request.revision,
+                result_namespace=scope.result_namespace,
+                revision=scope.revision,
                 settings=settings,
                 context_lines=context_lines,
                 merge_adjacent_lines=merge_adjacent_lines,
@@ -209,12 +206,11 @@ class LocalSemanticCodeProvider:
         returned = tuple(candidates[:output_limit])
         diagnostics = _retrieval_diagnostics(candidates, returned)
         duration_ms = int((time.monotonic() - started) * 1000)
-        return ContextProviderResult(
-            provider=definition.id,
+        return KnowledgeSearchResponse(
+            backend=self.backend_id,
             status="success",
-            candidates=returned,
+            results=returned,
             metadata={
-                "adapter": self.adapter_id,
                 "query_terms": list(query.terms),
                 "exact_terms_used": list(query.exact_terms),
                 "semantic_terms_used": list(query.semantic_terms),
@@ -238,16 +234,18 @@ class LocalSemanticCodeProvider:
                 "output_limit": output_limit,
                 "portable_search": "python",
                 "safe_scan": scan.audit_mapping(),
+                "requirements_received": [item.to_mapping() for item in requirements],
             },
             duration_ms=duration_ms,
         )
 
 
 def _retrieval_diagnostics(
-    candidates: list[EvidenceCandidate],
-    returned: tuple[EvidenceCandidate, ...],
+    candidates: list[SearchResult],
+    returned: tuple[SearchResult, ...],
 ) -> dict[str, object]:
     return {
+        "candidate_order_before_cutoff": _candidate_order(candidates, returned),
         "candidate_sources_before_cutoff": _candidate_sources(candidates),
         "candidate_sources_returned": _candidate_sources(returned),
         "score_distribution_before_cutoff": _score_distribution(candidates),
@@ -259,14 +257,32 @@ def _retrieval_diagnostics(
     }
 
 
+def _candidate_order(
+    candidates: Iterable[SearchResult],
+    returned: Iterable[SearchResult],
+) -> list[dict[str, object]]:
+    returned_ids = {item.id for item in returned}
+    return [
+        {
+            "id": item.id,
+            "source": item.source,
+            "source_ref": item.source_identity,
+            "pre_cutoff_rank": rank,
+            "score": round(item.score, 4),
+            "returned": item.id in returned_ids,
+        }
+        for rank, item in enumerate(candidates, start=1)
+    ]
+
+
 def _candidate_sources(
-    candidates: Iterable[EvidenceCandidate],
+    candidates: Iterable[SearchResult],
 ) -> list[str]:
     return sorted({item.source for item in candidates})
 
 
 def _score_distribution(
-    candidates: Iterable[EvidenceCandidate],
+    candidates: Iterable[SearchResult],
 ) -> dict[str, float | int]:
     scores = sorted(item.score for item in candidates)
     if not scores:
@@ -288,11 +304,11 @@ def _score_distribution(
 
 
 def _match_channel_counts(
-    candidates: Iterable[EvidenceCandidate],
+    candidates: Iterable[SearchResult],
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for candidate in candidates:
-        reasons = candidate.selection_reasons
+        reasons = candidate.reasons
         if any(reason.startswith("filename:") for reason in reasons):
             counts["filename"] += 1
         if any(reason.startswith("symbol:") for reason in reasons):
@@ -306,25 +322,20 @@ def _match_channel_counts(
 
 
 def _query_signal_match_counts(
-    candidates: Iterable[EvidenceCandidate],
+    candidates: Iterable[SearchResult],
 ) -> list[dict[str, object]]:
     counts: Counter[tuple[str, str, str]] = Counter()
     for candidate in candidates:
-        raw_signals = candidate.metadata.get("matched_query_signals", [])
-        if not isinstance(raw_signals, list):
-            continue
         seen: set[tuple[str, str, str]] = set()
-        for signal in raw_signals:
-            if not isinstance(signal, dict):
-                continue
-            value = str(signal.get("value", "")).strip()
+        for signal in candidate.matched_signals:
+            value = signal.value.strip()
             if not value:
                 continue
             seen.add(
                 (
                     value,
-                    str(signal.get("type", "unknown")),
-                    str(signal.get("source", "unknown")),
+                    signal.type,
+                    signal.source,
                 )
             )
         counts.update(seen)
@@ -343,7 +354,7 @@ def _search_file(
     *,
     source: SafeSource,
     query: LocalSearchQuery,
-    definition: ContextProviderDefinition,
+    result_namespace: str,
     revision: str | None,
     settings: dict[str, object],
     context_lines: int,
@@ -410,7 +421,7 @@ def _search_file(
             lines=lines,
             relative=relative,
             document_checksum=source.checksum,
-            definition=definition,
+            result_namespace=result_namespace,
             revision=revision,
             settings=settings,
             query=query,
@@ -462,11 +473,11 @@ def _candidate_from_region(
     lines: list[str],
     relative: str,
     document_checksum: str,
-    definition: ContextProviderDefinition,
+    result_namespace: str,
     revision: str | None,
     settings: dict[str, object],
     query: LocalSearchQuery,
-) -> EvidenceCandidate:
+) -> SearchResult:
     slice_content = _redact("\n".join(lines[region.start - 1 : region.end]).strip())
     matched_line_content = "\n".join(
         lines[index - 1] for index in region.matched_lines if 0 < index <= len(lines)
@@ -520,11 +531,10 @@ def _candidate_from_region(
     checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
     slice_ref = f"{relative}#L{region.start}-L{region.end}"
     candidate_id = hashlib.sha256(
-        f"{definition.id}:{relative}:{region.start}:{region.end}:{checksum}".encode()
+        f"{result_namespace}:{relative}:{region.start}:{region.end}:{checksum}".encode()
     ).hexdigest()[:20]
-    return EvidenceCandidate(
+    return SearchResult(
         id=f"candidate_{candidate_id}",
-        provider=definition.id,
         source=relative,
         source_ref=relative,
         knowledge_type=knowledge_type,
@@ -533,8 +543,9 @@ def _candidate_from_region(
         query_alignment_score=score,
         capabilities=capabilities,
         capability_sources=capability_sources,
-        query_terms=matched_terms,
-        selection_reasons=tuple(_unique(reasons)),
+        matched_terms=matched_terms,
+        matched_signals=matched_query_signals,
+        reasons=tuple(_unique(reasons)),
         line_start=region.start,
         line_end=region.end,
         revision=revision,
@@ -565,24 +576,22 @@ def _candidate_from_region(
     )
 
 
-def _local_query(
-    request: ContextResolutionRequest, settings: dict[str, object]
-) -> LocalSearchQuery:
+def _local_query(intent: SearchIntent, settings: dict[str, object]) -> LocalSearchQuery:
     max_terms = _positive_int(
         settings.get("max_expanded_query_terms", 32), "max_expanded_query_terms"
     )
     structured_exact = tuple(
-        item.value for item in request.query.signals if item.type == "exact"
+        item.value for item in intent.signals if item.type == "exact"
     )
     structured_semantic = tuple(
-        item.value for item in request.query.signals if item.type == "semantic"
+        item.value for item in intent.signals if item.type == "semantic"
     )
     structured_hints = tuple(
-        item.value for item in request.query.signals if item.type == "hint"
+        item.value for item in intent.signals if item.type == "hint"
     )
-    exact_inputs = structured_exact or request.query.exact_terms
-    semantic_inputs = structured_semantic or request.query.semantic_terms
-    hint_inputs = structured_hints or request.query.hints
+    exact_inputs = structured_exact or intent.exact_terms
+    semantic_inputs = structured_semantic or intent.semantic_terms
+    hint_inputs = structured_hints or intent.hints
     exact = _expand_terms(exact_inputs, settings, limit=max_terms)
     semantic = _expand_terms(
         semantic_inputs,
@@ -595,7 +604,7 @@ def _local_query(
         exact_terms=exact,
         semantic_terms=semantic,
         hints=tuple(_unique(hint_inputs)),
-        signals=request.query.signals,
+        signals=intent.signals,
     )
 
 
@@ -683,7 +692,7 @@ def _candidate_capabilities(
     knowledge_type: str,
     semantic_types: list[str],
     region: _Region,
-) -> tuple[tuple[str, ...], dict[str, CapabilitySource]]:
+) -> tuple[tuple[str, ...], dict[str, SearchCapabilitySource]]:
     capabilities: list[str] = []
     if knowledge_type == "code" and (
         region.symbol_terms
@@ -780,7 +789,7 @@ def _is_phrase(term: str) -> bool:
     return len(_words(term)) > 1
 
 
-def _local_ordering_key(candidate: EvidenceCandidate) -> tuple[object, ...]:
+def _local_ordering_key(candidate: SearchResult) -> tuple[object, ...]:
     return (
         -candidate.score,
         candidate.source.casefold(),
@@ -788,6 +797,10 @@ def _local_ordering_key(candidate: EvidenceCandidate) -> tuple[object, ...]:
         candidate.line_end or 0,
         candidate.id,
     )
+
+
+# Kept for source compatibility while configuration migrates to knowledge-search.
+LocalSemanticCodeProvider = LegacyLocalSemanticCodeProvider
 
 
 def _strings(value: object) -> list[str]:
