@@ -622,6 +622,7 @@ def _issue_candidates(
                 knowledge_type=knowledge_type,
                 content=content,
                 score=score,
+                query_alignment_score=None if exact_reference else score,
                 query_terms=query_terms,
                 selection_reasons=(
                     ("explicit_reference",) if exact_reference else ("github_search",)

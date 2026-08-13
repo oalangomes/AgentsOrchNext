@@ -60,6 +60,12 @@ class ContextProviderError(ContextResolutionError):
 
 
 ResolutionMode = Literal["reference", "discovery", "targeted"]
+CapabilitySource = Literal[
+    "provider_declared",
+    "provider_classification",
+    "legacy_metadata",
+    "inferred_compatibility",
+]
 
 
 @dataclass(frozen=True)
@@ -88,6 +94,7 @@ class EvidenceRelationship:
     target: str
     confidence: float = 1.0
     provider: str | None = None
+    discovered_from: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -314,6 +321,9 @@ class EvidenceCandidate:
     knowledge_type: str
     content: str
     score: float
+    query_alignment_score: float | None = None
+    capabilities: tuple[str, ...] = ()
+    capability_sources: dict[str, CapabilitySource] = field(default_factory=dict)
     query_terms: tuple[str, ...] = ()
     selection_reasons: tuple[str, ...] = ()
     line_start: int | None = None
@@ -325,13 +335,33 @@ class EvidenceCandidate:
     source_ref: str | None = None
     authority_hints: tuple[str, ...] = ()
     relationships: tuple[EvidenceRelationship, ...] = ()
+    resolved_via_relationships: tuple[EvidenceRelationship, ...] = ()
     exact_reference: bool = False
     relationship_depth: int = 0
     metadata: dict[str, object] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if self.query_alignment_score is not None and not 0.0 <= self.query_alignment_score <= 1.0:
+            raise ValueError("query_alignment_score must be between 0 and 1")
+        capability_set = set(self.capabilities)
+        if set(self.capability_sources) != capability_set:
+            raise ValueError("capability_sources must define exactly one source per capability")
+        allowed_sources = {
+            "provider_declared",
+            "provider_classification",
+            "legacy_metadata",
+            "inferred_compatibility",
+        }
+        if not set(self.capability_sources.values()).issubset(allowed_sources):
+            raise ValueError("capability_sources contains an unsupported provenance")
+
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
+        data["capabilities"] = list(self.capabilities)
         data["relationships"] = [item.to_mapping() for item in self.relationships]
+        data["resolved_via_relationships"] = [
+            item.to_mapping() for item in self.resolved_via_relationships
+        ]
         return {key: value for key, value in data.items() if value not in (None, (), {}, [])}
 
     @property
@@ -369,6 +399,39 @@ class ContextProviderResult:
 
 
 @dataclass(frozen=True)
+class RequirementSatisfaction:
+    """One explainable candidate × requirement decision used by every coverage phase."""
+
+    satisfied: bool
+    candidate_id: str
+    source: str
+    source_ref: str
+    knowledge_type: str
+    query_alignment_score: float | None
+    alignment_score: float | None
+    alignment_source: str | None
+    matched_capabilities: tuple[str, ...] = ()
+    matched_capability_sources: dict[str, CapabilitySource] = field(default_factory=dict)
+    match_basis: tuple[str, ...] = ()
+    reasons: tuple[str, ...] = ()
+    rejection_reason: str | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        data = asdict(self)
+        data["matched_capabilities"] = list(self.matched_capabilities)
+        data["match_basis"] = list(self.match_basis)
+        data["reasons"] = list(self.reasons)
+        return {
+            key: value
+            for key, value in data.items()
+            if value not in (None, (), {}, [])
+        }
+
+
+RequirementSatisfactionMatrix = dict[tuple[str, str], RequirementSatisfaction]
+
+
+@dataclass(frozen=True)
 class EvidenceCoverage:
     requirement_id: str
     knowledge_type: str
@@ -384,11 +447,15 @@ class EvidenceCoverage:
     targeted_retrieval: bool = False
     status: str = "satisfied"
     reason: str | None = None
+    satisfied_by: tuple[RequirementSatisfaction, ...] = ()
+    rejected_by_reason: dict[str, int] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        data = asdict(self)
+        data["satisfied_by"] = [item.to_mapping() for item in self.satisfied_by]
         return {
             key: value
-            for key, value in asdict(self).items()
+            for key, value in data.items()
             if value not in (None, (), {}, [])
         }
 
@@ -834,10 +901,16 @@ class ContextResolver:
         preliminary_ranked, preliminary_evaluations = self._evaluate_and_rank(
             preliminary_normalized
         )
+        preliminary_satisfactions = _build_satisfaction_matrix(
+            preliminary_ranked,
+            preliminary_evaluations,
+            profile.evidence_requirements,
+        )
         preliminary_selected, _, _ = self._select(
             preliminary_ranked,
             preliminary_evaluations,
             requirements=profile.evidence_requirements,
+            satisfactions=preliminary_satisfactions,
         )
         preliminary_coverage = self._build_coverage(
             requirements=profile.evidence_requirements,
@@ -845,6 +918,7 @@ class ContextResolver:
             evaluations=preliminary_evaluations,
             selected=preliminary_selected,
             provider_results=tuple(provider_results),
+            satisfactions=preliminary_satisfactions,
         )
         targeted_results: list[ContextProviderResult] = []
         targeted_passes: tuple[dict[str, object], ...] = ()
@@ -860,6 +934,8 @@ class ContextResolver:
                 revision=revision,
                 provider_ids=provider_ids,
                 knowledge_manifest=knowledge_manifest,
+                initial_candidates=tuple(candidates),
+                initial_provider_results=tuple(provider_results),
             )
             provider_results.extend(targeted_results)
             for result in targeted_results:
@@ -883,10 +959,16 @@ class ContextResolver:
         normalized, composition_discarded = self._compose(candidates)
         conflicts = _detect_conflicts(normalized)
         ranked, evaluations = self._evaluate_and_rank(normalized)
+        satisfactions = _build_satisfaction_matrix(
+            ranked,
+            evaluations,
+            profile.evidence_requirements,
+        )
         selected, selection_discarded, evaluations = self._select(
             ranked,
             evaluations,
             requirements=profile.evidence_requirements,
+            satisfactions=satisfactions,
         )
         coverage = self._build_coverage(
             requirements=profile.evidence_requirements,
@@ -895,6 +977,7 @@ class ContextResolver:
             selected=selected,
             provider_results=tuple(provider_results),
             targeted_passes=targeted_passes,
+            satisfactions=satisfactions,
         )
         discarded = (*composition_discarded, *selection_discarded)
         resolved_references = {
@@ -991,11 +1074,15 @@ class ContextResolver:
         revision: str | None,
         provider_ids: tuple[str, ...],
         knowledge_manifest: RepositoryKnowledgeManifest,
+        initial_candidates: tuple[EvidenceCandidate, ...],
+        initial_provider_results: tuple[ContextProviderResult, ...],
     ) -> tuple[list[ContextProviderResult], tuple[dict[str, object], ...]]:
         results: list[ContextProviderResult] = []
         audit: list[dict[str, object]] = []
         remaining = {item.requirement_id: item.missing for item in gaps}
         requirements = {item.id: item for item in profile.evidence_requirements}
+        accumulated_candidates = list(initial_candidates)
+        accumulated_results = list(initial_provider_results)
         ordered_providers = sorted(
             provider_ids,
             key=lambda provider_id: (
@@ -1015,6 +1102,7 @@ class ContextResolver:
                 )
                 if not provider_requirements or not definition.enabled:
                     continue
+                gap_before = dict(remaining)
                 if definition.requires_network and not self.policy.allow_network:
                     result = _blocked_provider_result(
                         definition,
@@ -1043,16 +1131,45 @@ class ContextResolver:
                         ),
                     )
                 results.append(result)
+                accumulated_results.append(result)
+                accumulated_candidates.extend(
+                    result.candidates[: self.policy.max_candidates_per_provider]
+                )
                 pass_attempts += 1
-                for requirement in provider_requirements:
-                    eligible_found = sum(
-                        candidate.score >= self.policy.min_discovery_relevance
-                        and _candidate_matches_requirement(candidate, None, requirement)
-                        for candidate in result.candidates
-                    )
-                    remaining[requirement.id] = max(
-                        0, remaining[requirement.id] - eligible_found
-                    )
+                normalized, _ = self._compose(accumulated_candidates)
+                ranked, evaluations = self._evaluate_and_rank(normalized)
+                satisfactions = _build_satisfaction_matrix(
+                    ranked,
+                    evaluations,
+                    profile.evidence_requirements,
+                )
+                selected, _, _ = self._select(
+                    ranked,
+                    evaluations,
+                    requirements=profile.evidence_requirements,
+                    satisfactions=satisfactions,
+                )
+                current_coverage = self._build_coverage(
+                    requirements=profile.evidence_requirements,
+                    candidates=ranked,
+                    evaluations=evaluations,
+                    selected=selected,
+                    provider_results=tuple(accumulated_results),
+                    satisfactions=satisfactions,
+                )
+                remaining = {
+                    item.requirement_id: item.missing
+                    for item in current_coverage.requirements
+                    if item.missing > 0
+                }
+                result_candidate_ids = {item.id for item in result.candidates}
+                provider_requirement_ids = {item.id for item in provider_requirements}
+                result_decisions = [
+                    decision
+                    for (candidate_id, requirement_id), decision in satisfactions.items()
+                    if candidate_id in result_candidate_ids
+                    and requirement_id in provider_requirement_ids
+                ]
                 audit.append(
                     {
                         "pass": pass_index,
@@ -1060,6 +1177,12 @@ class ContextResolver:
                         "requirements": [item.id for item in provider_requirements],
                         "status": result.status,
                         "candidate_count": len(result.candidates),
+                        "gap_before": gap_before,
+                        "candidates_satisfying": sum(
+                            item.satisfied for item in result_decisions
+                        ),
+                        "rejected_by_reason": _count_rejections(result_decisions),
+                        "gap_after": dict(remaining),
                         "structured_first": "structured" in definition.capabilities,
                     }
                 )
@@ -1077,24 +1200,22 @@ class ContextResolver:
         evaluations: tuple[CandidateEvaluation, ...],
         selected: tuple[EvidenceCandidate, ...],
         provider_results: tuple[ContextProviderResult, ...],
+        satisfactions: RequirementSatisfactionMatrix,
         targeted_passes: tuple[dict[str, object], ...] = (),
     ) -> CoverageReport:
-        evaluation_by_id = {item.candidate_id: item for item in evaluations}
+        del evaluations
         rows: list[EvidenceCoverage] = []
         for requirement in sorted(requirements, key=lambda item: (-item.priority, item.id)):
-            found = sum(
-                bool(evaluation_by_id[item.id].relevance_eligible)
-                and _candidate_matches_requirement(
-                    item, evaluation_by_id[item.id], requirement
-                )
-                for item in candidates
+            decisions = tuple(
+                satisfactions[(item.id, requirement.id)] for item in candidates
             )
-            selected_count = sum(
-                _candidate_matches_requirement(
-                    item, evaluation_by_id.get(item.id), requirement
-                )
+            selected_decisions = tuple(
+                satisfactions[(item.id, requirement.id)]
                 for item in selected
+                if satisfactions[(item.id, requirement.id)].satisfied
             )
+            found = sum(item.satisfied for item in decisions)
+            selected_count = len(selected_decisions)
             providers_attempted = tuple(
                 _unique(
                     result.provider
@@ -1139,6 +1260,8 @@ class ContextResolver:
                     ),
                     status=("gap" if missing and requirement.required else "optional_gap" if missing else "satisfied"),
                     reason=reason,
+                    satisfied_by=selected_decisions,
+                    rejected_by_reason=_count_rejections(decisions),
                 )
             )
         return CoverageReport(requirements=tuple(rows), targeted_passes=targeted_passes)
@@ -1330,11 +1453,21 @@ class ContextResolver:
                         continue
                     enriched_candidates: list[EvidenceCandidate] = []
                     for item in source_candidates:
+                        inbound_relationship = replace(
+                            relationship,
+                            discovered_from=candidate.source_identity,
+                        )
                         enriched_candidates.append(
                             replace(
                                 item,
                                 exact_reference=False,
                                 relationship_depth=depth + 1,
+                                resolved_via_relationships=_dedupe_relationships(
+                                    (
+                                        *item.resolved_via_relationships,
+                                        inbound_relationship,
+                                    )
+                                ),
                                 selection_reasons=tuple(
                                     _unique(
                                         [
@@ -1379,12 +1512,31 @@ class ContextResolver:
                 merged[key] = replace(candidate, checksum=checksum)
                 continue
             discarded.append({"candidate": candidate.to_mapping(), "reason": "deduplicated"})
+            capabilities, capability_sources = _merge_candidate_capabilities(
+                existing,
+                candidate,
+            )
             merged[key] = replace(
                 existing,
                 score=max(existing.score, candidate.score),
+                query_alignment_score=_max_optional_float(
+                    existing.query_alignment_score,
+                    candidate.query_alignment_score,
+                ),
+                capabilities=capabilities,
+                capability_sources=capability_sources,
                 query_terms=tuple(_unique([*existing.query_terms, *candidate.query_terms])),
                 selection_reasons=tuple(
                     _unique([*existing.selection_reasons, *candidate.selection_reasons])
+                ),
+                relationships=_dedupe_relationships(
+                    (*existing.relationships, *candidate.relationships)
+                ),
+                resolved_via_relationships=_dedupe_relationships(
+                    (
+                        *existing.resolved_via_relationships,
+                        *candidate.resolved_via_relationships,
+                    )
                 ),
                 metadata=_merge_metadata(existing.metadata, candidate.metadata),
             )
@@ -1410,6 +1562,7 @@ class ContextResolver:
         candidates: tuple[EvidenceCandidate, ...],
         evaluations: tuple[CandidateEvaluation, ...],
         *,
+        satisfactions: RequirementSatisfactionMatrix,
         requirements: tuple[EvidenceRequirement, ...] = (),
     ) -> tuple[
         tuple[EvidenceCandidate, ...],
@@ -1426,11 +1579,7 @@ class ContextResolver:
             matches = [
                 item
                 for item in candidates
-                if _candidate_matches_requirement(
-                    item, evaluation_by_id[item.id], requirement
-                )
-                and evaluation_by_id[item.id].relevance_eligible
-                and not evaluation_by_id[item.id].excluded
+                if satisfactions[(item.id, requirement.id)].satisfied
             ]
             ordered_candidates.extend(matches[: requirement.minimum_relevant])
         ordered_candidates.extend(candidates)
@@ -1806,6 +1955,61 @@ def _aggregate_document_candidates(
     return aggregated
 
 
+def _dedupe_relationships(
+    relationships: Iterable[EvidenceRelationship],
+) -> tuple[EvidenceRelationship, ...]:
+    deduplicated: dict[tuple[str, str, str | None], EvidenceRelationship] = {}
+    for relationship in relationships:
+        key = (
+            relationship.type,
+            relationship.target,
+            relationship.discovered_from,
+        )
+        existing = deduplicated.get(key)
+        if existing is None or relationship.confidence > existing.confidence:
+            deduplicated[key] = relationship
+    return tuple(
+        deduplicated[key]
+        for key in sorted(
+            deduplicated,
+            key=lambda item: (item[0], item[1], item[2] or ""),
+        )
+    )
+
+
+def _merge_candidate_capabilities(
+    left: EvidenceCandidate,
+    right: EvidenceCandidate,
+) -> tuple[tuple[str, ...], dict[str, CapabilitySource]]:
+    precedence = {
+        "provider_declared": 0,
+        "provider_classification": 1,
+        "legacy_metadata": 2,
+        "inferred_compatibility": 3,
+    }
+    capabilities = tuple(sorted({*left.capabilities, *right.capabilities}))
+    sources: dict[str, CapabilitySource] = {}
+    for capability in capabilities:
+        candidates = [
+            source
+            for source in (
+                left.capability_sources.get(capability),
+                right.capability_sources.get(capability),
+            )
+            if source is not None
+        ]
+        sources[capability] = min(candidates, key=lambda item: precedence[item])
+    return capabilities, sources
+
+
+def _max_optional_float(left: float | None, right: float | None) -> float | None:
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return max(left, right)
+
+
 def _split_identifier(value: str) -> list[str]:
     normalized = re.sub(r"[_./-]+", " ", value)
     normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
@@ -1819,18 +2023,25 @@ def _looks_like_identifier(value: str) -> bool:
 def _candidate_to_evidence(
     candidate: EvidenceCandidate, evaluation: CandidateEvaluation | None = None
 ) -> Evidence:
+    capabilities, capability_sources = _effective_candidate_capabilities(candidate)
     metadata = {
+        **candidate.metadata,
         "provider": candidate.provider,
         "score": candidate.score,
+        "query_alignment_score": candidate.query_alignment_score,
+        "capabilities": list(capabilities),
+        "capability_sources": capability_sources,
         "source_type": candidate.source_type,
         "source_ref": candidate.source_ref or candidate.source,
         "authority_hints": list(candidate.authority_hints),
         "relationships": [item.to_mapping() for item in candidate.relationships],
+        "resolved_via_relationships": [
+            item.to_mapping() for item in candidate.resolved_via_relationships
+        ],
         "exact_reference": candidate.exact_reference,
         "relationship_depth": candidate.relationship_depth,
         "query_terms": list(candidate.query_terms),
         "selection_reasons": list(candidate.selection_reasons),
-        **candidate.metadata,
     }
     if evaluation is not None:
         metadata["evaluation"] = evaluation.to_mapping()
@@ -1869,28 +2080,156 @@ def _evaluated_trust_level(
     )
 
 
-def _candidate_matches_requirement(
+def _build_satisfaction_matrix(
+    candidates: tuple[EvidenceCandidate, ...],
+    evaluations: tuple[CandidateEvaluation, ...],
+    requirements: tuple[EvidenceRequirement, ...],
+) -> RequirementSatisfactionMatrix:
+    evaluation_by_id = {item.candidate_id: item for item in evaluations}
+    return {
+        (candidate.id, requirement.id): evaluate_requirement_satisfaction(
+            candidate,
+            evaluation_by_id[candidate.id],
+            requirement,
+        )
+        for candidate in candidates
+        for requirement in requirements
+    }
+
+
+def _count_rejections(
+    decisions: Iterable[RequirementSatisfaction],
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for decision in decisions:
+        if decision.rejection_reason is None:
+            continue
+        counts[decision.rejection_reason] = counts.get(decision.rejection_reason, 0) + 1
+    return counts
+
+
+def evaluate_requirement_satisfaction(
     candidate: EvidenceCandidate,
-    evaluation: CandidateEvaluation | None,
+    evaluation: CandidateEvaluation,
+    requirement: EvidenceRequirement,
+) -> RequirementSatisfaction:
+    """Evaluate one information need without conflating type, alignment and role."""
+
+    knowledge_type = evaluation.knowledge_type
+    capabilities, capability_sources = _effective_candidate_capabilities(candidate)
+    matched_capabilities = tuple(sorted(set(requirement.capabilities).intersection(capabilities)))
+    matched_sources = {
+        capability: capability_sources[capability] for capability in matched_capabilities
+    }
+    alignment_score, alignment_source = _effective_requirement_alignment(
+        candidate,
+        requirement,
+    )
+    reasons: list[str] = []
+    rejection_reason: str | None = None
+    if evaluation.excluded:
+        rejection_reason = "excluded"
+        reasons.append("candidate_excluded_by_policy")
+    elif not evaluation.relevance_eligible:
+        rejection_reason = "ineligible"
+        reasons.append("candidate_not_relevance_eligible")
+    elif knowledge_type != requirement.knowledge_type:
+        rejection_reason = "knowledge_type_mismatch"
+        reasons.append(
+            f"knowledge_type:{knowledge_type}!={requirement.knowledge_type}"
+        )
+    elif alignment_score is None or alignment_score < requirement.min_alignment_score:
+        rejection_reason = "insufficient_alignment"
+        reasons.append(
+            f"alignment_below_requirement:{alignment_score!r}<{requirement.min_alignment_score}"
+        )
+    elif requirement.capabilities and not matched_capabilities:
+        rejection_reason = "capability_not_proven"
+        reasons.append("required_candidate_capability_not_proven")
+    else:
+        reasons.extend(
+            [
+                f"knowledge_type:{knowledge_type}",
+                f"alignment:{alignment_source}",
+            ]
+        )
+        reasons.extend(f"capability:{item}" for item in matched_capabilities)
+    match_basis = (
+        ("knowledge_type", "alignment", "capability")
+        if requirement.capabilities
+        else ("knowledge_type", "alignment")
+    )
+    return RequirementSatisfaction(
+        satisfied=rejection_reason is None,
+        candidate_id=candidate.id,
+        source=candidate.source,
+        source_ref=candidate.source_identity,
+        knowledge_type=knowledge_type,
+        query_alignment_score=candidate.query_alignment_score,
+        alignment_score=alignment_score,
+        alignment_source=alignment_source,
+        matched_capabilities=matched_capabilities,
+        matched_capability_sources=matched_sources,
+        match_basis=match_basis,
+        reasons=tuple(reasons),
+        rejection_reason=rejection_reason,
+    )
+
+
+def _effective_candidate_capabilities(
+    candidate: EvidenceCandidate,
+) -> tuple[tuple[str, ...], dict[str, CapabilitySource]]:
+    if candidate.capabilities:
+        return candidate.capabilities, dict(candidate.capability_sources)
+    legacy = tuple(_unique(_string_values(candidate.metadata.get("capabilities", []))))
+    return legacy, {item: "legacy_metadata" for item in legacy}
+
+
+def _effective_requirement_alignment(
+    candidate: EvidenceCandidate,
+    requirement: EvidenceRequirement,
+) -> tuple[float | None, str | None]:
+    if candidate.exact_reference:
+        return 1.0, "explicit_reference"
+    compatible = tuple(
+        relationship
+        for relationship in candidate.resolved_via_relationships
+        if _relationship_supports_requirement(relationship.type, requirement)
+    )
+    if compatible:
+        relationship = max(
+            compatible,
+            key=lambda item: (item.confidence, item.type, item.target),
+        )
+        return min(1.0, max(0.0, relationship.confidence)), f"relationship:{relationship.type}"
+    if candidate.query_alignment_score is not None:
+        return candidate.query_alignment_score, "query_alignment"
+    return None, None
+
+
+def _relationship_supports_requirement(
+    relationship_type: str,
     requirement: EvidenceRequirement,
 ) -> bool:
-    knowledge_type = evaluation.knowledge_type if evaluation else candidate.knowledge_type
-    desired = {requirement.knowledge_type, *requirement.capabilities}
-    capabilities = {
-        knowledge_type,
-        candidate.knowledge_type,
-        *_string_values(candidate.metadata.get("capabilities", [])),
-    }
-    return bool(desired.intersection(capabilities))
+    if relationship_type == "implements":
+        return "implementation" in requirement.capabilities
+    if relationship_type in {"tests", "tested_by"}:
+        return requirement.knowledge_type == "tests" or "tests" in requirement.capabilities
+    return False
 
 
 def _provider_supports_requirement(
     definition: ContextProviderDefinition,
     requirement: EvidenceRequirement,
 ) -> bool:
-    desired = {requirement.knowledge_type, *requirement.capabilities}
-    return bool(desired.intersection(definition.capabilities)) and definition.supports(
-        "targeted"
+    capabilities = set(definition.capabilities)
+    return (
+        definition.supports("targeted")
+        and requirement.knowledge_type in capabilities
+        and (
+            not requirement.capabilities
+            or bool(set(requirement.capabilities).intersection(capabilities))
+        )
     )
 
 

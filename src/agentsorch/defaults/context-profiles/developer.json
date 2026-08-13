@@ -43,6 +43,7 @@
       "capabilities": ["implementation"],
       "required": true,
       "minimum_relevant": 1,
+      "min_alignment_score": 0.45,
       "target": 2,
       "priority": 100
     },
@@ -50,6 +51,7 @@
       "knowledge_type": "tests",
       "required": true,
       "minimum_relevant": 1,
+      "min_alignment_score": 0.45,
       "target": 1,
       "priority": 90
     },

@@ -14,6 +14,7 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
+from agentsorch.schemas import validate
 
 
 class CoverageProvider:
@@ -45,6 +46,7 @@ class CoverageProvider:
                     knowledge_type=self.knowledge_type,
                     content=f"relevant {self.knowledge_type} get_medication_history",
                     score=self.score,
+                    query_alignment_score=self.score,
                     metadata={"capabilities": [self.knowledge_type]},
                 ),
             ),
@@ -55,6 +57,50 @@ class CoverageProvider:
                     else []
                 )
             },
+        )
+
+
+class TargetedRequirementProvider:
+    def __init__(
+        self,
+        adapter_id: str,
+        *,
+        source: str,
+        alignment: float,
+        capabilities: tuple[str, ...],
+        discovery_candidate: bool = False,
+    ) -> None:
+        self.adapter_id = adapter_id
+        self.source = source
+        self.alignment = alignment
+        self.capabilities = capabilities
+        self.discovery_candidate = discovery_candidate
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        if request.mode != "targeted" and not self.discovery_candidate:
+            return ContextProviderResult(provider=definition.id, status="not_found")
+        return ContextProviderResult(
+            provider=definition.id,
+            status="success",
+            candidates=(
+                EvidenceCandidate(
+                    id=f"{definition.id}-{request.mode}",
+                    provider=definition.id,
+                    source=self.source,
+                    knowledge_type="code",
+                    content="repository implementation evidence",
+                    score=max(0.1, self.alignment),
+                    query_alignment_score=self.alignment,
+                    capabilities=self.capabilities,
+                    capability_sources={
+                        item: "provider_classification" for item in self.capabilities
+                    },
+                ),
+            ),
         )
 
 
@@ -185,3 +231,128 @@ def test_coverage_keeps_gap_when_only_noise_exists(tmp_path: Path) -> None:
     assert coverage["tests"].reason == "no_evidence_found"
     assert coverage["contracts"].reason == "provider_not_capable"
     assert not report.selected
+
+
+def test_benchmark006_generic_code_does_not_satisfy_implementation(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    adapter = TargetedRequirementProvider(
+        "benchmark006-noise",
+        source="agents/legacy/ci-check.js",
+        alignment=0.18,
+        capabilities=(),
+        discovery_candidate=True,
+    )
+    register_context_provider_adapter(adapter, replace=True)
+    definition = ContextProviderDefinition(
+        id="noise",
+        adapter=adapter.adapter_id,
+        capabilities=("discovery", "code", "implementation"),
+    )
+    demand, state, step = _contracts()
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=("noise",),
+        knowledge_types=("code",),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                minimum_relevant=1,
+                capabilities=("implementation",),
+            ),
+        ),
+    )
+
+    report = ContextResolver(
+        providers={"noise": definition},
+        policy=replace(config.context_resolution, providers=("noise",)),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="abc",
+    )
+
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "gap"
+    assert coverage.missing == 1
+    assert coverage.satisfied_by == ()
+    assert coverage.rejected_by_reason["insufficient_alignment"] >= 1
+    assert any(item.mode == "targeted" for item in report.provider_results)
+
+
+def test_targeted_retrieval_keeps_gap_until_a_complete_match(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    weak = TargetedRequirementProvider(
+        "targeted-weak",
+        source="src/weak.py",
+        alignment=0.2,
+        capabilities=("implementation",),
+    )
+    valid = TargetedRequirementProvider(
+        "targeted-valid",
+        source="src/valid.py",
+        alignment=0.9,
+        capabilities=("implementation",),
+    )
+    register_context_provider_adapter(weak, replace=True)
+    register_context_provider_adapter(valid, replace=True)
+    definitions = {
+        "a-weak": ContextProviderDefinition(
+            id="a-weak",
+            adapter=weak.adapter_id,
+            capabilities=("discovery", "code", "implementation"),
+        ),
+        "b-valid": ContextProviderDefinition(
+            id="b-valid",
+            adapter=valid.adapter_id,
+            capabilities=("discovery", "code", "implementation"),
+        ),
+    }
+    demand, state, step = _contracts()
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=tuple(definitions),
+        knowledge_types=("code",),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                minimum_relevant=1,
+                capabilities=("implementation",),
+            ),
+        ),
+    )
+
+    report = ContextResolver(
+        providers=definitions,
+        policy=replace(
+            config.context_resolution,
+            providers=tuple(definitions),
+            max_targeted_passes=1,
+        ),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="abc",
+    )
+
+    attempts = report.coverage.targeted_passes
+    assert attempts[0]["provider"] == "a-weak"
+    assert attempts[0]["gap_before"] == {"implementation": 1}
+    assert attempts[0]["gap_after"] == {"implementation": 1}
+    assert attempts[0]["rejected_by_reason"] == {"insufficient_alignment": 1}
+    assert attempts[1]["provider"] == "b-valid"
+    assert attempts[1]["gap_after"] == {}
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "satisfied"
+    assert coverage.satisfied_by[0].source == "src/valid.py"
+    assert coverage.satisfied_by[0].matched_capability_sources == {
+        "implementation": "provider_classification"
+    }
+    validate("context-resolution.schema.json", report.to_mapping())

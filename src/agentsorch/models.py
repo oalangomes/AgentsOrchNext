@@ -23,6 +23,7 @@ class EvidenceRequirement:
     target: int = 0
     priority: int = 0
     capabilities: tuple[str, ...] = ()
+    min_alignment_score: float = 0.45
 
     @classmethod
     def from_mapping(cls, requirement_id: str, data: object) -> EvidenceRequirement:
@@ -43,6 +44,7 @@ class EvidenceRequirement:
             target=target,
             priority=int(str(raw.get("priority", 0))),
             capabilities=_tuple_of_str(raw, "capabilities", required=False),
+            min_alignment_score=_bounded_float(raw, "min_alignment_score", 0.45),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -53,6 +55,7 @@ class EvidenceRequirement:
             "target": self.target,
             "priority": self.priority,
             "capabilities": list(self.capabilities),
+            "min_alignment_score": self.min_alignment_score,
         }
 
 
@@ -500,6 +503,19 @@ def _non_negative_int(data: dict[str, object], key: str, default: int) -> int:
         raise ValueError(f"{key!r} must be a non-negative integer") from exc
     if result < 0:
         raise ValueError(f"{key!r} must be a non-negative integer")
+    return result
+
+
+def _bounded_float(data: dict[str, object], key: str, default: float) -> float:
+    value = data.get(key, default)
+    if isinstance(value, bool):
+        raise ValueError(f"{key!r} must be a number between 0 and 1")
+    try:
+        result = float(cast(float | int | str, value))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{key!r} must be a number between 0 and 1") from exc
+    if not 0.0 <= result <= 1.0:
+        raise ValueError(f"{key!r} must be a number between 0 and 1")
     return result
 
 
