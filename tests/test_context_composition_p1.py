@@ -205,3 +205,88 @@ def test_projection_recall_is_offline_and_uses_resolver_selected_refs(tmp_path: 
 
     assert metrics.projected_selected == 2
     assert metrics.recall == 2 / 3
+
+
+def test_projector_uses_resolver_satisfaction_instead_of_type_overlap() -> None:
+    profile = replace(
+        _profile(),
+        max_items=1,
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    generic = _evidence(
+        "generic",
+        "code",
+        "def get_history(): return []",
+        authority=1.0,
+        metadata={"satisfied_requirements": []},
+    )
+    satisfying = _evidence(
+        "exact",
+        "code",
+        "def get_order_history(): return []",
+        authority=0.1,
+        metadata={"satisfied_requirements": ["code"]},
+    )
+
+    result = ContextProjector().compose(
+        items=[generic, satisfying], profile=profile, max_tokens=200
+    )
+
+    assert [item.id for item in result.items] == ["exact"]
+    assert result.telemetry["coverage_requirements_lost"] == []
+
+
+def test_projector_does_not_report_loss_when_resolver_never_had_satisfaction() -> None:
+    profile = replace(
+        _profile(),
+        max_items=1,
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    generic = _evidence(
+        "generic",
+        "code",
+        "def get_history(): return []",
+        metadata={"satisfied_requirements": []},
+    )
+
+    result = ContextProjector().compose(
+        items=[generic], profile=profile, max_tokens=200
+    )
+
+    assert result.telemetry["coverage_requirements_lost"] == []
+
+
+def test_projector_reports_real_satisfying_evidence_lost_to_budget() -> None:
+    profile = replace(
+        _profile(),
+        max_items=2,
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    satisfying = _evidence(
+        "exact",
+        "code",
+        "x" * 400,
+        metadata={"satisfied_requirements": ["code"]},
+    )
+    generic = _evidence(
+        "generic",
+        "code",
+        "ok",
+        metadata={"satisfied_requirements": []},
+    )
+
+    result = ContextProjector().compose(
+        items=[satisfying, generic], profile=profile, max_tokens=2
+    )
+
+    assert [item.id for item in result.items] == ["generic"]
+    assert result.telemetry["coverage_requirements_lost"] == ["code"]

@@ -258,9 +258,9 @@ class ContextProjector:
             requirement.id
             for requirement in profile.evidence_requirements
             if requirement.required
-            and sum(
-                _item_matches_requirement(item, requirement) for item in selected
-            )
+            and sum(_item_matches_requirement(item, requirement) for item in compacted)
+            >= requirement.minimum_relevant
+            and sum(_item_matches_requirement(item, requirement) for item in selected)
             < requirement.minimum_relevant
         ]
         truncated = any(item["action"] in {"truncated", "omitted"} for item in actions)
@@ -588,6 +588,9 @@ def _composition_order(
 
 
 def _item_matches_requirement(item: ContextItem, requirement: EvidenceRequirement) -> bool:
+    satisfied = item.metadata.get("satisfied_requirements")
+    if isinstance(satisfied, (list, tuple)):
+        return requirement.id in {str(value) for value in satisfied}
     capabilities_value = item.metadata.get("capabilities", [])
     capabilities = (
         {str(value) for value in capabilities_value}
@@ -684,7 +687,10 @@ def _equivalent_item_order(
     }.get(str(item.metadata.get("artifact_validation", "unknown")), 3)
     derived = bool(item.metadata.get("artifact_id") or item.metadata.get("derived_from"))
     structured = bool(item.metadata.get("structured"))
+    satisfied = item.metadata.get("satisfied_requirements", [])
+    satisfaction_count = len(satisfied) if isinstance(satisfied, (list, tuple)) else 0
     return (
+        -satisfaction_count,
         -authority,
         -int(canonical_source),
         -trust,

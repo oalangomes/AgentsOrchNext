@@ -308,6 +308,7 @@ def _search_file(
             region=region,
             lines=lines,
             relative=relative,
+            document_checksum=source.checksum,
             definition=definition,
             revision=revision,
             settings=settings,
@@ -359,6 +360,7 @@ def _candidate_from_region(
     region: _Region,
     lines: list[str],
     relative: str,
+    document_checksum: str,
     definition: ContextProviderDefinition,
     revision: str | None,
     settings: dict[str, object],
@@ -415,6 +417,7 @@ def _candidate_from_region(
         region=region,
     )
     checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
+    slice_ref = f"{relative}#L{region.start}-L{region.end}"
     candidate_id = hashlib.sha256(
         f"{definition.id}:{relative}:{region.start}:{region.end}:{checksum}".encode()
     ).hexdigest()[:20]
@@ -422,6 +425,7 @@ def _candidate_from_region(
         id=f"candidate_{candidate_id}",
         provider=definition.id,
         source=relative,
+        source_ref=relative,
         knowledge_type=knowledge_type,
         content=slice_content,
         score=score,
@@ -453,6 +457,9 @@ def _candidate_from_region(
             "matched_query_signals": [
                 item.to_mapping() for item in matched_query_signals
             ],
+            "slice_ref": slice_ref,
+            "slice_checksum": checksum,
+            "document_checksum": document_checksum,
         },
     )
 

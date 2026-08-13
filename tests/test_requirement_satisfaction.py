@@ -6,11 +6,13 @@ from agentsorch.context_ranking import CandidateEvaluation
 from agentsorch.context_resolution import (
     CapabilitySource,
     ContextProviderDefinition,
+    ContextQuery,
     EvidenceCandidate,
     EvidenceRelationship,
     evaluate_requirement_satisfaction,
 )
 from agentsorch.models import EvidenceRequirement
+from agentsorch.query_planning import QuerySignal
 
 
 def _candidate(
@@ -24,6 +26,7 @@ def _candidate(
     exact_reference: bool = False,
     relationships: tuple[EvidenceRelationship, ...] = (),
     metadata: dict[str, object] | None = None,
+    query_terms: tuple[str, ...] = (),
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
         id=candidate_id,
@@ -35,6 +38,7 @@ def _candidate(
         query_alignment_score=query_alignment_score,
         capabilities=capabilities,
         capability_sources={item: capability_source for item in capabilities},
+        query_terms=query_terms,
         exact_reference=exact_reference,
         relationship_depth=1 if relationships else 0,
         resolved_via_relationships=relationships,
@@ -262,3 +266,98 @@ def test_candidate_serializes_native_score_alignment_and_capability_provenance_s
     assert mapping["capability_sources"] == {
         "implementation": "provider_classification"
     }
+
+
+def _identifier_query(identifier: str, *concepts: str) -> ContextQuery:
+    signals = [
+        QuerySignal(
+            value=identifier,
+            type="exact",
+            classification="exact_identifier",
+            priority=96,
+            weight=0.96,
+            origin="user",
+            source="user",
+            section="objective",
+            protected=True,
+            required=True,
+        )
+    ]
+    signals.extend(
+        QuerySignal(
+            value=concept,
+            type="semantic",
+            classification="semantic_term",
+            priority=90,
+            weight=0.9,
+            origin="user",
+            source="identifier_derived",
+            section="objective",
+            signals=("identifier_derived",),
+            derived_from=identifier,
+            protected=True,
+        )
+        for concept in concepts
+    )
+    return ContextQuery(signals=tuple(signals))
+
+
+def test_generic_concept_cannot_close_mandatory_identifier_requirement() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    generic = _candidate("generic-history", query_terms=("history",))
+
+    decision = evaluate_requirement_satisfaction(
+        generic,
+        _evaluation(generic),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.matched_signals == ("history",)
+    assert decision.query_support.missing_signals == ("order",)
+    assert decision.query_support.coverage_ratio == 0.5
+
+
+@pytest.mark.parametrize(
+    "query_terms, exact, reason",
+    [
+        (("get_order_history",), True, "exact_structural_match"),
+        (("order", "history"), False, "protected_concepts_covered"),
+    ],
+)
+def test_exact_or_complete_protected_support_can_close_requirement(
+    query_terms: tuple[str, ...], exact: bool, reason: str
+) -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    candidate = _candidate("supported", query_terms=query_terms)
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is True
+    assert decision.query_support is not None
+    assert decision.query_support.exact_structural_match is exact
+    assert decision.query_support.reason == reason
+
+
+def test_single_identifier_concept_requires_an_exact_match() -> None:
+    query = _identifier_query("OrderHistory", "history")
+    generic = _candidate("generic-history", query_terms=("history",))
+
+    decision = evaluate_requirement_satisfaction(
+        generic,
+        _evaluation(generic),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.query_support is not None
+    assert decision.query_support.reason == "single_concept_requires_exact_match"
