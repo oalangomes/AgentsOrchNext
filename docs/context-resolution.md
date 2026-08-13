@@ -229,6 +229,10 @@ context_providers:
       repository: current
       token_env: AGENTSORCH_GITHUB_TOKEN
       timeout_seconds: 8
+      max_rate_limit_retries: 2
+      max_rate_limit_wait_seconds: 120
+      secondary_rate_limit_wait_seconds: 60
+      rate_limit_jitter_seconds: 1
       search_results: 10
       discovery_on_reference_failure: false
       max_chunk_chars: 12000
@@ -270,6 +274,15 @@ Transport failures are normalized as `unauthorized`, `forbidden`,
 `rate_limited`, `not_found`, `timeout`, `unavailable`, or
 `invalid_reference`. Blocked network and repository access use
 `network_not_allowed` and `cross_repository_not_allowed` in audit metadata.
+
+Rate-limited REST calls are serialized per API URL and credential within the
+current process. Retries honor `Retry-After`, then `X-RateLimit-Reset`, and use
+an exponential secondary-limit delay otherwise. Jitter reduces synchronized
+retry bursts. The total wait is bounded by `max_rate_limit_wait_seconds`; a
+longer server cooldown returns `rate_limited` immediately with safe
+`retry_at`, `retry_after_seconds`, retry count, and accumulated wait metadata.
+The default secondary-limit delay is never reduced below GitHub's recommended
+60 seconds. MCP is not used as an implicit quota bypass.
 
 ## Local semantic provider
 

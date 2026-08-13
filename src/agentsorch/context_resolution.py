@@ -47,9 +47,16 @@ class ContextResolutionError(ValueError):
 
 
 class ContextProviderError(ContextResolutionError):
-    def __init__(self, message: str, *, category: str = "failed") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        category: str = "failed",
+        metadata: dict[str, object] | None = None,
+    ) -> None:
         super().__init__(message)
         self.category = category
+        self.metadata = dict(metadata or {})
 
 
 ResolutionMode = Literal["reference", "discovery", "targeted"]
@@ -1155,6 +1162,7 @@ class ContextResolver:
                 error=str(exc),
                 mode=request.mode,
                 metadata={
+                    **exc.metadata,
                     "failure_isolated": (
                         request.mode == "reference" or exc.category in self.policy.fallback_on
                     ),
