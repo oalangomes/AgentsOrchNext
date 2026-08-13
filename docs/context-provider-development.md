@@ -15,7 +15,8 @@ class ExampleProvider:
             # Resolve only request.references that belong to this provider.
             ...
         else:
-            # Use request.query.exact_terms and semantic_terms for discovery.
+            # Prefer typed/weighted request.query.signals for discovery.
+            # exact_terms/semantic_terms/hints remain as compatibility arrays.
             ...
         return ContextProviderResult(
             provider=definition.id,
@@ -51,6 +52,16 @@ stable checksum. Provider relevance is a retrieval signal, not authority.
 Relationships must have a typed target and confidence. Do not follow them
 inside the provider: the Resolver owns authorization, cycle protection, limits,
 deduplication, and audit.
+
+## Query signals
+
+Discovery providers receive selected `request.query.signals` with value, type,
+classification, priority/weight, origin/source, derivation, protection, and
+semantic signals. Treat `protected`/`required` as planner intent: do not silently
+drop those values while translating to a backend query. A backend may use
+weights in its own retrieval model, but it must not move authority, coverage,
+or final evidence selection out of the Resolver. Existing adapters may continue
+using `exact_terms`, `semantic_terms`, and `hints` while they migrate.
 
 ## Failure contract
 

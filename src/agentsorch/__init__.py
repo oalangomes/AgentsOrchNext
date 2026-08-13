@@ -27,6 +27,7 @@ from agentsorch.context_resolution import (
     EvidenceCandidate,
     EvidenceCoverage,
     EvidenceRelationship,
+    QueryIntentSupport,
     RequirementSatisfaction,
     build_context_query,
     build_query_terms,
@@ -57,9 +58,11 @@ from agentsorch.models import (
 from agentsorch.planner import Planner
 from agentsorch.query_planning import (
     QueryConsideration,
+    QueryIdentifierBudgetPolicy,
     QueryInput,
     QueryPlanningPolicy,
     QueryPlanningReport,
+    QuerySignal,
     QueryTranslationPolicy,
     QueryTranslationReport,
 )
@@ -130,9 +133,12 @@ __all__ = [
     "PolicyDefinition",
     "ProjectionRecallMetrics",
     "QueryConsideration",
+    "QueryIdentifierBudgetPolicy",
     "QueryInput",
+    "QueryIntentSupport",
     "QueryPlanningPolicy",
     "QueryPlanningReport",
+    "QuerySignal",
     "QueryTranslationBatch",
     "QueryTranslationBatchMetrics",
     "QueryTranslationOutcome",

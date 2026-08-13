@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from agentsorch.query_translation import (
@@ -31,9 +31,11 @@ QueryClassification = Literal[
     "semantic_phrase",
     "semantic_term",
     "repository_identity",
+    "scope_hint",
     "product_identity",
     "generic_instruction",
 ]
+QuerySignalType = Literal["exact", "semantic", "reference", "hint"]
 
 
 @dataclass(frozen=True)
@@ -55,9 +57,47 @@ class QueryConsideration:
     section: str = "unspecified"
     signals: tuple[str, ...] = ()
     derived_from: str | None = None
+    weight: float = 0.0
+    protected: bool = False
+    required: bool = False
+    budget_decision: str = "not_evaluated"
 
     def to_mapping(self) -> dict[str, object]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class QuerySignal:
+    """Selected, typed search intent passed unchanged to retrieval providers."""
+
+    value: str
+    type: QuerySignalType
+    classification: QueryClassification
+    priority: int
+    weight: float
+    origin: str
+    source: str
+    section: str
+    signals: tuple[str, ...] = ()
+    derived_from: str | None = None
+    protected: bool = False
+    required: bool = False
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "value": self.value,
+            "type": self.type,
+            "classification": self.classification,
+            "priority": self.priority,
+            "weight": self.weight,
+            "origin": self.origin,
+            "source": self.source,
+            "section": self.section,
+            "signals": list(self.signals),
+            "derived_from": self.derived_from,
+            "protected": self.protected,
+            "required": self.required,
+        }
 
 
 @dataclass(frozen=True)
@@ -65,6 +105,7 @@ class QueryPlanningReport:
     schema_version: int
     limit: int
     considered: tuple[QueryConsideration, ...]
+    protection: dict[str, object] = field(default_factory=dict)
     translation: QueryTranslationReport = field(
         default_factory=lambda: QueryTranslationReport(
             enabled=False,
@@ -83,6 +124,7 @@ class QueryPlanningReport:
             "considered": [item.to_mapping() for item in self.considered],
             "selected_count": sum(item.selected for item in self.considered),
             "discarded_count": sum(not item.selected for item in self.considered),
+            "protection": self.protection,
         }
 
 
@@ -138,8 +180,52 @@ class QueryTranslationPolicy:
 
 
 @dataclass(frozen=True)
+class QueryIdentifierBudgetPolicy:
+    """Bounded slots that prevent identifier intent from being crowded out."""
+
+    max_structural_signals: int = 8
+    max_exact_identifiers: int = 4
+    max_derived_concepts: int = 6
+    max_concepts_per_identifier: int = 2
+
+    @classmethod
+    def from_mapping(cls, data: object) -> QueryIdentifierBudgetPolicy:
+        if data is None:
+            return cls()
+        if not isinstance(data, dict):
+            raise ValueError("query_planning.identifier_budget must be an object")
+        return cls(
+            max_structural_signals=_bounded_planning_int(
+                data.get("max_structural_signals", 8),
+                "identifier_budget.max_structural_signals",
+                minimum=1,
+                maximum=64,
+            ),
+            max_exact_identifiers=_bounded_planning_int(
+                data.get("max_exact_identifiers", 4),
+                "identifier_budget.max_exact_identifiers",
+                minimum=1,
+                maximum=32,
+            ),
+            max_derived_concepts=_bounded_planning_int(
+                data.get("max_derived_concepts", 6),
+                "identifier_budget.max_derived_concepts",
+                minimum=0,
+                maximum=64,
+            ),
+            max_concepts_per_identifier=_bounded_planning_int(
+                data.get("max_concepts_per_identifier", 2),
+                "identifier_budget.max_concepts_per_identifier",
+                minimum=1,
+                maximum=8,
+            ),
+        )
+
+
+@dataclass(frozen=True)
 class QueryPlanningPolicy:
     translation: QueryTranslationPolicy = QueryTranslationPolicy()
+    identifier_budget: QueryIdentifierBudgetPolicy = QueryIdentifierBudgetPolicy()
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryPlanningPolicy:
@@ -147,7 +233,12 @@ class QueryPlanningPolicy:
             return cls()
         if not isinstance(data, dict):
             raise ValueError("query_planning must be an object")
-        return cls(translation=QueryTranslationPolicy.from_mapping(data.get("translation")))
+        return cls(
+            translation=QueryTranslationPolicy.from_mapping(data.get("translation")),
+            identifier_budget=QueryIdentifierBudgetPolicy.from_mapping(
+                data.get("identifier_budget")
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -205,6 +296,7 @@ class PlannedQueryTerms:
     exact_terms: tuple[str, ...]
     semantic_terms: tuple[str, ...]
     hints: tuple[str, ...]
+    signals: tuple[QuerySignal, ...]
     report: QueryPlanningReport
 
 
@@ -356,6 +448,15 @@ _ARCHITECTURE_WORDS = {
 
 _PHRASE_BOUNDARIES = {"and", "e", "nem", "nor", "or", "ou"}
 
+# High-confidence repository scope is intentionally narrow. Ambiguous terms are
+# demoted only when adjacent structure makes their scope meaning explicit.
+_HIGH_CONFIDENCE_SCOPE_TERMS = {
+    "codebase",
+    "repository",
+    "repositório",
+}
+_CONTEXTUAL_SCOPE_TERMS = {"project", "projeto"}
+
 
 def _identity_keys(values: Iterable[str]) -> set[str]:
     keys: set[str] = set()
@@ -427,7 +528,8 @@ def _offer_clause_candidates(
     proximity: int | None,
 ) -> None:
     tokens: list[_SegmentToken] = []
-    for raw in _TOKEN_RE.findall(clause):
+    raw_tokens = _TOKEN_RE.findall(clause)
+    for token_index, raw in enumerate(raw_tokens):
         cleaned = raw.strip("./-")
         if not cleaned:
             continue
@@ -446,6 +548,24 @@ def _offer_clause_candidates(
                     ("repository_identity",),
                 )
             )
+            tokens.append(_SegmentToken(cleaned, normalized, False, True))
+            continue
+        scope_values = _scope_hint_values(raw_tokens, token_index)
+        if scope_values:
+            for scope_value in scope_values:
+                offer(
+                    _Candidate(
+                        scope_value,
+                        "scope_hint",
+                        30,
+                        "hint",
+                        "generic_repository_scope",
+                        "scope_hint",
+                        origin,
+                        section,
+                        ("repository_scope", "low_information"),
+                    )
+                )
             tokens.append(_SegmentToken(cleaned, normalized, False, True))
             continue
         if _is_path(raw):
@@ -611,6 +731,42 @@ def _token_groups(tokens: list[_SegmentToken]) -> tuple[tuple[_SegmentToken, ...
     return tuple(groups)
 
 
+def _scope_hint_values(raw_tokens: list[str], token_index: int) -> tuple[str, ...]:
+    components = tuple(
+        item for item in re.split(r"[/_.-]+", raw_tokens[token_index]) if item
+    )
+    normalized = {item.casefold() for item in components}
+    high_confidence = normalized & _HIGH_CONFIDENCE_SCOPE_TERMS
+    contextual = normalized & _CONTEXTUAL_SCOPE_TERMS
+    adjacent_high_confidence: set[str] = set()
+    for adjacent_index in (token_index - 1, token_index + 1):
+        if not 0 <= adjacent_index < len(raw_tokens):
+            continue
+        adjacent_high_confidence.update(
+            item.casefold()
+            for item in re.split(r"[/_.-]+", raw_tokens[adjacent_index])
+            if item
+        )
+    contextual_scope = contextual if (
+        high_confidence
+        or adjacent_high_confidence.intersection(_HIGH_CONFIDENCE_SCOPE_TERMS)
+    ) else set()
+    selected = high_confidence | contextual_scope
+    return tuple(item for item in components if item.casefold() in selected)
+
+
+def _is_repository_scope_compound(value: str) -> bool:
+    components = {
+        item.casefold() for item in re.split(r"[/_.-]+", value) if item
+    }
+    allowed = _HIGH_CONFIDENCE_SCOPE_TERMS | _CONTEXTUAL_SCOPE_TERMS
+    return (
+        len(components) > 1
+        and components <= allowed
+        and bool(components & _HIGH_CONFIDENCE_SCOPE_TERMS)
+    )
+
+
 def _semantic_priority(
     classification: QueryClassification,
     section: str,
@@ -670,6 +826,7 @@ def plan_query_terms(
     aliases: dict[str, tuple[str, ...]] | None = None,
     hints: Iterable[str] = (),
     direct_references: Iterable[str] = (),
+    identifier_budget: QueryIdentifierBudgetPolicy | None = None,
     translation: QueryTranslationPolicy | None = None,
     translator: QueryTranslator | None = None,
 ) -> PlannedQueryTerms:
@@ -677,6 +834,7 @@ def plan_query_terms(
 
     if limit <= 0:
         raise ValueError("query term limit must be positive")
+    identifier_budget = identifier_budget or QueryIdentifierBudgetPolicy()
     translation = translation or QueryTranslationPolicy()
     identity_values = tuple(item for item in repository_identity_terms if item.strip())
     normalized_inputs = tuple(
@@ -691,8 +849,9 @@ def plan_query_terms(
 
     def offer(candidate: _Candidate) -> None:
         current = candidates.get(candidate.key)
-        if current is None or _candidate_order(candidate) < _candidate_order(current):
-            candidates[candidate.key] = candidate
+        candidates[candidate.key] = (
+            candidate if current is None else _merge_candidate_provenance(current, candidate)
+        )
 
     for reference in direct_references:
         offer(_Candidate(reference, "direct_reference", 100, "reference", "explicit_reference"))
@@ -720,6 +879,8 @@ def plan_query_terms(
         semantic_text = _URL_RE.sub(" ", text)
         for match in _PATH_RE.finditer(text):
             path = match.group(1).strip(".,:;)")
+            if _is_repository_scope_compound(path):
+                continue
             offer(
                 _Candidate(
                     path,
@@ -867,9 +1028,10 @@ def plan_query_terms(
         (item for item in candidates.values() if item.destination in {"exact", "semantic"}),
         key=_candidate_order,
     )
-    chosen = _bounded_lexical_selection(
+    chosen, protections = _bounded_lexical_selection(
         lexical,
         limit=limit,
+        identifier_budget=identifier_budget,
         translation_enabled=translation.enabled,
         translation_attempts=translation_attempts,
     )
@@ -888,7 +1050,31 @@ def plan_query_terms(
     considered: list[QueryConsideration] = []
     for item in sorted([*candidates.values(), *discarded.values()], key=_candidate_order):
         selected = item.key in selected_keys
-        reason = item.reason if selected or item.destination == "discarded" else "lower_priority"
+        protection_reason = protections.get(item.key)
+        if item.destination == "discarded":
+            budget_decision = "discarded_low_information"
+        elif protection_reason:
+            budget_decision = protection_reason
+        elif selected and item.destination in {"hint", "reference"}:
+            budget_decision = "selected_outside_lexical_budget"
+        elif selected:
+            budget_decision = "selected_by_priority"
+        else:
+            budget_decision = "query_budget_exhausted"
+        reason = (
+            protection_reason
+            if protection_reason
+            else item.reason
+            if selected or item.destination == "discarded"
+            else "query_budget_exhausted"
+        )
+        protected = protection_reason is not None
+        required = protected and item.classification == "exact_identifier"
+        semantic_signals = (
+            tuple(dict.fromkeys((*item.signals, "budget_protected")))
+            if protected
+            else item.signals
+        )
         considered.append(
             QueryConsideration(
                 value=item.value,
@@ -900,8 +1086,12 @@ def plan_query_terms(
                 source=item.source,
                 origin=item.origin,
                 section=item.section,
-                signals=item.signals,
+                signals=semantic_signals,
                 derived_from=item.derived_from,
+                weight=_priority_weight(item.priority),
+                protected=protected,
+                required=required,
+                budget_decision=budget_decision,
             )
         )
     expansions = tuple(
@@ -928,14 +1118,63 @@ def plan_query_terms(
         unavailable_reason=unavailable_reason,
         runtime=translation_runtime,
     )
+    selected_candidates = sorted(
+        [*chosen, *selected_hints, *selected_references], key=_candidate_order
+    )
+    query_signals = tuple(
+        QuerySignal(
+            value=item.value,
+            type=item.destination,  # type: ignore[arg-type]
+            classification=item.classification,
+            priority=item.priority,
+            weight=_priority_weight(item.priority),
+            origin=item.origin,
+            source=item.source,
+            section=item.section,
+            signals=(
+                tuple(dict.fromkeys((*item.signals, "budget_protected")))
+                if item.key in protections
+                else item.signals
+            ),
+            derived_from=item.derived_from,
+            protected=item.key in protections,
+            required=(
+                item.key in protections and item.classification == "exact_identifier"
+            ),
+        )
+        for item in selected_candidates
+    )
     return PlannedQueryTerms(
         exact_terms=tuple(item.value for item in chosen if item.destination == "exact"),
         semantic_terms=tuple(item.value for item in chosen if item.destination == "semantic"),
         hints=tuple(item.value for item in selected_hints),
+        signals=query_signals,
         report=QueryPlanningReport(
             schema_version=1,
             limit=limit,
             considered=tuple(considered),
+            protection={
+                "strategy": "structural_then_bounded_identifier_slots",
+                "max_structural_signals": identifier_budget.max_structural_signals,
+                "max_exact_identifiers": identifier_budget.max_exact_identifiers,
+                "max_derived_concepts": identifier_budget.max_derived_concepts,
+                "max_concepts_per_identifier": (
+                    identifier_budget.max_concepts_per_identifier
+                ),
+                "protected_count": len(protections),
+                "protected_exact_identifiers": sum(
+                    reason == "protected_exact_identifier_slot"
+                    for reason in protections.values()
+                ),
+                "protected_explicit_paths": sum(
+                    reason == "protected_explicit_path_slot"
+                    for reason in protections.values()
+                ),
+                "protected_identifier_concepts": sum(
+                    reason == "protected_identifier_concept_slot"
+                    for reason in protections.values()
+                ),
+            },
             translation=translation_report,
         ),
     )
@@ -999,16 +1238,70 @@ def _candidate_order(candidate: _Candidate) -> tuple[int, int, str, str]:
     return (-candidate.priority, -len(candidate.value), candidate.value.casefold(), candidate.destination)
 
 
+def _merge_candidate_provenance(
+    current: _Candidate,
+    offered: _Candidate,
+) -> _Candidate:
+    """Merge relevance without allowing incidental text to erase structural intent."""
+
+    dominant, secondary = sorted(
+        (current, offered),
+        key=lambda item: (_candidate_provenance_order(item), _candidate_order(item)),
+    )
+    signals = tuple(
+        dict.fromkeys(
+            (
+                *dominant.signals,
+                *secondary.signals,
+                f"also_from_{secondary.source}",
+            )
+        )
+    )
+    return replace(
+        dominant,
+        priority=max(current.priority, offered.priority),
+        signals=signals,
+    )
+
+
+def _candidate_provenance_order(candidate: _Candidate) -> tuple[int, int]:
+    if candidate.source == "identifier_derived":
+        return 0, 0
+    if candidate.classification in {"exact_identifier", "path", "direct_reference"}:
+        return 1, 0
+    if candidate.source == "user":
+        return 1, 1
+    if candidate.source in {"repository_alias", "repository_knowledge"}:
+        return 2, 0
+    if candidate.source == "translation_expansion":
+        return 3, 0
+    return 2, 1
+
+
 def _bounded_lexical_selection(
     lexical: list[_Candidate],
     *,
     limit: int,
+    identifier_budget: QueryIdentifierBudgetPolicy,
     translation_enabled: bool,
     translation_attempts: list[tuple[str, str, str, bool]],
-) -> list[_Candidate]:
-    chosen = [item for item in lexical if item.source != "translation_expansion"][:limit]
+) -> tuple[list[_Candidate], dict[tuple[str, str], str]]:
+    non_translation = [item for item in lexical if item.source != "translation_expansion"]
+    protected, protections = _protected_query_slots(
+        non_translation,
+        limit=limit,
+        policy=identifier_budget,
+    )
+    chosen = list(protected)
+    chosen_keys = {item.key for item in chosen}
+    for item in non_translation:
+        if len(chosen) >= limit:
+            break
+        if item.key not in chosen_keys:
+            chosen.append(item)
+            chosen_keys.add(item.key)
     if not translation_enabled or not translation_attempts:
-        return chosen
+        return sorted(chosen, key=_candidate_order), protections
 
     by_key = {item.key: item for item in lexical}
     translation_sources: dict[tuple[str, str], tuple[str, str]] = {}
@@ -1048,6 +1341,7 @@ def _bounded_lexical_selection(
                 if chosen[index].source == "user"
                 and chosen[index].destination == "semantic"
                 and chosen[index].key not in protected_sources
+                and chosen[index].key not in protections
             ),
             None,
         )
@@ -1056,7 +1350,88 @@ def _bounded_lexical_selection(
         else:
             chosen[replacement_index] = translation_candidate
         selected_translation_count += 1
-    return sorted(chosen, key=_candidate_order)
+    return sorted(chosen, key=_candidate_order), protections
+
+
+def _protected_query_slots(
+    lexical: list[_Candidate],
+    *,
+    limit: int,
+    policy: QueryIdentifierBudgetPolicy,
+) -> tuple[list[_Candidate], dict[tuple[str, str], str]]:
+    """Reserve structural signals, then bounded identifier-derived concepts."""
+
+    identifiers = [
+        item for item in lexical if item.classification == "exact_identifier"
+    ]
+    exact_slot_limit = min(
+        policy.max_exact_identifiers,
+        len(identifiers),
+    )
+    protected_identifiers = identifiers[:exact_slot_limit]
+    protected_identifier_keys = {item.key for item in protected_identifiers}
+    structural = sorted(
+        (
+            item
+            for item in lexical
+            if item.key in protected_identifier_keys or item.classification == "path"
+        ),
+        key=_candidate_order,
+    )[: min(limit, policy.max_structural_signals)]
+    protected = list(structural)
+    protections = {
+        item.key: (
+            "protected_exact_identifier_slot"
+            if item.classification == "exact_identifier"
+            else "protected_explicit_path_slot"
+        )
+        for item in structural
+    }
+    protected_identifiers = [
+        item for item in protected_identifiers if item.key in protections
+    ]
+
+    remaining_slots = limit - len(protected)
+    concept_slot_limit = min(policy.max_derived_concepts, remaining_slots)
+    if concept_slot_limit <= 0:
+        return protected, protections
+
+    concepts_by_identifier: dict[str, list[_Candidate]] = {}
+    for item in lexical:
+        if item.source != "identifier_derived" or not item.derived_from:
+            continue
+        concepts_by_identifier.setdefault(item.derived_from.casefold(), []).append(item)
+    for concepts in concepts_by_identifier.values():
+        concepts.sort(key=_candidate_order)
+
+    selected_per_identifier: dict[str, int] = {}
+    while concept_slot_limit > 0:
+        made_progress = False
+        for identifier in protected_identifiers:
+            identifier_key = identifier.value.casefold()
+            selected_count = selected_per_identifier.get(identifier_key, 0)
+            if selected_count >= policy.max_concepts_per_identifier:
+                continue
+            concepts = concepts_by_identifier.get(identifier_key, [])
+            if selected_count >= len(concepts):
+                continue
+            concept = concepts[selected_count]
+            selected_per_identifier[identifier_key] = selected_count + 1
+            if concept.key in protections:
+                continue
+            protected.append(concept)
+            protections[concept.key] = "protected_identifier_concept_slot"
+            concept_slot_limit -= 1
+            made_progress = True
+            if concept_slot_limit == 0:
+                break
+        if not made_progress:
+            break
+    return protected, protections
+
+
+def _priority_weight(priority: int) -> float:
+    return round(min(100, max(0, priority)) / 100, 2)
 
 
 def _spans_overlap(first: tuple[int, int], second: tuple[int, int]) -> bool:
@@ -1138,6 +1513,26 @@ def _bounded_int(
     if not minimum <= parsed <= maximum:
         raise ValueError(
             f"query_planning.translation.{name} must be between {minimum} and {maximum}"
+        )
+    return parsed
+
+
+def _bounded_planning_int(
+    value: object,
+    name: str,
+    *,
+    minimum: int,
+    maximum: int,
+) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"query_planning.{name} must be an integer")
+    try:
+        parsed = int(str(value))
+    except ValueError as exc:
+        raise ValueError(f"query_planning.{name} must be an integer") from exc
+    if not minimum <= parsed <= maximum:
+        raise ValueError(
+            f"query_planning.{name} must be between {minimum} and {maximum}"
         )
     return parsed
 

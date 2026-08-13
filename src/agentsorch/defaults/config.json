@@ -14,6 +14,12 @@
     "max_retained_runs": 100
   },
   "query_planning": {
+    "identifier_budget": {
+      "max_structural_signals": 8,
+      "max_exact_identifiers": 4,
+      "max_derived_concepts": 6,
+      "max_concepts_per_identifier": 2
+    },
     "translation": {
       "enabled": false,
       "provider": "argos",

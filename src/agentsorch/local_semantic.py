@@ -6,6 +6,7 @@ import fnmatch
 import hashlib
 import re
 import time
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     EvidenceCandidate,
 )
+from agentsorch.query_planning import QuerySignal
 from agentsorch.safe_repository_scan import SafeSource, scan_repository_text
 
 
@@ -27,6 +29,7 @@ class LocalSearchQuery:
     exact_terms: tuple[str, ...] = ()
     semantic_terms: tuple[str, ...] = ()
     hints: tuple[str, ...] = ()
+    signals: tuple[QuerySignal, ...] = ()
 
     @property
     def terms(self) -> tuple[str, ...]:
@@ -204,6 +207,7 @@ class LocalSemanticCodeProvider:
 
         candidates.sort(key=_local_ordering_key)
         returned = tuple(candidates[:output_limit])
+        diagnostics = _retrieval_diagnostics(candidates, returned)
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextProviderResult(
             provider=definition.id,
@@ -215,6 +219,7 @@ class LocalSemanticCodeProvider:
                 "exact_terms_used": list(query.exact_terms),
                 "semantic_terms_used": list(query.semantic_terms),
                 "hints_considered": list(query.hints),
+                "query_signals_used": [item.to_mapping() for item in query.signals],
                 "files_scanned": len(scan.sources),
                 "files_eligible": scan.eligible_files,
                 "files_evaluated": len(scan.sources),
@@ -222,9 +227,12 @@ class LocalSemanticCodeProvider:
                 "raw_matches": raw_matches,
                 "consolidated_candidates": consolidated_candidates,
                 "candidates_eligible_by_knowledge_type": len(candidates),
+                "candidates_found_before_cutoff": len(candidates),
                 "overlap_merges": overlap_merges,
                 "duplicate_drops": duplicate_drops,
                 "candidates_returned": len(returned),
+                "cutoff_score": returned[-1].score if returned else None,
+                **diagnostics,
                 "scanner_truncated": scan.truncated,
                 "output_truncated": len(candidates) > output_limit,
                 "output_limit": output_limit,
@@ -233,6 +241,102 @@ class LocalSemanticCodeProvider:
             },
             duration_ms=duration_ms,
         )
+
+
+def _retrieval_diagnostics(
+    candidates: list[EvidenceCandidate],
+    returned: tuple[EvidenceCandidate, ...],
+) -> dict[str, object]:
+    return {
+        "candidate_sources_before_cutoff": _candidate_sources(candidates),
+        "candidate_sources_returned": _candidate_sources(returned),
+        "score_distribution_before_cutoff": _score_distribution(candidates),
+        "score_distribution_returned": _score_distribution(returned),
+        "match_channels_before_cutoff": _match_channel_counts(candidates),
+        "match_channels_returned": _match_channel_counts(returned),
+        "query_signal_matches_before_cutoff": _query_signal_match_counts(candidates),
+        "query_signal_matches_returned": _query_signal_match_counts(returned),
+    }
+
+
+def _candidate_sources(
+    candidates: Iterable[EvidenceCandidate],
+) -> list[str]:
+    return sorted({item.source for item in candidates})
+
+
+def _score_distribution(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, float | int]:
+    scores = sorted(item.score for item in candidates)
+    if not scores:
+        return {"count": 0}
+
+    def percentile(value: float) -> float:
+        index = int((len(scores) - 1) * value)
+        return round(scores[index], 4)
+
+    return {
+        "count": len(scores),
+        "min": round(scores[0], 4),
+        "p25": percentile(0.25),
+        "p50": percentile(0.50),
+        "p75": percentile(0.75),
+        "p90": percentile(0.90),
+        "max": round(scores[-1], 4),
+    }
+
+
+def _match_channel_counts(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for candidate in candidates:
+        reasons = candidate.selection_reasons
+        if any(reason.startswith("filename:") for reason in reasons):
+            counts["filename"] += 1
+        if any(reason.startswith("symbol:") for reason in reasons):
+            counts["symbol"] += 1
+        if any(
+            reason.startswith(("exact_identifier:", "semantic_phrase:", "semantic_term:"))
+            for reason in reasons
+        ):
+            counts["content"] += 1
+    return {channel: counts.get(channel, 0) for channel in ("filename", "content", "symbol")}
+
+
+def _query_signal_match_counts(
+    candidates: Iterable[EvidenceCandidate],
+) -> list[dict[str, object]]:
+    counts: Counter[tuple[str, str, str]] = Counter()
+    for candidate in candidates:
+        raw_signals = candidate.metadata.get("matched_query_signals", [])
+        if not isinstance(raw_signals, list):
+            continue
+        seen: set[tuple[str, str, str]] = set()
+        for signal in raw_signals:
+            if not isinstance(signal, dict):
+                continue
+            value = str(signal.get("value", "")).strip()
+            if not value:
+                continue
+            seen.add(
+                (
+                    value,
+                    str(signal.get("type", "unknown")),
+                    str(signal.get("source", "unknown")),
+                )
+            )
+        counts.update(seen)
+    return [
+        {
+            "value": value,
+            "type": signal_type,
+            "source": source,
+            "candidate_count": count,
+        }
+        for (value, signal_type, source), count in sorted(counts.items())
+    ]
 
 
 def _search_file(
@@ -305,9 +409,11 @@ def _search_file(
             region=region,
             lines=lines,
             relative=relative,
+            document_checksum=source.checksum,
             definition=definition,
             revision=revision,
             settings=settings,
+            query=query,
         )
         for region in regions
     )
@@ -355,9 +461,11 @@ def _candidate_from_region(
     region: _Region,
     lines: list[str],
     relative: str,
+    document_checksum: str,
     definition: ContextProviderDefinition,
     revision: str | None,
     settings: dict[str, object],
+    query: LocalSearchQuery,
 ) -> EvidenceCandidate:
     slice_content = _redact("\n".join(lines[region.start - 1 : region.end]).strip())
     matched_line_content = "\n".join(
@@ -384,6 +492,12 @@ def _candidate_from_region(
             ]
         )
     )
+    matched_signal_values = {
+        item.casefold() for item in (*matched_terms, *region.hint_terms)
+    }
+    matched_query_signals = tuple(
+        signal for signal in query.signals if signal.value.casefold() in matched_signal_values
+    )
     reasons = [f"exact_identifier:{term}" for term in region.exact_terms]
     reasons.extend(f"symbol:{term}" for term in region.symbol_terms)
     reasons.extend(
@@ -404,6 +518,7 @@ def _candidate_from_region(
         region=region,
     )
     checksum = "sha256:" + hashlib.sha256(slice_content.encode("utf-8")).hexdigest()
+    slice_ref = f"{relative}#L{region.start}-L{region.end}"
     candidate_id = hashlib.sha256(
         f"{definition.id}:{relative}:{region.start}:{region.end}:{checksum}".encode()
     ).hexdigest()[:20]
@@ -411,6 +526,7 @@ def _candidate_from_region(
         id=f"candidate_{candidate_id}",
         provider=definition.id,
         source=relative,
+        source_ref=relative,
         knowledge_type=knowledge_type,
         content=slice_content,
         score=score,
@@ -439,6 +555,12 @@ def _candidate_from_region(
                 ),
                 "hints": region.hint_terms,
             },
+            "matched_query_signals": [
+                item.to_mapping() for item in matched_query_signals
+            ],
+            "slice_ref": slice_ref,
+            "slice_checksum": checksum,
+            "document_checksum": document_checksum,
         },
     )
 
@@ -449,9 +571,21 @@ def _local_query(
     max_terms = _positive_int(
         settings.get("max_expanded_query_terms", 32), "max_expanded_query_terms"
     )
-    exact = _expand_terms(request.query.exact_terms, settings, limit=max_terms)
+    structured_exact = tuple(
+        item.value for item in request.query.signals if item.type == "exact"
+    )
+    structured_semantic = tuple(
+        item.value for item in request.query.signals if item.type == "semantic"
+    )
+    structured_hints = tuple(
+        item.value for item in request.query.signals if item.type == "hint"
+    )
+    exact_inputs = structured_exact or request.query.exact_terms
+    semantic_inputs = structured_semantic or request.query.semantic_terms
+    hint_inputs = structured_hints or request.query.hints
+    exact = _expand_terms(exact_inputs, settings, limit=max_terms)
     semantic = _expand_terms(
-        request.query.semantic_terms,
+        semantic_inputs,
         settings,
         limit=max(0, max_terms - len(exact)),
     )
@@ -460,7 +594,8 @@ def _local_query(
     return LocalSearchQuery(
         exact_terms=exact,
         semantic_terms=semantic,
-        hints=tuple(_unique(request.query.hints)),
+        hints=tuple(_unique(hint_inputs)),
+        signals=request.query.signals,
     )
 
 

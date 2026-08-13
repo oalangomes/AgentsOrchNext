@@ -15,6 +15,7 @@ from agentsorch.context_resolution import (
     ContextQuery,
     ContextReference,
     ContextResolutionRequest,
+    _detect_conflicts,
     detect_references,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -274,6 +275,7 @@ def test_github_issue_chunking_preserves_rule_at_end_and_slice_identity(tmp_path
     }
     assert len({item.identity for item in result.candidates}) == len(result.candidates)
     assert len({item.checksum for item in result.candidates}) == len(result.candidates)
+    assert _detect_conflicts(result.candidates) == ()
     final = next(item for item in result.candidates if "medications:read" in item.content)
     assert final.knowledge_type == "business_rules"
     assert final.authority_hints == ("requirement",)

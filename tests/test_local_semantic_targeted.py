@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from agentsorch.configuration import load_config
 from agentsorch.context_resolution import (
@@ -12,6 +13,7 @@ from agentsorch.context_resolution import (
     ContextResolver,
     EvidenceCandidate,
     ResolutionMode,
+    build_context_query,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -150,7 +152,28 @@ def test_targeted_local_retrieval_filters_required_knowledge_types_before_top_k(
     assert "tests/medicationUsageHistoryService.test.js" in returned_sources
     assert "docs/postman.json" not in returned_sources
     assert result.metadata["candidates_eligible_by_knowledge_type"] == 2
+    assert result.metadata["candidates_found_before_cutoff"] == 2
     assert result.metadata["candidates_returned"] == 2
+    assert result.metadata["candidate_sources_before_cutoff"] == [
+        "src/medicationUsageHistoryService.js",
+        "tests/medicationUsageHistoryService.test.js",
+    ]
+    assert result.metadata["candidate_sources_returned"] == (
+        result.metadata["candidate_sources_before_cutoff"]
+    )
+    assert result.metadata["cutoff_score"] is not None
+    score_distribution = cast(
+        dict[str, object], result.metadata["score_distribution_before_cutoff"]
+    )
+    assert score_distribution["count"] == 2
+    assert score_distribution["min"] is not None
+    assert score_distribution["max"] is not None
+    channels = cast(dict[str, int], result.metadata["match_channels_before_cutoff"])
+    assert channels["content"] == 2
+    assert channels["filename"] == 0
+    assert channels["symbol"] == 0
+    assert result.metadata["query_signal_matches_before_cutoff"] == []
+    assert result.metadata["output_truncated"] is False
     implementation = next(
         item for item in result.candidates if item.source == "src/medicationUsageHistoryService.js"
     )
@@ -187,6 +210,171 @@ def test_generic_code_match_does_not_gain_implementation_capability(tmp_path: Pa
     assert candidate.knowledge_type == "code"
     assert candidate.query_alignment_score == 0.18
     assert candidate.capabilities == ()
+
+
+def _write_noisy_identifier_fixture(root: Path) -> dict[str, str]:
+    relevant = {
+        "src/medicationUsageHistoryService.js": (
+            "export class MedicationUsageHistoryService {\n"
+            "  // medication history application behavior\n"
+            "}\n"
+        ),
+        "src/medicationHistoryController.js": (
+            "export function medicationHistoryController() {\n"
+            "  // expose medication history through transport\n"
+            "}\n"
+        ),
+        "tests/medicationUsageHistoryService.test.js": (
+            "it('returns medication history', () => { expect(true).toBe(true) })\n"
+        ),
+    }
+    for relative, content in relevant.items():
+        _write(root, relative, content)
+    for index in range(40):
+        _write(
+            root,
+            f"legacy/repository/noise_{index:02d}.js",
+            "// repository project codebase legacy validation helper\n"
+            f"export const legacyNoise{index} = true;\n",
+        )
+    return relevant
+
+
+def _noisy_identifier_demand(demand: Demand) -> Demand:
+    return replace(
+        demand,
+        goal=(
+            "Implemente get_medication_history no repositório repository project "
+            "codebase preservando compatibilidade e documentação"
+        ),
+    )
+
+
+def test_noisy_real_provider_preserves_identifier_concepts_without_literal_exact_match(
+    tmp_path: Path,
+) -> None:
+    relevant = _write_noisy_identifier_fixture(tmp_path)
+
+    demand, state, _ = _contracts()
+    demand = _noisy_identifier_demand(demand)
+    query = build_context_query(demand=demand, state=state, limit=4)
+    request = replace(
+        _request(
+            tmp_path,
+            mode="discovery",
+            knowledge_types=("code", "tests"),
+            max_candidates=10,
+        ),
+        demand=demand,
+        query=query,
+    )
+
+    result = LocalSemanticCodeProvider().resolve(_definition(), request)
+
+    assert "get_medication_history" in query.exact_terms
+    assert {"medication", "history"} <= {
+        item.casefold() for item in query.semantic_terms
+    }
+    assert not {"repository", "project", "codebase"}.intersection(
+        item.casefold() for item in query.terms
+    )
+    assert all(
+        "get_medication_history" not in content for content in relevant.values()
+    )
+    returned_sources = {item.source for item in result.candidates}
+    assert set(relevant) <= returned_sources
+    assert not any(source.startswith("legacy/") for source in returned_sources)
+    assert result.metadata["query_signals_used"]
+    for candidate in result.candidates:
+        matched = cast(
+            list[dict[str, object]], candidate.metadata["matched_query_signals"]
+        )
+        assert any(
+            item["classification"] in {"semantic_term", "domain_concept"}
+            and item["protected"] is True
+            and item["derived_from"] == "get_medication_history"
+            for item in matched
+        )
+
+
+def test_noisy_identifier_signals_satisfy_real_implementation_and_tests_coverage(
+    tmp_path: Path,
+) -> None:
+    relevant = _write_noisy_identifier_fixture(tmp_path)
+    config = load_config(tmp_path, include_global=False)
+    register_context_provider_adapter(LocalSemanticCodeProvider(), replace=True)
+    demand, state, step = _contracts()
+    demand = _noisy_identifier_demand(demand)
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=("local-semantic-code",),
+        knowledge_types=("code", "tests"),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                minimum_relevant=1,
+                target=1,
+                priority=100,
+                capabilities=("implementation",),
+            ),
+            EvidenceRequirement(
+                "tests",
+                "tests",
+                minimum_relevant=1,
+                target=1,
+                priority=90,
+            ),
+        ),
+    )
+
+    report = ContextResolver(
+        providers={"local-semantic-code": _definition()},
+        policy=replace(
+            config.context_resolution,
+            providers=("local-semantic-code",),
+            max_query_terms=4,
+            max_candidates_per_provider=20,
+            max_candidates=20,
+            max_evidence=10,
+            max_targeted_passes=0,
+        ),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    assert {"medication", "history"} <= {
+        item.value.casefold()
+        for item in report.query.signals
+        if item.source == "identifier_derived" and item.protected
+    }
+    discovery = next(
+        item
+        for item in report.provider_results
+        if item.provider == "local-semantic-code" and item.mode == "discovery"
+    )
+    discovered_sources = {item.source for item in discovery.candidates}
+    assert set(relevant) <= discovered_sources
+    assert not any(source.startswith("legacy/") for source in discovered_sources)
+
+    coverage = {item.requirement_id: item for item in report.coverage.requirements}
+    implementation_sources = {
+        item.source for item in coverage["implementation"].satisfied_by
+    }
+    test_sources = {item.source for item in coverage["tests"].satisfied_by}
+    assert coverage["implementation"].status == "satisfied"
+    assert "src/medicationUsageHistoryService.js" in implementation_sources
+    assert coverage["tests"].status == "satisfied"
+    assert "tests/medicationUsageHistoryService.test.js" in test_sources
+    assert not any(
+        source.startswith("legacy/")
+        for source in implementation_sources | test_sources
+    )
 
 
 def test_discovery_without_required_types_keeps_profile_wide_knowledge_types(
@@ -244,6 +432,7 @@ class RecordingTargetedProvider:
                     content="medication history implementation",
                     score=0.9,
                     query_alignment_score=0.9,
+                    query_terms=("get_medication_history",),
                     capabilities=("implementation",),
                     capability_sources={"implementation": "provider_declared"},
                 ),
@@ -255,6 +444,7 @@ class RecordingTargetedProvider:
                     content="medication history tests",
                     score=0.9,
                     query_alignment_score=0.9,
+                    query_terms=("get_medication_history",),
                 ),
             ),
         )

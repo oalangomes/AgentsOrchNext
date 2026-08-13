@@ -1,0 +1,19 @@
+Implemente a capability read-only `get_medication_history` para assistentes externos do NeuroTrack.
+
+A capability deve permitir consultar o histórico de medicações de um sujeito autorizado, seguindo os contratos, decisões arquiteturais, regras de autorização, padrões de domínio e limites já existentes no repositório.
+
+Reutilize os serviços e abstrações existentes. Não crie uma arquitetura paralela nem atalhos de acesso aos dados.
+
+A implementação deve preservar a separação entre transporte, aplicação, autorização e domínio, e deve ser reutilizável pelos diferentes transportes previstos pelo projeto.
+
+Implemente também os testes necessários para cobrir o comportamento esperado, incluindo cenários de autorização, filtros e limites relevantes.
+
+Não altere funcionalidades não relacionadas e preserve compatibilidade com o comportamento existente.
+
+Antes de concluir:
+- execute os testes relevantes;
+- informe os arquivos alterados;
+- informe quais fontes do repositório fundamentaram as decisões de implementação;
+- informe eventuais lacunas, ambiguidades ou riscos encontrados.
+
+Não peça orientação adicional. Resolva a demanda utilizando as fontes de verdade existentes no repositório.

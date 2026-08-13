@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import stat
 import subprocess
@@ -20,6 +21,7 @@ class SafeSource:
     relative: str
     content: str
     size_bytes: int
+    checksum: str
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,7 @@ def scan_repository_text(
                 relative=relative,
                 content=payload.decode("utf-8", errors="replace"),
                 size_bytes=len(payload),
+                checksum="sha256:" + hashlib.sha256(payload).hexdigest(),
             )
         )
 

@@ -6,11 +6,13 @@ from agentsorch.context_ranking import CandidateEvaluation
 from agentsorch.context_resolution import (
     CapabilitySource,
     ContextProviderDefinition,
+    ContextQuery,
     EvidenceCandidate,
     EvidenceRelationship,
     evaluate_requirement_satisfaction,
 )
 from agentsorch.models import EvidenceRequirement
+from agentsorch.query_planning import QuerySignal
 
 
 def _candidate(
@@ -24,6 +26,7 @@ def _candidate(
     exact_reference: bool = False,
     relationships: tuple[EvidenceRelationship, ...] = (),
     metadata: dict[str, object] | None = None,
+    query_terms: tuple[str, ...] = (),
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
         id=candidate_id,
@@ -35,6 +38,7 @@ def _candidate(
         query_alignment_score=query_alignment_score,
         capabilities=capabilities,
         capability_sources={item: capability_source for item in capabilities},
+        query_terms=query_terms,
         exact_reference=exact_reference,
         relationship_depth=1 if relationships else 0,
         resolved_via_relationships=relationships,
@@ -262,3 +266,219 @@ def test_candidate_serializes_native_score_alignment_and_capability_provenance_s
     assert mapping["capability_sources"] == {
         "implementation": "provider_classification"
     }
+
+
+def _identifier_query(identifier: str, *concepts: str) -> ContextQuery:
+    signals = [
+        QuerySignal(
+            value=identifier,
+            type="exact",
+            classification="exact_identifier",
+            priority=96,
+            weight=0.96,
+            origin="user",
+            source="user",
+            section="objective",
+            protected=True,
+            required=True,
+        )
+    ]
+    signals.extend(
+        QuerySignal(
+            value=concept,
+            type="semantic",
+            classification="semantic_term",
+            priority=90,
+            weight=0.9,
+            origin="user",
+            source="identifier_derived",
+            section="objective",
+            signals=("identifier_derived",),
+            derived_from=identifier,
+            protected=True,
+        )
+        for concept in concepts
+    )
+    return ContextQuery(signals=tuple(signals))
+
+
+def test_generic_concept_cannot_close_mandatory_identifier_requirement() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    generic = _candidate("generic-history", query_terms=("history",))
+
+    decision = evaluate_requirement_satisfaction(
+        generic,
+        _evaluation(generic),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.matched_signals == ("history",)
+    assert decision.query_support.missing_signals == ("order",)
+    assert decision.query_support.coverage_ratio == 0.5
+
+
+@pytest.mark.parametrize(
+    "query_terms, exact, reason",
+    [
+        (("get_order_history",), True, "exact_structural_match"),
+        (("order", "history"), False, "protected_concepts_covered"),
+    ],
+)
+def test_exact_or_complete_protected_support_can_close_requirement(
+    query_terms: tuple[str, ...], exact: bool, reason: str
+) -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    candidate = _candidate("supported", query_terms=query_terms)
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is True
+    assert decision.query_support is not None
+    assert decision.query_support.exact_structural_match is exact
+    assert decision.query_support.reason == reason
+
+
+def test_single_identifier_concept_requires_an_exact_match() -> None:
+    query = _identifier_query("OrderHistory", "history")
+    generic = _candidate("generic-history", query_terms=("history",))
+
+    decision = evaluate_requirement_satisfaction(
+        generic,
+        _evaluation(generic),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.query_support is not None
+    assert decision.query_support.reason == "single_concept_requires_exact_match"
+
+
+def test_local_filename_and_content_matches_do_not_fake_compound_structure() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    mixed = _candidate(
+        "mixed",
+        query_terms=("order", "history"),
+        metadata={
+            "matched_terms_by_type": {
+                "filename": ["order"],
+                "semantic_phrases": [],
+                "semantic_words": ["order", "history"],
+            }
+        },
+    )
+
+    decision = evaluate_requirement_satisfaction(
+        mixed,
+        _evaluation(mixed),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.coverage_ratio == 1.0
+    assert decision.query_support.reason == (
+        "protected_concepts_not_structurally_co_located"
+    )
+
+
+def test_missing_provider_match_telemetry_is_fail_closed() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    candidate = _candidate("opaque-provider")
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.applicable is True
+    assert decision.query_support.sufficient is False
+    assert decision.query_support.missing_signals == ("order", "history")
+    assert decision.query_support.missing_structural_anchors == (
+        "get_order_history",
+    )
+    assert decision.query_support.reason == "provider_match_telemetry_unavailable"
+
+
+def test_protected_explicit_path_is_strong_structural_support() -> None:
+    path = "src/order_history.py"
+    query = ContextQuery(
+        signals=(
+            QuerySignal(
+                value=path,
+                type="exact",
+                classification="path",
+                priority=94,
+                weight=0.94,
+                origin="user",
+                source="user",
+                section="exact_reference",
+                protected=True,
+            ),
+        )
+    )
+    candidate = _candidate("order_history")
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is True
+    assert decision.query_support is not None
+    assert decision.query_support.exact_structural_match is True
+    assert decision.query_support.matched_structural_anchors == (path,)
+    assert decision.query_support.structural_anchors_matched == 1
+    assert decision.query_support.reason == "explicit_path_match"
+
+
+def test_unmatched_protected_path_cannot_close_mandatory_requirement() -> None:
+    query = ContextQuery(
+        signals=(
+            QuerySignal(
+                value="src/order_history.py",
+                type="exact",
+                classification="path",
+                priority=94,
+                weight=0.94,
+                origin="user",
+                source="user",
+                section="exact_reference",
+                protected=True,
+            ),
+        )
+    )
+    candidate = _candidate("another_file", query_terms=("order",))
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.missing_structural_anchors == (
+        "src/order_history.py",
+    )
+    assert decision.query_support.reason == "protected_structural_anchor_missing"

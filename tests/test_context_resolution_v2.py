@@ -12,6 +12,7 @@ from agentsorch.context_resolution import (
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    _detect_conflicts,
     build_context_query,
     evaluate_context_quality,
     register_context_provider_adapter,
@@ -602,3 +603,61 @@ def test_conflicting_revisions_are_exposed_to_state_and_artifact(tmp_path: Path)
     relationships = report.state_event_data()["relationships"]
     assert isinstance(relationships, list)
     assert report.conflicts[0] in relationships
+
+
+def test_distinct_slices_of_one_document_are_not_conflicts() -> None:
+    candidates = (
+        EvidenceCandidate(
+            id="slice-a",
+            provider="fixture",
+            source="src/orders.py",
+            source_ref="src/orders.py",
+            knowledge_type="code",
+            content="def get_order(): ...",
+            score=0.8,
+            checksum="sha256:slice-a",
+            metadata={
+                "slice_ref": "src/orders.py#L10-L12",
+                "document_checksum": "sha256:document",
+            },
+        ),
+        EvidenceCandidate(
+            id="slice-b",
+            provider="fixture",
+            source="src/orders.py",
+            source_ref="src/orders.py",
+            knowledge_type="code",
+            content="def get_order_history(): ...",
+            score=0.9,
+            checksum="sha256:slice-b",
+            metadata={
+                "slice_ref": "src/orders.py#L40-L44",
+                "document_checksum": "sha256:document",
+            },
+        ),
+    )
+
+    assert _detect_conflicts(candidates) == ()
+
+
+def test_same_logical_slice_with_competing_revisions_is_a_conflict() -> None:
+    candidates = tuple(
+        EvidenceCandidate(
+            id=f"slice-{revision}",
+            provider="fixture",
+            source="src/orders.py",
+            source_ref="src/orders.py",
+            knowledge_type="code",
+            content=content,
+            score=0.9,
+            revision=revision,
+            checksum=f"sha256:{revision}",
+            metadata={"slice_ref": "src/orders.py#L40-L44"},
+        )
+        for revision, content in (("v1", "return old"), ("v2", "return new"))
+    )
+
+    conflicts = _detect_conflicts(candidates)
+
+    assert len(conflicts) == 1
+    assert conflicts[0]["representation_key"] == "slice:src/orders.py#L40-L44"

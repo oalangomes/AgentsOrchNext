@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any, cast
+
+
+def _load(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"expected JSON object in {path}")
+    return cast(dict[str, Any], payload)
+
+
+def _sources(items: list[dict[str, Any]]) -> set[str]:
+    return {str(item.get("source", "")) for item in items}
+
+
+def _require(checks: dict[str, bool], name: str, condition: object) -> None:
+    checks[name] = bool(condition)
+
+
+def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
+    truth = _load(truth_path)
+    resolution = _load(run_dir / "context-resolution" / "execute.json")
+    view = _load(run_dir / "contexts" / "execute.json")
+    state = _load(run_dir / "state" / "current.json")
+    result = _load(run_dir / "result.json")
+
+    checks: dict[str, bool] = {}
+    query = resolution.get("query", {})
+    signals = query.get("signals", [])
+    identifier = str(truth["identifier"])
+    concepts = set(truth["protected_identifier_concepts"])
+    derived = {
+        str(item.get("value", "")).casefold(): item
+        for item in signals
+        if item.get("source") == "identifier_derived"
+        and item.get("derived_from") == identifier
+    }
+    _require(checks, "query.exact_identifier", identifier in query.get("exact_terms", []))
+    _require(checks, "query.protected_concepts", concepts <= set(derived))
+    _require(
+        checks,
+        "query.protected_provenance",
+        all(derived[value].get("protected") is True for value in concepts if value in derived),
+    )
+    lexical = {
+        str(value).casefold()
+        for value in [*query.get("exact_terms", []), *query.get("semantic_terms", [])]
+    }
+    _require(
+        checks,
+        "query.scope_noise_absent",
+        not lexical.intersection({"repository", "repositório", "codebase"}),
+    )
+
+    candidates = resolution.get("candidates", [])
+    candidate_sources = _sources(candidates)
+    required_candidates = set(truth["required_candidates"])
+    provider_results = resolution.get("providers", [])
+    local_provider_results = [
+        item for item in provider_results if item.get("provider") == "local-semantic-code"
+    ]
+    sources_before_cutoff = {
+        str(source)
+        for result_item in local_provider_results
+        for source in result_item.get("metadata", {}).get(
+            "candidate_sources_before_cutoff", []
+        )
+    }
+    diagnostic_keys = {
+        "candidates_found_before_cutoff",
+        "candidates_returned",
+        "cutoff_score",
+        "score_distribution_before_cutoff",
+        "match_channels_before_cutoff",
+        "query_signal_matches_before_cutoff",
+        "output_truncated",
+    }
+    _require(
+        checks,
+        "retrieval.passive_diagnostics_complete",
+        bool(local_provider_results)
+        and all(
+            diagnostic_keys <= set(item.get("metadata", {}))
+            for item in local_provider_results
+        ),
+    )
+    _require(
+        checks,
+        "retrieval.ground_truth_candidates",
+        required_candidates <= candidate_sources,
+    )
+
+    coverage_items = resolution.get("coverage", {}).get("requirements", [])
+    coverage = {item["requirement_id"]: item for item in coverage_items}
+    satisfying_ids: set[str] = set()
+    false_coverage: dict[str, list[str]] = {}
+    for requirement_id in ("implementation", "tests"):
+        requirement = coverage.get(requirement_id, {})
+        satisfied = requirement.get("satisfied_by", [])
+        allowed = set(truth["satisfying_sources"][requirement_id])
+        actual = [str(item.get("source", "")) for item in satisfied]
+        false_coverage[requirement_id] = [source for source in actual if source not in allowed]
+        satisfying_ids.update(str(item.get("candidate_id", "")) for item in satisfied)
+        _require(
+            checks,
+            f"coverage.{requirement_id}.satisfied",
+            requirement.get("status") == "satisfied" and requirement.get("missing") == 0,
+        )
+        _require(checks, f"coverage.{requirement_id}.ground_truth", bool(actual) and not false_coverage[requirement_id])
+        _require(
+            checks,
+            f"coverage.{requirement_id}.query_support",
+            all(item.get("query_support", {}).get("sufficient") is True for item in satisfied),
+        )
+    _require(checks, "coverage.false_positive_zero", not any(false_coverage.values()))
+
+    evidence = state.get("evidence", [])
+    evidence_candidate_ids = {
+        str(item.get("metadata", {}).get("source_candidate_id", "")) for item in evidence
+    }
+    view_items = view.get("items", [])
+    view_candidate_ids = {
+        str(item.get("metadata", {}).get("source_candidate_id", ""))
+        for item in view_items
+    }
+    _require(checks, "projection.candidate_to_evidence", satisfying_ids <= evidence_candidate_ids)
+    _require(checks, "projection.satisfying_evidence_retained", satisfying_ids <= view_candidate_ids)
+    _require(
+        checks,
+        "projection.coverage_not_lost",
+        view.get("projection", {}).get("coverage_requirements_lost", []) == [],
+    )
+
+    selected_refs = {
+        str(item.get("source_ref", item.get("source", "")))
+        for item in resolution.get("selected", [])
+    }
+    required_issues = set(truth["required_github_issues"])
+    selected_issues = {
+        number
+        for number in required_issues
+        if any(f"/issues/{number}" in source for source in selected_refs)
+    }
+    _require(checks, "github.canonical_issues", required_issues <= selected_issues)
+
+    conflicts = resolution.get("conflicts", [])
+    false_slice_conflicts = []
+    for conflict in conflicts:
+        canonical_key = str(conflict.get("canonical_key", ""))
+        logical_slices = {
+            (
+                item.get("metadata", {}).get("slice_ref"),
+                item.get("line_start"),
+                item.get("line_end"),
+            )
+            for item in candidates
+            if str(item.get("source_ref", item.get("source", ""))) == canonical_key
+        }
+        variant_refs = {
+            str(variant.get("source_ref", ""))
+            for variant in conflict.get("variants", [])
+        }
+        if len(logical_slices) > 1 or len(variant_refs) > 1:
+            false_slice_conflicts.append(conflict)
+    _require(checks, "conflicts.false_slice_conflicts_zero", not false_slice_conflicts)
+
+    markers = tuple(str(item).casefold() for item in truth["contamination_markers"])
+    scanned_sources = [
+        *candidate_sources,
+        *_sources(resolution.get("selected", [])),
+        *_sources(view_items),
+    ]
+    contamination = [
+        source for source in scanned_sources if any(marker in source.casefold() for marker in markers)
+    ]
+    _require(checks, "harness.contamination_zero", not contamination)
+
+    relationships = state.get("relationships", [])
+    relationship_types = Counter(str(item.get("type", "unknown")) for item in relationships)
+    relationship_tokens = max(
+        1,
+        len(json.dumps(relationships, ensure_ascii=False, separators=(",", ":"))) // 4,
+    )
+    steps = result.get("steps", [])
+    _require(
+        checks,
+        "runtime.executor_not_called",
+        result.get("status") == "succeeded"
+        and bool(steps)
+        and all(str(item.get("summary", "")).startswith("Dry-run:") for item in steps)
+        and all(not item.get("usage") for item in steps),
+    )
+
+    governance_checks = (
+        "query.exact_identifier",
+        "query.protected_concepts",
+        "query.protected_provenance",
+        "query.scope_noise_absent",
+        "retrieval.passive_diagnostics_complete",
+        "coverage.false_positive_zero",
+        "coverage.tests.ground_truth",
+        "coverage.tests.query_support",
+        "projection.candidate_to_evidence",
+        "projection.satisfying_evidence_retained",
+        "projection.coverage_not_lost",
+        "github.canonical_issues",
+        "conflicts.false_slice_conflicts_zero",
+        "harness.contamination_zero",
+        "runtime.executor_not_called",
+    )
+    pre_solr_context_gate = all(checks.values())
+    governance_correct = all(checks[name] for name in governance_checks)
+    local_semantic_limit = bool(required_candidates - candidate_sources)
+    ready_for_issue_8 = governance_correct and (
+        pre_solr_context_gate or local_semantic_limit
+    )
+    report = {
+        "passed": pre_solr_context_gate,
+        "interpretation": {
+            "PRE_SOLR_CONTEXT_GATE": "PASS" if pre_solr_context_gate else "FAIL",
+            "GOVERNANCE_CORRECT": "YES" if governance_correct else "NO",
+            "FALSE_COVERAGE": sum(len(items) for items in false_coverage.values()),
+            "LOCAL_SEMANTIC_LIMIT": "CONFIRMED" if local_semantic_limit else "NOT_CONFIRMED",
+            "READY_FOR_ISSUE_8": "YES" if ready_for_issue_8 else "NO",
+        },
+        "checks": checks,
+        "metrics": {
+            "candidate_count": len(candidates),
+            "ground_truth_candidates": sorted(required_candidates.intersection(candidate_sources)),
+            "ground_truth_sources_before_cutoff": sorted(
+                required_candidates.intersection(sources_before_cutoff)
+            ),
+            "local_semantic_passes": [
+                {
+                    "mode": item.get("mode"),
+                    "candidates_before_cutoff": item.get("metadata", {}).get(
+                        "candidates_found_before_cutoff"
+                    ),
+                    "candidates_returned": item.get("metadata", {}).get(
+                        "candidates_returned"
+                    ),
+                    "cutoff_score": item.get("metadata", {}).get("cutoff_score"),
+                    "output_truncated": item.get("metadata", {}).get(
+                        "output_truncated"
+                    ),
+                    "score_distribution": item.get("metadata", {}).get(
+                        "score_distribution_before_cutoff"
+                    ),
+                    "match_channels": item.get("metadata", {}).get(
+                        "match_channels_before_cutoff"
+                    ),
+                    "query_signal_matches": item.get("metadata", {}).get(
+                        "query_signal_matches_before_cutoff"
+                    ),
+                }
+                for item in local_provider_results
+            ],
+            "implementation_satisfied_by": [
+                item.get("source") for item in coverage.get("implementation", {}).get("satisfied_by", [])
+            ],
+            "tests_satisfied_by": [
+                item.get("source") for item in coverage.get("tests", {}).get("satisfied_by", [])
+            ],
+            "false_coverage": false_coverage,
+            "selected_github_issues": sorted(selected_issues),
+            "conflict_count": len(conflicts),
+            "false_slice_conflict_count": len(false_slice_conflicts),
+            "relationship_count": len(relationships),
+            "relationship_tokens_approx": relationship_tokens,
+            "relationship_types": dict(sorted(relationship_types.items())),
+            "context_view_tokens": view.get("estimated_tokens"),
+            "coverage_requirements_lost": view.get("projection", {}).get(
+                "coverage_requirements_lost", []
+            ),
+            "targeted_passes": len(resolution.get("coverage", {}).get("targeted_passes", [])),
+            "contamination": contamination,
+        },
+    }
+    return ready_for_issue_8, report
+
+
+def main() -> int:
+    if len(sys.argv) not in {2, 3}:
+        print("usage: validate.py RUN_DIR [GROUND_TRUTH]", file=sys.stderr)
+        return 2
+    run_dir = Path(sys.argv[1]).resolve()
+    truth_path = (
+        Path(sys.argv[2]).resolve()
+        if len(sys.argv) == 3
+        else Path(__file__).with_name("ground-truth.json")
+    )
+    passed, report = validate(run_dir, truth_path)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

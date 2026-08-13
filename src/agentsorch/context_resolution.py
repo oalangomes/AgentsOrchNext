@@ -29,6 +29,7 @@ from agentsorch.query_planning import (
     QueryInput,
     QueryPlanningPolicy,
     QueryPlanningReport,
+    QuerySignal,
     plan_query_terms,
 )
 from agentsorch.query_translation import (
@@ -110,6 +111,7 @@ class ContextQuery:
     semantic_terms: tuple[str, ...] = ()
     references: tuple[ContextReference, ...] = ()
     hints: tuple[str, ...] = ()
+    signals: tuple[QuerySignal, ...] = ()
     planning: QueryPlanningReport | None = None
 
     @property
@@ -122,6 +124,7 @@ class ContextQuery:
             "semantic_terms": list(self.semantic_terms),
             "references": [item.to_mapping() for item in self.references],
             "hints": list(self.hints),
+            "signals": [item.to_mapping() for item in self.signals],
         }
 
 
@@ -399,6 +402,33 @@ class ContextProviderResult:
 
 
 @dataclass(frozen=True)
+class QueryIntentSupport:
+    """Bounded evidence that a candidate supports protected structural intent."""
+
+    applicable: bool
+    sufficient: bool
+    exact_structural_match: bool
+    protected_signals_total: int
+    protected_signals_matched: int
+    coverage_ratio: float
+    structural_anchors_total: int = 0
+    structural_anchors_matched: int = 0
+    matched_signals: tuple[str, ...] = ()
+    missing_signals: tuple[str, ...] = ()
+    matched_structural_anchors: tuple[str, ...] = ()
+    missing_structural_anchors: tuple[str, ...] = ()
+    reason: str = "not_applicable"
+
+    def to_mapping(self) -> dict[str, object]:
+        data = asdict(self)
+        data["matched_signals"] = list(self.matched_signals)
+        data["missing_signals"] = list(self.missing_signals)
+        data["matched_structural_anchors"] = list(self.matched_structural_anchors)
+        data["missing_structural_anchors"] = list(self.missing_structural_anchors)
+        return data
+
+
+@dataclass(frozen=True)
 class RequirementSatisfaction:
     """One explainable candidate × requirement decision used by every coverage phase."""
 
@@ -415,12 +445,15 @@ class RequirementSatisfaction:
     match_basis: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
     rejection_reason: str | None = None
+    query_support: QueryIntentSupport | None = None
 
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
         data["matched_capabilities"] = list(self.matched_capabilities)
         data["match_basis"] = list(self.match_basis)
         data["reasons"] = list(self.reasons)
+        if self.query_support is not None:
+            data["query_support"] = self.query_support.to_mapping()
         return {
             key: value
             for key, value in data.items()
@@ -524,8 +557,20 @@ class ContextResolutionReport:
 
     def state_event_data(self) -> dict[str, object]:
         evaluations = {item.candidate_id: item for item in self.evaluations}
+        satisfied_requirements: dict[str, list[str]] = {}
+        for coverage in self.coverage.requirements:
+            for satisfaction in coverage.satisfied_by:
+                satisfied_requirements.setdefault(satisfaction.candidate_id, []).append(
+                    coverage.requirement_id
+                )
         evidence = [
-            _candidate_to_evidence(item, evaluations.get(item.id)).to_mapping()
+            _candidate_to_evidence(
+                item,
+                evaluations.get(item.id),
+                satisfied_requirements=tuple(
+                    sorted(set(satisfied_requirements.get(item.id, ())))
+                ),
+            ).to_mapping()
             for item in self.selected
         ]
         relevant_files = _unique(
@@ -905,6 +950,7 @@ class ContextResolver:
             preliminary_ranked,
             preliminary_evaluations,
             profile.evidence_requirements,
+            query=query,
         )
         preliminary_selected, _, _ = self._select(
             preliminary_ranked,
@@ -963,6 +1009,7 @@ class ContextResolver:
             ranked,
             evaluations,
             profile.evidence_requirements,
+            query=query,
         )
         selected, selection_discarded, evaluations = self._select(
             ranked,
@@ -1039,6 +1086,7 @@ class ContextResolver:
             relationships_followed=followed,
             relationships_not_followed=not_followed,
             telemetry={
+                "query_signals": [item.to_mapping() for item in query.signals],
                 "query_translation": (
                     query.planning.translation.to_mapping() if query.planning else {}
                 ),
@@ -1142,6 +1190,7 @@ class ContextResolver:
                     ranked,
                     evaluations,
                     profile.evidence_requirements,
+                    query=query,
                 )
                 selected, _, _ = self._select(
                     ranked,
@@ -1671,6 +1720,7 @@ def build_context_query(
         aliases=aliases,
         hints=hints,
         direct_references=(item.source_ref for item in references),
+        identifier_budget=(query_planning or QueryPlanningPolicy()).identifier_budget,
         translation=(query_planning or QueryPlanningPolicy()).translation,
         translator=query_translator,
     )
@@ -1679,6 +1729,7 @@ def build_context_query(
         semantic_terms=planned.semantic_terms,
         references=references,
         hints=planned.hints,
+        signals=planned.signals,
         planning=planned.report,
     )
 
@@ -2021,7 +2072,10 @@ def _looks_like_identifier(value: str) -> bool:
 
 
 def _candidate_to_evidence(
-    candidate: EvidenceCandidate, evaluation: CandidateEvaluation | None = None
+    candidate: EvidenceCandidate,
+    evaluation: CandidateEvaluation | None = None,
+    *,
+    satisfied_requirements: tuple[str, ...] = (),
 ) -> Evidence:
     capabilities, capability_sources = _effective_candidate_capabilities(candidate)
     metadata = {
@@ -2042,6 +2096,8 @@ def _candidate_to_evidence(
         "relationship_depth": candidate.relationship_depth,
         "query_terms": list(candidate.query_terms),
         "selection_reasons": list(candidate.selection_reasons),
+        "source_candidate_id": candidate.id,
+        "satisfied_requirements": list(satisfied_requirements),
     }
     if evaluation is not None:
         metadata["evaluation"] = evaluation.to_mapping()
@@ -2084,6 +2140,8 @@ def _build_satisfaction_matrix(
     candidates: tuple[EvidenceCandidate, ...],
     evaluations: tuple[CandidateEvaluation, ...],
     requirements: tuple[EvidenceRequirement, ...],
+    *,
+    query: ContextQuery | None = None,
 ) -> RequirementSatisfactionMatrix:
     evaluation_by_id = {item.candidate_id: item for item in evaluations}
     return {
@@ -2091,6 +2149,7 @@ def _build_satisfaction_matrix(
             candidate,
             evaluation_by_id[candidate.id],
             requirement,
+            query=query,
         )
         for candidate in candidates
         for requirement in requirements
@@ -2112,6 +2171,8 @@ def evaluate_requirement_satisfaction(
     candidate: EvidenceCandidate,
     evaluation: CandidateEvaluation,
     requirement: EvidenceRequirement,
+    *,
+    query: ContextQuery | None = None,
 ) -> RequirementSatisfaction:
     """Evaluate one information need without conflating type, alignment and role."""
 
@@ -2125,6 +2186,7 @@ def evaluate_requirement_satisfaction(
         candidate,
         requirement,
     )
+    query_support = _evaluate_query_intent_support(candidate, query)
     reasons: list[str] = []
     rejection_reason: str | None = None
     if evaluation.excluded:
@@ -2146,6 +2208,13 @@ def evaluate_requirement_satisfaction(
     elif requirement.capabilities and not matched_capabilities:
         rejection_reason = "capability_not_proven"
         reasons.append("required_candidate_capability_not_proven")
+    elif (
+        _requires_structural_query_support(candidate, requirement)
+        and query_support.applicable
+        and not query_support.sufficient
+    ):
+        rejection_reason = "insufficient_query_support"
+        reasons.append(f"query_support:{query_support.reason}")
     else:
         reasons.extend(
             [
@@ -2159,6 +2228,8 @@ def evaluate_requirement_satisfaction(
         if requirement.capabilities
         else ("knowledge_type", "alignment")
     )
+    if query_support.applicable and _requires_structural_query_support(candidate, requirement):
+        match_basis = (*match_basis, "query_support")
     return RequirementSatisfaction(
         satisfied=rejection_reason is None,
         candidate_id=candidate.id,
@@ -2173,6 +2244,171 @@ def evaluate_requirement_satisfaction(
         match_basis=match_basis,
         reasons=tuple(reasons),
         rejection_reason=rejection_reason,
+        query_support=query_support if query_support.applicable else None,
+    )
+
+
+def _evaluate_query_intent_support(
+    candidate: EvidenceCandidate,
+    query: ContextQuery | None,
+) -> QueryIntentSupport:
+    if query is None:
+        return QueryIntentSupport(False, True, False, 0, 0, 1.0)
+    structural_anchors = tuple(
+        signal
+        for signal in query.signals
+        if signal.protected
+        and signal.classification in {"exact_identifier", "path", "direct_reference"}
+    )
+    identifiers = tuple(
+        signal
+        for signal in structural_anchors
+        if signal.classification == "exact_identifier"
+    )
+    paths = tuple(
+        signal for signal in structural_anchors if signal.classification == "path"
+    )
+    identifier_keys = {signal.value.casefold() for signal in identifiers}
+    concepts = tuple(
+        signal
+        for signal in query.signals
+        if signal.protected
+        and signal.source == "identifier_derived"
+        and signal.derived_from
+        and signal.derived_from.casefold() in identifier_keys
+    )
+    if not structural_anchors and not concepts:
+        return QueryIntentSupport(False, True, False, 0, 0, 1.0)
+
+    matched_values = {item.casefold() for item in candidate.query_terms}
+    matched_values.update(
+        item.casefold() for item in _string_values(candidate.metadata.get("symbols", []))
+    )
+    raw_signals = candidate.metadata.get("matched_query_signals", [])
+    if isinstance(raw_signals, list):
+        matched_values.update(
+            str(item.get("value", "")).casefold()
+            for item in raw_signals
+            if isinstance(item, dict) and str(item.get("value", "")).strip()
+        )
+    matched_identifiers = tuple(
+        signal.value for signal in identifiers if signal.value.casefold() in matched_values
+    )
+    candidate_paths = {
+        _query_support_path(candidate.source),
+        _query_support_path(candidate.source_identity),
+        _query_support_path(candidate.identity),
+    }
+    matched_paths = tuple(
+        signal.value
+        for signal in paths
+        if _query_support_path(signal.value) in candidate_paths
+    )
+    matched_anchors = (*matched_identifiers, *matched_paths)
+    matched_anchor_keys = {item.casefold() for item in matched_anchors}
+    missing_anchors = tuple(
+        signal.value
+        for signal in structural_anchors
+        if signal.value.casefold() not in matched_anchor_keys
+    )
+    exact_identifier_match = bool(matched_identifiers)
+    explicit_path_match = bool(matched_paths)
+    exact_match = exact_identifier_match or explicit_path_match
+
+    matched = tuple(
+        signal.value for signal in concepts if signal.value.casefold() in matched_values
+    )
+    missing = tuple(
+        signal.value for signal in concepts if signal.value.casefold() not in matched_values
+    )
+    total = len(concepts)
+    coverage = len(matched) / total if total else 0.0
+    telemetry_available = bool(candidate.query_terms) or any(
+        key in candidate.metadata
+        for key in ("matched_query_signals", "matched_terms_by_type", "symbols")
+    )
+    if not telemetry_available and not explicit_path_match:
+        return QueryIntentSupport(
+            applicable=True,
+            sufficient=False,
+            exact_structural_match=False,
+            protected_signals_total=total,
+            protected_signals_matched=0,
+            coverage_ratio=0.0,
+            structural_anchors_total=len(structural_anchors),
+            structural_anchors_matched=0,
+            missing_signals=tuple(signal.value for signal in concepts),
+            missing_structural_anchors=tuple(
+                signal.value for signal in structural_anchors
+            ),
+            reason="provider_match_telemetry_unavailable",
+        )
+    complete_concept_coverage = total >= 2 and len(matched) == total
+    typed_matches = candidate.metadata.get("matched_terms_by_type")
+    structural_co_location: bool | None = None
+    if isinstance(typed_matches, dict):
+        filename_values = {
+            item.casefold() for item in _string_values(typed_matches.get("filename", []))
+        }
+        semantic_phrases = tuple(
+            item.casefold()
+            for item in _string_values(typed_matches.get("semantic_phrases", []))
+        )
+        concept_values = {signal.value.casefold() for signal in concepts}
+        structural_co_location = concept_values <= filename_values or any(
+            concept_values <= {part.casefold() for part in _split_identifier(phrase)}
+            for phrase in semantic_phrases
+        )
+    sufficient = exact_match or (
+        complete_concept_coverage
+        and (structural_co_location is not False)
+    )
+    reason = (
+        "exact_structural_match"
+        if exact_identifier_match
+        else "explicit_path_match"
+        if explicit_path_match
+        else "protected_concepts_structurally_co_located"
+        if sufficient and structural_co_location is True
+        else "protected_concepts_covered"
+        if sufficient
+        else "protected_structural_anchor_missing"
+        if structural_anchors and not concepts
+        else "single_concept_requires_exact_match"
+        if total < 2
+        else "protected_concepts_not_structurally_co_located"
+        if complete_concept_coverage and structural_co_location is False
+        else "protected_concepts_missing"
+    )
+    return QueryIntentSupport(
+        applicable=True,
+        sufficient=sufficient,
+        exact_structural_match=exact_match,
+        protected_signals_total=total,
+        protected_signals_matched=len(matched),
+        coverage_ratio=round(coverage, 4),
+        structural_anchors_total=len(structural_anchors),
+        structural_anchors_matched=len(matched_anchors),
+        matched_signals=matched,
+        missing_signals=missing,
+        matched_structural_anchors=matched_anchors,
+        missing_structural_anchors=missing_anchors,
+        reason=reason,
+    )
+
+
+def _query_support_path(value: str) -> str:
+    return value.replace("\\", "/").split("#", 1)[0].lstrip("./").casefold()
+
+
+def _requires_structural_query_support(
+    candidate: EvidenceCandidate,
+    requirement: EvidenceRequirement,
+) -> bool:
+    return (
+        requirement.required
+        and requirement.knowledge_type in {"code", "tests"}
+        and candidate.source_type in {"repository_file", "code", "test", "configuration"}
     )
 
 
@@ -2381,12 +2617,13 @@ def _sum_by(
 def _detect_conflicts(
     candidates: Iterable[EvidenceCandidate],
 ) -> tuple[dict[str, object], ...]:
-    grouped: dict[str, list[EvidenceCandidate]] = {}
+    grouped: dict[tuple[str, str], list[EvidenceCandidate]] = {}
     for item in candidates:
-        canonical_key = str(item.metadata.get("canonical_key") or item.identity)
-        grouped.setdefault(canonical_key, []).append(item)
+        canonical_key = str(item.metadata.get("canonical_key") or item.source_identity)
+        representation_key = _conflict_representation_key(item, canonical_key)
+        grouped.setdefault((canonical_key, representation_key), []).append(item)
     conflicts: list[dict[str, object]] = []
-    for canonical_key, items in grouped.items():
+    for (canonical_key, representation_key), items in grouped.items():
         variants = {item.checksum or content_checksum(item.content) for item in items}
         if len(variants) < 2:
             continue
@@ -2394,6 +2631,7 @@ def _detect_conflicts(
             {
                 "type": "potential_conflict",
                 "canonical_key": canonical_key,
+                "representation_key": representation_key,
                 "source_refs": [item.identity for item in items],
                 "variants": [
                     {
@@ -2407,6 +2645,24 @@ def _detect_conflicts(
             }
         )
     return tuple(conflicts)
+
+
+def _conflict_representation_key(
+    candidate: EvidenceCandidate,
+    canonical_key: str,
+) -> str:
+    claim_key = str(candidate.metadata.get("claim_key", "")).strip()
+    if claim_key:
+        return f"claim:{claim_key}"
+    slice_ref = str(candidate.metadata.get("slice_ref", "")).strip()
+    if slice_ref:
+        return f"slice:{slice_ref}"
+    if candidate.line_start is not None or candidate.line_end is not None:
+        return f"lines:{candidate.line_start or 0}-{candidate.line_end or 0}"
+    section = str(candidate.metadata.get("section", "")).strip()
+    if section:
+        return f"section:{section}"
+    return f"document:{canonical_key}"
 
 
 def _ensure_builtin_adapters() -> None:

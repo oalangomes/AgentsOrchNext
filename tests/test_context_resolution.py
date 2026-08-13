@@ -16,6 +16,7 @@ from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import UserRequest
 from agentsorch.planner import Planner
 from agentsorch.runtime import Runtime
+from agentsorch.schemas import validate
 from agentsorch.state import load_run_state, replay_run
 
 
@@ -209,8 +210,26 @@ def test_runtime_resolves_context_before_projection_and_persists_audit(
     resolution = json.loads(resolution_path.read_text(encoding="utf-8"))
     assert resolution["schema_version"] == 2
     assert set(resolution["query"]) == {
-        "exact_terms", "semantic_terms", "references", "hints"
+        "exact_terms",
+        "semantic_terms",
+        "references",
+        "hints",
+        "signals",
     }
+    assert "protection" in resolution["query_plan"]
+    validate("context-resolution.schema.json", resolution)
+
+    legacy_without_signals = json.loads(json.dumps(resolution))
+    del legacy_without_signals["query"]["signals"]
+    validate("context-resolution.schema.json", legacy_without_signals)
+
+    legacy_without_protection = json.loads(json.dumps(resolution))
+    del legacy_without_protection["query_plan"]["protection"]
+    validate("context-resolution.schema.json", legacy_without_protection)
+
+    legacy_without_both = json.loads(json.dumps(legacy_without_signals))
+    del legacy_without_both["query_plan"]["protection"]
+    validate("context-resolution.schema.json", legacy_without_both)
     assert "context_tokens_by_source_type" in resolution["telemetry"]
     assert resolution["metrics"]["selected_count"] > 0
     assert resolution["providers"][0]["provider"] == "local-semantic-code"

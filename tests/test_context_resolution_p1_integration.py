@@ -201,3 +201,6 @@ def test_p1_end_to_end_artifacts_and_replay_do_not_repeat_providers(tmp_path: Pa
     replayed = replay_run(result.run_directory)
     assert external.calls == calls_before_replay
     assert replayed.checksum == replayed.with_checksum().checksum
+    assert replayed.evidence
+    assert all(item.metadata.get("source_candidate_id") for item in replayed.evidence)
+    assert any(item.metadata.get("satisfied_requirements") for item in replayed.evidence)

@@ -38,6 +38,16 @@ identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
 terms, and scope hints before applying `max_query_terms`. Repository identity
 terms remain hints instead of becoming ubiquitous lexical terms.
 
+The retrieval boundary receives first-class `QuerySignal` values with `value`,
+`type`, `classification`, `priority`, normalized `weight`, `origin`, `source`,
+`section`, `derived_from`, `protected`, `required`, and semantic `signals`.
+Legacy `exact_terms`, `semantic_terms`, and `hints` remain available for
+provider compatibility, but providers no longer need to reconstruct intent
+from those arrays. New reports always emit `query.signals` and
+`query_plan.protection`. Both remain optional in the V2 JSON Schema so artifacts
+created before structured query signals continue to validate; this additive
+change does not introduce a schema V3.
+
 Demand inputs retain their origin (`goal`, `intent`, `target`, constraint, state
 symbol, or relevant file). Goal text is segmented by paragraph, sentence, and
 clause. Semantic phrases preserve internal connectors such as `de` and `of`,
@@ -47,16 +57,45 @@ Functional/domain behavior precedes architecture constraints; completion
 instructions receive a strong penalty.
 
 `query_plan.considered` records every value, classification, destination,
-priority, source, selected/discarded decision, and reason. Consequently a late exact
-identifier can displace earlier instruction language, and the behavior can be
-diagnosed from the run artifact without reading planner code.
+priority/weight, source, selected/discarded decision, protection state, budget
+decision, and reason. Consequently a late exact identifier can displace earlier
+instruction language, and the behavior can be diagnosed from the run artifact
+without reading planner code.
+
+Identifier protection is a bounded slot policy, not a score boost. Structural,
+high-certainty values are allocated first: direct references remain outside the
+lexical budget, while exact identifiers and explicit paths receive at most
+eight protected structural slots by default. Remaining slots may protect at
+most six useful derived concepts globally and two per protected identifier.
+The planner fills all other slots by priority and considers translations last.
+This guarantees survival for common forms such as `get_medication_history` →
+`medication` + `history` without allowing derived concepts to evict an explicit
+path or marking every possible fragment as required. The policy is configurable:
+
+```yaml
+query_planning:
+  identifier_budget:
+    max_structural_signals: 8
+    max_exact_identifiers: 4
+    max_derived_concepts: 6
+    max_concepts_per_identifier: 2
+```
+
+High-confidence repository-scope nouns `repository`, `repositório`, and
+`codebase` are typed as `scope_hint` and stay outside the lexical budget.
+Ambiguous `project`/`projeto` are demoted only when adjacent structure establishes
+repository scope, such as `repository/project`; otherwise they remain semantic
+concepts (for example, `project history`). Concrete repository identities
+continue to be `repository_identity` hints.
 
 Semantic query translation is an optional planning-stage expansion. It is
 disabled by default and never changes `exact_terms`, references, paths,
 repository/product hints, or identifier-derived concepts. Original semantic
 terms remain in the query; translated terms have lower priority than direct
 references, identifiers, domain/architecture concepts, and repository aliases,
-and consume the same bounded `max_query_terms` budget.
+and consume the same bounded `max_query_terms` budget. Translation may use only
+unprotected semantic slots and cannot replace exact identifiers or protected
+identifier-derived concepts.
 
 Enable the local Argos provider in `.agentsorch/config.yaml` only after
 installing the optional package and a PT→EN Argos language package separately:
@@ -216,8 +255,8 @@ counts; weak or unproven results never close the gap.
 `CONFLUENCE:123456`. Only a configured provider declaring the `reference`
 capability may receive a compatible reference.
 
-`discovery` receives a weighted query with separate `exact_terms`,
-`semantic_terms`, `references`, and `hints`. Identifiers such as
+`discovery` receives a weighted query with first-class `signals` plus separate
+legacy `exact_terms`, `semantic_terms`, `references`, and `hints`. Identifiers such as
 `get_medication_history` remain intact; generic verbs and stopwords are not
 allowed to dominate retrieval.
 
@@ -315,6 +354,16 @@ The default secondary-limit delay is never reduced below GitHub's recommended
 
 ## Local semantic provider
 
+`local-semantic-code` is the **Portable / Local Search Backend**: the baseline
+and zero-infrastructure fallback for offline use. It is deliberately frozen as
+a small lexical implementation. Future strategic retrieval work belongs behind
+`KnowledgeSearchBackend` (for example Solr), not in an expanding local search
+engine. Accepted LocalSemantic evolution is limited to bug fixes, safe reads,
+revision/checksum handling, filters, telemetry, `QuerySignal` compatibility,
+and regressions needed to protect the baseline. BM25, sophisticated stemming,
+fuzzy search, ANN/vector indexes, complex inverted indexes, Learning-to-Rank,
+and product/benchmark-specific heuristics are explicitly out of scope.
+
 `local-semantic-code` remains offline and lexical. Its reusable safe scanner
 accepts only regular files that resolve inside the workspace, rejects symlinks,
 uses `O_NOFOLLOW` where available, and applies a portable path/stat validation
@@ -331,9 +380,12 @@ output Top-K limit, not a search stopping condition. Candidates use a stable
 ordering of local relevance, canonical source, line range, and candidate ID, so
 filesystem enumeration order cannot decide which files compete.
 
-The provider consumes the structured query directly. Exact terms, semantic
-terms, and hints remain separate through matching, scoring, candidate metadata,
-and audit output. Hints are never part of the lexical OR; a complete hint that
+The provider consumes `QuerySignal` values directly, with the legacy arrays as
+a fallback for existing callers. Exact terms, semantic terms, and hints remain
+separate through matching, scoring, candidate metadata, and audit output.
+`query_signals_used` records the received contract and each candidate records
+its `matched_query_signals`, including weights, origin, derivation, and
+protection. Hints are never part of the lexical OR; a complete hint that
 matches a path may contribute only a `0.01` tie-break. References remain the
 responsibility of compatible reference providers.
 
@@ -368,8 +420,8 @@ Provider metadata distinguishes scanner coverage from retrieval coverage with
 `consolidated_candidates`, `candidates_eligible_by_knowledge_type`,
 `candidates_returned`, `overlap_merges`, `duplicate_drops`,
 `scanner_truncated`, and `output_truncated`. It also records
-`exact_terms_used`, `semantic_terms_used`, and `hints_considered` without
-persisting additional source content.
+`exact_terms_used`, `semantic_terms_used`, `hints_considered`, and
+`query_signals_used` without persisting additional source content.
 
 ## Cross-repository policy
 

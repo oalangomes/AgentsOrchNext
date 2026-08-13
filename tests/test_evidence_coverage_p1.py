@@ -47,6 +47,7 @@ class CoverageProvider:
                     content=f"relevant {self.knowledge_type} get_medication_history",
                     score=self.score,
                     query_alignment_score=self.score,
+                    query_terms=("get_medication_history",),
                     metadata={"capabilities": [self.knowledge_type]},
                 ),
             ),
@@ -95,6 +96,7 @@ class TargetedRequirementProvider:
                     content="repository implementation evidence",
                     score=max(0.1, self.alignment),
                     query_alignment_score=self.alignment,
+                    query_terms=("get_medication_history",),
                     capabilities=self.capabilities,
                     capability_sources={
                         item: "provider_classification" for item in self.capabilities
