@@ -221,3 +221,24 @@ def test_identifier_budget_policy_is_configurable_and_bounded() -> None:
         QueryPlanningPolicy.from_mapping(
             {"identifier_budget": {"max_derived_concepts": 65}}
         )
+
+
+def test_user_occurrence_does_not_erase_identifier_derived_provenance() -> None:
+    query = build_context_query(
+        demand=Demand(
+            id="demand-query",
+            goal="Implement get_order_history and preserve history records",
+        ),
+        state=_state(),
+        limit=8,
+    )
+
+    history = next(item for item in query.signals if item.value.casefold() == "history")
+    assert history.source == "identifier_derived"
+    assert history.derived_from == "get_order_history"
+    assert history.protected is True
+    assert "also_from_user" in history.signals
+    assert sum(
+        item.protected and item.source == "identifier_derived"
+        for item in query.signals
+    ) == 2

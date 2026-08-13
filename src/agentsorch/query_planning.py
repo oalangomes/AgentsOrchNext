@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from agentsorch.query_translation import (
@@ -849,8 +849,9 @@ def plan_query_terms(
 
     def offer(candidate: _Candidate) -> None:
         current = candidates.get(candidate.key)
-        if current is None or _candidate_order(candidate) < _candidate_order(current):
-            candidates[candidate.key] = candidate
+        candidates[candidate.key] = (
+            candidate if current is None else _merge_candidate_provenance(current, candidate)
+        )
 
     for reference in direct_references:
         offer(_Candidate(reference, "direct_reference", 100, "reference", "explicit_reference"))
@@ -1235,6 +1236,46 @@ def _translate_many(
 
 def _candidate_order(candidate: _Candidate) -> tuple[int, int, str, str]:
     return (-candidate.priority, -len(candidate.value), candidate.value.casefold(), candidate.destination)
+
+
+def _merge_candidate_provenance(
+    current: _Candidate,
+    offered: _Candidate,
+) -> _Candidate:
+    """Merge relevance without allowing incidental text to erase structural intent."""
+
+    dominant, secondary = sorted(
+        (current, offered),
+        key=lambda item: (_candidate_provenance_order(item), _candidate_order(item)),
+    )
+    signals = tuple(
+        dict.fromkeys(
+            (
+                *dominant.signals,
+                *secondary.signals,
+                f"also_from_{secondary.source}",
+            )
+        )
+    )
+    return replace(
+        dominant,
+        priority=max(current.priority, offered.priority),
+        signals=signals,
+    )
+
+
+def _candidate_provenance_order(candidate: _Candidate) -> tuple[int, int]:
+    if candidate.source == "identifier_derived":
+        return 0, 0
+    if candidate.classification in {"exact_identifier", "path", "direct_reference"}:
+        return 1, 0
+    if candidate.source == "user":
+        return 1, 1
+    if candidate.source in {"repository_alias", "repository_knowledge"}:
+        return 2, 0
+    if candidate.source == "translation_expansion":
+        return 3, 0
+    return 2, 1
 
 
 def _bounded_lexical_selection(

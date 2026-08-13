@@ -573,6 +573,25 @@ def test_translation_never_replaces_structural_or_identifier_protected_slots() -
     )
 
 
+def test_translation_collision_preserves_identifier_derived_provenance() -> None:
+    query = _query(
+        "Implemente get_order_history com histórico auditável",
+        FakeTranslator({"histórico": "history"}),
+        limit=8,
+    )
+
+    history = next(item for item in query.signals if item.value.casefold() == "history")
+    assert history.source == "identifier_derived"
+    assert history.derived_from == "get_order_history"
+    assert history.protected is True
+    assert "translation_expansion" in history.signals
+    assert "also_from_translation_expansion" in history.signals
+    assert sum(
+        item.protected and item.source == "identifier_derived"
+        for item in query.signals
+    ) == 2
+
+
 def test_unavailable_or_failing_translation_is_fail_open_and_audited() -> None:
     demand = Demand(id="demand-translation", goal="consultar histórico médico")
     baseline = build_context_query(demand=demand, state=_state())
