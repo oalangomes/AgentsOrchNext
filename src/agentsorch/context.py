@@ -258,7 +258,7 @@ class ContextProjector:
             requirement.id
             for requirement in profile.evidence_requirements
             if requirement.required
-            and sum(_item_matches_requirement(item, requirement) for item in compacted)
+            and sum(_item_matches_requirement(item, requirement) for item in items)
             >= requirement.minimum_relevant
             and sum(_item_matches_requirement(item, requirement) for item in selected)
             < requirement.minimum_relevant
@@ -591,15 +591,7 @@ def _item_matches_requirement(item: ContextItem, requirement: EvidenceRequiremen
     satisfied = item.metadata.get("satisfied_requirements")
     if isinstance(satisfied, (list, tuple)):
         return requirement.id in {str(value) for value in satisfied}
-    capabilities_value = item.metadata.get("capabilities", [])
-    capabilities = (
-        {str(value) for value in capabilities_value}
-        if isinstance(capabilities_value, (list, tuple))
-        else set()
-    )
-    available = {item.knowledge_type, *capabilities}
-    desired = {requirement.knowledge_type, *requirement.capabilities}
-    return bool(available.intersection(desired))
+    return False
 
 
 def _compact_equivalent_items(

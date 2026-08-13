@@ -290,3 +290,55 @@ def test_projector_reports_real_satisfying_evidence_lost_to_budget() -> None:
 
     assert [item.id for item in result.items] == ["generic"]
     assert result.telemetry["coverage_requirements_lost"] == ["code"]
+
+
+def test_projector_does_not_use_legacy_type_or_capability_fallback() -> None:
+    requirement = EvidenceRequirement(
+        "implementation",
+        "code",
+        minimum_relevant=1,
+        capabilities=("implementation",),
+        priority=90,
+    )
+    profile = replace(
+        _profile(),
+        evidence_requirements=(requirement,),
+        category_budgets={},
+    )
+    legacy = _evidence(
+        "legacy",
+        "code",
+        "def generic(): return []",
+        metadata={"capabilities": ["implementation"]},
+    )
+
+    result = ContextProjector().compose(
+        items=[legacy], profile=profile, max_tokens=200
+    )
+
+    assert [item.id for item in result.items] == ["legacy"]
+    assert result.telemetry["coverage_requirements_lost"] == []
+
+
+def test_projector_detects_satisfaction_lost_before_compaction() -> None:
+    profile = replace(
+        _profile(),
+        state_exclude=("code",),
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    satisfying = _evidence(
+        "exact",
+        "code",
+        "def get_order_history(): return []",
+        metadata={"satisfied_requirements": ["code"]},
+    )
+
+    result = ContextProjector().compose(
+        items=[satisfying], profile=profile, max_tokens=200
+    )
+
+    assert result.items == ()
+    assert result.telemetry["coverage_requirements_lost"] == ["code"]

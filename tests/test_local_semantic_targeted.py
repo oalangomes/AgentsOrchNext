@@ -152,7 +152,28 @@ def test_targeted_local_retrieval_filters_required_knowledge_types_before_top_k(
     assert "tests/medicationUsageHistoryService.test.js" in returned_sources
     assert "docs/postman.json" not in returned_sources
     assert result.metadata["candidates_eligible_by_knowledge_type"] == 2
+    assert result.metadata["candidates_found_before_cutoff"] == 2
     assert result.metadata["candidates_returned"] == 2
+    assert result.metadata["candidate_sources_before_cutoff"] == [
+        "src/medicationUsageHistoryService.js",
+        "tests/medicationUsageHistoryService.test.js",
+    ]
+    assert result.metadata["candidate_sources_returned"] == (
+        result.metadata["candidate_sources_before_cutoff"]
+    )
+    assert result.metadata["cutoff_score"] is not None
+    score_distribution = cast(
+        dict[str, object], result.metadata["score_distribution_before_cutoff"]
+    )
+    assert score_distribution["count"] == 2
+    assert score_distribution["min"] is not None
+    assert score_distribution["max"] is not None
+    channels = cast(dict[str, int], result.metadata["match_channels_before_cutoff"])
+    assert channels["content"] == 2
+    assert channels["filename"] == 0
+    assert channels["symbol"] == 0
+    assert result.metadata["query_signal_matches_before_cutoff"] == []
+    assert result.metadata["output_truncated"] is False
     implementation = next(
         item for item in result.candidates if item.source == "src/medicationUsageHistoryService.js"
     )
@@ -411,6 +432,7 @@ class RecordingTargetedProvider:
                     content="medication history implementation",
                     score=0.9,
                     query_alignment_score=0.9,
+                    query_terms=("get_medication_history",),
                     capabilities=("implementation",),
                     capability_sources={"implementation": "provider_declared"},
                 ),
@@ -422,6 +444,7 @@ class RecordingTargetedProvider:
                     content="medication history tests",
                     score=0.9,
                     query_alignment_score=0.9,
+                    query_terms=("get_medication_history",),
                 ),
             ),
         )

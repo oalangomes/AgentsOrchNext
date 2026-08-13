@@ -6,6 +6,7 @@ import fnmatch
 import hashlib
 import re
 import time
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -206,6 +207,7 @@ class LocalSemanticCodeProvider:
 
         candidates.sort(key=_local_ordering_key)
         returned = tuple(candidates[:output_limit])
+        diagnostics = _retrieval_diagnostics(candidates, returned)
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextProviderResult(
             provider=definition.id,
@@ -225,9 +227,12 @@ class LocalSemanticCodeProvider:
                 "raw_matches": raw_matches,
                 "consolidated_candidates": consolidated_candidates,
                 "candidates_eligible_by_knowledge_type": len(candidates),
+                "candidates_found_before_cutoff": len(candidates),
                 "overlap_merges": overlap_merges,
                 "duplicate_drops": duplicate_drops,
                 "candidates_returned": len(returned),
+                "cutoff_score": returned[-1].score if returned else None,
+                **diagnostics,
                 "scanner_truncated": scan.truncated,
                 "output_truncated": len(candidates) > output_limit,
                 "output_limit": output_limit,
@@ -236,6 +241,102 @@ class LocalSemanticCodeProvider:
             },
             duration_ms=duration_ms,
         )
+
+
+def _retrieval_diagnostics(
+    candidates: list[EvidenceCandidate],
+    returned: tuple[EvidenceCandidate, ...],
+) -> dict[str, object]:
+    return {
+        "candidate_sources_before_cutoff": _candidate_sources(candidates),
+        "candidate_sources_returned": _candidate_sources(returned),
+        "score_distribution_before_cutoff": _score_distribution(candidates),
+        "score_distribution_returned": _score_distribution(returned),
+        "match_channels_before_cutoff": _match_channel_counts(candidates),
+        "match_channels_returned": _match_channel_counts(returned),
+        "query_signal_matches_before_cutoff": _query_signal_match_counts(candidates),
+        "query_signal_matches_returned": _query_signal_match_counts(returned),
+    }
+
+
+def _candidate_sources(
+    candidates: Iterable[EvidenceCandidate],
+) -> list[str]:
+    return sorted({item.source for item in candidates})
+
+
+def _score_distribution(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, float | int]:
+    scores = sorted(item.score for item in candidates)
+    if not scores:
+        return {"count": 0}
+
+    def percentile(value: float) -> float:
+        index = int((len(scores) - 1) * value)
+        return round(scores[index], 4)
+
+    return {
+        "count": len(scores),
+        "min": round(scores[0], 4),
+        "p25": percentile(0.25),
+        "p50": percentile(0.50),
+        "p75": percentile(0.75),
+        "p90": percentile(0.90),
+        "max": round(scores[-1], 4),
+    }
+
+
+def _match_channel_counts(
+    candidates: Iterable[EvidenceCandidate],
+) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for candidate in candidates:
+        reasons = candidate.selection_reasons
+        if any(reason.startswith("filename:") for reason in reasons):
+            counts["filename"] += 1
+        if any(reason.startswith("symbol:") for reason in reasons):
+            counts["symbol"] += 1
+        if any(
+            reason.startswith(("exact_identifier:", "semantic_phrase:", "semantic_term:"))
+            for reason in reasons
+        ):
+            counts["content"] += 1
+    return {channel: counts.get(channel, 0) for channel in ("filename", "content", "symbol")}
+
+
+def _query_signal_match_counts(
+    candidates: Iterable[EvidenceCandidate],
+) -> list[dict[str, object]]:
+    counts: Counter[tuple[str, str, str]] = Counter()
+    for candidate in candidates:
+        raw_signals = candidate.metadata.get("matched_query_signals", [])
+        if not isinstance(raw_signals, list):
+            continue
+        seen: set[tuple[str, str, str]] = set()
+        for signal in raw_signals:
+            if not isinstance(signal, dict):
+                continue
+            value = str(signal.get("value", "")).strip()
+            if not value:
+                continue
+            seen.add(
+                (
+                    value,
+                    str(signal.get("type", "unknown")),
+                    str(signal.get("source", "unknown")),
+                )
+            )
+        counts.update(seen)
+    return [
+        {
+            "value": value,
+            "type": signal_type,
+            "source": source,
+            "candidate_count": count,
+        }
+        for (value, signal_type, source), count in sorted(counts.items())
+    ]
 
 
 def _search_file(

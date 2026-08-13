@@ -391,3 +391,94 @@ def test_local_filename_and_content_matches_do_not_fake_compound_structure() -> 
     assert decision.query_support.reason == (
         "protected_concepts_not_structurally_co_located"
     )
+
+
+def test_missing_provider_match_telemetry_is_fail_closed() -> None:
+    query = _identifier_query("get_order_history", "order", "history")
+    candidate = _candidate("opaque-provider")
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.applicable is True
+    assert decision.query_support.sufficient is False
+    assert decision.query_support.missing_signals == ("order", "history")
+    assert decision.query_support.missing_structural_anchors == (
+        "get_order_history",
+    )
+    assert decision.query_support.reason == "provider_match_telemetry_unavailable"
+
+
+def test_protected_explicit_path_is_strong_structural_support() -> None:
+    path = "src/order_history.py"
+    query = ContextQuery(
+        signals=(
+            QuerySignal(
+                value=path,
+                type="exact",
+                classification="path",
+                priority=94,
+                weight=0.94,
+                origin="user",
+                source="user",
+                section="exact_reference",
+                protected=True,
+            ),
+        )
+    )
+    candidate = _candidate("order_history")
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is True
+    assert decision.query_support is not None
+    assert decision.query_support.exact_structural_match is True
+    assert decision.query_support.matched_structural_anchors == (path,)
+    assert decision.query_support.structural_anchors_matched == 1
+    assert decision.query_support.reason == "explicit_path_match"
+
+
+def test_unmatched_protected_path_cannot_close_mandatory_requirement() -> None:
+    query = ContextQuery(
+        signals=(
+            QuerySignal(
+                value="src/order_history.py",
+                type="exact",
+                classification="path",
+                priority=94,
+                weight=0.94,
+                origin="user",
+                source="user",
+                section="exact_reference",
+                protected=True,
+            ),
+        )
+    )
+    candidate = _candidate("another_file", query_terms=("order",))
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        query=query,
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_query_support"
+    assert decision.query_support is not None
+    assert decision.query_support.missing_structural_anchors == (
+        "src/order_history.py",
+    )
+    assert decision.query_support.reason == "protected_structural_anchor_missing"

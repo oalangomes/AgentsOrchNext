@@ -60,6 +60,35 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     candidates = resolution.get("candidates", [])
     candidate_sources = _sources(candidates)
     required_candidates = set(truth["required_candidates"])
+    provider_results = resolution.get("providers", [])
+    local_provider_results = [
+        item for item in provider_results if item.get("provider") == "local-semantic-code"
+    ]
+    sources_before_cutoff = {
+        str(source)
+        for result_item in local_provider_results
+        for source in result_item.get("metadata", {}).get(
+            "candidate_sources_before_cutoff", []
+        )
+    }
+    diagnostic_keys = {
+        "candidates_found_before_cutoff",
+        "candidates_returned",
+        "cutoff_score",
+        "score_distribution_before_cutoff",
+        "match_channels_before_cutoff",
+        "query_signal_matches_before_cutoff",
+        "output_truncated",
+    }
+    _require(
+        checks,
+        "retrieval.passive_diagnostics_complete",
+        bool(local_provider_results)
+        and all(
+            diagnostic_keys <= set(item.get("metadata", {}))
+            for item in local_provider_results
+        ),
+    )
     _require(
         checks,
         "retrieval.ground_truth_candidates",
@@ -167,12 +196,70 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
         and all(not item.get("usage") for item in steps),
     )
 
+    governance_checks = (
+        "query.exact_identifier",
+        "query.protected_concepts",
+        "query.protected_provenance",
+        "query.scope_noise_absent",
+        "retrieval.passive_diagnostics_complete",
+        "coverage.false_positive_zero",
+        "coverage.tests.ground_truth",
+        "coverage.tests.query_support",
+        "projection.candidate_to_evidence",
+        "projection.satisfying_evidence_retained",
+        "projection.coverage_not_lost",
+        "github.canonical_issues",
+        "conflicts.false_slice_conflicts_zero",
+        "harness.contamination_zero",
+        "runtime.executor_not_called",
+    )
+    pre_solr_context_gate = all(checks.values())
+    governance_correct = all(checks[name] for name in governance_checks)
+    local_semantic_limit = bool(required_candidates - candidate_sources)
+    ready_for_issue_8 = governance_correct and (
+        pre_solr_context_gate or local_semantic_limit
+    )
     report = {
-        "passed": all(checks.values()),
+        "passed": pre_solr_context_gate,
+        "interpretation": {
+            "PRE_SOLR_CONTEXT_GATE": "PASS" if pre_solr_context_gate else "FAIL",
+            "GOVERNANCE_CORRECT": "YES" if governance_correct else "NO",
+            "FALSE_COVERAGE": sum(len(items) for items in false_coverage.values()),
+            "LOCAL_SEMANTIC_LIMIT": "CONFIRMED" if local_semantic_limit else "NOT_CONFIRMED",
+            "READY_FOR_ISSUE_8": "YES" if ready_for_issue_8 else "NO",
+        },
         "checks": checks,
         "metrics": {
             "candidate_count": len(candidates),
             "ground_truth_candidates": sorted(required_candidates.intersection(candidate_sources)),
+            "ground_truth_sources_before_cutoff": sorted(
+                required_candidates.intersection(sources_before_cutoff)
+            ),
+            "local_semantic_passes": [
+                {
+                    "mode": item.get("mode"),
+                    "candidates_before_cutoff": item.get("metadata", {}).get(
+                        "candidates_found_before_cutoff"
+                    ),
+                    "candidates_returned": item.get("metadata", {}).get(
+                        "candidates_returned"
+                    ),
+                    "cutoff_score": item.get("metadata", {}).get("cutoff_score"),
+                    "output_truncated": item.get("metadata", {}).get(
+                        "output_truncated"
+                    ),
+                    "score_distribution": item.get("metadata", {}).get(
+                        "score_distribution_before_cutoff"
+                    ),
+                    "match_channels": item.get("metadata", {}).get(
+                        "match_channels_before_cutoff"
+                    ),
+                    "query_signal_matches": item.get("metadata", {}).get(
+                        "query_signal_matches_before_cutoff"
+                    ),
+                }
+                for item in local_provider_results
+            ],
             "implementation_satisfied_by": [
                 item.get("source") for item in coverage.get("implementation", {}).get("satisfied_by", [])
             ],
@@ -194,7 +281,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
             "contamination": contamination,
         },
     }
-    return bool(report["passed"]), report
+    return ready_for_issue_8, report
 
 
 def main() -> int:

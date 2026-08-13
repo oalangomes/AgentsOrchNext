@@ -20,6 +20,9 @@ context_profiles:
       - github-issues
 
 context_providers:
+  local-semantic-code:
+    settings:
+      max_matches: 60
   github-issues:
     enabled: true
 

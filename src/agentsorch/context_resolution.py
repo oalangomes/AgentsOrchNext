@@ -411,14 +411,20 @@ class QueryIntentSupport:
     protected_signals_total: int
     protected_signals_matched: int
     coverage_ratio: float
+    structural_anchors_total: int = 0
+    structural_anchors_matched: int = 0
     matched_signals: tuple[str, ...] = ()
     missing_signals: tuple[str, ...] = ()
+    matched_structural_anchors: tuple[str, ...] = ()
+    missing_structural_anchors: tuple[str, ...] = ()
     reason: str = "not_applicable"
 
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
         data["matched_signals"] = list(self.matched_signals)
         data["missing_signals"] = list(self.missing_signals)
+        data["matched_structural_anchors"] = list(self.matched_structural_anchors)
+        data["missing_structural_anchors"] = list(self.missing_structural_anchors)
         return data
 
 
@@ -2248,25 +2254,31 @@ def _evaluate_query_intent_support(
 ) -> QueryIntentSupport:
     if query is None:
         return QueryIntentSupport(False, True, False, 0, 0, 1.0)
-    identifiers = tuple(
+    structural_anchors = tuple(
         signal
         for signal in query.signals
-        if signal.protected and signal.classification == "exact_identifier"
+        if signal.protected
+        and signal.classification in {"exact_identifier", "path", "direct_reference"}
     )
-    if not identifiers:
+    identifiers = tuple(
+        signal
+        for signal in structural_anchors
+        if signal.classification == "exact_identifier"
+    )
+    paths = tuple(
+        signal for signal in structural_anchors if signal.classification == "path"
+    )
+    identifier_keys = {signal.value.casefold() for signal in identifiers}
+    concepts = tuple(
+        signal
+        for signal in query.signals
+        if signal.protected
+        and signal.source == "identifier_derived"
+        and signal.derived_from
+        and signal.derived_from.casefold() in identifier_keys
+    )
+    if not structural_anchors and not concepts:
         return QueryIntentSupport(False, True, False, 0, 0, 1.0)
-    if not candidate.query_terms and not any(
-        key in candidate.metadata for key in ("matched_query_signals", "symbols")
-    ):
-        return QueryIntentSupport(
-            False,
-            True,
-            False,
-            0,
-            0,
-            1.0,
-            reason="provider_match_telemetry_unavailable",
-        )
 
     matched_values = {item.casefold() for item in candidate.query_terms}
     matched_values.update(
@@ -2279,17 +2291,30 @@ def _evaluate_query_intent_support(
             for item in raw_signals
             if isinstance(item, dict) and str(item.get("value", "")).strip()
         )
-    exact_match = any(signal.value.casefold() in matched_values for signal in identifiers)
-
-    identifier_keys = {signal.value.casefold() for signal in identifiers}
-    concepts = tuple(
-        signal
-        for signal in query.signals
-        if signal.protected
-        and signal.source == "identifier_derived"
-        and signal.derived_from
-        and signal.derived_from.casefold() in identifier_keys
+    matched_identifiers = tuple(
+        signal.value for signal in identifiers if signal.value.casefold() in matched_values
     )
+    candidate_paths = {
+        _query_support_path(candidate.source),
+        _query_support_path(candidate.source_identity),
+        _query_support_path(candidate.identity),
+    }
+    matched_paths = tuple(
+        signal.value
+        for signal in paths
+        if _query_support_path(signal.value) in candidate_paths
+    )
+    matched_anchors = (*matched_identifiers, *matched_paths)
+    matched_anchor_keys = {item.casefold() for item in matched_anchors}
+    missing_anchors = tuple(
+        signal.value
+        for signal in structural_anchors
+        if signal.value.casefold() not in matched_anchor_keys
+    )
+    exact_identifier_match = bool(matched_identifiers)
+    explicit_path_match = bool(matched_paths)
+    exact_match = exact_identifier_match or explicit_path_match
+
     matched = tuple(
         signal.value for signal in concepts if signal.value.casefold() in matched_values
     )
@@ -2298,6 +2323,26 @@ def _evaluate_query_intent_support(
     )
     total = len(concepts)
     coverage = len(matched) / total if total else 0.0
+    telemetry_available = bool(candidate.query_terms) or any(
+        key in candidate.metadata
+        for key in ("matched_query_signals", "matched_terms_by_type", "symbols")
+    )
+    if not telemetry_available and not explicit_path_match:
+        return QueryIntentSupport(
+            applicable=True,
+            sufficient=False,
+            exact_structural_match=False,
+            protected_signals_total=total,
+            protected_signals_matched=0,
+            coverage_ratio=0.0,
+            structural_anchors_total=len(structural_anchors),
+            structural_anchors_matched=0,
+            missing_signals=tuple(signal.value for signal in concepts),
+            missing_structural_anchors=tuple(
+                signal.value for signal in structural_anchors
+            ),
+            reason="provider_match_telemetry_unavailable",
+        )
     complete_concept_coverage = total >= 2 and len(matched) == total
     typed_matches = candidate.metadata.get("matched_terms_by_type")
     structural_co_location: bool | None = None
@@ -2320,11 +2365,15 @@ def _evaluate_query_intent_support(
     )
     reason = (
         "exact_structural_match"
-        if exact_match
+        if exact_identifier_match
+        else "explicit_path_match"
+        if explicit_path_match
         else "protected_concepts_structurally_co_located"
         if sufficient and structural_co_location is True
         else "protected_concepts_covered"
         if sufficient
+        else "protected_structural_anchor_missing"
+        if structural_anchors and not concepts
         else "single_concept_requires_exact_match"
         if total < 2
         else "protected_concepts_not_structurally_co_located"
@@ -2338,10 +2387,18 @@ def _evaluate_query_intent_support(
         protected_signals_total=total,
         protected_signals_matched=len(matched),
         coverage_ratio=round(coverage, 4),
+        structural_anchors_total=len(structural_anchors),
+        structural_anchors_matched=len(matched_anchors),
         matched_signals=matched,
         missing_signals=missing,
+        matched_structural_anchors=matched_anchors,
+        missing_structural_anchors=missing_anchors,
         reason=reason,
     )
+
+
+def _query_support_path(value: str) -> str:
+    return value.replace("\\", "/").split("#", 1)[0].lstrip("./").casefold()
 
 
 def _requires_structural_query_support(
