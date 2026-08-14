@@ -47,6 +47,8 @@ arquitetura alvo e o que ja esta implementado no repositorio.
     grafo congelado de issues para referencia direta e discovery sem rede.
 21. [Regressao offline — Benchmark 004](benchmarks/local-semantic-regression-004.md):
     Top-K global, consolidacao e metricas do provider local.
+22. [Repository indexing](repository-indexing.md): contrato canonico de
+    `KnowledgeDocument`, identidade, scanning seguro e lifecycle incremental.
 
 ## Decisoes arquiteturais
 
