@@ -24,8 +24,9 @@ There are three distinct identities:
 - `KnowledgeDocument.id` is `kdoc_` plus SHA-256 of `chunk_ref`.
 
 The discriminator is a stable symbol identity and segment number when the
-language has an extractor. The fallback uses a deterministic segment number;
-its exact line range remains explicit in the document and provenance.
+language has an extractor. Non-symbol text uses a deterministic region ordinal
+and segment number; its exact line range remains explicit in the document and
+provenance.
 Re-indexing the same repository, path, and logical chunk therefore produces
 the same ID even when repository HEAD changes. `revision` and `branch` describe
 the observed repository version; they are provenance, not logical identity.
@@ -36,6 +37,19 @@ uncommitted working tree whose Git revision did not change.
 For a non-Git directory, the revision observation is a deterministic digest of
 the safely read source paths and checksums. `revision`, `branch`, `indexed_at`,
 and ingestion duration do not participate in source, chunk, or document ID.
+
+### Chunk identity uniqueness
+
+Every logical chunk within a source has a unique discriminator. Symbol chunks
+use symbol type, name, occurrence, and segment identity. Each non-symbol region
+has its own deterministic region identity in addition to its segment identity,
+so separate regions cannot repeat a fallback discriminator.
+
+The indexer validates the completed corpus before producing a diff: every
+`chunk_ref`, logical chunk key, and `KnowledgeDocument.id` must be unique.
+Duplicate identity is an explicit indexing error with source and discriminator
+context, never a silent overwrite. This preserves `KnowledgeDocument.id` as a
+safe future upsert key without coupling identity to a backend.
 
 ## Classification and language support
 
@@ -83,15 +97,19 @@ truth. Passing the prior documents also produces explicit changes:
 This supports incremental persistence without making an index canonical and
 still allows a full rebuild by omitting prior documents.
 
-Deletion detection is conservative and globally disabled whenever the current
-corpus was not observed safely:
+### Conservative removal detection
 
-- `excluded`, `not_included`, `max_file_bytes`, and `invalid_path` mean the
-  candidate is deliberately ineligible and do not block removal detection;
-- `io_error`, `changed_or_oversized`, and `unsafe_path_or_symlink` mean source
-  observation was unsafe or transiently incomplete;
+Deletion detection is conservative and globally disabled whenever the current
+corpus was not observed safely. Skip reasons have the following final
+classification:
+
+- `excluded`, `not_included`, and `max_file_bytes` are intentional
+  ineligibility policy and do not block removal detection;
+- `invalid_path`, `io_error`, `changed_or_oversized`, and
+  `unsafe_path_or_symlink` mean source observation was unsafe or transiently
+  incomplete and block removals;
 - `max_files` and `max_total_bytes` mean bounded traversal stopped early;
-- an unknown future skip reason blocks removals by default.
+- unknown future skip reasons block removals by default.
 
 When a blocking reason occurs, `removal_detection_complete` is false and no
 removals are emitted. A transient read failure is never evidence of deletion.

@@ -20,10 +20,10 @@ from agentsorch.safe_repository_scan import SafeScanResult, SafeSource, scan_rep
 
 
 _INTENTIONAL_INELIGIBILITY_REASONS = frozenset(
-    {"excluded", "not_included", "max_file_bytes", "invalid_path"}
+    {"excluded", "not_included", "max_file_bytes"}
 )
 _INCOMPLETE_OBSERVATION_REASONS = frozenset(
-    {"io_error", "changed_or_oversized", "unsafe_path_or_symlink"}
+    {"invalid_path", "io_error", "changed_or_oversized", "unsafe_path_or_symlink"}
 )
 _INCOMPLETE_TRAVERSAL_REASONS = frozenset({"max_files", "max_total_bytes"})
 
@@ -453,10 +453,12 @@ class RepositoryIndexer:
             )
         )
         documents = tuple(sorted(documents, key=_document_order))
+        _validate_document_uniqueness(documents, repository=repository, corpus="current")
         previous = tuple(previous_documents)
         foreign = sorted({item.repository for item in previous if item.repository != repository})
         if foreign:
             raise ValueError(f"previous documents belong to another repository: {foreign}")
+        _validate_document_uniqueness(previous, repository=repository, corpus="previous")
         removal_detection_blockers = _removal_detection_blockers(scan)
         removal_detection_complete = not removal_detection_blockers
         changes = _diff_documents(
@@ -599,12 +601,21 @@ def _chunks(
     )
     chunks: list[_Chunk] = []
     cursor = 1
+    non_symbol_region = 0
     symbol_occurrences: Counter[tuple[str, str]] = Counter()
     for symbol in valid_symbols:
         if cursor < symbol.line_start:
             chunks.extend(
-                _line_chunks(lines, cursor, symbol.line_start - 1, max_lines=max_lines, overlap=overlap)
+                _line_chunks(
+                    lines,
+                    cursor,
+                    symbol.line_start - 1,
+                    max_lines=max_lines,
+                    overlap=overlap,
+                    discriminator_prefix=f"lines:region:{non_symbol_region}",
+                )
             )
+            non_symbol_region += 1
         symbol_key = (symbol.symbol_type, symbol.name)
         occurrence = symbol_occurrences[symbol_key]
         symbol_occurrences[symbol_key] += 1
@@ -623,7 +634,16 @@ def _chunks(
         )
         cursor = max(cursor, symbol.line_end + 1)
     if cursor <= len(lines):
-        chunks.extend(_line_chunks(lines, cursor, len(lines), max_lines=max_lines, overlap=overlap))
+        chunks.extend(
+            _line_chunks(
+                lines,
+                cursor,
+                len(lines),
+                max_lines=max_lines,
+                overlap=overlap,
+                discriminator_prefix=f"lines:region:{non_symbol_region}",
+            )
+        )
     return tuple(sorted(chunks, key=lambda item: (item.line_start, item.line_end, item.discriminator)))
 
 
@@ -728,6 +748,54 @@ def _source_ref(repository: str, relative: str) -> str:
 
 def _document_order(document: KnowledgeDocument) -> tuple[str, int, int, str]:
     return (document.path, document.line_start, document.line_end, document.id)
+
+
+def _validate_document_uniqueness(
+    documents: tuple[KnowledgeDocument, ...],
+    *,
+    repository: str,
+    corpus: str,
+) -> None:
+    ids: dict[str, KnowledgeDocument] = {}
+    chunk_refs: dict[str, KnowledgeDocument] = {}
+    logical_keys: dict[tuple[str, str, str], KnowledgeDocument] = {}
+    for document in documents:
+        discriminator = str(
+            document.metadata.get("chunk_discriminator", document.chunk_ref)
+        )
+        prior_chunk_ref = chunk_refs.get(document.chunk_ref)
+        if prior_chunk_ref is not None:
+            raise ValueError(
+                "duplicate chunk_ref detected during repository indexing: "
+                f"repository={repository!r}, corpus={corpus!r}, path={document.path!r}, "
+                f"source_ref={document.source_ref!r}, chunk_ref={document.chunk_ref!r}, "
+                f"discriminator={discriminator!r}, first_path={prior_chunk_ref.path!r}, "
+                "first_discriminator="
+                f"{prior_chunk_ref.metadata.get('chunk_discriminator')!r}"
+            )
+        chunk_refs[document.chunk_ref] = document
+
+        prior_id = ids.get(document.id)
+        if prior_id is not None:
+            raise ValueError(
+                "duplicate KnowledgeDocument id detected during repository indexing: "
+                f"repository={repository!r}, corpus={corpus!r}, path={document.path!r}, "
+                f"source_ref={document.source_ref!r}, id={document.id!r}, "
+                f"discriminator={discriminator!r}, first_path={prior_id.path!r}, "
+                f"first_chunk_ref={prior_id.chunk_ref!r}"
+            )
+        ids[document.id] = document
+
+        logical_key = _logical_chunk_key(document)
+        prior_logical_key = logical_keys.get(logical_key)
+        if prior_logical_key is not None:
+            raise ValueError(
+                "duplicate logical chunk key detected during repository indexing: "
+                f"repository={repository!r}, corpus={corpus!r}, path={document.path!r}, "
+                f"source_ref={document.source_ref!r}, chunk_ref={document.chunk_ref!r}, "
+                f"discriminator={discriminator!r}, first_path={prior_logical_key.path!r}"
+            )
+        logical_keys[logical_key] = document
 
 
 def _diff_documents(

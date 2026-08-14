@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,85 @@ def test_python_symbols_drive_chunks_and_technical_role(tmp_path: Path) -> None:
     assert result.documents[1].line_start == 6
 
 
+def test_symbol_and_non_symbol_regions_have_unique_stable_identities(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "module.py").write_text(
+        "VERSION = 1\n"
+        "\n"
+        "def foo():\n"
+        "    return 1\n"
+        "\n"
+        "SETTING = True\n"
+        "\n"
+        "def bar():\n"
+        "    return 2\n"
+        "\n"
+        "main()\n",
+        encoding="utf-8",
+    )
+
+    first = _indexer().index(tmp_path)
+    second = _indexer().index(tmp_path)
+    discriminators = [
+        str(document.metadata["chunk_discriminator"]) for document in first.documents
+    ]
+
+    assert discriminators == [
+        "lines:region:0:segment:0",
+        "symbol:function:foo:occurrence:0:segment:0",
+        "lines:region:1:segment:0",
+        "symbol:function:bar:occurrence:0:segment:0",
+        "lines:region:2:segment:0",
+    ]
+    assert len({document.chunk_ref for document in first.documents}) == len(first.documents)
+    assert len({document.id for document in first.documents}) == len(first.documents)
+    assert [document.id for document in second.documents] == [
+        document.id for document in first.documents
+    ]
+
+
+def test_duplicate_chunk_discriminator_fails_explicitly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "module.py").write_text("first = 1\nsecond = 2\n", encoding="utf-8")
+
+    def duplicate_chunks(
+        content: str,
+        *,
+        symbols: tuple[SymbolSpan, ...],
+        max_lines: int,
+        overlap: int,
+    ) -> tuple[repository_indexing._Chunk, ...]:
+        assert content and max_lines and not symbols and overlap >= 0
+        return (
+            repository_indexing._Chunk("duplicate", "first = 1\n", 1, 1, ()),
+            repository_indexing._Chunk("duplicate", "second = 2\n", 2, 2, ()),
+        )
+
+    monkeypatch.setattr(repository_indexing, "_chunks", duplicate_chunks)
+
+    with pytest.raises(
+        ValueError,
+        match=r"duplicate chunk_ref.*repository='acme/widgets'.*path='module.py'.*discriminator='duplicate'",
+    ):
+        _indexer().index(tmp_path)
+
+
+def test_duplicate_document_id_fails_explicitly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    monkeypatch.setattr(repository_indexing, "_stable_id", lambda prefix, value: "duplicate")
+
+    with pytest.raises(
+        ValueError,
+        match=r"duplicate KnowledgeDocument id.*repository='acme/widgets'.*id='duplicate'",
+    ):
+        _indexer().index(tmp_path)
+
+
 def test_unsupported_language_uses_reproducible_line_chunks(tmp_path: Path) -> None:
     content = "".join(f"line {number}\n" for number in range(1, 11))
     (tmp_path / "main.go").write_text(content, encoding="utf-8")
@@ -222,19 +302,24 @@ def test_indexer_reuses_safe_scan_exclusions_limits_and_symlink_rejection(
 def test_indexer_rejects_discovered_parent_escape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
-    outside.write_text("secret = True\n", encoding="utf-8")
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    indexer = _indexer()
+    initial = indexer.index(tmp_path)
     monkeypatch.setattr(
         safe_repository_scan,
         "_repository_paths",
-        lambda workspace: ("../" + outside.name,),
+        lambda workspace: ("a.py", "../b.py"),
     )
 
-    result = _indexer().index(tmp_path)
+    result = indexer.index(tmp_path, previous_documents=initial.documents)
 
-    assert result.documents == ()
+    assert [document.path for document in result.documents] == ["a.py"]
+    assert not result.changes.removed
     assert result.telemetry.skip_reasons == {"invalid_path": 1}
-    assert result.telemetry.removal_detection_complete is True
+    assert result.changes.removal_detection_complete is False
+    assert result.telemetry.removal_detection_complete is False
+    assert result.telemetry.removal_detection_blockers == ("invalid_path",)
 
 
 def test_incremental_add_update_remove_and_unchanged(tmp_path: Path) -> None:
@@ -384,6 +469,76 @@ def test_intentionally_excluded_source_can_be_removed(tmp_path: Path) -> None:
     assert excluded.telemetry.files_read == 1
     assert excluded.telemetry.files_skipped == 1
     assert excluded.telemetry.files_unvisited_due_to_truncation == 0
+
+
+@pytest.mark.parametrize(
+    ("config", "skip_reason"),
+    [
+        (_config(include_patterns=("a.py",)), "not_included"),
+        (_config(max_file_bytes=10), "max_file_bytes"),
+    ],
+)
+def test_intentionally_ineligible_source_can_be_removed(
+    tmp_path: Path,
+    config: RepositoryIndexConfig,
+    skip_reason: str,
+) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 'content exceeding limit'\n", encoding="utf-8")
+    initial = _indexer().index(tmp_path)
+
+    current = _indexer(config).index(tmp_path, previous_documents=initial.documents)
+
+    assert [item.path for item in current.changes.removed] == ["b.py"]
+    assert current.changes.removal_detection_complete is True
+    assert current.telemetry.removal_detection_blockers == ()
+    assert current.telemetry.skip_reasons == {skip_reason: 1}
+
+
+def test_unsafe_path_never_becomes_removal(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    source = tmp_path / "b.py"
+    source.write_text("b = 2\n", encoding="utf-8")
+    indexer = _indexer()
+    initial = indexer.index(tmp_path)
+
+    source.unlink()
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
+    outside.write_text("secret = True\n", encoding="utf-8")
+    source.symlink_to(outside)
+    current = indexer.index(tmp_path, previous_documents=initial.documents)
+
+    assert [item.path for item in current.documents] == ["a.py"]
+    assert not current.changes.removed
+    assert current.changes.removal_detection_complete is False
+    assert current.telemetry.removal_detection_blockers == ("unsafe_path_or_symlink",)
+
+
+def test_unknown_skip_reason_never_becomes_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    indexer = _indexer()
+    initial = indexer.index(tmp_path)
+    original_scan = repository_indexing.scan_repository_text
+
+    def scan_with_unknown_reason(*args: object, **kwargs: object) -> object:
+        scan = original_scan(*args, **kwargs)  # type: ignore[arg-type]
+        return replace(
+            scan,
+            sources=tuple(source for source in scan.sources if source.relative != "b.py"),
+            skipped={**scan.skipped, "future_reason": 1},
+        )
+
+    monkeypatch.setattr(repository_indexing, "scan_repository_text", scan_with_unknown_reason)
+
+    current = indexer.index(tmp_path, previous_documents=initial.documents)
+
+    assert [item.path for item in current.documents] == ["a.py"]
+    assert not current.changes.removed
+    assert current.changes.removal_detection_complete is False
+    assert current.telemetry.removal_detection_blockers == ("future_reason",)
 
 
 def test_revision_change_preserves_identity_without_semantic_update(tmp_path: Path) -> None:
