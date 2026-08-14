@@ -188,6 +188,7 @@ def search_command(
                     "timeout_seconds": settings.timeout_seconds,
                     "projection_version": settings.projection_version,
                     "field_boosts": settings.field_boosts,
+                    "signal_type_boosts": settings.signal_type_boosts,
                     "batch_size": settings.batch_size,
                 },
             ),

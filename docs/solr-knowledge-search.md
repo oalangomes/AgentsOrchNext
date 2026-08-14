@@ -109,15 +109,21 @@ context_providers:
         url: http://localhost:8983/solr
         collection: agentsorch-knowledge
         timeout_seconds: 10
-        projection_version: "1"
+        projection_version: "2"
         batch_size: 200
         field_boosts:
           identifiers_exact: 12
+          content_identifiers_exact: 14
           symbols: 10
           filename_exact: 8
           path_text: 3
           technical_role: 2
           content: 1
+        signal_type_boosts:
+          exact: 1
+          reference: 1
+          semantic: 1
+          hint: 1
 ```
 
 Repository configuration only needs to override the builtin provider when a
@@ -132,6 +138,8 @@ adds only index fields:
 
 - `identifiers_exact`: generic whole identifiers from content, symbols,
   filename and path, normalized case-insensitively with a keyword analyzer;
+- `content_identifiers_exact`: backend-only identifiers derived from chunk
+  content, kept separate so implementation evidence has structural provenance;
 - `filename_exact`: case-insensitive whole filename;
 - `path_text`: analyzed path text;
 - `canonical_payload`: stored-only lossless canonical document used as the
@@ -142,6 +150,19 @@ The extractor recognizes ordinary programming identifiers, including
 snake_case, camelCase, PascalCase and identifiers containing numbers. It has no
 repository, product or benchmark vocabulary.
 
+`identifiers_exact` deliberately remains broad because filename and path are
+valuable retrieval signals. The broad field does not prove implementation. An
+exact filename such as `build_order_report.ts` can boost retrieval for
+`build_order_report`, but only an exact content identifier or exact symbol match
+can emit the `implementation` capability. Match telemetry distinguishes
+`identifier_exact_content`, `identifier_exact_filename`,
+`identifier_exact_path`, and `symbol`.
+
+The structural provenance field changes persisted retrieval semantics, so
+`SOLR_PROJECTION_VERSION` is explicitly `2`. A v1 snapshot is incompatible and
+triggers a full rebuild instead of leaving unchanged documents without the new
+field. Schema validation also makes the field mandatory.
+
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,
 path, technical role and normal content. Exact signals are boosted but never
@@ -151,6 +172,50 @@ backend filters. `code` and `tests` remain distinct types in the same core.
 Bootstrap validates every required knowledge/snapshot field plus the critical
 field types used by retrieval. It also verifies that `canonical_payload` remains
 stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
+
+## Typed Solr query mapping
+
+`QuerySignal.type` is preserved until the physical Solr clauses are built. The
+query remains OR-based—an exact term is strongly boosted, not made mandatory—
+but each type reaches only its intended fields:
+
+- `exact`: content identifiers and symbols strongest, then broad identifiers,
+  filename and a content fallback;
+- `reference`: filename/path strongest, then symbols, broad identifiers,
+  technical role and a small content fallback;
+- `semantic`: content normally, with moderate path and technical-role signals;
+- `hint`: weak content, path and technical-role signals only.
+
+There is no global high-boost `qf` across every term. In particular, semantic
+and hint values never inherit `identifiers_exact` or `symbols` boosts merely
+because their vocabulary appears in those fields. Field boosts and per-signal
+type multipliers are configurable with explicit zero-config defaults. The
+mapping has no product, repository or benchmark vocabulary.
+
+## Architectural technical roles
+
+`technical_role` is a singular, generic architectural classification, not a
+capability or governance decision. The initial taxonomy is:
+
+```text
+controller service facade repository dao client gateway adapter mapper
+converter populator configuration model entity dto event listener handler
+command job cron process workflow interceptor validator strategy factory
+provider test fixture migration script
+```
+
+Classification precedence is deterministic: test knowledge wins first;
+configuration knowledge is classified next; explicit symbol/filename suffixes
+use ordered declarative rules; confident plural path segments are a fallback;
+otherwise the role is absent and reported as `unknown` in distributions. No
+content keyword heuristic is used, so incidental text such as “service history
+process” cannot classify a file. Common PascalCase, camelCase and snake_case
+naming works without language-specific parsers, and the ordered defaults remain
+replaceable through `RepositoryIndexConfig`.
+
+Technical role is a moderate retrieval and diagnostic signal. It never emits
+`implementation`, never satisfies a requirement, and never reserves result
+quota. An explicit content identifier or symbol remains materially stronger.
 
 ## Snapshots and revision semantics
 
@@ -194,7 +259,7 @@ If removal detection or repository traversal is incomplete, synchronization
 fails with `unsafe_snapshot` before any update request. The active documents and
 snapshot remain unchanged. Full rebuild uses the same staging, validation and
 compensating rollback contract as incremental synchronization. The standalone
-v1 lifecycle assumes one index writer per repository; it does not claim
+standalone lifecycle assumes one index writer per repository; it does not claim
 distributed transactions or SolrCloud coordination.
 
 ## Relevance and telemetry
@@ -211,27 +276,31 @@ score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_scor
 ```
 
 The rank envelope prevents a lower BM25 rank from receiving a higher normalized
-score. Matched signals and observable channels—identifier, symbol, filename,
-path, content and technical role—are reported without Solr `explain` overhead.
+score. Matched signals and observable channels—content/filename/path identifier
+provenance, symbol, filename, path, content and technical role—are reported
+without Solr `explain` overhead.
 When only one alignment group is present, its own normalized coverage is used.
 Consequently a matched exact structural signal cannot be diluted below `0.75`
 by any number of auxiliary hints. Generic provider classification emits
-`implementation` only for a code document with an exact query term in
-`identifiers_exact` or a symbol match. Filename/path matches and semantic-only
-content do not prove implementation. Matching test documents retain `tests`
+`implementation` only for a code document with an exact query term present in
+chunk content or an exact symbol match. Broad identifier, filename/path,
+technical-role and semantic-only matches do not prove implementation. Matching
+test documents retain `tests`
 without receiving `implementation`. Classification provenance remains
 `provider_classification`; the backend never marks a requirement satisfied.
 
 Telemetry includes backend and snapshot identity, redacted Solr query shape and
 query fingerprint, query signal/type counts, found/considered/returned counts,
 output limit and truncation, duration, raw and normalized score distributions,
-matched channels, knowledge-type distribution, and received requirements.
+matched channels, knowledge-type distribution, observed/returned technical-role
+distribution, typed field mapping, and received requirements.
 Requirement allocation is explicitly `disabled_v1`.
 
 `diagnostic_candidate_window` is disabled by default. An offline harness may set
 it to a value larger than `SearchScope.max_results` to record passive
 `candidate_order_before_cutoff` entries (rank, source, raw/normalized diagnostic
-score and returned flag). The backend still returns at most
+score, alignment, knowledge type, technical role, matched channels and returned
+flag). The backend still returns at most
 `SearchScope.max_results` to the core, and diagnostic candidates never affect
 ranking, allocation, selection or satisfaction. No ground truth is accepted or
 recorded by the runtime.
@@ -274,27 +343,32 @@ Solr image, not `latest`.
 
 ## Validation record (2026-08-14)
 
-The versioned configset was also exercised against the SHA-512-verified official
-Solr 9.10.1 slim distribution on Java 17 because Docker was unavailable in the
-local WSL environment:
+The versioned configset was exercised both through the pinned Docker Compose
+service and against the SHA-512-verified official Solr 9.10.1 slim distribution
+on Java 17:
 
-- collection bootstrap, health and schema validation: passed;
+- `docker compose up -d --wait`, projection-v2 bootstrap, health and schema
+  validation: passed;
 - real Solr integration suite (upsert, delete, rebuild, count/checksum snapshot
-  consistency, schema, exact ranking, semantic-noise capability classification,
-  revision mismatch and output bound): `1 passed`;
+  consistency, schema, typed exact/semantic/hint mapping, architectural-role
+  ranking, semantic-noise capability classification, revision mismatch and
+  output bound): `1 passed`;
 - NeuroTrack full rebuild: 886 files, 2,422 documents, 2,422 unique IDs and
   chunk refs, complete traversal/removal detection;
 - knowledge types: 629 code, 521 tests, 1,017 documentation and 255
   configuration documents;
+- technical roles: 3 client, 268 configuration, 65 controller, 3 event,
+  1 factory, 7 handler, 3 mapper, 5 migration, 41 model, 21 process, 91 script,
+  121 service, 521 test and 1,272 unknown;
 - revision: `74ce3244956a65baed61f1dae6f498cb2be4f3b7`;
 - corpus checksum:
   `79e88a731ba0f92e0a991b6287ee6f8117d984eea3a4d19665e080ec8b954f99`;
 - immediate incremental sync: 0 add, 0 update, 0 delete and 2,422 unchanged;
-- correction smoke durations: 3,479 ms full rebuild and 724 ms immediate sync;
+- correction smoke durations: 3,361 ms full rebuild and 1,342 ms immediate sync;
 - generic lexical smoke `function`, scoped to code and limit 5: 178 found,
   5 returned, bounded normalized scores and raw BM25 retained in metadata.
 
 No Benchmark 006 comparison was executed and no weight, alias, path rule or
-candidate budget was changed from these observations. The Compose-specific
-startup remains enforced by the dedicated CI job with `docker compose up
--d --wait` before the same real integration suite.
+candidate budget was changed from these observations. The Docker container,
+network and named volume were removed after validation; the dedicated CI job
+repeats the same Compose startup and integration suite.

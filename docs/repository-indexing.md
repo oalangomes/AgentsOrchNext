@@ -71,6 +71,28 @@ classes. Other languages use deterministic line chunks and do not fail because
 an extractor is absent. Additional extractors implement `SymbolExtractor` and
 are registered by language when creating `RepositoryIndexer`.
 
+### Architectural role classification
+
+`KnowledgeDocument.technical_role` remains a singular optional string. The
+zero-config taxonomy covers generic roles such as controller, service, facade,
+repository/DAO, client/gateway/adapter, mapper/converter/populator,
+configuration, model/entity/DTO, event/listener/handler/command, job/cron,
+process/workflow, interceptor/validator/strategy/factory/provider, test,
+fixture, migration, and script.
+
+Precedence is deterministic: tests and configuration use their established
+knowledge type; ordered symbol/filename suffix rules run next; confident path
+segments are a fallback; otherwise the role stays absent. Symbol and filename
+signals therefore outrank path, and source content is never scanned for
+incidental role words. The same suffix heuristic covers common PascalCase,
+camelCase and snake_case names across Java, Node, Python, .NET, Go and similar
+repositories. Projects may replace the ordered `TechnicalRoleRule` defaults
+without changing `KnowledgeDocument`.
+
+Technical role is classification metadata for retrieval and diagnostics. It
+does not grant capability, authority, trust, coverage, or requirement
+satisfaction.
+
 ## Safe scanning and chunking
 
 The indexer reuses `scan_repository_text`, including its workspace boundary,
@@ -135,7 +157,8 @@ scan over issuing a false tombstone.
   bounded traversal stopped.
 
 It also records skip/truncation reasons, `scan_traversal_complete`, removal
-blockers, documents by classification/source, lifecycle counts, and duration.
+blockers, documents by knowledge type, technical role and source, lifecycle
+counts, and duration. Missing roles are counted explicitly as `unknown`.
 `scan_truncated` reports any configured truncation event and is distinct from
 complete traversal and safe removal detection. Telemetry contains no relevance,
 requirement-satisfaction, coverage, or Resolver decisions.

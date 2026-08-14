@@ -32,12 +32,13 @@ from agentsorch.repository_indexing import (
 )
 
 
-SOLR_PROJECTION_VERSION = "1"
+SOLR_PROJECTION_VERSION = "2"
 _COLLECTION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 _IDENTIFIER_PATTERN = re.compile(r"(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*(?![A-Za-z0-9_$])")
 _ALLOWED_BOOST_FIELDS = frozenset(
     {
         "identifiers_exact",
+        "content_identifiers_exact",
         "symbols",
         "filename_exact",
         "path_text",
@@ -47,11 +48,45 @@ _ALLOWED_BOOST_FIELDS = frozenset(
 )
 DEFAULT_SOLR_FIELD_BOOSTS: dict[str, float] = {
     "identifiers_exact": 12.0,
+    "content_identifiers_exact": 14.0,
     "symbols": 10.0,
     "filename_exact": 8.0,
     "path_text": 3.0,
     "technical_role": 2.0,
     "content": 1.0,
+}
+DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS: dict[str, float] = {
+    "exact": 1.0,
+    "reference": 1.0,
+    "semantic": 1.0,
+    "hint": 1.0,
+}
+_SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
+    "exact": {
+        "content_identifiers_exact": 1.0,
+        "symbols": 1.0,
+        "identifiers_exact": 0.75,
+        "filename_exact": 0.5,
+        "content": 0.5,
+    },
+    "reference": {
+        "filename_exact": 1.0,
+        "path_text": 1.0,
+        "symbols": 0.75,
+        "identifiers_exact": 0.5,
+        "technical_role": 0.4,
+        "content": 0.25,
+    },
+    "semantic": {
+        "content": 1.0,
+        "path_text": 0.2,
+        "technical_role": 0.25,
+    },
+    "hint": {
+        "content": 0.25,
+        "path_text": 0.1,
+        "technical_role": 0.15,
+    },
 }
 _REQUIRED_SCHEMA_FIELDS = frozenset(
     {
@@ -76,6 +111,7 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "checksum",
         "source_checksum",
         "identifiers_exact",
+        "content_identifiers_exact",
         "filename_exact",
         "path_text",
         "canonical_payload",
@@ -92,6 +128,7 @@ _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "record_kind": {"type": "string"},
     "repository": {"type": "string"},
     "identifiers_exact": {"type": "identifier_ci"},
+    "content_identifiers_exact": {"type": "identifier_ci"},
     "filename_exact": {"type": "identifier_ci"},
     "symbols": {"type": "identifier_ci"},
     "content": {"type": "text_general"},
@@ -113,6 +150,9 @@ class SolrSettings:
     timeout_seconds: float = 10.0
     projection_version: str = SOLR_PROJECTION_VERSION
     field_boosts: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SOLR_FIELD_BOOSTS))
+    signal_type_boosts: dict[str, float] = field(
+        default_factory=lambda: dict(DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS)
+    )
     batch_size: int = 200
     diagnostic_candidate_window: int | None = None
 
@@ -202,12 +242,42 @@ class SolrSettings:
                     category="schema_mismatch",
                 )
             boosts[name] = boost
+        raw_signal_boosts = data.get(
+            "signal_type_boosts", DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS
+        )
+        if not isinstance(raw_signal_boosts, Mapping):
+            raise KnowledgeSearchError(
+                "Solr signal_type_boosts must be an object",
+                category="schema_mismatch",
+            )
+        signal_boosts = dict(DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS)
+        for raw_name, raw_boost in raw_signal_boosts.items():
+            name = str(raw_name)
+            if name not in DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS:
+                raise KnowledgeSearchError(
+                    f"unsupported Solr query signal type {name!r}",
+                    category="schema_mismatch",
+                )
+            try:
+                boost = float(raw_boost)
+            except (TypeError, ValueError) as exc:
+                raise KnowledgeSearchError(
+                    f"Solr signal boost for {name!r} must be numeric",
+                    category="schema_mismatch",
+                ) from exc
+            if not 0 < boost <= 10:
+                raise KnowledgeSearchError(
+                    f"Solr signal boost for {name!r} must be between 0 and 10",
+                    category="schema_mismatch",
+                )
+            signal_boosts[name] = boost
         return cls(
             url=url,
             collection=collection,
             timeout_seconds=timeout,
             projection_version=projection_version,
             field_boosts=boosts,
+            signal_type_boosts=signal_boosts,
             batch_size=batch_size,
             diagnostic_candidate_window=diagnostic_candidate_window,
         )
@@ -323,13 +393,23 @@ def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
 
     candidates: list[str] = [*document.symbols, document.filename]
     candidates.extend(Path(document.path).parts)
-    candidates.extend(match.group(0) for match in _IDENTIFIER_PATTERN.finditer(document.content))
+    candidates.append(document.content)
+    return _identifiers_from_values(candidates)
+
+
+def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
     result: dict[str, str] = {}
-    for candidate in candidates:
+    for candidate in values:
         for match in _IDENTIFIER_PATTERN.finditer(candidate):
             identifier = match.group(0)
             result.setdefault(identifier.casefold(), identifier.casefold())
     return tuple(result.values())
+
+
+def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
+    """Extract identifiers whose provenance is the chunk content itself."""
+
+    return _identifiers_from_values((document.content,))
 
 
 class SolrDocumentMapper:
@@ -361,6 +441,7 @@ class SolrDocumentMapper:
             "checksum": document.checksum,
             "source_checksum": document.provenance.source_checksum,
             "identifiers_exact": list(extract_identifiers(document)),
+            "content_identifiers_exact": list(extract_content_identifiers(document)),
             "filename_exact": document.filename.casefold(),
             "path_text": document.path,
             "canonical_payload": json.dumps(
@@ -1109,6 +1190,7 @@ class SolrBackend:
                 "projection_version": snapshot.projection_version,
                 "query_type_counts": _query_type_counts(intent),
                 "query_signals": [item.to_mapping() for item in intent.signals],
+                "typed_query_mapping": _typed_query_mapping_telemetry(intent, settings),
                 "solr_query": _safe_query_telemetry(params),
                 "candidates_found": num_found,
                 "candidates_considered": len(docs),
@@ -1129,6 +1211,15 @@ class SolrBackend:
                 "knowledge_type_distribution": _distribution(
                     item.knowledge_type for item in results
                 ),
+                "technical_role_distribution": {
+                    "observed": _distribution(
+                        _technical_role_value(item.get("technical_role")) for item in docs
+                    ),
+                    "returned": _distribution(
+                        _technical_role_value(item.metadata.get("technical_role"))
+                        for item in results
+                    ),
+                },
                 "search_requirements": [item.to_mapping() for item in requirements],
                 "requirement_allocation": "disabled_v1",
                 **_diagnostic_metadata(
@@ -1172,14 +1263,12 @@ def _search_params(
     snapshot: SolrIndexSnapshot,
     settings: SolrSettings,
 ) -> dict[str, object]:
-    exact = _dedupe((*intent.exact_terms, *(s.value for s in intent.signals if s.type == "exact")))
-    references = _dedupe(s.value for s in intent.signals if s.type == "reference")
-    semantic = _dedupe(
-        (*intent.semantic_terms, *(s.value for s in intent.signals if s.type == "semantic"))
-    )
-    hints = _dedupe((*intent.hints, *(s.value for s in intent.signals if s.type == "hint")))
-    query_terms = _dedupe((*exact, *references, *semantic, *hints))
-    q = " ".join(_quote_query(item) for item in query_terms) or "*:*"
+    typed_entries = _typed_query_entries(intent)
+    typed_clauses = [
+        _typed_query_clause(signal_type, value, multiplier, settings)
+        for signal_type, value, multiplier in typed_entries
+    ]
+    q = " OR ".join(item for item in typed_clauses if item) or "*:*"
     filters = ["record_kind:knowledge", _term_filter("repository", snapshot.repository)]
     if scope.knowledge_types:
         filters.append(
@@ -1193,43 +1282,13 @@ def _search_params(
             filters.append(
                 f"{field_name}:(" + " OR ".join(_quote_query(item) for item in values) + ")"
             )
-    boosts = settings.field_boosts
-    qf = " ".join(f"{name}^{boost:g}" for name, boost in boosts.items())
-    boost_queries: list[str] = []
-    exact_boost = boosts["identifiers_exact"]
-    for term in exact:
-        escaped = _escape_query(term.casefold())
-        boost_queries.extend(
-            (
-                f'identifiers_exact:"{escaped}"^{exact_boost:g}',
-                f'symbols:"{escaped}"^{boosts["symbols"]:g}',
-                f'filename_exact:"{escaped}"^{boosts["filename_exact"]:g}',
-            )
-        )
-    for term in references:
-        escaped = _escape_query(term.casefold())
-        boost_queries.extend(
-            (
-                f'path_text:"{escaped}"^{boosts["path_text"]:g}',
-                f'filename_exact:"{escaped}"^{boosts["filename_exact"]:g}',
-            )
-        )
-    for signal in intent.signals:
-        multiplier = max(0.1, signal.weight)
-        multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
-        if signal.protected:
-            multiplier *= 1.25
-        if signal.required:
-            multiplier *= 1.15
-        field_name = "identifiers_exact" if signal.type == "exact" else "content"
-        boost_queries.append(
-            f'{field_name}:"{_escape_query(signal.value.casefold())}"^{multiplier:g}'
-        )
     params: dict[str, object] = {
         "defType": "edismax",
         "q": q,
         "q.op": "OR",
-        "qf": qf,
+        # Every query term is already fielded by signal type. Keeping qf lexical-only
+        # avoids granting structural boosts to semantic or hint values.
+        "qf": f'content^{settings.field_boosts["content"]:g}',
         "fq": filters,
         "rows": max(
             scope.max_results,
@@ -1239,14 +1298,69 @@ def _search_params(
             "id,source_type,source_ref,chunk_ref,repository,branch,document_revision,"
             "path,filename,language,knowledge_type,technical_role,symbols,symbol_types,"
             "content,line_start,line_end,checksum,source_checksum,identifiers_exact,"
-            "filename_exact,path_text,projection_version,score"
+            "content_identifiers_exact,filename_exact,path_text,projection_version,score"
         ),
         "sort": "score desc,id asc",
         "wt": "json",
     }
-    if boost_queries:
-        params["bq"] = boost_queries
     return params
+
+
+def _typed_query_entries(intent: SearchIntent) -> tuple[tuple[str, str, float], ...]:
+    entries: dict[tuple[str, str], tuple[str, str, float]] = {}
+    for signal in intent.signals:
+        key = (signal.type, signal.value.casefold())
+        multiplier = max(0.1, signal.weight)
+        multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
+        if signal.protected:
+            multiplier *= 1.25
+        if signal.required:
+            multiplier *= 1.15
+        entries.setdefault(key, (signal.type, signal.value, multiplier))
+    for signal_type, values in (
+        ("exact", intent.exact_terms),
+        ("semantic", intent.semantic_terms),
+        ("hint", intent.hints),
+    ):
+        for value in values:
+            stripped = value.strip()
+            if stripped:
+                entries.setdefault(
+                    (signal_type, stripped.casefold()),
+                    (signal_type, stripped, 1.0),
+                )
+    return tuple(entries.values())
+
+
+def _typed_query_clause(
+    signal_type: str,
+    value: str,
+    multiplier: float,
+    settings: SolrSettings,
+) -> str:
+    field_factors = _SIGNAL_FIELD_FACTORS[signal_type]
+    type_boost = settings.signal_type_boosts[signal_type]
+    escaped = _escape_query(value.casefold())
+    clauses = []
+    for field_name, field_factor in field_factors.items():
+        boost = settings.field_boosts[field_name] * field_factor * type_boost * multiplier
+        clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
+    return "(" + " OR ".join(clauses) + ")"
+
+
+def _typed_query_mapping_telemetry(
+    intent: SearchIntent,
+    settings: SolrSettings,
+) -> dict[str, object]:
+    entries = _typed_query_entries(intent)
+    return {
+        "signal_type_counts": _distribution(signal_type for signal_type, _, _ in entries),
+        "fields_by_signal_type": {
+            signal_type: list(field_factors)
+            for signal_type, field_factors in _SIGNAL_FIELD_FACTORS.items()
+        },
+        "signal_type_boosts": dict(settings.signal_type_boosts),
+    }
 
 
 def _search_documents(payload: Mapping[str, object]) -> tuple[list[dict[str, object]], int]:
@@ -1288,11 +1402,17 @@ def _matches(
     intent: SearchIntent,
     document: Mapping[str, object],
 ) -> _MatchEvidence:
+    filename_values = _string_values(document.get("filename"))
+    path_values = _string_values(document.get("path"))
     fields = {
-        "identifier_exact": _string_values(document.get("identifiers_exact")),
+        "identifier_exact_content": _string_values(
+            document.get("content_identifiers_exact")
+        ),
         "symbol": _string_values(document.get("symbols")),
-        "filename": _string_values(document.get("filename")),
-        "path": _string_values(document.get("path")),
+        "identifier_exact_filename": _identifiers_from_values(filename_values),
+        "identifier_exact_path": _identifiers_from_values(path_values),
+        "filename": filename_values,
+        "path": path_values,
         "content": _string_values(document.get("content")),
         "technical_role": _string_values(document.get("technical_role")),
     }
@@ -1306,7 +1426,9 @@ def _matches(
         term_channels: set[str] = set()
         for channel, values in fields.items():
             channel_match = any(
-                needle == value if channel in {"identifier_exact", "symbol"} else needle in value
+                needle == value
+                if channel.startswith("identifier_exact") or channel == "symbol"
+                else needle in value
                 for value in values
             )
             if channel_match:
@@ -1315,10 +1437,10 @@ def _matches(
         if term_channels:
             matched_terms.append(term)
             channels_by_signal_type.setdefault(signal_type, set()).update(term_channels)
-            if "symbol" in term_channels:
+            if signal_type == "exact" and "symbol" in term_channels:
                 implementation_evidence.add("symbol")
-            if signal_type == "exact" and "identifier_exact" in term_channels:
-                implementation_evidence.add("exact_identifier")
+            if signal_type == "exact" and "identifier_exact_content" in term_channels:
+                implementation_evidence.add("exact_identifier_content")
         return bool(term_channels)
 
     weighted: list[tuple[str, str, float, QuerySignal | None]] = []
@@ -1421,6 +1543,8 @@ def _diagnostic_metadata(
                 else 0.0
             ),
             "query_alignment_score": match.alignment,
+            "knowledge_type": str(document.get("knowledge_type", "unknown")),
+            "technical_role": _technical_role_value(document.get("technical_role")),
             "matched_channels": list(match.channels),
             "returned": rank <= output_limit,
         }
@@ -1498,6 +1622,13 @@ def _distribution(values: Iterable[str]) -> dict[str, int]:
     for value in values:
         counts[value] = counts.get(value, 0) + 1
     return dict(sorted(counts.items()))
+
+
+def _technical_role_value(value: object) -> str:
+    if value is None:
+        return "unknown"
+    rendered = str(value).strip()
+    return rendered or "unknown"
 
 
 def _term_filter(field_name: str, value: str) -> str:

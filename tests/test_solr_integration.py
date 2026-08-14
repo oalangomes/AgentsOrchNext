@@ -56,6 +56,18 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
             "export const order = 'generic';\n",
             encoding="utf-8",
         )
+        (source / "CheckoutController.ts").write_text(
+            "export const checkoutValidation = 'checkout validation service checkout';\n",
+            encoding="utf-8",
+        )
+        (source / "CheckoutService.ts").write_text(
+            "export function validate_checkout() { return true; }\n",
+            encoding="utf-8",
+        )
+        (source / "CheckoutValidator.ts").write_text(
+            "export const validate_checkout = () => true;\n",
+            encoding="utf-8",
+        )
         (tests / "OrderHistoryService.test.ts").write_text(
             "test('history', () => get_order_history());\n",
             encoding="utf-8",
@@ -119,6 +131,35 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
         )
         noise = next(item for item in semantic_only.results if item.source.endswith("OrderNoise.ts"))
         assert "implementation" not in noise.capabilities
+
+        architecture = SolrBackend().search(
+            SearchIntent(
+                exact_terms=("validate_checkout",),
+                semantic_terms=("checkout validation",),
+                hints=("service",),
+            ),
+            SearchScope(
+                workspace=tmp_path,
+                revision="integration-rev-a",
+                repository=repository,
+                knowledge_types=("code",),
+                max_results=3,
+                settings={"url": settings.url, "collection": settings.collection},
+            ),
+            (),
+        )
+        assert {
+            Path(item.source).name for item in architecture.results[:2]
+        } == {"CheckoutService.ts", "CheckoutValidator.ts"}
+        controller = next(
+            item
+            for item in architecture.results
+            if item.source.endswith("CheckoutController.ts")
+        )
+        assert "implementation" not in controller.capabilities
+        assert {
+            item.metadata["technical_role"] for item in architecture.results
+        } == {"controller", "service", "validator"}
 
         with pytest.raises(KnowledgeSearchError) as stale:
             SolrBackend().search(

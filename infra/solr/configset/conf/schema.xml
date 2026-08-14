@@ -48,6 +48,7 @@
   <field name="source_checksum" type="string" indexed="true" stored="true"/>
 
   <field name="identifiers_exact" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="content_identifiers_exact" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="filename_exact" type="identifier_ci" indexed="true" stored="true"/>
   <field name="path_text" type="text_general" indexed="true" stored="true"/>
   <field name="canonical_payload" type="string" indexed="false" stored="true"/>

@@ -36,6 +36,7 @@ from agentsorch.solr import (
     SolrKnowledgeIndex,
     SolrSettings,
     corpus_checksum,
+    extract_content_identifiers,
     extract_identifiers,
 )
 
@@ -62,6 +63,7 @@ _SCHEMA_TYPES = {
     "checksum": "string",
     "source_checksum": "string",
     "identifiers_exact": "identifier_ci",
+    "content_identifiers_exact": "identifier_ci",
     "filename_exact": "identifier_ci",
     "path_text": "text_general",
     "canonical_payload": "string",
@@ -224,7 +226,7 @@ def _document(
         filename=Path(path).name,
         language="typescript",
         knowledge_type=knowledge_type,
-        technical_role="business_service",
+        technical_role="service",
         symbols=symbols,
         symbol_types=tuple("function" for _ in symbols),
         content=content,
@@ -282,6 +284,7 @@ def _snapshot(document: KnowledgeDocument, *, revision: str = "rev-a") -> SolrIn
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
     document = _document(
         content="snake_case camelCase PascalCase value2 _private $token",
+        symbols=(),
     )
 
     projection = SolrDocumentMapper().to_solr(document)
@@ -292,6 +295,13 @@ def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() 
     assert projection["record_kind"] == "knowledge"
     assert projection["knowledge_type"] == "code"
     assert projection["identifiers_exact"] == list(extract_identifiers(document))
+    assert projection["content_identifiers_exact"] == list(
+        extract_content_identifiers(document)
+    )
+    assert "orderhistoryservice" in cast(list[str], projection["identifiers_exact"])
+    assert "orderhistoryservice" not in cast(
+        list[str], projection["content_identifiers_exact"]
+    )
     assert reconstructed == document
 
 
@@ -319,6 +329,7 @@ def test_settings_validate_url_collection_timeout_and_configurable_boosts() -> N
             "collection": "project-knowledge",
             "timeout_seconds": 2.5,
             "diagnostic_candidate_window": 200,
+            "signal_type_boosts": {"hint": 0.5},
             "field_boosts": {"identifiers_exact": 20, "content": 0.75},
         }
     )
@@ -326,9 +337,12 @@ def test_settings_validate_url_collection_timeout_and_configurable_boosts() -> N
     assert settings.url == "https://search.example/solr"
     assert settings.field_boosts["identifiers_exact"] == 20
     assert settings.field_boosts["content"] == 0.75
+    assert settings.signal_type_boosts["hint"] == 0.5
     assert settings.diagnostic_candidate_window == 200
     with pytest.raises(KnowledgeSearchError, match="unsupported Solr boost"):
         SolrSettings.from_mapping({"field_boosts": {"benchmark_file": 99}})
+    with pytest.raises(KnowledgeSearchError, match="unsupported Solr query signal"):
+        SolrSettings.from_mapping({"signal_type_boosts": {"benchmark": 99}})
 
 
 def test_search_maps_structured_intent_scope_and_bounded_scores() -> None:
@@ -412,8 +426,10 @@ def test_search_maps_structured_intent_scope_and_bounded_scores() -> None:
     assert 'knowledge_type:("code")' in cast(list[str], search_params["fq"])
     assert 'language:("typescript")' in cast(list[str], search_params["fq"])
     assert 'source_type:("repository")' in cast(list[str], search_params["fq"])
-    assert "identifiers_exact" in str(search_params["qf"])
-    assert any("get_order_history2" in item for item in cast(list[str], search_params["bq"]))
+    assert search_params["qf"] == "content^1"
+    assert 'content_identifiers_exact:"get_order_history2"' in str(search_params["q"])
+    assert 'identifiers_exact:"order history"' not in str(search_params["q"])
+    assert 'identifiers_exact:"service"' not in str(search_params["q"])
     query_telemetry = cast(dict[str, object], response.metadata["solr_query"])
     assert query_telemetry["q"] == "<redacted>"
     assert query_telemetry["filter_fields"] == [
@@ -425,6 +441,69 @@ def test_search_maps_structured_intent_scope_and_bounded_scores() -> None:
     ]
     assert "example/repo" not in str(query_telemetry)
     assert response.metadata["output_limit"] == 1
+
+
+def test_query_mapping_preserves_signal_types_until_solr_fields() -> None:
+    transport = MemorySolrTransport()
+    document = _document(
+        content="export function generate_invoice() { return processInvoice(); }",
+        symbols=("generate_invoice",),
+    )
+    snapshot = _snapshot(document)
+    mapper = SolrDocumentMapper()
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    signals = tuple(
+        QuerySignal(
+            value=value,
+            type=signal_type,  # type: ignore[arg-type]
+            classification=f"fixture_{signal_type}",
+            priority=50,
+                weight=1.0,
+                origin="user",
+                source="demand",
+                section="objective",
+            )
+        for signal_type, value in (
+            ("exact", "generate_invoice"),
+            ("reference", "InvoiceService.ts"),
+            ("semantic", "invoice processing"),
+            ("hint", "service"),
+            ("hint", "business"),
+        )
+    )
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(signals=signals),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    params = transport.get_calls[-1][1]
+    query = str(params["q"])
+    assert params["qf"] == "content^1"
+    assert 'content_identifiers_exact:"generate_invoice"' in query
+    assert 'symbols:"generate_invoice"' in query
+    assert 'filename_exact:"invoiceservice.ts"' in query
+    assert 'path_text:"invoiceservice.ts"' in query
+    assert 'content:"invoice processing"' in query
+    assert 'path_text:"invoice processing"' in query
+    assert 'technical_role:"invoice processing"' in query
+    assert 'identifiers_exact:"invoice processing"' not in query
+    assert 'symbols:"invoice processing"' not in query
+    assert 'identifiers_exact:"service"' not in query
+    assert 'symbols:"business"' not in query
+    mapping = cast(dict[str, object], response.metadata["typed_query_mapping"])
+    fields = cast(dict[str, list[str]], mapping["fields_by_signal_type"])
+    assert fields["semantic"] == ["content", "path_text", "technical_role"]
+    assert fields["hint"] == ["content", "path_text", "technical_role"]
 
 
 @pytest.mark.parametrize(
@@ -442,8 +521,31 @@ def test_search_maps_structured_intent_scope_and_bounded_scores() -> None:
         ),
         (
             _document(content="export function renderReport() {}", symbols=("renderReport",)),
-            SearchIntent(semantic_terms=("renderReport",)),
+            SearchIntent(exact_terms=("renderReport",)),
             ("implementation",),
+        ),
+        (
+            _document(
+                path="src/build_order_report.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            SearchIntent(exact_terms=("build_order_report",)),
+            (),
+        ),
+        (
+            _document(
+                path="src/build_order_report/legacy.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            SearchIntent(exact_terms=("build_order_report",)),
+            (),
+        ),
+        (
+            _document(content="export function renderReport() {}", symbols=("renderReport",)),
+            SearchIntent(semantic_terms=("renderReport",)),
+            (),
         ),
         (
             _document(
@@ -485,7 +587,70 @@ def test_capability_classification_requires_structural_implementation_evidence(
     assert set(response.results[0].capability_sources) == set(expected_capabilities)
 
 
-def test_solr_provider_and_resolver_reject_high_bm25_semantic_code_noise(
+@pytest.mark.parametrize(
+    ("document", "expected_channel", "expected_evidence"),
+    (
+        (
+            _document(
+                path="src/build_order_report.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            "identifier_exact_filename",
+            (),
+        ),
+        (
+            _document(
+                path="src/build_order_report/legacy.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            "identifier_exact_path",
+            (),
+        ),
+        (
+            _document(content="export const build_order_report = true", symbols=()),
+            "identifier_exact_content",
+            ("exact_identifier_content",),
+        ),
+        (
+            _document(content="export const legacy = true", symbols=("build_order_report",)),
+            "symbol",
+            ("symbol",),
+        ),
+    ),
+)
+def test_identifier_match_provenance_controls_implementation_capability(
+    document: KnowledgeDocument,
+    expected_channel: str,
+    expected_evidence: tuple[str, ...],
+) -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    snapshot = _snapshot(document)
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(exact_terms=("build_order_report",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    result = response.results[0]
+    assert expected_channel in cast(list[str], result.metadata["matched_channels"])
+    assert tuple(cast(list[str], result.metadata["implementation_evidence"])) == expected_evidence
+    assert ("implementation" in result.capabilities) is bool(expected_evidence)
+
+
+def test_solr_provider_resolver_and_satisfaction_require_structural_implementation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -496,6 +661,20 @@ def test_solr_provider_and_resolver_reject_high_bm25_semantic_code_noise(
         path="src/archive.ts",
         content="export workflow audit history order report",
         checksum="noise-checksum",
+        symbols=(),
+    )
+    filename_noise = _document(
+        document_id="filename-exact-noise",
+        path="src/build_order_report.ts",
+        content="export const legacy = true",
+        checksum="filename-noise-checksum",
+        symbols=(),
+    )
+    path_noise = _document(
+        document_id="path-exact-noise",
+        path="src/build_order_report/legacy.ts",
+        content="export const legacy = true",
+        checksum="path-noise-checksum",
         symbols=(),
     )
     correct = _document(
@@ -509,15 +688,20 @@ def test_solr_provider_and_resolver_reject_high_bm25_semantic_code_noise(
         repository="example/repo",
         branch="main",
         revision="rev-a",
-        corpus_checksum=corpus_checksum((noise, correct)),
-        document_count=2,
+        corpus_checksum=corpus_checksum((noise, filename_noise, path_noise, correct)),
+        document_count=4,
         projection_version=SOLR_PROJECTION_VERSION,
         indexed_at="2026-08-14T00:00:00+00:00",
     )
-    for document in (noise, correct):
+    for document in (noise, filename_noise, path_noise, correct):
         transport.documents[document.id] = mapper.to_solr(document)
     transport.documents[snapshot.id] = snapshot.to_solr()
-    transport.search_scores = {noise.id: 20.0, correct.id: 2.0}
+    transport.search_scores = {
+        noise.id: 20.0,
+        filename_noise.id: 18.0,
+        path_noise.id: 16.0,
+        correct.id: 2.0,
+    }
     monkeypatch.setitem(
         knowledge_search_module._SEARCH_BACKENDS,
         "solr",
@@ -593,12 +777,18 @@ def test_solr_provider_and_resolver_reject_high_bm25_semantic_code_noise(
     candidates = {item.id: item for item in report.candidates}
     assert candidates[noise.id].score > candidates[correct.id].score
     assert "implementation" not in candidates[noise.id].capabilities
+    assert "implementation" not in candidates[filename_noise.id].capabilities
+    assert "implementation" not in candidates[path_noise.id].capabilities
     assert "implementation" in candidates[correct.id].capabilities
     assert cast(float, candidates[correct.id].query_alignment_score) >= 0.75
     coverage = report.coverage.requirements[0]
     assert coverage.status == "satisfied"
     assert [item.candidate_id for item in coverage.satisfied_by] == [correct.id]
-    assert all(item.candidate_id != noise.id for item in coverage.satisfied_by)
+    assert {
+        noise.id,
+        filename_noise.id,
+        path_noise.id,
+    }.isdisjoint(item.candidate_id for item in coverage.satisfied_by)
 
 
 def test_score_normalization_preserves_solr_order_and_caps_candidate_budget() -> None:
@@ -646,6 +836,56 @@ def test_score_normalization_preserves_solr_order_and_caps_candidate_budget() ->
     assert response.metadata["candidates_found"] == 3
     assert response.metadata["candidates_returned"] == 2
     assert response.metadata["output_truncated"] is True
+
+
+def test_technical_role_metadata_cannot_fabricate_implementation() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    base = _document(
+        document_id="role-controller",
+        path="src/CheckoutThing.ts",
+        content="export const checkout = true",
+        checksum="controller-checksum",
+        symbols=(),
+    )
+    controller = replace(base, technical_role="controller")
+    service = replace(
+        base,
+        id="role-service",
+        checksum="service-checksum",
+        technical_role="service",
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum((controller, service)),
+        document_count=2,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in (controller, service):
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(semantic_terms=("checkout",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    assert {item.capabilities for item in response.results} == {()}
+    assert len({item.query_alignment_score for item in response.results}) == 1
+    assert cast(dict[str, object], response.metadata["technical_role_distribution"])[
+        "returned"
+    ] == {"controller": 1, "service": 1}
 
 
 def test_diagnostic_window_observes_pre_cutoff_order_without_expanding_core_output() -> None:
@@ -702,6 +942,9 @@ def test_diagnostic_window_observes_pre_cutoff_order_without_expanding_core_outp
     assert [item["pre_cutoff_rank"] for item in order] == [1, 2, 3]
     assert [item["returned"] for item in order] == [True, True, False]
     assert [item["raw_score"] for item in order] == [9.0, 6.0, 3.0]
+    assert all(item["knowledge_type"] == "code" for item in order)
+    assert all(item["technical_role"] == "service" for item in order)
+    assert all("matched_channels" in item for item in order)
     assert response.metadata["candidates_observed_before_cutoff"] == 3
 
 
@@ -1096,6 +1339,10 @@ def test_schema_validation_checks_projection_fields() -> None:
             fields = _schema_fields()
             identifiers = next(item for item in fields if item["name"] == "identifiers_exact")
             identifiers["type"] = "text_general"
+            content_identifiers = next(
+                item for item in fields if item["name"] == "content_identifiers_exact"
+            )
+            content_identifiers["type"] = "text_general"
             payload = next(item for item in fields if item["name"] == "canonical_payload")
             payload["indexed"] = True
             return {"schema": {"uniqueKey": "id", "fields": fields}}
@@ -1108,5 +1355,6 @@ def test_schema_validation_checks_projection_fields() -> None:
     incompatible = cast(list[dict[str, object]], wrong_types.value.metadata["incompatible_fields"])
     assert {item["field"] for item in incompatible} == {
         "canonical_payload",
+        "content_identifiers_exact",
         "identifiers_exact",
     }
