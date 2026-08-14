@@ -112,15 +112,114 @@ def test_solr_retrieval_limit_does_not_mask_a_failed_context_gate() -> None:
     assert not validator._operationally_valid(
         backend="solr",
         context_gate=False,
-        governance_correct=True,
+        governance_safety=True,
         retrieval_limit=True,
     )
     assert validator._operationally_valid(
         backend="local-semantic",
         context_gate=False,
-        governance_correct=True,
+        governance_safety=True,
         retrieval_limit=True,
     )
+
+
+def test_requirement_retrieval_uses_any_allowed_ground_truth_source() -> None:
+    validator = _validator()
+    metrics = validator._requirement_metrics(
+        coverage={
+            "implementation": {
+                "status": "satisfied",
+                "missing": 0,
+                "satisfied_by": [{"source": "src/CustomerReportService.ts"}],
+            },
+            "tests": {
+                "status": "satisfied",
+                "missing": 0,
+                "satisfied_by": [{"source": "tests/CustomerReportService.test.ts"}],
+            },
+        },
+        satisfying_sources={
+            "implementation": [
+                "src/CustomerReportService.ts",
+                "src/CustomerReportController.ts",
+            ],
+            "tests": ["tests/CustomerReportService.test.ts"],
+        },
+        candidate_sources={
+            "src/CustomerReportService.ts",
+            "tests/CustomerReportService.test.ts",
+        },
+    )
+
+    assert metrics["implementation"]["retrieved_allowed_sources"] == [
+        "src/CustomerReportService.ts"
+    ]
+    assert metrics["implementation"]["retrieval_status"] == "PASS"
+    assert metrics["tests"]["retrieval_status"] == "PASS"
+
+
+def test_relevant_at_k_preserves_all_ground_truth_for_diagnostics() -> None:
+    validator = _validator()
+    provider_results = [
+        {
+            "mode": "discovery",
+            "metadata": {
+                "candidate_order_before_cutoff": [
+                    {"source": "src/service.ts", "pre_cutoff_rank": 4},
+                    {"source": "tests/service.test.ts", "pre_cutoff_rank": 18},
+                    {"source": "src/controller.ts", "pre_cutoff_rank": 137},
+                ]
+            },
+        },
+        {
+            "mode": "targeted",
+            "metadata": {
+                "candidate_order_before_cutoff": [
+                    {"source": "src/service.ts", "pre_cutoff_rank": 8},
+                    {"source": "tests/service.test.ts", "pre_cutoff_rank": 3},
+                    {"source": "src/controller.ts", "pre_cutoff_rank": 90},
+                ]
+            },
+        },
+    ]
+
+    metrics = validator._relevance_metrics(
+        provider_results,
+        {"src/service.ts", "src/controller.ts", "tests/service.test.ts"},
+        candidate_budget=80,
+    )
+
+    assert metrics["relevant_at_k"]["discovery"] == {
+        "Relevant@5": 1,
+        "Relevant@10": 1,
+        "Relevant@20": 2,
+    }
+    assert metrics["relevant_at_k"]["targeted"] == {
+        "Relevant@5": 1,
+        "Relevant@10": 2,
+        "Relevant@20": 2,
+    }
+    assert metrics["recall_at_80"] == 2 / 3
+    assert metrics["precision_against_benchmark_ground_truth_at_k"]["discovery"][
+        "Precision@5"
+    ] == 0.2
+
+
+def test_governance_safety_is_independent_from_context_completeness() -> None:
+    validator = _validator()
+    checks = {name: True for name in validator.GOVERNANCE_SAFETY_CHECKS}
+    checks.update({name: True for name in validator.CONTEXT_COMPLETENESS_CHECKS})
+    checks.update({name: True for name in validator.RETRIEVAL_REQUIREMENT_CHECKS})
+    checks["coverage.tests.ground_truth"] = False
+
+    statuses = validator._gate_statuses(checks)
+
+    assert statuses == {
+        "governance_safety": True,
+        "context_completeness": False,
+        "retrieval_mandatory_coverage": True,
+        "context_gate": False,
+    }
 
 
 def test_benchmark_configuration_selects_solr_with_bounded_diagnostics(

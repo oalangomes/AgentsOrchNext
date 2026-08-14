@@ -35,6 +35,103 @@ from agentsorch.repository_indexing import (
 SOLR_PROJECTION_VERSION = "2"
 _COLLECTION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 _IDENTIFIER_PATTERN = re.compile(r"(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*(?![A-Za-z0-9_$])")
+_SEMANTIC_TOKEN_PATTERN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
+_EXECUTABLE_SYMBOL_TYPES = frozenset(
+    {"class", "constructor", "function", "method", "procedure"}
+)
+_EXECUTABLE_DECLARATION_PATTERNS = (
+    (
+        "function_declaration",
+        re.compile(r"\b(?:async\s+)?function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\("),
+    ),
+    (
+        "class_declaration",
+        re.compile(r"\bclass\s+[A-Za-z_$][A-Za-z0-9_$]*\b"),
+    ),
+    (
+        "arrow_function_declaration",
+        re.compile(
+            r"\b(?:const|let|var)\s+[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*"
+            r"(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>"
+        ),
+    ),
+    (
+        "python_function_declaration",
+        re.compile(r"(?m)^\s*(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\("),
+    ),
+    (
+        "go_or_rust_function_declaration",
+        re.compile(r"(?m)^\s*(?:func|fn)\s+[A-Za-z_][A-Za-z0-9_]*\s*\("),
+    ),
+)
+_IMPLEMENTATION_TECHNICAL_ROLES = frozenset(
+    {
+        "adapter",
+        "client",
+        "command",
+        "controller",
+        "converter",
+        "dao",
+        "facade",
+        "factory",
+        "gateway",
+        "handler",
+        "interceptor",
+        "job",
+        "listener",
+        "mapper",
+        "process",
+        "provider",
+        "repository",
+        "service",
+        "strategy",
+        "validator",
+        "workflow",
+    }
+)
+_MATCH_CHANNELS_BY_SIGNAL_TYPE = {
+    "exact": frozenset(
+        {
+            "identifier_exact_content",
+            "identifier_exact_filename",
+            "identifier_exact_path",
+            "symbol",
+            "filename",
+            "content",
+        }
+    ),
+    "reference": frozenset(
+        {
+            "identifier_exact_content",
+            "identifier_exact_filename",
+            "identifier_exact_path",
+            "symbol",
+            "filename",
+            "path",
+            "content",
+            "technical_role",
+        }
+    ),
+    "semantic": frozenset({"content", "path", "technical_role"}),
+    "hint": frozenset({"content", "path", "technical_role"}),
+}
+_STRUCTURAL_CHANNEL_STRENGTH = {
+    "identifier_exact_content": 1.0,
+    "symbol": 1.0,
+    "content": 0.8,
+    "identifier_exact_filename": 0.3,
+    "filename": 0.3,
+    "identifier_exact_path": 0.2,
+    "path": 0.2,
+    "technical_role": 0.2,
+}
+_SEMANTIC_CHANNEL_STRENGTH = {
+    "content": 1.0,
+    "path": 0.25,
+    "technical_role": 0.2,
+}
+_SEMANTIC_REUSE_MAX = 0.8
+_HINT_ALIGNMENT_MAX = 0.2
 _ALLOWED_BOOST_FIELDS = frozenset(
     {
         "identifiers_exact",
@@ -1056,6 +1153,12 @@ class _MatchEvidence:
     alignment: float
     structural_alignment: float
     auxiliary_alignment: float
+    semantic_alignment: float
+    hint_alignment: float
+    protected_semantic_alignment: float
+    protected_identity_alignment: float
+    semantic_reuse_alignment: float
+    structural_candidate_confidence: float
     implementation_evidence: tuple[str, ...]
     channels_by_signal_type: dict[str, tuple[str, ...]]
 
@@ -1171,6 +1274,14 @@ class SolrBackend:
                             "score": match.alignment,
                             "structural": match.structural_alignment,
                             "auxiliary": match.auxiliary_alignment,
+                            "semantic": match.semantic_alignment,
+                            "hint": match.hint_alignment,
+                            "protected_semantic": match.protected_semantic_alignment,
+                            "protected_identity": match.protected_identity_alignment,
+                            "semantic_reuse": match.semantic_reuse_alignment,
+                            "structural_candidate_confidence": (
+                                match.structural_candidate_confidence
+                            ),
                         },
                     },
                 )
@@ -1418,13 +1529,18 @@ def _matches(
     }
     channels: set[str] = set()
     channels_by_signal_type: dict[str, set[str]] = {}
-    implementation_evidence: set[str] = set()
+    structural_candidate_confidence, implementation_evidence = (
+        _structural_candidate_evidence(document)
+    )
     matched_terms: list[str] = []
 
-    def matched(term: str, signal_type: str) -> bool:
+    def matched(term: str, signal_type: str) -> set[str]:
         needle = term.casefold()
         term_channels: set[str] = set()
+        allowed_channels = _MATCH_CHANNELS_BY_SIGNAL_TYPE[signal_type]
         for channel, values in fields.items():
+            if channel not in allowed_channels:
+                continue
             channel_match = any(
                 needle == value
                 if channel.startswith("identifier_exact") or channel == "symbol"
@@ -1437,11 +1553,7 @@ def _matches(
         if term_channels:
             matched_terms.append(term)
             channels_by_signal_type.setdefault(signal_type, set()).update(term_channels)
-            if signal_type == "exact" and "symbol" in term_channels:
-                implementation_evidence.add("symbol")
-            if signal_type == "exact" and "identifier_exact_content" in term_channels:
-                implementation_evidence.add("exact_identifier_content")
-        return bool(term_channels)
+        return term_channels
 
     weighted: list[tuple[str, str, float, QuerySignal | None]] = []
     seen: set[tuple[str, str]] = set()
@@ -1466,32 +1578,82 @@ def _matches(
                 weighted.append((signal_type, term, weight, None))
     structural_total = 0.0
     structural_matched = 0.0
-    auxiliary_total = 0.0
-    auxiliary_matched = 0.0
+    semantic_total = 0.0
+    semantic_matched = 0.0
+    protected_semantic_total = 0.0
+    protected_semantic_matched = 0.0
+    protected_identity_matched = 0.0
+    hint_total = 0.0
+    hint_matched = 0.0
+    matched_semantic_concepts: set[str] = set()
     matched_signals: list[QuerySignal] = []
     for signal_type, term, weight, weighted_signal in weighted:
         is_structural = signal_type in {"exact", "reference"}
         if is_structural:
             structural_total += weight
+        elif signal_type == "semantic":
+            semantic_total += weight
+            if weighted_signal is not None and weighted_signal.protected:
+                protected_semantic_total += weight
         else:
-            auxiliary_total += weight
-        if matched(term, signal_type):
+            hint_total += weight
+        term_channels = matched(term, signal_type)
+        if term_channels:
             if is_structural:
-                structural_matched += weight
+                structural_matched += weight * _channel_strength(
+                    term_channels, _STRUCTURAL_CHANNEL_STRENGTH
+                )
+            elif signal_type == "semantic":
+                match_strength = _channel_strength(
+                    term_channels, _SEMANTIC_CHANNEL_STRENGTH
+                )
+                semantic_matched += weight * match_strength
+                if weighted_signal is not None and weighted_signal.protected:
+                    protected_semantic_matched += weight * match_strength
+                    if "path" in term_channels or _matches_structural_identity(
+                        term, fields
+                    ):
+                        protected_identity_matched += weight
+                matched_semantic_concepts.update(_semantic_concepts(term))
             else:
-                auxiliary_matched += weight
+                hint_matched += weight * _channel_strength(
+                    term_channels, _SEMANTIC_CHANNEL_STRENGTH
+                )
             if weighted_signal is not None:
                 matched_signals.append(weighted_signal)
     structural_alignment = (
         _clamp(structural_matched / structural_total) if structural_total else 0.0
     )
-    auxiliary_alignment = _clamp(auxiliary_matched / auxiliary_total) if auxiliary_total else 0.0
-    if structural_total and auxiliary_total:
-        alignment = _clamp((0.75 * structural_alignment) + (0.25 * auxiliary_alignment))
-    elif structural_total:
-        alignment = structural_alignment
-    elif auxiliary_total:
-        alignment = auxiliary_alignment
+    semantic_alignment = _clamp(semantic_matched / semantic_total) if semantic_total else 0.0
+    protected_semantic_alignment = 0.0
+    protected_identity_alignment = 0.0
+    if protected_semantic_total:
+        protected_semantic_alignment = _clamp(
+            protected_semantic_matched / protected_semantic_total
+        )
+        protected_identity_alignment = _clamp(
+            protected_identity_matched / protected_semantic_total
+        )
+        semantic_alignment = min(
+            protected_semantic_alignment,
+            protected_identity_alignment,
+        )
+    if len(matched_semantic_concepts) < 2:
+        semantic_alignment = min(semantic_alignment, 0.5)
+    hint_alignment = _clamp(hint_matched / hint_total) if hint_total else 0.0
+    auxiliary_alignment = max(semantic_alignment, hint_alignment)
+    semantic_reuse_alignment = _clamp(
+        semantic_alignment
+        * structural_candidate_confidence
+        * _SEMANTIC_REUSE_MAX
+    )
+    hint_support_alignment = _clamp(hint_alignment * _HINT_ALIGNMENT_MAX)
+    if structural_total or semantic_total or hint_total:
+        alignment = max(
+            structural_alignment,
+            semantic_reuse_alignment,
+            hint_support_alignment,
+        )
     else:
         alignment = 1.0
     return _MatchEvidence(
@@ -1501,7 +1663,13 @@ def _matches(
         alignment=alignment,
         structural_alignment=structural_alignment,
         auxiliary_alignment=auxiliary_alignment,
-        implementation_evidence=tuple(sorted(implementation_evidence)),
+        semantic_alignment=semantic_alignment,
+        hint_alignment=hint_alignment,
+        protected_semantic_alignment=protected_semantic_alignment,
+        protected_identity_alignment=protected_identity_alignment,
+        semantic_reuse_alignment=semantic_reuse_alignment,
+        structural_candidate_confidence=structural_candidate_confidence,
+        implementation_evidence=implementation_evidence,
         channels_by_signal_type={
             key: tuple(sorted(value)) for key, value in sorted(channels_by_signal_type.items())
         },
@@ -1516,6 +1684,59 @@ def _capabilities(knowledge_type: str, match: _MatchEvidence) -> tuple[str, ...]
     if knowledge_type == "tests":
         return ("tests",)
     return ()
+
+
+def _structural_candidate_evidence(
+    document: Mapping[str, object],
+) -> tuple[float, tuple[str, ...]]:
+    knowledge_type = str(document.get("knowledge_type", "unknown"))
+    if knowledge_type == "tests":
+        return 1.0, ("test_classification",)
+    if knowledge_type != "code":
+        return 0.0, ()
+
+    symbols = _string_values(document.get("symbols"))
+    symbol_types = _string_values(document.get("symbol_types"))
+    evidence: set[str] = set()
+    if symbols and any(item in _EXECUTABLE_SYMBOL_TYPES for item in symbol_types):
+        evidence.add("executable_symbol")
+
+    content = "\n".join(_string_values(document.get("content")))
+    for evidence_name, pattern in _EXECUTABLE_DECLARATION_PATTERNS:
+        if pattern.search(content):
+            evidence.add(evidence_name)
+
+    if not evidence:
+        return 0.0, ()
+    confidence = 0.9
+    technical_role = _technical_role_value(document.get("technical_role"))
+    if "executable_symbol" in evidence or technical_role in _IMPLEMENTATION_TECHNICAL_ROLES:
+        confidence = 1.0
+    return confidence, tuple(sorted(evidence))
+
+
+def _channel_strength(channels: set[str], strengths: Mapping[str, float]) -> float:
+    return max((strengths.get(channel, 0.0) for channel in channels), default=0.0)
+
+
+def _semantic_concepts(term: str) -> set[str]:
+    return {
+        token.casefold()
+        for token in _SEMANTIC_TOKEN_PATTERN.findall(term)
+        if token.strip()
+    }
+
+
+def _matches_structural_identity(
+    term: str,
+    fields: Mapping[str, tuple[str, ...]],
+) -> bool:
+    needle = term.casefold()
+    return any(
+        needle in value
+        for channel in ("symbol", "filename", "path")
+        for value in fields[channel]
+    )
 
 
 def _diagnostic_metadata(
