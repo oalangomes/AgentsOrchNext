@@ -6,7 +6,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 import click
 
@@ -97,7 +97,7 @@ def _index_options(function: _CommandFunction) -> _CommandFunction:
         click.option("--revision"),
     )
     for decorator in reversed(decorators):
-        function = cast(_CommandFunction, decorator(function))
+        function = decorator(function)
     return function
 
 
