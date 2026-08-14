@@ -415,6 +415,14 @@ class RepositoryIndexer:
         self.clock = clock
         self.timer = timer
 
+    def resolve_repository_identity(self, workspace: Path) -> str:
+        """Resolve the canonical repository before any persisted state is loaded."""
+
+        root = workspace.resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError(f"repository workspace is not a directory: {workspace}")
+        return self.config.repository or _repository_identity(root)
+
     def index(
         self,
         workspace: Path,
@@ -433,7 +441,7 @@ class RepositoryIndexer:
             max_file_bytes=self.config.max_file_bytes,
             max_total_bytes=self.config.max_total_bytes,
         )
-        repository = self.config.repository or _repository_identity(root)
+        repository = self.resolve_repository_identity(root)
         branch = self.config.branch if self.config.branch is not None else _git_value(
             root, ("branch", "--show-current")
         )

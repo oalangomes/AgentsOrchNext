@@ -38,6 +38,11 @@ For a non-Git directory, the revision observation is a deterministic digest of
 the safely read source paths and checksums. `revision`, `branch`, `indexed_at`,
 and ingestion duration do not participate in source, chunk, or document ID.
 
+`RepositoryIndexer.resolve_repository_identity(workspace)` exposes the same
+configured-or-Git-origin identity used by `index()`. Persistent backends call it
+before loading prior state, preventing an unspecified repository from selecting
+another repository's snapshot merely because both share one index service.
+
 ### Chunk identity uniqueness
 
 Every logical chunk within a source has a unique discriminator. Symbol chunks

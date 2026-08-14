@@ -13,6 +13,7 @@ from agentsorch.solr import (
     SolrKnowledgeIndex,
     SolrSettings,
     UrllibSolrTransport,
+    corpus_checksum,
 )
 
 
@@ -72,7 +73,10 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
 
         assert rebuilt.snapshot.document_count > 0
         assert rebuilt.snapshot.revision == "integration-rev-a"
-        assert len(store.load_documents(repository)) == rebuilt.snapshot.document_count
+        rebuilt_documents = store.load_documents(repository)
+        assert len(rebuilt_documents) == rebuilt.snapshot.document_count
+        assert corpus_checksum(rebuilt_documents) == rebuilt.snapshot.corpus_checksum
+        assert store.load_snapshot(repository) == rebuilt.snapshot
         response = SolrBackend().search(
             SearchIntent(
                 exact_terms=("get_order_history",),
@@ -96,7 +100,25 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
         assert response.results[0].source.endswith("OrderHistoryService.ts")
         assert response.results[0].metadata["raw_solr_score"] > 0
         assert 0 <= response.results[0].score <= 1
+        assert response.results[0].query_alignment_score is not None
+        assert response.results[0].query_alignment_score >= 0.75
+        assert "implementation" in response.results[0].capabilities
         assert response.results[0].revision == "integration-rev-a"
+
+        semantic_only = SolrBackend().search(
+            SearchIntent(semantic_terms=("order",)),
+            SearchScope(
+                workspace=tmp_path,
+                revision="integration-rev-a",
+                repository=repository,
+                knowledge_types=("code",),
+                max_results=2,
+                settings={"url": settings.url, "collection": settings.collection},
+            ),
+            (),
+        )
+        noise = next(item for item in semantic_only.results if item.source.endswith("OrderNoise.ts"))
+        assert "implementation" not in noise.capabilities
 
         with pytest.raises(KnowledgeSearchError) as stale:
             SolrBackend().search(
@@ -131,7 +153,11 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
         assert synced.updated > 0
         assert synced.deleted > 0
         assert synced.snapshot.revision == "integration-rev-b"
-        assert all(item.path != "src/OrderNoise.ts" for item in store.load_documents(repository))
+        synced_documents = store.load_documents(repository)
+        assert all(item.path != "src/OrderNoise.ts" for item in synced_documents)
+        assert len(synced_documents) == synced.snapshot.document_count
+        assert corpus_checksum(synced_documents) == synced.snapshot.corpus_checksum
+        assert store.load_snapshot(repository) == synced.snapshot
         equivalent = SolrKnowledgeIndex(store, second_indexer).rebuild(tmp_path)
         assert equivalent.snapshot.corpus_checksum == synced.snapshot.corpus_checksum
         assert equivalent.snapshot.document_count == synced.snapshot.document_count

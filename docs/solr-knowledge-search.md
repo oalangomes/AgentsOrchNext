@@ -87,7 +87,8 @@ docker compose down --volumes
 
 `SOLR_URL`, `SOLR_COLLECTION`, and `SOLR_TIMEOUT_SECONDS` override the CLI
 connection defaults. URLs, collection names, timeouts, batch sizes, projection
-versions and field boosts live in configuration rather than business logic.
+versions, field boosts and the optional diagnostic window live in configuration
+rather than business logic.
 
 ## Declarative provider selection
 
@@ -147,6 +148,9 @@ path, technical role and normal content. Exact signals are boosted but never
 turned into mandatory filters. Repository and requested knowledge types are
 structural filters; `language` and `source_type` may also be configured as
 backend filters. `code` and `tests` remain distinct types in the same core.
+Bootstrap validates every required knowledge/snapshot field plus the critical
+field types used by retrieval. It also verifies that `canonical_payload` remains
+stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
 
 ## Snapshots and revision semantics
 
@@ -174,14 +178,24 @@ concatenate the corpus content.
 For a compatible snapshot, Solr reconstructs prior `KnowledgeDocument` values
 from `canonical_payload` and supplies them to `RepositoryIndexer`. Only added and
 updated documents are upserted, and only explicit safe tombstones are deleted.
-Unchanged documents are not rewritten. The new snapshot is written only after a
-commit and projected document-count validation.
+Unchanged documents are not rewritten. Repository identity is resolved from the
+workspace before any snapshot lookup, so an omitted CLI `--repository` can never
+select another repository's previous state.
+
+Corpus mutations and the replacement snapshot are staged before one commit.
+After commit, the store reloads the persisted documents and validates document
+count, corpus checksum and the active snapshot. If any update, commit, validation
+or snapshot publication fails, compensating rollback replaces the repository
+projection with the previously persisted documents and snapshot and commits that
+restoration before reporting `index_update_failure`. Thus a successful operation
+publishes the new matching pair; a failed operation preserves the previous pair.
 
 If removal detection or repository traversal is incomplete, synchronization
 fails with `unsafe_snapshot` before any update request. The active documents and
-snapshot remain unchanged. An explicit rebuild first deletes the selected
-repository projection, writes the complete canonical corpus, validates its
-count and then advances the snapshot.
+snapshot remain unchanged. Full rebuild uses the same staging, validation and
+compensating rollback contract as incremental synchronization. The standalone
+v1 lifecycle assumes one index writer per repository; it does not claim
+distributed transactions or SolrCloud coordination.
 
 ## Relevance and telemetry
 
@@ -189,23 +203,38 @@ Raw BM25 is retained only as `metadata.raw_solr_score` and telemetry. Core
 relevance is bounded to `[0, 1]`:
 
 ```text
-relative_bm25 = raw_score / max_returned_raw_score
-signal_coverage = matched_signal_weight / applicable_signal_weight
-score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * signal_coverage)
-query_alignment_score = signal_coverage
+relative_bm25 = raw_score / max_observed_raw_score
+structural_alignment = matched exact/reference weight / applicable structural weight
+auxiliary_alignment = matched semantic/hint weight / applicable auxiliary weight
+query_alignment_score = 0.75 * structural_alignment + 0.25 * auxiliary_alignment
+score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_score)
 ```
 
 The rank envelope prevents a lower BM25 rank from receiving a higher normalized
 score. Matched signals and observable channels—identifier, symbol, filename,
 path, content and technical role—are reported without Solr `explain` overhead.
-Generic provider classification may emit `implementation` for matching code or
-`tests` for matching test documents; it never marks a requirement satisfied.
+When only one alignment group is present, its own normalized coverage is used.
+Consequently a matched exact structural signal cannot be diluted below `0.75`
+by any number of auxiliary hints. Generic provider classification emits
+`implementation` only for a code document with an exact query term in
+`identifiers_exact` or a symbol match. Filename/path matches and semantic-only
+content do not prove implementation. Matching test documents retain `tests`
+without receiving `implementation`. Classification provenance remains
+`provider_classification`; the backend never marks a requirement satisfied.
 
 Telemetry includes backend and snapshot identity, redacted Solr query shape and
 query fingerprint, query signal/type counts, found/considered/returned counts,
 output limit and truncation, duration, raw and normalized score distributions,
 matched channels, knowledge-type distribution, and received requirements.
 Requirement allocation is explicitly `disabled_v1`.
+
+`diagnostic_candidate_window` is disabled by default. An offline harness may set
+it to a value larger than `SearchScope.max_results` to record passive
+`candidate_order_before_cutoff` entries (rank, source, raw/normalized diagnostic
+score and returned flag). The backend still returns at most
+`SearchScope.max_results` to the core, and diagnostic candidates never affect
+ranking, allocation, selection or satisfaction. No ground truth is accepted or
+recorded by the runtime.
 
 ## Error taxonomy
 
@@ -250,8 +279,9 @@ Solr 9.10.1 slim distribution on Java 17 because Docker was unavailable in the
 local WSL environment:
 
 - collection bootstrap, health and schema validation: passed;
-- real Solr integration suite (upsert, delete, rebuild, snapshot, revision
-  mismatch and output bound): `1 passed`;
+- real Solr integration suite (upsert, delete, rebuild, count/checksum snapshot
+  consistency, schema, exact ranking, semantic-noise capability classification,
+  revision mismatch and output bound): `1 passed`;
 - NeuroTrack full rebuild: 886 files, 2,422 documents, 2,422 unique IDs and
   chunk refs, complete traversal/removal detection;
 - knowledge types: 629 code, 521 tests, 1,017 documentation and 255
@@ -260,6 +290,7 @@ local WSL environment:
 - corpus checksum:
   `79e88a731ba0f92e0a991b6287ee6f8117d984eea3a4d19665e080ec8b954f99`;
 - immediate incremental sync: 0 add, 0 update, 0 delete and 2,422 unchanged;
+- correction smoke durations: 3,479 ms full rebuild and 724 ms immediate sync;
 - generic lexical smoke `function`, scoped to code and limit 5: 178 found,
   5 returned, bounded normalized scores and raw BM25 retained in metadata.
 
