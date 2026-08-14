@@ -149,10 +149,6 @@ class GitHubCopilotCliAdapter:
         workspace: Path,
         expected_outputs: tuple[str, ...] = (),
     ) -> CoderInvocation:
-        if step.reasoning_effort:
-            raise CoderAdapterError(
-                f"executor_option_not_supported:{definition.id}:reasoning_effort"
-            )
         permissions = "read" if step.sandbox == "read-only" else "read,write,shell"
         argv = [
             definition.command,
@@ -168,6 +164,8 @@ class GitHubCopilotCliAdapter:
         ]
         if step.model:
             argv.extend(["--model", step.model])
+        if step.reasoning_effort:
+            argv.append(f"--effort={step.reasoning_effort}")
         return CoderInvocation(
             executor=definition.id,
             adapter=definition.adapter,
