@@ -9,20 +9,29 @@ context_resolution:
   allow_network: true
   max_candidates_per_provider: ${BENCHMARK_CANDIDATE_BUDGET}
   providers:
-    - local-semantic-code
+    - ${BENCHMARK_KNOWLEDGE_PROVIDER}
     - repository-knowledge
     - github-issues
 
 context_profiles:
   developer:
     providers:
-      - local-semantic-code
+      - ${BENCHMARK_KNOWLEDGE_PROVIDER}
       - repository-knowledge
       - github-issues
 
 context_providers:
   github-issues:
     enabled: true
+  solr-knowledge:
+    enabled: true
+    settings:
+      backend: solr
+      backend_settings:
+        url: ${SOLR_URL}
+        collection: ${SOLR_COLLECTION}
+        projection_version: "2"
+        diagnostic_candidate_window: ${BENCHMARK_DIAGNOSTIC_WINDOW}
 
 query_planning:
   translation:
