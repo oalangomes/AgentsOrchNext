@@ -69,6 +69,12 @@ provider supports explicit issue references, repository-scoped discovery and
 bounded relationship expansion; it is disabled until explicitly enabled. See
 [`docs/context-resolution.md`](docs/context-resolution.md).
 
+An optional Apache Solr backend provides a rebuildable BM25 projection of the
+canonical `KnowledgeDocument` corpus. It is not enabled by default and does not
+move governance into the search engine. Local setup, lifecycle and search
+commands are documented in
+[`docs/solr-knowledge-search.md`](docs/solr-knowledge-search.md).
+
 ## CLI
 
 ```bash
@@ -82,6 +88,8 @@ agentsorch run plan.json --demand demand.json --confirmed
 agentsorch doctor executor codex
 agentsorch doctor executor github-copilot
 agentsorch schemas export --output schemas/generated
+docker compose up -d --wait
+agentsorch-solr bootstrap
 ```
 
 `agentsorch init` creates only a minimal `.agentsorch/config.yaml`; it does not

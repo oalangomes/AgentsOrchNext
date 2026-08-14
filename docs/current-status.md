@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 11 de agosto de 2026.
+Data de referencia: 14 de agosto de 2026.
 
 ## Recorte atual
 
@@ -36,6 +36,10 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - CLI minima para plan, context build, ask/run, doctor e schemas;
 - JSON Schemas para os artefatos publicos do core;
 - configuracao humana opcional sem catalogo builtin de agentes ou flows.
+- `KnowledgeSearchBackend` substituivel, com LocalSemantic default e Solr BM25
+  opcional;
+- projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
+  sync incremental seguro, rebuild e Docker Compose local pinado;
 
 O adapter do GitHub Copilot usa a mesma `ContextView` do Codex. A diferenca fica
 confinada ao contrato de executor: prompt via stdin, execucao programatica sem
@@ -47,7 +51,7 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
-- Solr, embeddings e retrieval vetorial;
+- embeddings e retrieval vetorial (Solr lexical e opcional ja esta disponivel);
 - graph database e graph providers externos (a expansao limitada de evidencias
   do Resolver nao depende deles);
 - memory persistente;
