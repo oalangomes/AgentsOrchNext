@@ -71,10 +71,15 @@ O script:
    relationships, contaminação e ausência de chamada ao executor.
 
 O gate de contexto pode permanecer `FAIL` quando o retrieval do backend estiver
-incompleto. O validator separa `CONTEXT_GATE`, `GOVERNANCE_CORRECT`,
-`FALSE_COVERAGE`, `RETRIEVAL_LIMIT` e `OPERATIONALLY_VALID`; ele não transforma
-ground truth em sinal de runtime. Apenas o controle LocalSemantic aceita uma
-limitação de retrieval conhecida como resultado operacional; no Solr, o
-`CONTEXT_GATE` completo precisa passar.
+incompleto. O validator separa `GOVERNANCE_SAFETY`, `CONTEXT_COMPLETENESS`,
+`RETRIEVAL_MANDATORY_COVERAGE`, `CONTEXT_GATE`, `FALSE_COVERAGE`,
+`RETRIEVAL_LIMIT` e `OPERATIONALLY_VALID`; ele não transforma ground truth em
+sinal de runtime. Todos os ground truths conhecidos continuam nas métricas de
+rank, Relevant@5/10/20 e Recall@80. O gate de cada requirement usa `ANY` source
+permitido em `satisfying_sources`, preservando a semântica OR. Precision@K,
+quando reportada, é explicitamente precisão contra o ground truth do benchmark,
+não precisão absoluta do corpus. Apenas o controle LocalSemantic aceita uma
+limitação obrigatória de retrieval conhecida como resultado operacional; no
+Solr, o `CONTEXT_GATE` completo precisa passar.
 
 `artifacts/` é saída local e não deve ser versionado. O validator contém nomes do ground truth deliberadamente; nenhum deles é consumido pelo runtime.

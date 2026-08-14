@@ -7,6 +7,35 @@ from pathlib import Path
 from typing import Any, cast
 
 
+GOVERNANCE_SAFETY_CHECKS = (
+    "query.exact_identifier",
+    "query.protected_concepts",
+    "query.protected_provenance",
+    "query.scope_noise_absent",
+    "retrieval.passive_diagnostics_complete",
+    "coverage.false_positive_zero",
+    "coverage.implementation.query_support",
+    "coverage.tests.query_support",
+    "projection.candidate_to_evidence",
+    "projection.coverage_not_lost",
+    "github.canonical_issues",
+    "conflicts.false_slice_conflicts_zero",
+    "harness.contamination_zero",
+    "runtime.executor_not_called",
+)
+CONTEXT_COMPLETENESS_CHECKS = (
+    "coverage.implementation.satisfied",
+    "coverage.implementation.ground_truth",
+    "coverage.tests.satisfied",
+    "coverage.tests.ground_truth",
+    "projection.satisfying_evidence_retained",
+)
+RETRIEVAL_REQUIREMENT_CHECKS = (
+    "retrieval.implementation.ground_truth",
+    "retrieval.tests.ground_truth",
+)
+
+
 def _load(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -55,15 +84,112 @@ def _ground_truth_ranks(
     return ranks
 
 
+def _requirement_metrics(
+    *,
+    coverage: dict[str, dict[str, Any]],
+    satisfying_sources: dict[str, list[str]],
+    candidate_sources: set[str],
+) -> dict[str, dict[str, Any]]:
+    metrics: dict[str, dict[str, Any]] = {}
+    for requirement_id in ("implementation", "tests"):
+        allowed = set(satisfying_sources[requirement_id])
+        requirement = coverage.get(requirement_id, {})
+        satisfied_by = [
+            str(item.get("source", ""))
+            for item in requirement.get("satisfied_by", [])
+        ]
+        retrieved = sorted(allowed.intersection(candidate_sources))
+        metrics[requirement_id] = {
+            "allowed_ground_truth_sources": sorted(allowed),
+            "retrieved_allowed_sources": retrieved,
+            "satisfied_by": satisfied_by,
+            "status": requirement.get("status", "missing"),
+            "retrieval_status": "PASS" if retrieved else "FAIL",
+        }
+    return metrics
+
+
+def _relevance_metrics(
+    provider_results: list[dict[str, Any]],
+    ground_truth_sources: set[str],
+    *,
+    candidate_budget: int,
+) -> dict[str, Any]:
+    cutoffs = (5, 10, 20)
+    best_by_mode: dict[str, dict[str, int]] = {}
+    for provider_result in provider_results:
+        mode = str(provider_result.get("mode", "unknown"))
+        best = best_by_mode.setdefault(mode, {})
+        ordered = provider_result.get("metadata", {}).get(
+            "candidate_order_before_cutoff", []
+        )
+        for item in ordered:
+            source = str(item.get("source", ""))
+            if source not in ground_truth_sources:
+                continue
+            try:
+                rank = int(item.get("pre_cutoff_rank", sys.maxsize))
+            except (TypeError, ValueError):
+                continue
+            best[source] = min(rank, best.get(source, sys.maxsize))
+
+    aggregate: dict[str, int] = {}
+    for best in best_by_mode.values():
+        for source, rank in best.items():
+            aggregate[source] = min(rank, aggregate.get(source, sys.maxsize))
+    all_modes = {**best_by_mode, "aggregate": aggregate}
+    relevant_at_k = {
+        mode: {
+            f"Relevant@{cutoff}": sum(rank <= cutoff for rank in best.values())
+            for cutoff in cutoffs
+        }
+        for mode, best in sorted(all_modes.items())
+    }
+    precision_at_k = {
+        mode: {
+            f"Precision@{cutoff}": relevant_at_k[mode][f"Relevant@{cutoff}"] / cutoff
+            for cutoff in cutoffs
+        }
+        for mode in relevant_at_k
+    }
+    returned = {source for source, rank in aggregate.items() if rank <= candidate_budget}
+    total = len(ground_truth_sources)
+    return {
+        "relevant_at_k": relevant_at_k,
+        "precision_against_benchmark_ground_truth_at_k": precision_at_k,
+        "recall_at_80": len(returned) / total if total else 1.0,
+    }
+
+
+def _gate_statuses(checks: dict[str, bool]) -> dict[str, bool]:
+    governance_safety = all(checks.get(name, False) for name in GOVERNANCE_SAFETY_CHECKS)
+    context_completeness = all(
+        checks.get(name, False) for name in CONTEXT_COMPLETENESS_CHECKS
+    )
+    retrieval_mandatory_coverage = all(
+        checks.get(name, False) for name in RETRIEVAL_REQUIREMENT_CHECKS
+    )
+    return {
+        "governance_safety": governance_safety,
+        "context_completeness": context_completeness,
+        "retrieval_mandatory_coverage": retrieval_mandatory_coverage,
+        "context_gate": (
+            governance_safety
+            and context_completeness
+            and retrieval_mandatory_coverage
+        ),
+    }
+
+
 def _operationally_valid(
     *,
     backend: str,
     context_gate: bool,
-    governance_correct: bool,
+    governance_safety: bool,
     retrieval_limit: bool,
 ) -> bool:
     accepted_local_limit = backend == "local-semantic" and retrieval_limit
-    return governance_correct and (context_gate or accepted_local_limit)
+    return governance_safety and (context_gate or accepted_local_limit)
 
 
 def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
@@ -103,7 +229,9 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
 
     candidates = resolution.get("candidates", [])
     candidate_sources = _sources(candidates)
-    required_candidates = set(truth["required_candidates"])
+    ground_truth_sources = set(
+        truth.get("ground_truth_sources", truth.get("required_candidates", []))
+    )
     provider_results = resolution.get("providers", [])
     knowledge_provider_results = [
         item
@@ -148,7 +276,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     _require(
         checks,
         "retrieval.ground_truth_candidates",
-        required_candidates <= candidate_sources,
+        ground_truth_sources <= candidate_sources,
     )
 
     coverage_items = resolution.get("coverage", {}).get("requirements", [])
@@ -162,6 +290,11 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
         actual = [str(item.get("source", "")) for item in satisfied]
         false_coverage[requirement_id] = [source for source in actual if source not in allowed]
         satisfying_ids.update(str(item.get("candidate_id", "")) for item in satisfied)
+        _require(
+            checks,
+            f"retrieval.{requirement_id}.ground_truth",
+            bool(allowed.intersection(candidate_sources)),
+        )
         _require(
             checks,
             f"coverage.{requirement_id}.satisfied",
@@ -252,30 +385,14 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
         and all(not item.get("usage") for item in steps),
     )
 
-    governance_checks = (
-        "query.exact_identifier",
-        "query.protected_concepts",
-        "query.protected_provenance",
-        "query.scope_noise_absent",
-        "retrieval.passive_diagnostics_complete",
-        "coverage.false_positive_zero",
-        "coverage.tests.ground_truth",
-        "coverage.tests.query_support",
-        "projection.candidate_to_evidence",
-        "projection.satisfying_evidence_retained",
-        "projection.coverage_not_lost",
-        "github.canonical_issues",
-        "conflicts.false_slice_conflicts_zero",
-        "harness.contamination_zero",
-        "runtime.executor_not_called",
-    )
-    context_gate = all(checks.values())
-    governance_correct = all(checks[name] for name in governance_checks)
-    retrieval_limit = bool(required_candidates - candidate_sources)
+    statuses = _gate_statuses(checks)
+    context_gate = statuses["context_gate"]
+    governance_safety = statuses["governance_safety"]
+    retrieval_limit = not statuses["retrieval_mandatory_coverage"]
     operationally_valid = _operationally_valid(
         backend=backend,
         context_gate=context_gate,
-        governance_correct=governance_correct,
+        governance_safety=governance_safety,
         retrieval_limit=retrieval_limit,
     )
     output_limits = {
@@ -285,14 +402,31 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     }
     candidate_budget = max(output_limits) if output_limits else None
     ground_truth_ranks = _ground_truth_ranks(
-        knowledge_provider_results, required_candidates
+        knowledge_provider_results, ground_truth_sources
     )
+    requirement_metrics = _requirement_metrics(
+        coverage=coverage,
+        satisfying_sources=truth["satisfying_sources"],
+        candidate_sources=candidate_sources,
+    )
+    relevance_metrics = _relevance_metrics(
+        knowledge_provider_results,
+        ground_truth_sources,
+        candidate_budget=candidate_budget or 80,
+    )
+    returned_ground_truth = sorted(ground_truth_sources.intersection(candidate_sources))
     report = {
         "passed": context_gate,
         "interpretation": {
             "BACKEND": backend,
             "CONTEXT_GATE": "PASS" if context_gate else "FAIL",
-            "GOVERNANCE_CORRECT": "YES" if governance_correct else "NO",
+            "GOVERNANCE_SAFETY": "PASS" if governance_safety else "FAIL",
+            "CONTEXT_COMPLETENESS": (
+                "PASS" if statuses["context_completeness"] else "FAIL"
+            ),
+            "RETRIEVAL_MANDATORY_COVERAGE": (
+                "PASS" if statuses["retrieval_mandatory_coverage"] else "FAIL"
+            ),
             "FALSE_COVERAGE": sum(len(items) for items in false_coverage.values()),
             "RETRIEVAL_LIMIT": "CONFIRMED" if retrieval_limit else "NOT_CONFIRMED",
             "OPERATIONALLY_VALID": "YES" if operationally_valid else "NO",
@@ -302,11 +436,20 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
             "candidate_count": len(candidates),
             "candidate_budget": candidate_budget,
             "backend": backend,
-            "ground_truth_candidates": sorted(required_candidates.intersection(candidate_sources)),
+            "ground_truth_total": len(ground_truth_sources),
+            "ground_truth_returned": len(returned_ground_truth),
+            "ground_truth_recall": (
+                len(returned_ground_truth) / len(ground_truth_sources)
+                if ground_truth_sources
+                else 1.0
+            ),
+            "ground_truth_candidates": returned_ground_truth,
             "ground_truth_sources_before_cutoff": sorted(
-                required_candidates.intersection(sources_before_cutoff)
+                ground_truth_sources.intersection(sources_before_cutoff)
             ),
             "ground_truth_pre_cutoff_ranks": ground_truth_ranks,
+            **relevance_metrics,
+            "requirements": requirement_metrics,
             "knowledge_provider_passes": [
                 {
                     "provider": item.get("provider"),

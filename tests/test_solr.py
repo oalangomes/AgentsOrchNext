@@ -545,7 +545,7 @@ def test_query_mapping_preserves_signal_types_until_solr_fields() -> None:
         (
             _document(content="export function renderReport() {}", symbols=("renderReport",)),
             SearchIntent(semantic_terms=("renderReport",)),
-            (),
+            ("implementation",),
         ),
         (
             _document(
@@ -609,14 +609,14 @@ def test_capability_classification_requires_structural_implementation_evidence(
             (),
         ),
         (
-            _document(content="export const build_order_report = true", symbols=()),
+            _document(content="export function build_order_report() {}", symbols=()),
             "identifier_exact_content",
-            ("exact_identifier_content",),
+            ("function_declaration",),
         ),
         (
             _document(content="export const legacy = true", symbols=("build_order_report",)),
             "symbol",
-            ("symbol",),
+            ("executable_symbol",),
         ),
     ),
 )
@@ -648,6 +648,263 @@ def test_identifier_match_provenance_controls_implementation_capability(
     assert expected_channel in cast(list[str], result.metadata["matched_channels"])
     assert tuple(cast(list[str], result.metadata["implementation_evidence"])) == expected_evidence
     assert ("implementation" in result.capabilities) is bool(expected_evidence)
+
+
+def test_semantic_reuse_alignment_is_strong_only_with_structural_domain_evidence() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    reusable = _document(
+        document_id="reusable-customer-report",
+        path="src/services/CustomerReportService.ts",
+        content=(
+            "export const listCustomerReports = async ({ customerId, historyFilter }) => { "
+            "return loadCustomerReportHistory(customerId, historyFilter); };"
+        ),
+        checksum="reusable-checksum",
+        symbols=(),
+    )
+    one_word_noise = _document(
+        document_id="order-service-noise",
+        path="src/services/OrderService.ts",
+        content="export class OrderService { listOrders(customer) { return customer.orders; } }",
+        checksum="noise-checksum",
+        symbols=("OrderService",),
+    )
+    filename_only = _document(
+        document_id="filename-only",
+        path="src/create_customer_report.ts",
+        content="export const legacy = true;",
+        checksum="filename-checksum",
+        symbols=(),
+    )
+    exact = _document(
+        document_id="exact-customer-report",
+        path="src/report.ts",
+        content="export function create_customer_report() { return []; }",
+        checksum="exact-checksum",
+        symbols=("create_customer_report",),
+    )
+    documents = (reusable, one_word_noise, filename_only, exact)
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum(documents),
+        document_count=len(documents),
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in documents:
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(
+            exact_terms=("create_customer_report",),
+            semantic_terms=("customer", "report", "history", "filters"),
+        ),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    results = {item.id: item for item in response.results}
+    assert "implementation" in results[reusable.id].capabilities
+    assert cast(float, results[reusable.id].query_alignment_score) >= 0.45
+    assert "implementation" in results[one_word_noise.id].capabilities
+    assert cast(float, results[one_word_noise.id].query_alignment_score) < 0.45
+    assert "implementation" not in results[filename_only.id].capabilities
+    assert "implementation" in results[exact.id].capabilities
+    assert cast(float, results[exact.id].query_alignment_score) > cast(
+        float, results[reusable.id].query_alignment_score
+    )
+
+
+def test_hint_only_cannot_align_structural_implementation() -> None:
+    transport = MemorySolrTransport()
+    document = _document(
+        path="src/services/PaymentService.ts",
+        content="export class PaymentService { charge() { return true; } }",
+        symbols=("PaymentService",),
+    )
+    mapper = SolrDocumentMapper()
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[_snapshot(document).id] = _snapshot(document).to_solr()
+
+    result = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(hints=("service",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    ).results[0]
+
+    assert "implementation" in result.capabilities
+    assert cast(float, result.query_alignment_score) < 0.45
+
+
+def test_solr_semantic_reuse_satisfies_implementation_and_tests_end_to_end(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    implementation = _document(
+        document_id="customer-report-service",
+        path="src/services/CustomerReportService.ts",
+        content=(
+            "export const listCustomerReports = async ({ customerId, historyFilter }) => { "
+            "return loadCustomerReportHistory(customerId, historyFilter); };"
+        ),
+        checksum="implementation-checksum",
+        symbols=(),
+    )
+    tests = _document(
+        document_id="customer-report-tests",
+        path="tests/CustomerReportService.test.ts",
+        content=(
+            "describe('customer report history filters', () => { "
+            "it('lists customer reports', async () => listCustomerReports()); });"
+        ),
+        knowledge_type="tests",
+        checksum="tests-checksum",
+        symbols=(),
+    )
+    noise = _document(
+        document_id="order-service",
+        path="src/services/OrderService.ts",
+        content=(
+            "export class OrderService { listOrders(customer) { "
+            "/* customer report history filters are logged incidentally */ "
+            "return customer.orders; } }"
+        ),
+        checksum="noise-checksum",
+        symbols=("OrderService",),
+    )
+    documents = (implementation, tests, noise)
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum(documents),
+        document_count=len(documents),
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in documents:
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    transport.search_scores = {
+        noise.id: 10.0,
+        implementation.id: 5.0,
+        tests.id: 4.0,
+    }
+    monkeypatch.setitem(
+        knowledge_search_module._SEARCH_BACKENDS,
+        "solr",
+        SolrBackend(transport_factory=lambda _: transport),
+    )
+    definition = ContextProviderDefinition(
+        id="solr-test",
+        adapter="knowledge-search",
+        capabilities=("discovery", "targeted", "lexical", "code", "tests", "implementation"),
+        settings={
+            "backend": "solr",
+            "backend_settings": {
+                "url": "http://solr.test/solr",
+                "collection": "knowledge",
+            },
+        },
+    )
+    demand = Demand(
+        id="customer-report-demand",
+        goal=(
+            "Implement create_customer_report by reusing existing services for customer "
+            "report history and filters"
+        ),
+        repository="example/repo",
+    )
+    state = CanonicalContextState(
+        run_id="run",
+        demand_id=demand.id,
+        plan_id="plan",
+        plan_version=1,
+        version=0,
+        scope={},
+    ).with_checksum()
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=(definition.id,),
+        knowledge_types=("code", "tests"),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                capabilities=("implementation",),
+                required=True,
+                minimum_relevant=1,
+                min_alignment_score=0.45,
+                target=1,
+            ),
+            EvidenceRequirement(
+                "tests",
+                "tests",
+                required=True,
+                minimum_relevant=1,
+                min_alignment_score=0.45,
+                target=1,
+            ),
+        ),
+    )
+    step = PlanStep(
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="codex",
+        max_context_tokens=4_000,
+        sandbox="read-only",
+        timeout_seconds=10,
+    )
+    config = load_config(tmp_path, include_global=False)
+
+    report = ContextResolver(
+        providers={definition.id: definition},
+        policy=replace(config.context_resolution, providers=(definition.id,)),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="rev-a",
+    )
+
+    candidates = {item.id: item for item in report.candidates}
+    assert "implementation" in candidates[implementation.id].capabilities
+    assert candidates[tests.id].knowledge_type == "tests"
+    assert candidates[tests.id].capabilities == ("tests",)
+    coverage = {item.requirement_id: item for item in report.coverage.requirements}
+    assert [item.candidate_id for item in coverage["implementation"].satisfied_by] == [
+        implementation.id
+    ]
+    assert [item.candidate_id for item in coverage["tests"].satisfied_by] == [tests.id]
+    satisfied_ids = {
+        item.candidate_id
+        for requirement in coverage.values()
+        for item in requirement.satisfied_by
+    }
+    assert noise.id not in satisfied_ids
 
 
 def test_solr_provider_resolver_and_satisfaction_require_structural_implementation(

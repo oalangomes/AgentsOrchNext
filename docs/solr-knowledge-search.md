@@ -153,8 +153,10 @@ repository, product or benchmark vocabulary.
 `identifiers_exact` deliberately remains broad because filename and path are
 valuable retrieval signals. The broad field does not prove implementation. An
 exact filename such as `build_order_report.ts` can boost retrieval for
-`build_order_report`, but only an exact content identifier or exact symbol match
-can emit the `implementation` capability. Match telemetry distinguishes
+`build_order_report`, but cannot emit the `implementation` capability by itself.
+Implementation capability is query-independent and requires structural code
+evidence: an executable symbol or a generic function, class, arrow-function,
+Python function, Go function, or Rust function declaration. Match telemetry distinguishes
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
@@ -213,9 +215,10 @@ process” cannot classify a file. Common PascalCase, camelCase and snake_case
 naming works without language-specific parsers, and the ordered defaults remain
 replaceable through `RepositoryIndexConfig`.
 
-Technical role is a moderate retrieval and diagnostic signal. It never emits
-`implementation`, never satisfies a requirement, and never reserves result
-quota. An explicit content identifier or symbol remains materially stronger.
+Technical role is a moderate retrieval and diagnostic signal. It can raise
+confidence in already-proven executable code, but never emits `implementation`
+alone, never satisfies a requirement, and never reserves result quota. An
+explicit content identifier or executable symbol remains materially stronger.
 
 ## Snapshots and revision semantics
 
@@ -269,9 +272,11 @@ relevance is bounded to `[0, 1]`:
 
 ```text
 relative_bm25 = raw_score / max_observed_raw_score
-structural_alignment = matched exact/reference weight / applicable structural weight
-auxiliary_alignment = matched semantic/hint weight / applicable auxiliary weight
-query_alignment_score = 0.75 * structural_alignment + 0.25 * auxiliary_alignment
+structural_alignment = channel-weighted exact/reference coverage
+semantic_alignment = protected content/identity coherence when protected concepts exist
+semantic_reuse = 0.8 * semantic_alignment * structural_candidate_confidence
+hint_support = 0.2 * hint_alignment
+query_alignment_score = max(structural_alignment, semantic_reuse, hint_support)
 score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_score)
 ```
 
@@ -279,15 +284,21 @@ The rank envelope prevents a lower BM25 rank from receiving a higher normalized
 score. Matched signals and observable channels—content/filename/path identifier
 provenance, symbol, filename, path, content and technical role—are reported
 without Solr `explain` overhead.
-When only one alignment group is present, its own normalized coverage is used.
-Consequently a matched exact structural signal cannot be diluted below `0.75`
-by any number of auxiliary hints. Generic provider classification emits
-`implementation` only for a code document with an exact query term present in
-chunk content or an exact symbol match. Broad identifier, filename/path,
-technical-role and semantic-only matches do not prove implementation. Matching
-test documents retain `tests`
-without receiving `implementation`. Classification provenance remains
-`provider_classification`; the backend never marks a requirement satisfied.
+Exact content identifiers and symbols remain the strongest alignment evidence.
+Filename/path-only structural matches are deliberately weak. When the Query
+Plan exposes protected identifier-derived concepts, semantic reuse requires
+coherence between those concepts in the candidate content and its structural
+identity (path or symbols); neither side can prove reuse alone. Without
+protected concepts, semantic breadth is still required, and a single semantic
+concept is capped before the `0.8` reuse ceiling. Hints have an independent
+`0.2` ceiling. Raw BM25 never enters alignment.
+
+Generic provider classification emits `implementation` for structurally
+executable code independently of the requested identifier. Matching test
+documents retain `tests` without receiving `implementation`. Classification
+provenance remains `provider_classification`; the backend never marks a
+requirement satisfied. Requirement satisfaction remains exclusively in the
+Resolver.
 
 Telemetry includes backend and snapshot identity, redacted Solr query shape and
 query fingerprint, query signal/type counts, found/considered/returned counts,
@@ -368,7 +379,8 @@ on Java 17:
 - generic lexical smoke `function`, scoped to code and limit 5: 178 found,
   5 returned, bounded normalized scores and raw BM25 retained in metadata.
 
-No Benchmark 006 comparison was executed and no weight, alias, path rule or
-candidate budget was changed from these observations. The Docker container,
-network and named volume were removed after validation; the dedicated CI job
-repeats the same Compose startup and integration suite.
+The official Benchmark 006 Context Gate comparison is recorded in
+[`context-gate-benchmark-006-2026-08-14.md`](benchmarks/context-gate-benchmark-006-2026-08-14.md).
+No benchmark-specific weight, alias, path rule, vocabulary or candidate budget
+was introduced. The dedicated CI job repeats the same Compose startup and
+integration suite.
