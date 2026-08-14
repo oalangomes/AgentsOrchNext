@@ -15,3 +15,25 @@ def test_bootstrap_has_only_coder_executors_and_no_delivery_executor_catalog(tmp
     assert not hasattr(config, "gates")
     assert not hasattr(config, "providers")
     assert not hasattr(config, "repositories")
+
+
+def test_github_copilot_builtin_allows_reasoning_effort_without_default(tmp_path: Path) -> None:
+    config = load_config(tmp_path, include_global=False)
+    definition = config.coders["github-copilot"]
+
+    assert definition.defaults == {
+        "max_context_tokens": 24000,
+        "sandbox": "workspace-write",
+        "timeout_seconds": 900,
+    }
+    assert definition.allowed_options["reasoning_effort"] == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert definition.allowed_options["sandbox"] == ("read-only", "workspace-write")
+
+    for level in ("low", "medium", "high", "xhigh", "max"):
+        definition.validate_option("reasoning_effort", level)
