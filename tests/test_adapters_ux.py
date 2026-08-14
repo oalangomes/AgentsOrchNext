@@ -62,6 +62,7 @@ def test_github_copilot_uses_stdin_and_bounded_write_permissions(tmp_path: Path)
         max_context_tokens=1000,
         sandbox="workspace-write",
         timeout_seconds=30,
+        reasoning_effort=None,
     )
 
     invocation = get_coder_adapter(definition.adapter).build_invocation(
@@ -77,6 +78,7 @@ def test_github_copilot_uses_stdin_and_bounded_write_permissions(tmp_path: Path)
     assert "--allow-tool=read,write,shell" in invocation.argv
     assert "--allow-all" not in invocation.argv
     assert "--no-ask-user" in invocation.argv
+    assert not any(argument.startswith("--effort=") for argument in invocation.argv)
 
 
 def test_github_copilot_read_only_does_not_grant_write_or_shell(tmp_path: Path) -> None:
@@ -104,7 +106,11 @@ def test_github_copilot_read_only_does_not_grant_write_or_shell(tmp_path: Path) 
     assert all("shell" not in argument for argument in invocation.argv)
 
 
-def test_github_copilot_rejects_unsupported_reasoning_effort(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reasoning_effort", ("low", "medium", "high", "xhigh", "max"))
+def test_github_copilot_forwards_reasoning_effort_verbatim(
+    tmp_path: Path,
+    reasoning_effort: str,
+) -> None:
     config = load_config(tmp_path, include_global=False)
     definition = config.coders["github-copilot"]
     step = PlanStep(
@@ -115,13 +121,17 @@ def test_github_copilot_rejects_unsupported_reasoning_effort(tmp_path: Path) -> 
         max_context_tokens=1000,
         sandbox="workspace-write",
         timeout_seconds=30,
-        reasoning_effort="high",
+        reasoning_effort=reasoning_effort,
     )
 
-    with pytest.raises(CoderAdapterError, match="reasoning_effort"):
-        get_coder_adapter(definition.adapter).build_invocation(
-            definition,
-            step,
-            prompt="projected context",
-            workspace=tmp_path,
-        )
+    invocation = get_coder_adapter(definition.adapter).build_invocation(
+        definition,
+        step,
+        prompt="projected context",
+        workspace=tmp_path,
+    )
+
+    effort_arguments = [
+        argument for argument in invocation.argv if argument.startswith("--effort=")
+    ]
+    assert effort_arguments == [f"--effort={reasoning_effort}"]
