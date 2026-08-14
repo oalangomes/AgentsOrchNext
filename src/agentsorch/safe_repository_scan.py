@@ -30,11 +30,18 @@ class SafeScanResult:
 
     sources: tuple[SafeSource, ...]
     discovered_files: int
+    evaluated_files: int
     eligible_files: int
     bytes_read: int
     skipped: dict[str, int]
     truncated: bool
     truncation_reasons: tuple[str, ...]
+
+    @property
+    def unvisited_files(self) -> int:
+        """Discovered paths not evaluated because traversal stopped early."""
+
+        return max(0, self.discovered_files - self.evaluated_files)
 
     def audit_mapping(self) -> dict[str, object]:
         return {
@@ -68,10 +75,12 @@ def scan_repository_text(
     skipped: Counter[str] = Counter()
     truncation_reasons: list[str] = []
     eligible = 0
+    evaluated = 0
     bytes_read = 0
 
     repository_paths = _repository_paths(root)
     for raw_path in repository_paths:
+        evaluated += 1
         relative = _safe_relative_path(raw_path)
         if relative is None:
             skipped["invalid_path"] += 1
@@ -131,6 +140,7 @@ def scan_repository_text(
     return SafeScanResult(
         sources=tuple(sources),
         discovered_files=len(repository_paths),
+        evaluated_files=evaluated,
         eligible_files=eligible,
         bytes_read=bytes_read,
         skipped=dict(skipped),

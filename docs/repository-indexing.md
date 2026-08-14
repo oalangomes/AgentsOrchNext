@@ -19,22 +19,23 @@ classification, symbols, chunk boundaries, or provenance.
 
 There are three distinct identities:
 
-- repository revision plus path forms the canonical `source_ref`;
+- repository plus path forms the logical `source_ref`;
 - `source_ref` plus a symbol/line discriminator forms `chunk_ref`;
 - `KnowledgeDocument.id` is `kdoc_` plus SHA-256 of `chunk_ref`.
 
 The discriminator is a stable symbol identity and segment number when the
 language has an extractor. The fallback uses a deterministic segment number;
 its exact line range remains explicit in the document and provenance.
-Re-indexing the same repository, revision, path, and chunk
-therefore produces the same ID. Chunk content has its own SHA-256 `checksum`,
-while provenance also retains the whole-source checksum. Content changes are
-detectable even for an uncommitted working tree whose Git revision did not
-change.
+Re-indexing the same repository, path, and logical chunk therefore produces
+the same ID even when repository HEAD changes. `revision` and `branch` describe
+the observed repository version; they are provenance, not logical identity.
+Chunk content has its own SHA-256 `checksum`, while provenance also retains the
+whole-source checksum. Those checksums detect content changes, including an
+uncommitted working tree whose Git revision did not change.
 
-For a non-Git directory, the revision is a deterministic digest of the safely
-read source paths and checksums. `indexed_at` and ingestion duration are
-observations and are intentionally not part of identity.
+For a non-Git directory, the revision observation is a deterministic digest of
+the safely read source paths and checksums. `revision`, `branch`, `indexed_at`,
+and ingestion duration do not participate in source, chunk, or document ID.
 
 ## Classification and language support
 
@@ -69,29 +70,49 @@ one-based, inclusive, and reproducible.
 truth. Passing the prior documents also produces explicit changes:
 
 - `added`: a current logical chunk has no predecessor;
-- `updated`: the same repository/path/chunk discriminator has a changed
-  canonical representation, including a new revision, and carries the prior
-  document ID for deletion/upsert. Because every chunk preserves its whole
-  source checksum, a changed source updates all retained chunks from that
-  source so provenance cannot become stale;
+- `updated`: the same repository/path/chunk discriminator has changed content
+  or source metadata and carries the prior document ID for a natural upsert.
+  Because every chunk preserves its whole source checksum, a changed source
+  updates its retained chunks so provenance cannot become stale;
 - `removed`: a prior chunk has no current counterpart and carries enough
   identity for backend deletion;
-- `unchanged`: the canonical representation is identical (index timestamps are
-  ignored for this comparison).
+- `unchanged`: the logical content representation is identical. Changes only
+  to `revision`, `branch`, provenance revision, or `indexed_at` are observations
+  and do not cause index churn.
 
 This supports incremental persistence without making an index canonical and
 still allows a full rebuild by omitting prior documents.
 
-Deletion detection is conservative. If `max_files` or `max_total_bytes` stops
-the scan before all candidates are evaluated, `removal_detection_complete` is
-false and no removals are emitted: an unvisited file is not evidence of a
-deleted file. Per-file exclusions and oversize skips do not make traversal
-incomplete, so a complete pass can still remove documents that left the
-eligible corpus.
+Deletion detection is conservative and globally disabled whenever the current
+corpus was not observed safely:
+
+- `excluded`, `not_included`, `max_file_bytes`, and `invalid_path` mean the
+  candidate is deliberately ineligible and do not block removal detection;
+- `io_error`, `changed_or_oversized`, and `unsafe_path_or_symlink` mean source
+  observation was unsafe or transiently incomplete;
+- `max_files` and `max_total_bytes` mean bounded traversal stopped early;
+- an unknown future skip reason blocks removals by default.
+
+When a blocking reason occurs, `removal_detection_complete` is false and no
+removals are emitted. A transient read failure is never evidence of deletion.
+This intentionally prefers retaining a stale backend document until a complete
+scan over issuing a false tombstone.
 
 ## Telemetry
 
-`RepositoryIndexTelemetry` records repository/revision, visited, eligible,
-indexed and skipped files, skip/truncation reasons, documents by classification
-and source, lifecycle counts, and duration. It contains no relevance,
+`RepositoryIndexTelemetry` distinguishes:
+
+- `files_discovered`: all paths returned by repository enumeration;
+- `files_evaluated`: paths whose eligibility/safety evaluation began;
+- `files_eligible`: evaluated paths matching include/exclude policy;
+- `files_read`: safely read sources, including empty sources;
+- `files_indexed`: read sources that produced at least one document;
+- `files_skipped`: evaluated paths not safely read;
+- `files_unvisited_due_to_truncation`: discovered paths never evaluated because
+  bounded traversal stopped.
+
+It also records skip/truncation reasons, `scan_traversal_complete`, removal
+blockers, documents by classification/source, lifecycle counts, and duration.
+`scan_truncated` reports any configured truncation event and is distinct from
+complete traversal and safe removal detection. Telemetry contains no relevance,
 requirement-satisfaction, coverage, or Resolver decisions.

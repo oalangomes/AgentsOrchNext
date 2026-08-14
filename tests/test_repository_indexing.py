@@ -59,7 +59,8 @@ def test_index_is_deterministic_ordered_and_preserves_provenance(tmp_path: Path)
         item.checksum for item in second.documents
     ]
     for document in first.documents:
-        assert document.source_ref.startswith("repository://acme/widgets@abc123/")
+        assert document.source_ref.startswith("repository://acme/widgets/")
+        assert "abc123" not in document.source_ref
         assert document.chunk_ref.startswith(document.source_ref + "#")
         assert document.provenance.source_ref == document.source_ref
         assert document.provenance.chunk_ref == document.chunk_ref
@@ -207,9 +208,15 @@ def test_indexer_reuses_safe_scan_exclusions_limits_and_symlink_rejection(
     }
     assert result.telemetry.truncated_files == 1
     assert result.telemetry.scan_truncated is True
-    assert result.telemetry.files_visited == 5
+    assert result.telemetry.files_discovered == 5
+    assert result.telemetry.files_evaluated == 5
+    assert result.telemetry.files_read == 1
     assert result.telemetry.files_indexed == 1
     assert result.telemetry.files_skipped == 4
+    assert result.telemetry.files_unvisited_due_to_truncation == 0
+    assert result.telemetry.scan_traversal_complete is True
+    assert result.telemetry.removal_detection_complete is False
+    assert result.telemetry.removal_detection_blockers == ("unsafe_path_or_symlink",)
 
 
 def test_indexer_rejects_discovered_parent_escape(
@@ -227,6 +234,7 @@ def test_indexer_rejects_discovered_parent_escape(
 
     assert result.documents == ()
     assert result.telemetry.skip_reasons == {"invalid_path": 1}
+    assert result.telemetry.removal_detection_complete is True
 
 
 def test_incremental_add_update_remove_and_unchanged(tmp_path: Path) -> None:
@@ -285,6 +293,7 @@ def test_incremental_diff_identifies_removed_chunks_from_changed_source(tmp_path
 def test_incomplete_scan_never_treats_unvisited_sources_as_removed(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
     (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    (tmp_path / "c.py").write_text("c = 3\n", encoding="utf-8")
     initial = _indexer().index(tmp_path)
 
     limited = _indexer(_config(max_files=1)).index(
@@ -296,9 +305,88 @@ def test_incomplete_scan_never_treats_unvisited_sources_as_removed(tmp_path: Pat
     assert limited.changes.removal_detection_complete is False
     assert not limited.changes.removed
     assert [item.path for item in limited.changes.unchanged] == ["a.py"]
+    assert limited.telemetry.files_discovered == 3
+    assert limited.telemetry.files_evaluated == 2
+    assert limited.telemetry.files_read == 1
+    assert limited.telemetry.files_skipped == 1
+    assert limited.telemetry.files_unvisited_due_to_truncation == 1
+    assert limited.telemetry.scan_traversal_complete is False
+    assert limited.telemetry.removal_detection_blockers == ("max_files",)
 
 
-def test_revision_change_is_an_update_with_prior_id_for_backend_cleanup(tmp_path: Path) -> None:
+@pytest.mark.parametrize("failure_reason", ["io_error", "changed_or_oversized"])
+def test_transient_read_failure_never_becomes_removal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_reason: str,
+) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    indexer = _indexer()
+    initial = indexer.index(tmp_path)
+    original_read = safe_repository_scan._read_regular_file
+
+    def fail_b(path: Path, *, limit: int) -> bytes | None:
+        if path.name != "b.py":
+            return original_read(path, limit=limit)
+        if failure_reason == "io_error":
+            raise OSError("transient read failure")
+        return None
+
+    monkeypatch.setattr(safe_repository_scan, "_read_regular_file", fail_b)
+
+    current = indexer.index(tmp_path, previous_documents=initial.documents)
+
+    assert [item.path for item in current.documents] == ["a.py"]
+    assert not current.changes.removed
+    assert current.changes.removal_detection_complete is False
+    assert current.telemetry.removal_detection_complete is False
+    assert current.telemetry.removal_detection_blockers == (failure_reason,)
+    assert current.telemetry.files_discovered == 2
+    assert current.telemetry.files_evaluated == 2
+    assert current.telemetry.files_read == 1
+    assert current.telemetry.files_skipped == 1
+    assert current.telemetry.files_unvisited_due_to_truncation == 0
+
+
+def test_total_byte_limit_never_removes_unobserved_sources(tmp_path: Path) -> None:
+    for name, content in (("a.py", "a = 1\n"), ("b.py", "b = 2\n"), ("c.py", "c = 3\n")):
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    initial = _indexer().index(tmp_path)
+
+    limited = _indexer(_config(max_total_bytes=len(b"a = 1\n"))).index(
+        tmp_path, previous_documents=initial.documents
+    )
+
+    assert not limited.changes.removed
+    assert limited.changes.removal_detection_complete is False
+    assert limited.telemetry.removal_detection_blockers == ("max_total_bytes",)
+    assert limited.telemetry.files_discovered == 3
+    assert limited.telemetry.files_evaluated == 2
+    assert limited.telemetry.files_read == 1
+    assert limited.telemetry.files_unvisited_due_to_truncation == 1
+
+
+def test_intentionally_excluded_source_can_be_removed(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    initial = _indexer().index(tmp_path)
+
+    excluded = _indexer(_config(exclude_patterns=("b.py",))).index(
+        tmp_path, previous_documents=initial.documents
+    )
+
+    assert excluded.changes.removal_detection_complete is True
+    assert [item.path for item in excluded.changes.removed] == ["b.py"]
+    assert excluded.telemetry.removal_detection_blockers == ()
+    assert excluded.telemetry.files_discovered == 2
+    assert excluded.telemetry.files_evaluated == 2
+    assert excluded.telemetry.files_read == 1
+    assert excluded.telemetry.files_skipped == 1
+    assert excluded.telemetry.files_unvisited_due_to_truncation == 0
+
+
+def test_revision_change_preserves_identity_without_semantic_update(tmp_path: Path) -> None:
     (tmp_path / "app.py").write_text("value = 1\n", encoding="utf-8")
     initial = _indexer(_config(revision="rev-1")).index(tmp_path)
 
@@ -306,11 +394,65 @@ def test_revision_change_is_an_update_with_prior_id_for_backend_cleanup(tmp_path
         tmp_path, previous_documents=initial.documents
     )
 
-    assert len(changed.changes.updated) == 1
-    update = changed.changes.updated[0]
-    assert update.previous_document_id == initial.documents[0].id
-    assert update.document.id != initial.documents[0].id
+    before = initial.documents[0]
+    after = changed.documents[0]
+    assert after.source_ref == before.source_ref
+    assert after.chunk_ref == before.chunk_ref
+    assert after.id == before.id
+    assert after.revision == "rev-2"
+    assert after.provenance.revision == "rev-2"
+    assert not changed.changes.updated
+    assert [item.id for item in changed.changes.unchanged] == [before.id]
     assert not changed.changes.removed
+
+
+def test_content_change_across_revision_keeps_id_and_updates(tmp_path: Path) -> None:
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    initial = _indexer(_config(revision="rev-1")).index(tmp_path)
+
+    source.write_text("value = 2\n", encoding="utf-8")
+    changed = _indexer(_config(revision="rev-2")).index(
+        tmp_path, previous_documents=initial.documents
+    )
+
+    before = initial.documents[0]
+    update = changed.changes.updated[0]
+    assert update.previous_document_id == before.id
+    assert update.document.id == before.id
+    assert update.document.checksum != before.checksum
+    assert not changed.changes.added
+    assert not changed.changes.removed
+
+
+def test_dirty_worktree_content_change_keeps_id_and_updates(tmp_path: Path) -> None:
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    indexer = _indexer(_config(revision="same-head"))
+    initial = indexer.index(tmp_path)
+
+    source.write_text("value = 2\n", encoding="utf-8")
+    changed = indexer.index(tmp_path, previous_documents=initial.documents)
+
+    assert len(changed.changes.updated) == 1
+    assert changed.changes.updated[0].previous_document_id == initial.documents[0].id
+    assert changed.changes.updated[0].document.id == initial.documents[0].id
+    assert changed.changes.updated[0].document.checksum != initial.documents[0].checksum
+
+
+def test_rename_changes_logical_source_identity(tmp_path: Path) -> None:
+    original = tmp_path / "a.py"
+    original.write_text("value = 1\n", encoding="utf-8")
+    indexer = _indexer()
+    initial = indexer.index(tmp_path)
+
+    original.rename(tmp_path / "b.py")
+    renamed = indexer.index(tmp_path, previous_documents=initial.documents)
+
+    assert [item.path for item in renamed.changes.added] == ["b.py"]
+    assert [item.path for item in renamed.changes.removed] == ["a.py"]
+    assert renamed.changes.added[0].source_ref != initial.documents[0].source_ref
+    assert renamed.changes.added[0].id != initial.documents[0].id
 
 
 def test_result_and_telemetry_are_backend_neutral_and_serializable(tmp_path: Path) -> None:

@@ -33,6 +33,9 @@ def test_safe_scan_reads_valid_regular_file(tmp_path: Path) -> None:
         ("valid.txt", "valid evidence")
     ]
     assert result.bytes_read == len(b"valid evidence")
+    assert result.discovered_files == 1
+    assert result.evaluated_files == 1
+    assert result.unvisited_files == 0
     assert result.truncated is False
 
 
@@ -105,6 +108,8 @@ def test_safe_scan_audits_max_files_and_partial_coverage(tmp_path: Path) -> None
 
     assert [item.relative for item in result.sources] == ["a.txt"]
     assert result.discovered_files == 3
+    assert result.evaluated_files == 2
+    assert result.unvisited_files == 1
     assert result.eligible_files == 2
     assert result.skipped["max_files"] == 1
     assert result.audit_mapping()["truncated"] is True

@@ -19,6 +19,15 @@ from urllib.parse import quote, urlparse
 from agentsorch.safe_repository_scan import SafeScanResult, SafeSource, scan_repository_text
 
 
+_INTENTIONAL_INELIGIBILITY_REASONS = frozenset(
+    {"excluded", "not_included", "max_file_bytes", "invalid_path"}
+)
+_INCOMPLETE_OBSERVATION_REASONS = frozenset(
+    {"io_error", "changed_or_oversized", "unsafe_path_or_symlink"}
+)
+_INCOMPLETE_TRAVERSAL_REASONS = frozenset({"max_files", "max_total_bytes"})
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -331,22 +340,27 @@ class RepositoryIndexChanges:
 class RepositoryIndexTelemetry:
     repository: str
     revision: str
-    files_visited: int
+    files_discovered: int
+    files_evaluated: int
     files_eligible: int
+    files_read: int
     files_indexed: int
     files_skipped: int
+    files_unvisited_due_to_truncation: int
     skip_reasons: dict[str, int]
     documents_produced: int
     documents_by_knowledge_type: dict[str, int]
     documents_per_source: dict[str, int]
     truncated_files: int
     scan_truncated: bool
+    scan_traversal_complete: bool
     truncation_reasons: tuple[str, ...]
     added: int
     updated: int
     removed: int
     unchanged: int
     removal_detection_complete: bool
+    removal_detection_blockers: tuple[str, ...]
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
@@ -443,9 +457,8 @@ class RepositoryIndexer:
         foreign = sorted({item.repository for item in previous if item.repository != repository})
         if foreign:
             raise ValueError(f"previous documents belong to another repository: {foreign}")
-        removal_detection_complete = not any(
-            reason in {"max_files", "max_total_bytes"} for reason in scan.truncation_reasons
-        )
+        removal_detection_blockers = _removal_detection_blockers(scan)
+        removal_detection_complete = not removal_detection_blockers
         changes = _diff_documents(
             documents,
             previous,
@@ -457,6 +470,7 @@ class RepositoryIndexer:
             scan=scan,
             documents=documents,
             changes=changes,
+            removal_detection_blockers=removal_detection_blockers,
             duration_ms=max(0, round((self.timer() - started) * 1_000)),
         )
         return RepositoryIndexResult(
@@ -486,7 +500,7 @@ class RepositoryIndexer:
             max_lines=self.config.max_chunk_lines,
             overlap=self.config.chunk_overlap_lines,
         )
-        source_ref = _source_ref(repository, revision, source.relative)
+        source_ref = _source_ref(repository, source.relative)
         knowledge_type = _classify(source.relative, self.config.classification_rules)
         return tuple(
             self._document(
@@ -707,9 +721,9 @@ def _technical_role(
     return None
 
 
-def _source_ref(repository: str, revision: str, relative: str) -> str:
+def _source_ref(repository: str, relative: str) -> str:
     encoded_repository = quote(repository, safe="/.:@")
-    return f"repository://{encoded_repository}@{quote(revision, safe='')}/{quote(relative, safe='/')}"
+    return f"repository://{encoded_repository}/{quote(relative, safe='/')}"
 
 
 def _document_order(document: KnowledgeDocument) -> tuple[str, int, int, str]:
@@ -760,8 +774,28 @@ def _logical_chunk_key(document: KnowledgeDocument) -> tuple[str, str, str]:
 
 def _canonical_payload(document: KnowledgeDocument) -> str:
     payload = document.to_mapping()
-    payload.pop("indexed_at", None)
+    for observation_field in ("branch", "revision", "indexed_at"):
+        payload.pop(observation_field, None)
+    provenance = payload.get("provenance")
+    if isinstance(provenance, dict):
+        provenance.pop("revision", None)
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _removal_detection_blockers(scan: SafeScanResult) -> tuple[str, ...]:
+    observed_reasons = {reason for reason, count in scan.skipped.items() if count > 0}
+    known_reasons = (
+        _INTENTIONAL_INELIGIBILITY_REASONS
+        | _INCOMPLETE_OBSERVATION_REASONS
+        | _INCOMPLETE_TRAVERSAL_REASONS
+    )
+    unknown_reasons = observed_reasons - known_reasons
+    blockers = (
+        (observed_reasons & _INCOMPLETE_OBSERVATION_REASONS)
+        | (observed_reasons & _INCOMPLETE_TRAVERSAL_REASONS)
+        | unknown_reasons
+    )
+    return tuple(sorted(blockers))
 
 
 def _telemetry(
@@ -771,6 +805,7 @@ def _telemetry(
     scan: SafeScanResult,
     documents: tuple[KnowledgeDocument, ...],
     changes: RepositoryIndexChanges,
+    removal_detection_blockers: tuple[str, ...],
     duration_ms: int,
 ) -> RepositoryIndexTelemetry:
     by_type = Counter(item.knowledge_type for item in documents)
@@ -782,22 +817,27 @@ def _telemetry(
     return RepositoryIndexTelemetry(
         repository=repository,
         revision=revision,
-        files_visited=scan.discovered_files,
+        files_discovered=scan.discovered_files,
+        files_evaluated=scan.evaluated_files,
         files_eligible=scan.eligible_files,
+        files_read=len(scan.sources),
         files_indexed=len({item.path for item in documents}),
-        files_skipped=max(0, scan.discovered_files - len(scan.sources)),
+        files_skipped=max(0, scan.evaluated_files - len(scan.sources)),
+        files_unvisited_due_to_truncation=scan.unvisited_files,
         skip_reasons=dict(sorted(scan.skipped.items())),
         documents_produced=len(documents),
         documents_by_knowledge_type=dict(sorted(by_type.items())),
         documents_per_source=dict(sorted(per_source.items())),
         truncated_files=truncated_files,
         scan_truncated=scan.truncated,
+        scan_traversal_complete=scan.unvisited_files == 0,
         truncation_reasons=scan.truncation_reasons,
         added=len(changes.added),
         updated=len(changes.updated),
         removed=len(changes.removed),
         unchanged=len(changes.unchanged),
         removal_detection_complete=changes.removal_detection_complete,
+        removal_detection_blockers=removal_detection_blockers,
         duration_ms=duration_ms,
     )
 
