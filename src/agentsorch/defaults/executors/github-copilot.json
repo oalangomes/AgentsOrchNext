@@ -7,6 +7,7 @@
     "timeout_seconds": 900
   },
   "allowed_options": {
+    "reasoning_effort": ["low", "medium", "high", "xhigh", "max"],
     "sandbox": ["read-only", "workspace-write"]
   }
 }
