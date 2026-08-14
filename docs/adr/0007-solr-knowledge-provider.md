@@ -6,10 +6,14 @@ Aceito.
 
 ## Implementacao
 
-Parcial. Indexacao e contratos provider-independent existem, mas Solr nao faz
-parte do caminho padrao de Context Resolution V2. O primeiro provider externo
-exercitado pelo Resolver e `github-issues`; Solr permanece uma extensao para
-conhecimento indexado e busca hibrida.
+Implementado como backend lexical opcional e substituivel. `RepositoryIndexer`
+produz o corpus canonico, `SolrDocumentMapper` cria uma projecao versionada,
+`SolrIndexStore` mantem rebuild/incremental e snapshot por repository, e
+`SolrBackend` implementa o mesmo contrato usado por LocalSemantic. Solr nao faz
+parte do bootstrap default e nao exige conhecimento especifico no Resolver.
+
+Esta fase usa apenas BM25 e campos estruturados. Busca vetorial, grafo e LTR
+continuam adiados.
 
 ## Contexto
 

@@ -13,6 +13,7 @@ from agentsorch.repository_indexing import (
     RepositoryIndexer,
     SymbolExtractor,
     SymbolSpan,
+    TechnicalRoleRule,
 )
 
 
@@ -136,8 +137,60 @@ def test_python_symbols_drive_chunks_and_technical_role(tmp_path: Path) -> None:
     ]
     assert result.documents[0].line_start == 1
     assert result.documents[0].line_end == 4
-    assert result.documents[0].technical_role == "business_service"
+    assert result.documents[0].technical_role == "service"
     assert result.documents[1].line_start == 6
+
+
+def test_generic_technical_role_taxonomy_is_deterministic_and_portable(
+    tmp_path: Path,
+) -> None:
+    fixtures = {
+        "src/OrderController.java": ("class OrderController {}\n", "controller"),
+        "src/DefaultOrderService.java": ("class DefaultOrderService {}\n", "service"),
+        "src/OrderRepository.java": ("class OrderRepository {}\n", "repository"),
+        "src/InvoiceMapper.java": ("class InvoiceMapper {}\n", "mapper"),
+        "src/PaymentClient.java": ("class PaymentClient {}\n", "client"),
+        "src/CleanupJob.java": ("class CleanupJob {}\n", "job"),
+        "src/CheckoutStrategy.java": ("class CheckoutStrategy {}\n", "strategy"),
+        "src/order_controller.py": ("value = True\n", "controller"),
+        "src/orderController.ts": ("export const value = true;\n", "controller"),
+        "src/OrderController.cs": ("class OrderController {}\n", "controller"),
+        "tests/DefaultOrderServiceTest.java": ("class DefaultOrderServiceTest {}\n", "test"),
+        "config/application.yml": ("application: true\n", "configuration"),
+        "src/LegacyThing.java": ('const text = "service history process";\n', None),
+    }
+    for relative, (content, _) in fixtures.items():
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    result = _indexer().index(tmp_path)
+    roles = {document.path: document.technical_role for document in result.documents}
+
+    assert roles == {relative: expected for relative, (_, expected) in fixtures.items()}
+    assert result.telemetry.documents_by_technical_role == {
+        "client": 1,
+        "configuration": 1,
+        "controller": 4,
+        "job": 1,
+        "mapper": 1,
+        "repository": 1,
+        "service": 1,
+        "strategy": 1,
+        "test": 1,
+        "unknown": 1,
+    }
+
+
+def test_technical_role_rules_remain_ordered_and_replaceable(tmp_path: Path) -> None:
+    (tmp_path / "CustomBoundary.py").write_text("value = True\n", encoding="utf-8")
+    config = _config(
+        technical_role_rules=(TechnicalRoleRule("Boundary", "adapter"),),
+    )
+
+    result = _indexer(config).index(tmp_path)
+
+    assert result.documents[0].technical_role == "adapter"
 
 
 def test_symbol_and_non_symbol_regions_have_unique_stable_identities(

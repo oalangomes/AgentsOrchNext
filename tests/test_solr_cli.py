@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+from click.testing import CliRunner
+
+from agentsorch.knowledge_search import (
+    KnowledgeSearchError,
+    KnowledgeSearchResponse,
+    SearchScope,
+)
+from agentsorch.solr_cli import main
+
+
+class FixtureStore:
+    def __init__(self) -> None:
+        self.reset_repository: str | None = "not-called"
+        self.schema_validated = False
+
+    def health(self) -> dict[str, object]:
+        return {"status": "OK"}
+
+    def validate_schema(self) -> None:
+        self.schema_validated = True
+
+    def reset(self, repository: str | None = None) -> None:
+        self.reset_repository = repository
+
+
+def test_bootstrap_validates_health_and_schema(monkeypatch: object) -> None:
+    store = FixtureStore()
+    monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: store)  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(main, ["bootstrap"])
+
+    assert result.exit_code == 0
+    assert store.schema_validated is True
+    assert json.loads(result.output)["status"] == "ready"
+
+
+def test_reset_requires_explicit_scope_and_supports_repository(monkeypatch: object) -> None:
+    store = FixtureStore()
+    monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: store)  # type: ignore[attr-defined]
+    runner = CliRunner()
+
+    missing = runner.invoke(main, ["reset"])
+    scoped = runner.invoke(main, ["reset", "--repository", "example/repo"])
+
+    assert missing.exit_code == 2
+    assert "choose exactly one" in missing.output
+    assert scoped.exit_code == 0
+    assert store.reset_repository == "example/repo"
+
+
+def test_search_requires_revision_and_emits_backend_response(monkeypatch: object) -> None:
+    captured: dict[str, object] = {}
+
+    class FixtureBackend:
+        def search(self, intent: object, scope: object, requirements: object) -> object:
+            captured["intent"] = intent
+            captured["scope"] = scope
+            captured["requirements"] = requirements
+            return KnowledgeSearchResponse(backend="solr", status="not_found")
+
+    monkeypatch.setattr("agentsorch.solr_cli.SolrBackend", FixtureBackend)  # type: ignore[attr-defined]
+    runner = CliRunner()
+    missing = runner.invoke(
+        main,
+        ["search", "order", "--repository", "example/repo"],
+    )
+    result = runner.invoke(
+        main,
+        [
+            "search",
+            "order history",
+            "--exact",
+            "get_order_history",
+            "--repository",
+            "example/repo",
+            "--revision",
+            "rev-a",
+            "--limit",
+            "80",
+        ],
+    )
+
+    assert missing.exit_code == 2
+    assert result.exit_code == 0
+    assert json.loads(result.output)["backend"] == "solr"
+    scope = cast(SearchScope, captured["scope"])
+    assert scope.max_results == 80
+    assert scope.revision == "rev-a"
+
+
+def test_index_and_rebuild_select_the_expected_lifecycle_operation(
+    monkeypatch: object,
+    tmp_path: Path,
+) -> None:
+    modes: list[str] = []
+
+    class FixtureLifecycle:
+        def __init__(self, store: object, indexer: object) -> None:
+            pass
+
+        def sync(self, workspace: Path) -> object:
+            modes.append(f"sync:{workspace}")
+            return SimpleNamespace(to_mapping=lambda: {"mode": "incremental"})
+
+        def rebuild(self, workspace: Path) -> object:
+            modes.append(f"rebuild:{workspace}")
+            return SimpleNamespace(to_mapping=lambda: {"mode": "full_rebuild"})
+
+    monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FixtureStore())  # type: ignore[attr-defined]
+    monkeypatch.setattr("agentsorch.solr_cli.SolrKnowledgeIndex", FixtureLifecycle)  # type: ignore[attr-defined]
+    runner = CliRunner()
+
+    indexed = runner.invoke(main, ["index", "--workspace", str(tmp_path)])
+    rebuilt = runner.invoke(main, ["rebuild", "--workspace", str(tmp_path)])
+
+    assert indexed.exit_code == 0
+    assert rebuilt.exit_code == 0
+    assert [json.loads(indexed.output)["mode"], json.loads(rebuilt.output)["mode"]] == [
+        "incremental",
+        "full_rebuild",
+    ]
+    assert modes == [f"sync:{tmp_path}", f"rebuild:{tmp_path}"]
+
+
+def test_cli_reports_stable_solr_error_category(monkeypatch: object) -> None:
+    class FailingStore(FixtureStore):
+        def health(self) -> dict[str, object]:
+            raise KnowledgeSearchError(
+                "service unavailable",
+                category="unavailable",
+                metadata={"operation": "ping"},
+            )
+
+    monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FailingStore())  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(main, ["health"])
+
+    assert result.exit_code == 1
+    assert "unavailable: service unavailable" in result.output
+    assert '"operation": "ping"' in result.output

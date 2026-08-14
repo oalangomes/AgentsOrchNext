@@ -404,8 +404,11 @@ def _backend_settings(settings: dict[str, object]) -> dict[str, object]:
 
 
 def _ensure_builtin_backends() -> None:
-    if "local-semantic" in _SEARCH_BACKENDS:
-        return
-    from agentsorch.local_semantic import LocalSemanticBackend
+    if "local-semantic" not in _SEARCH_BACKENDS:
+        from agentsorch.local_semantic import LocalSemanticBackend
 
-    register_knowledge_search_backend(LocalSemanticBackend())
+        register_knowledge_search_backend(LocalSemanticBackend())
+    if "solr" not in _SEARCH_BACKENDS:
+        from agentsorch.solr import SolrBackend
+
+        register_knowledge_search_backend(SolrBackend())

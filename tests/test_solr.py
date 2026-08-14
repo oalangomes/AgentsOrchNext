@@ -1,0 +1,1360 @@
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+import agentsorch.knowledge_search as knowledge_search_module
+from agentsorch.configuration import load_config
+from agentsorch.context_resolution import ContextProviderDefinition, ContextResolver
+from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.knowledge_search import (
+    KnowledgeSearchError,
+    SearchIntent,
+    SearchRequirement,
+    SearchScope,
+)
+from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
+from agentsorch.query_planning import QuerySignal
+from agentsorch.repository_indexing import (
+    KnowledgeDocument,
+    KnowledgeProvenance,
+    RepositoryIndexConfig,
+    RepositoryIndexResult,
+    RepositoryIndexer,
+)
+from agentsorch.solr import (
+    SOLR_PROJECTION_VERSION,
+    SolrBackend,
+    SolrDocumentMapper,
+    SolrIndexSnapshot,
+    SolrIndexStore,
+    SolrKnowledgeIndex,
+    SolrSettings,
+    corpus_checksum,
+    extract_content_identifiers,
+    extract_identifiers,
+)
+
+
+_SCHEMA_TYPES = {
+    "id": "string",
+    "record_kind": "string",
+    "source_type": "string",
+    "source_ref": "string",
+    "chunk_ref": "string",
+    "repository": "string",
+    "branch": "string",
+    "document_revision": "string",
+    "path": "string",
+    "filename": "string",
+    "language": "string",
+    "knowledge_type": "string",
+    "technical_role": "identifier_ci",
+    "symbols": "identifier_ci",
+    "symbol_types": "string",
+    "content": "text_general",
+    "line_start": "pint",
+    "line_end": "pint",
+    "checksum": "string",
+    "source_checksum": "string",
+    "identifiers_exact": "identifier_ci",
+    "content_identifiers_exact": "identifier_ci",
+    "filename_exact": "identifier_ci",
+    "path_text": "text_general",
+    "canonical_payload": "string",
+    "projection_version": "string",
+    "snapshot_revision": "string",
+    "corpus_checksum": "string",
+    "document_count": "pint",
+    "snapshot_indexed_at": "string",
+    "snapshot_status": "string",
+}
+
+
+def _schema_fields() -> list[dict[str, object]]:
+    fields = [
+        {"name": name, "type": field_type, "indexed": True, "stored": True}
+        for name, field_type in _SCHEMA_TYPES.items()
+    ]
+    canonical_payload = next(item for item in fields if item["name"] == "canonical_payload")
+    canonical_payload["indexed"] = False
+    return fields
+
+
+class MemorySolrTransport:
+    def __init__(self) -> None:
+        self.documents: dict[str, dict[str, object]] = {}
+        self.get_calls: list[tuple[str, dict[str, object]]] = []
+        self.post_calls: list[tuple[str, object, dict[str, object]]] = []
+        self.search_scores: dict[str, float] = {}
+        self.failure: KnowledgeSearchError | None = None
+
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        normalized = dict(params or {})
+        self.get_calls.append((path, normalized))
+        if self.failure is not None:
+            raise self.failure
+        if path == "admin/ping":
+            return {"status": "OK"}
+        if path == "schema":
+            return {
+                "schema": {
+                    "uniqueKey": "id",
+                    "fields": _schema_fields(),
+                }
+            }
+        if path != "select":
+            raise AssertionError(f"unexpected GET path: {path}")
+        docs = [copy.deepcopy(item) for item in self.documents.values()]
+        filters = normalized.get("fq", [])
+        if isinstance(filters, str):
+            filters = [filters]
+        for raw_filter in cast(list[str], filters):
+            if raw_filter == "record_kind:snapshot":
+                docs = [item for item in docs if item.get("record_kind") == "snapshot"]
+            elif raw_filter == "record_kind:knowledge":
+                docs = [item for item in docs if item.get("record_kind") == "knowledge"]
+            elif raw_filter.startswith("{!term f=repository}"):
+                repository = raw_filter.removeprefix("{!term f=repository}")
+                docs = [item for item in docs if item.get("repository") == repository]
+            elif raw_filter.startswith("knowledge_type:("):
+                allowed = {part.strip().strip('"') for part in raw_filter[16:-1].split(" OR ")}
+                docs = [item for item in docs if item.get("knowledge_type") in allowed]
+        is_search = normalized.get("q") != "*:*"
+        if is_search:
+            for item in docs:
+                item["score"] = self.search_scores.get(str(item["id"]), 1.0)
+            docs.sort(key=lambda item: (-float(cast(float, item["score"])), str(item["id"])))
+        else:
+            docs.sort(key=lambda item: str(item["id"]))
+        num_found = len(docs)
+        start = int(cast(int, normalized.get("start", 0)))
+        rows = int(cast(int, normalized.get("rows", 10)))
+        return {"response": {"numFound": num_found, "docs": docs[start : start + rows]}}
+
+    def post(
+        self,
+        path: str,
+        payload: object,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        normalized = dict(params or {})
+        self.post_calls.append((path, copy.deepcopy(payload), normalized))
+        if self.failure is not None:
+            raise self.failure
+        assert path == "update"
+        if isinstance(payload, list):
+            for raw_item in payload:
+                item = cast(dict[str, object], raw_item)
+                self.documents[str(item["id"])] = copy.deepcopy(item)
+        elif isinstance(payload, dict) and "delete" in payload:
+            delete = payload["delete"]
+            if isinstance(delete, list):
+                for item in delete:
+                    self.documents.pop(str(item["id"]), None)
+            elif isinstance(delete, dict):
+                query = str(delete["query"])
+                if query == "*:*":
+                    self.documents.clear()
+                elif query.startswith('repository:"'):
+                    repository = query.removeprefix('repository:"').removesuffix('"')
+                    repository = repository.replace("\\/", "/")
+                    self.documents = {
+                        key: item
+                        for key, item in self.documents.items()
+                        if item.get("repository") != repository
+                    }
+                else:
+                    raise AssertionError(f"unexpected delete query: {query}")
+        elif isinstance(payload, dict) and "commit" in payload:
+            pass
+        else:
+            raise AssertionError(f"unexpected update payload: {payload!r}")
+        return {"responseHeader": {"status": 0}}
+
+
+class FailOnceSolrTransport(MemorySolrTransport):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failure_predicate: Callable[[object], bool] | None = None
+
+    def arm(self, predicate: Callable[[object], bool]) -> None:
+        self.failure_predicate = predicate
+
+    def post(
+        self,
+        path: str,
+        payload: object,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        if self.failure_predicate is not None and self.failure_predicate(payload):
+            self.failure_predicate = None
+            raise KnowledgeSearchError("injected update failure", category="index_update_failure")
+        return super().post(path, payload, params)
+
+
+def _document(
+    *,
+    document_id: str = "kdoc-1",
+    path: str = "src/OrderHistoryService.ts",
+    content: str = "export function get_order_history2() { return OrderHistoryService; }",
+    knowledge_type: str = "code",
+    revision: str = "rev-a",
+    checksum: str = "chunk-checksum",
+    repository: str = "example/repo",
+    symbols: tuple[str, ...] = ("OrderHistoryService",),
+) -> KnowledgeDocument:
+    source_ref = f"repo://{repository}/{path}"
+    return KnowledgeDocument(
+        id=document_id,
+        source_type="repository",
+        source_ref=source_ref,
+        chunk_ref=f"{source_ref}#lines:region:0:segment:0",
+        repository=repository,
+        branch="main",
+        revision=revision,
+        path=path,
+        filename=Path(path).name,
+        language="typescript",
+        knowledge_type=knowledge_type,
+        technical_role="service",
+        symbols=symbols,
+        symbol_types=tuple("function" for _ in symbols),
+        content=content,
+        line_start=1,
+        line_end=1,
+        checksum=checksum,
+        provenance=KnowledgeProvenance(
+            source_ref=source_ref,
+            chunk_ref=f"{source_ref}#lines:region:0:segment:0",
+            repository=repository,
+            revision=revision,
+            path=path,
+            line_start=1,
+            line_end=1,
+            source_checksum="source-checksum",
+        ),
+        metadata={"chunk_discriminator": "lines:region:0:segment:0"},
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+
+
+def _settings() -> SolrSettings:
+    return SolrSettings(url="http://solr.test/solr", collection="knowledge")
+
+
+def _store(
+    transport: MemorySolrTransport,
+    *,
+    batch_size: int = 200,
+) -> SolrIndexStore:
+    return SolrIndexStore(
+        transport,
+        SolrSettings(
+            url="http://solr.test/solr",
+            collection="knowledge",
+            batch_size=batch_size,
+        ),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+
+
+def _snapshot(document: KnowledgeDocument, *, revision: str = "rev-a") -> SolrIndexSnapshot:
+    return SolrIndexSnapshot(
+        repository=document.repository,
+        branch=document.branch,
+        revision=revision,
+        corpus_checksum=corpus_checksum((document,)),
+        document_count=1,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+
+
+def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
+    document = _document(
+        content="snake_case camelCase PascalCase value2 _private $token",
+        symbols=(),
+    )
+
+    projection = SolrDocumentMapper().to_solr(document)
+    reconstructed = SolrDocumentMapper().from_solr(projection)
+
+    identifiers = set(extract_identifiers(document))
+    assert {"snake_case", "camelcase", "pascalcase", "value2", "_private", "$token"} <= identifiers
+    assert projection["record_kind"] == "knowledge"
+    assert projection["knowledge_type"] == "code"
+    assert projection["identifiers_exact"] == list(extract_identifiers(document))
+    assert projection["content_identifiers_exact"] == list(
+        extract_content_identifiers(document)
+    )
+    assert "orderhistoryservice" in cast(list[str], projection["identifiers_exact"])
+    assert "orderhistoryservice" not in cast(
+        list[str], projection["content_identifiers_exact"]
+    )
+    assert reconstructed == document
+
+
+def test_code_and_tests_remain_distinct_in_the_same_projection() -> None:
+    mapper = SolrDocumentMapper()
+
+    code = mapper.to_solr(_document())
+    tests = mapper.to_solr(
+        _document(
+            document_id="kdoc-test",
+            path="tests/OrderHistoryService.test.ts",
+            knowledge_type="tests",
+        )
+    )
+
+    assert code["knowledge_type"] == "code"
+    assert tests["knowledge_type"] == "tests"
+    assert code["record_kind"] == tests["record_kind"] == "knowledge"
+
+
+def test_settings_validate_url_collection_timeout_and_configurable_boosts() -> None:
+    settings = SolrSettings.from_mapping(
+        {
+            "url": "https://search.example/solr/",
+            "collection": "project-knowledge",
+            "timeout_seconds": 2.5,
+            "diagnostic_candidate_window": 200,
+            "signal_type_boosts": {"hint": 0.5},
+            "field_boosts": {"identifiers_exact": 20, "content": 0.75},
+        }
+    )
+
+    assert settings.url == "https://search.example/solr"
+    assert settings.field_boosts["identifiers_exact"] == 20
+    assert settings.field_boosts["content"] == 0.75
+    assert settings.signal_type_boosts["hint"] == 0.5
+    assert settings.diagnostic_candidate_window == 200
+    with pytest.raises(KnowledgeSearchError, match="unsupported Solr boost"):
+        SolrSettings.from_mapping({"field_boosts": {"benchmark_file": 99}})
+    with pytest.raises(KnowledgeSearchError, match="unsupported Solr query signal"):
+        SolrSettings.from_mapping({"signal_type_boosts": {"benchmark": 99}})
+
+
+def test_search_maps_structured_intent_scope_and_bounded_scores() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    first = _document()
+    second = _document(
+        document_id="kdoc-2",
+        path="src/OrderNoise.ts",
+        content="const order = true",
+        checksum="noise-checksum",
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum((first, second)),
+        document_count=2,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for item in (mapper.to_solr(first), mapper.to_solr(second), snapshot.to_solr()):
+        transport.documents[str(item["id"])] = item
+    transport.search_scores = {first.id: 8.0, second.id: 3.0}
+    signal = QuerySignal(
+        value="get_order_history2",
+        type="exact",
+        classification="exact_identifier",
+        priority=90,
+        weight=2.0,
+        origin="user",
+        source="demand",
+        section="objective",
+        protected=True,
+        required=True,
+    )
+    backend = SolrBackend(transport_factory=lambda _: transport, timer=lambda: 1.0)
+    scope = SearchScope(
+        workspace=Path("."),
+        revision="rev-a",
+        repository="example/repo",
+        knowledge_types=("code",),
+        max_results=1,
+        settings={
+            "url": "http://solr.test/solr",
+            "collection": "knowledge",
+            "language": "typescript",
+            "source_type": ["repository"],
+        },
+    )
+
+    response = backend.search(
+        SearchIntent(
+            exact_terms=("get_order_history2",),
+            semantic_terms=("order history",),
+            hints=("service",),
+            signals=(signal,),
+        ),
+        scope,
+        (
+            SearchRequirement(
+                id="implementation", knowledge_type="code", capabilities=("implementation",)
+            ),
+        ),
+    )
+
+    result = response.results[0]
+    assert result.id == first.id
+    assert 0 <= result.score <= 1
+    assert 0 <= cast(float, result.query_alignment_score) <= 1
+    assert result.revision == "rev-a"
+    assert result.metadata["document_revision"] == "rev-a"
+    assert result.metadata["raw_solr_score"] == 8.0
+    assert result.matched_signals == (signal,)
+    assert "implementation" in result.capabilities
+    assert response.metadata["requirement_allocation"] == "disabled_v1"
+    assert "satisfied_requirements" not in response.metadata
+    search_params = transport.get_calls[-1][1]
+    assert search_params["rows"] == 1
+    assert "record_kind:knowledge" in cast(list[str], search_params["fq"])
+    assert 'knowledge_type:("code")' in cast(list[str], search_params["fq"])
+    assert 'language:("typescript")' in cast(list[str], search_params["fq"])
+    assert 'source_type:("repository")' in cast(list[str], search_params["fq"])
+    assert search_params["qf"] == "content^1"
+    assert 'content_identifiers_exact:"get_order_history2"' in str(search_params["q"])
+    assert 'identifiers_exact:"order history"' not in str(search_params["q"])
+    assert 'identifiers_exact:"service"' not in str(search_params["q"])
+    query_telemetry = cast(dict[str, object], response.metadata["solr_query"])
+    assert query_telemetry["q"] == "<redacted>"
+    assert query_telemetry["filter_fields"] == [
+        "record_kind",
+        "repository",
+        "knowledge_type",
+        "language",
+        "source_type",
+    ]
+    assert "example/repo" not in str(query_telemetry)
+    assert response.metadata["output_limit"] == 1
+
+
+def test_query_mapping_preserves_signal_types_until_solr_fields() -> None:
+    transport = MemorySolrTransport()
+    document = _document(
+        content="export function generate_invoice() { return processInvoice(); }",
+        symbols=("generate_invoice",),
+    )
+    snapshot = _snapshot(document)
+    mapper = SolrDocumentMapper()
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    signals = tuple(
+        QuerySignal(
+            value=value,
+            type=signal_type,  # type: ignore[arg-type]
+            classification=f"fixture_{signal_type}",
+            priority=50,
+                weight=1.0,
+                origin="user",
+                source="demand",
+                section="objective",
+            )
+        for signal_type, value in (
+            ("exact", "generate_invoice"),
+            ("reference", "InvoiceService.ts"),
+            ("semantic", "invoice processing"),
+            ("hint", "service"),
+            ("hint", "business"),
+        )
+    )
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(signals=signals),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    params = transport.get_calls[-1][1]
+    query = str(params["q"])
+    assert params["qf"] == "content^1"
+    assert 'content_identifiers_exact:"generate_invoice"' in query
+    assert 'symbols:"generate_invoice"' in query
+    assert 'filename_exact:"invoiceservice.ts"' in query
+    assert 'path_text:"invoiceservice.ts"' in query
+    assert 'content:"invoice processing"' in query
+    assert 'path_text:"invoice processing"' in query
+    assert 'technical_role:"invoice processing"' in query
+    assert 'identifiers_exact:"invoice processing"' not in query
+    assert 'symbols:"invoice processing"' not in query
+    assert 'identifiers_exact:"service"' not in query
+    assert 'symbols:"business"' not in query
+    mapping = cast(dict[str, object], response.metadata["typed_query_mapping"])
+    fields = cast(dict[str, list[str]], mapping["fields_by_signal_type"])
+    assert fields["semantic"] == ["content", "path_text", "technical_role"]
+    assert fields["hint"] == ["content", "path_text", "technical_role"]
+
+
+@pytest.mark.parametrize(
+    ("document", "intent", "expected_capabilities"),
+    (
+        (
+            _document(content="const history = loadArchive()", symbols=()),
+            SearchIntent(semantic_terms=("history",)),
+            (),
+        ),
+        (
+            _document(content="export function build_order_report() {}", symbols=()),
+            SearchIntent(exact_terms=("build_order_report",)),
+            ("implementation",),
+        ),
+        (
+            _document(content="export function renderReport() {}", symbols=("renderReport",)),
+            SearchIntent(exact_terms=("renderReport",)),
+            ("implementation",),
+        ),
+        (
+            _document(
+                path="src/build_order_report.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            SearchIntent(exact_terms=("build_order_report",)),
+            (),
+        ),
+        (
+            _document(
+                path="src/build_order_report/legacy.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            SearchIntent(exact_terms=("build_order_report",)),
+            (),
+        ),
+        (
+            _document(content="export function renderReport() {}", symbols=("renderReport",)),
+            SearchIntent(semantic_terms=("renderReport",)),
+            (),
+        ),
+        (
+            _document(
+                path="tests/order_report.test.ts",
+                content="test('history', () => true)",
+                knowledge_type="tests",
+                symbols=(),
+            ),
+            SearchIntent(semantic_terms=("history",)),
+            ("tests",),
+        ),
+    ),
+)
+def test_capability_classification_requires_structural_implementation_evidence(
+    document: KnowledgeDocument,
+    intent: SearchIntent,
+    expected_capabilities: tuple[str, ...],
+) -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    snapshot = _snapshot(document)
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        intent,
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=(document.knowledge_type,),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    assert response.results[0].capabilities == expected_capabilities
+    assert set(response.results[0].capability_sources) == set(expected_capabilities)
+
+
+@pytest.mark.parametrize(
+    ("document", "expected_channel", "expected_evidence"),
+    (
+        (
+            _document(
+                path="src/build_order_report.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            "identifier_exact_filename",
+            (),
+        ),
+        (
+            _document(
+                path="src/build_order_report/legacy.ts",
+                content="export const legacy = true",
+                symbols=(),
+            ),
+            "identifier_exact_path",
+            (),
+        ),
+        (
+            _document(content="export const build_order_report = true", symbols=()),
+            "identifier_exact_content",
+            ("exact_identifier_content",),
+        ),
+        (
+            _document(content="export const legacy = true", symbols=("build_order_report",)),
+            "symbol",
+            ("symbol",),
+        ),
+    ),
+)
+def test_identifier_match_provenance_controls_implementation_capability(
+    document: KnowledgeDocument,
+    expected_channel: str,
+    expected_evidence: tuple[str, ...],
+) -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    snapshot = _snapshot(document)
+    transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(exact_terms=("build_order_report",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    result = response.results[0]
+    assert expected_channel in cast(list[str], result.metadata["matched_channels"])
+    assert tuple(cast(list[str], result.metadata["implementation_evidence"])) == expected_evidence
+    assert ("implementation" in result.capabilities) is bool(expected_evidence)
+
+
+def test_solr_provider_resolver_and_satisfaction_require_structural_implementation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    noise = _document(
+        document_id="high-bm25-noise",
+        path="src/archive.ts",
+        content="export workflow audit history order report",
+        checksum="noise-checksum",
+        symbols=(),
+    )
+    filename_noise = _document(
+        document_id="filename-exact-noise",
+        path="src/build_order_report.ts",
+        content="export const legacy = true",
+        checksum="filename-noise-checksum",
+        symbols=(),
+    )
+    path_noise = _document(
+        document_id="path-exact-noise",
+        path="src/build_order_report/legacy.ts",
+        content="export const legacy = true",
+        checksum="path-noise-checksum",
+        symbols=(),
+    )
+    correct = _document(
+        document_id="exact-implementation",
+        path="src/report.ts",
+        content="export function build_order_report() { return []; }",
+        checksum="implementation-checksum",
+        symbols=(),
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum((noise, filename_noise, path_noise, correct)),
+        document_count=4,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in (noise, filename_noise, path_noise, correct):
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    transport.search_scores = {
+        noise.id: 20.0,
+        filename_noise.id: 18.0,
+        path_noise.id: 16.0,
+        correct.id: 2.0,
+    }
+    monkeypatch.setitem(
+        knowledge_search_module._SEARCH_BACKENDS,
+        "solr",
+        SolrBackend(transport_factory=lambda _: transport),
+    )
+    definition = ContextProviderDefinition(
+        id="solr-test",
+        adapter="knowledge-search",
+        capabilities=("discovery", "targeted", "lexical", "code", "implementation"),
+        settings={
+            "backend": "solr",
+            "backend_settings": {
+                "url": "http://solr.test/solr",
+                "collection": "knowledge",
+            },
+        },
+    )
+    demand = Demand(
+        id="solr-demand",
+        goal=(
+            "Implement build_order_report for the export workflow with auxiliary "
+            "audit and history guidance"
+        ),
+        repository="example/repo",
+    )
+    state = CanonicalContextState(
+        run_id="run",
+        demand_id=demand.id,
+        plan_id="plan",
+        plan_version=1,
+        version=0,
+        scope={},
+    ).with_checksum()
+    profile = ContextProfileDefinition(
+        id="developer",
+        providers=(definition.id,),
+        knowledge_types=("code",),
+        evidence_requirements=(
+            EvidenceRequirement(
+                "implementation",
+                "code",
+                capabilities=("implementation",),
+                required=True,
+                minimum_relevant=1,
+                min_alignment_score=0.45,
+                target=1,
+            ),
+        ),
+    )
+    step = PlanStep(
+        id="execute",
+        objective="implement",
+        profile="developer",
+        executor="codex",
+        max_context_tokens=4_000,
+        sandbox="read-only",
+        timeout_seconds=10,
+    )
+    config = load_config(tmp_path, include_global=False)
+
+    report = ContextResolver(
+        providers={definition.id: definition},
+        policy=replace(config.context_resolution, providers=(definition.id,)),
+    ).resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="rev-a",
+    )
+
+    candidates = {item.id: item for item in report.candidates}
+    assert candidates[noise.id].score > candidates[correct.id].score
+    assert "implementation" not in candidates[noise.id].capabilities
+    assert "implementation" not in candidates[filename_noise.id].capabilities
+    assert "implementation" not in candidates[path_noise.id].capabilities
+    assert "implementation" in candidates[correct.id].capabilities
+    assert cast(float, candidates[correct.id].query_alignment_score) >= 0.75
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "satisfied"
+    assert [item.candidate_id for item in coverage.satisfied_by] == [correct.id]
+    assert {
+        noise.id,
+        filename_noise.id,
+        path_noise.id,
+    }.isdisjoint(item.candidate_id for item in coverage.satisfied_by)
+
+
+def test_score_normalization_preserves_solr_order_and_caps_candidate_budget() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    documents = tuple(
+        _document(
+            document_id=f"kdoc-{index}",
+            path=f"src/Order{index}.ts",
+            content="order history service",
+            checksum=f"checksum-{index}",
+        )
+        for index in range(3)
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum(documents),
+        document_count=3,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for item in (*documents,):
+        projected = mapper.to_solr(item)
+        transport.documents[item.id] = projected
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    transport.search_scores = {"kdoc-0": 9.0, "kdoc-1": 6.0, "kdoc-2": 1.0}
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(semantic_terms=("order",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=2,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    assert [item.id for item in response.results] == ["kdoc-0", "kdoc-1"]
+    assert response.results[0].score >= response.results[1].score
+    assert response.metadata["candidates_found"] == 3
+    assert response.metadata["candidates_returned"] == 2
+    assert response.metadata["output_truncated"] is True
+
+
+def test_technical_role_metadata_cannot_fabricate_implementation() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    base = _document(
+        document_id="role-controller",
+        path="src/CheckoutThing.ts",
+        content="export const checkout = true",
+        checksum="controller-checksum",
+        symbols=(),
+    )
+    controller = replace(base, technical_role="controller")
+    service = replace(
+        base,
+        id="role-service",
+        checksum="service-checksum",
+        technical_role="service",
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum((controller, service)),
+        document_count=2,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in (controller, service):
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(semantic_terms=("checkout",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+        ),
+        (),
+    )
+
+    assert {item.capabilities for item in response.results} == {()}
+    assert len({item.query_alignment_score for item in response.results}) == 1
+    assert cast(dict[str, object], response.metadata["technical_role_distribution"])[
+        "returned"
+    ] == {"controller": 1, "service": 1}
+
+
+def test_diagnostic_window_observes_pre_cutoff_order_without_expanding_core_output() -> None:
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    documents = tuple(
+        _document(
+            document_id=f"diagnostic-{index}",
+            path=f"src/Diagnostic{index}.ts",
+            content="const history = true",
+            checksum=f"diagnostic-checksum-{index}",
+            symbols=(),
+        )
+        for index in range(3)
+    )
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum=corpus_checksum(documents),
+        document_count=len(documents),
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    )
+    for document in documents:
+        transport.documents[document.id] = mapper.to_solr(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    transport.search_scores = {
+        "diagnostic-0": 9.0,
+        "diagnostic-1": 6.0,
+        "diagnostic-2": 3.0,
+    }
+
+    response = SolrBackend(transport_factory=lambda _: transport).search(
+        SearchIntent(semantic_terms=("history",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=2,
+            settings={
+                "url": "http://solr.test/solr",
+                "collection": "knowledge",
+                "diagnostic_candidate_window": 200,
+            },
+        ),
+        (),
+    )
+
+    assert len(response.results) == 2
+    assert transport.get_calls[-1][1]["rows"] == 200
+    order = cast(list[dict[str, object]], response.metadata["candidate_order_before_cutoff"])
+    assert [item["pre_cutoff_rank"] for item in order] == [1, 2, 3]
+    assert [item["returned"] for item in order] == [True, True, False]
+    assert [item["raw_score"] for item in order] == [9.0, 6.0, 3.0]
+    assert all(item["knowledge_type"] == "code" for item in order)
+    assert all(item["technical_role"] == "service" for item in order)
+    assert all("matched_channels" in item for item in order)
+    assert response.metadata["candidates_observed_before_cutoff"] == 3
+
+
+def test_snapshot_revision_mismatch_and_empty_index_are_explicit() -> None:
+    transport = MemorySolrTransport()
+    document = _document()
+    snapshot = _snapshot(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    backend = SolrBackend(transport_factory=lambda _: transport)
+    base_scope = SearchScope(
+        workspace=Path("."),
+        revision="rev-b",
+        repository="example/repo",
+        knowledge_types=("code",),
+        max_results=80,
+        settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+    )
+
+    with pytest.raises(KnowledgeSearchError) as mismatch:
+        backend.search(SearchIntent(semantic_terms=("order",)), base_scope, ())
+    assert mismatch.value.category == "snapshot_revision_mismatch"
+
+    transport.documents[snapshot.id] = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-b",
+        corpus_checksum=corpus_checksum(()),
+        document_count=0,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-14T00:00:00+00:00",
+    ).to_solr()
+    with pytest.raises(KnowledgeSearchError) as empty:
+        backend.search(SearchIntent(semantic_terms=("order",)), base_scope, ())
+    assert empty.value.category == "empty_index"
+
+
+def test_control_record_never_becomes_search_result() -> None:
+    transport = MemorySolrTransport()
+    document = _document()
+    snapshot = _snapshot(document)
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    original_get = transport.get
+    select_calls = 0
+
+    def leak_control(path: str, params: Mapping[str, object] | None = None) -> dict[str, object]:
+        nonlocal select_calls
+        if path == "select":
+            select_calls += 1
+            if select_calls == 2:
+                return {
+                    "response": {
+                        "numFound": 1,
+                        "docs": [{**snapshot.to_solr(), "score": 1.0}],
+                    }
+                }
+        return original_get(path, params)
+
+    transport.get = leak_control  # type: ignore[method-assign]
+
+    with pytest.raises(KnowledgeSearchError) as leaked:
+        SolrBackend(transport_factory=lambda _: transport).search(
+            SearchIntent(semantic_terms=("order",)),
+            SearchScope(
+                workspace=Path("."),
+                revision="rev-a",
+                repository="example/repo",
+                knowledge_types=(),
+                max_results=10,
+                settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+            ),
+            (),
+        )
+
+    assert leaked.value.category == "schema_mismatch"
+
+
+def test_full_rebuild_incremental_add_update_remove_and_unchanged(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def first():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("def second():\n    return 2\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    store = _store(transport)
+    first_indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    )
+    first = first_indexer.index(tmp_path)
+
+    rebuilt = store.full_rebuild(first)
+
+    assert rebuilt.mode == "full_rebuild"
+    assert rebuilt.added == len(first.documents)
+    assert store.load_snapshot("example/repo").revision == "rev-a"
+    previous = store.load_documents("example/repo")
+    (tmp_path / "a.py").write_text("def first():\n    return 10\n", encoding="utf-8")
+    (tmp_path / "b.py").unlink()
+    (tmp_path / "c.py").write_text("def third():\n    return 3\n", encoding="utf-8")
+    second = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-b")
+    ).index(tmp_path, previous_documents=previous)
+
+    synced = store.incremental_sync(second)
+
+    assert synced.added == len(second.changes.added) > 0
+    assert synced.updated == len(second.changes.updated) > 0
+    assert synced.deleted == len(second.changes.removed) > 0
+    assert synced.unchanged == len(second.changes.unchanged)
+    assert store.load_snapshot("example/repo").revision == "rev-b"
+    assert store.load_documents("example/repo") == second.documents
+    assert not any(item.get("path") == "b.py" for item in transport.documents.values())
+
+
+def _incremental_results(
+    workspace: Path,
+    store: SolrIndexStore,
+) -> tuple[RepositoryIndexResult, RepositoryIndexResult]:
+    (workspace / "a.py").write_text("def first():\n    return 1\n", encoding="utf-8")
+    (workspace / "b.py").write_text("def second():\n    return 2\n", encoding="utf-8")
+    first = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    ).index(workspace)
+    store.full_rebuild(first)
+    previous = store.load_documents("example/repo")
+    (workspace / "a.py").write_text("def first():\n    return 10\n", encoding="utf-8")
+    (workspace / "b.py").unlink()
+    (workspace / "c.py").write_text("def third():\n    return 3\n", encoding="utf-8")
+    (workspace / "d.py").write_text("def fourth():\n    return 4\n", encoding="utf-8")
+    second = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-b")
+    ).index(workspace, previous_documents=previous)
+    return first, second
+
+
+def _armed_failure(stage: str) -> Callable[[object], bool]:
+    knowledge_batches = 0
+
+    def predicate(payload: object) -> bool:
+        nonlocal knowledge_batches
+        if isinstance(payload, list) and payload:
+            record_kind = cast(dict[str, object], payload[0]).get("record_kind")
+            if record_kind == "knowledge":
+                knowledge_batches += 1
+                return stage == "first_upsert" or (
+                    stage == "middle_upsert" and knowledge_batches == 2
+                )
+            return stage == "snapshot" and record_kind == "snapshot"
+        if isinstance(payload, dict) and "delete" in payload:
+            return stage == "delete" and isinstance(payload["delete"], list)
+        return stage == "commit" and isinstance(payload, dict) and "commit" in payload
+
+    return predicate
+
+
+@pytest.mark.parametrize(
+    "failure_stage",
+    ("first_upsert", "middle_upsert", "delete", "commit", "snapshot"),
+)
+def test_incremental_failure_restores_previous_corpus_and_snapshot(
+    tmp_path: Path,
+    failure_stage: str,
+) -> None:
+    transport = FailOnceSolrTransport()
+    store = _store(transport, batch_size=1)
+    _, second = _incremental_results(tmp_path, store)
+    before = copy.deepcopy(transport.documents)
+    transport.arm(_armed_failure(failure_stage))
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        store.incremental_sync(second)
+
+    assert failed.value.category == "index_update_failure"
+    assert failed.value.metadata["rollback"] == "succeeded"
+    assert transport.documents == before
+    assert store.load_snapshot("example/repo").revision == "rev-a"
+    assert (
+        corpus_checksum(store.load_documents("example/repo"))
+        == store.load_snapshot("example/repo").corpus_checksum
+    )
+
+
+def test_count_or_checksum_validation_failure_restores_previous_projection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    transport = FailOnceSolrTransport()
+    store = _store(transport, batch_size=1)
+    _, second = _incremental_results(tmp_path, store)
+    before = copy.deepcopy(transport.documents)
+    original_validate = store._validate_projected_state
+    validation_calls = 0
+
+    def fail_validation_once(
+        expected_documents: tuple[KnowledgeDocument, ...],
+        expected_snapshot: SolrIndexSnapshot,
+    ) -> None:
+        nonlocal validation_calls
+        validation_calls += 1
+        if validation_calls == 1:
+            raise KnowledgeSearchError(
+                "injected count validation failure",
+                category="index_update_failure",
+            )
+        original_validate(expected_documents, expected_snapshot)
+
+    monkeypatch.setattr(store, "_validate_projected_state", fail_validation_once)
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        store.incremental_sync(second)
+
+    assert failed.value.metadata["rollback"] == "succeeded"
+    assert validation_calls == 2
+    assert transport.documents == before
+
+
+def test_failed_full_rebuild_restores_previous_projection(tmp_path: Path) -> None:
+    transport = FailOnceSolrTransport()
+    store = _store(transport, batch_size=1)
+    _, second = _incremental_results(tmp_path, store)
+    before = copy.deepcopy(transport.documents)
+    transport.arm(_armed_failure("snapshot"))
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        store.full_rebuild(second)
+
+    assert failed.value.metadata["operation"] == "full_rebuild"
+    assert failed.value.metadata["rollback"] == "succeeded"
+    assert transport.documents == before
+
+
+def test_failed_rebuild_restores_raw_incompatible_projection(tmp_path: Path) -> None:
+    (tmp_path / "source.py").write_text("def current():\n    return True\n", encoding="utf-8")
+    transport = FailOnceSolrTransport()
+    store = _store(transport, batch_size=1)
+    legacy_document = SolrDocumentMapper().to_solr(_document())
+    legacy_document["projection_version"] = "legacy"
+    legacy_snapshot = _snapshot(_document()).to_solr()
+    legacy_snapshot["projection_version"] = "legacy"
+    transport.documents[str(legacy_document["id"])] = legacy_document
+    transport.documents[str(legacy_snapshot["id"])] = legacy_snapshot
+    before = copy.deepcopy(transport.documents)
+    current = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-b")
+    ).index(tmp_path)
+    transport.arm(_armed_failure("snapshot"))
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        store.full_rebuild(current)
+
+    assert failed.value.metadata["rollback"] == "succeeded"
+    assert transport.documents == before
+
+
+def test_revision_only_incremental_does_not_rewrite_unchanged_documents(tmp_path: Path) -> None:
+    (tmp_path / "stable.py").write_text("def stable():\n    return True\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    store = _store(transport)
+    first = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
+    ).index(tmp_path)
+    store.full_rebuild(first)
+    previous = store.load_documents("example/repo")
+    transport.post_calls.clear()
+    second = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-b")
+    ).index(tmp_path, previous_documents=previous)
+
+    synced = store.incremental_sync(second)
+
+    knowledge_batches = [
+        payload
+        for _, payload, _ in transport.post_calls
+        if isinstance(payload, list)
+        and payload
+        and cast(dict[str, object], payload[0]).get("record_kind") == "knowledge"
+    ]
+    assert synced.updated == 0
+    assert synced.unchanged == len(second.documents)
+    assert knowledge_batches == []
+    assert store.load_snapshot("example/repo").revision == "rev-b"
+
+
+def test_partial_scan_leaves_active_documents_and_snapshot_unchanged(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    store = _store(transport)
+    complete = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a", max_files=10)
+    ).index(tmp_path)
+    store.full_rebuild(complete)
+    before = copy.deepcopy(transport.documents)
+    before_calls = len(transport.post_calls)
+    partial = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-b", max_files=1)
+    ).index(tmp_path, previous_documents=store.load_documents("example/repo"))
+
+    with pytest.raises(KnowledgeSearchError) as unsafe:
+        store.incremental_sync(partial)
+
+    assert unsafe.value.category == "unsafe_snapshot"
+    assert transport.documents == before
+    assert len(transport.post_calls) == before_calls
+    assert store.load_snapshot("example/repo").revision == "rev-a"
+
+
+def test_knowledge_index_rebuilds_when_snapshot_is_missing_then_syncs(tmp_path: Path) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    lifecycle = SolrKnowledgeIndex(_store(transport), indexer)
+
+    first = lifecycle.sync(tmp_path)
+
+    assert first.mode == "full_rebuild"
+    second = lifecycle.sync(tmp_path)
+    assert second.mode == "incremental"
+    assert second.unchanged == first.snapshot.document_count
+
+
+def test_sync_resolves_repository_before_loading_previous_snapshot(tmp_path: Path) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    mapper = SolrDocumentMapper()
+    foreign_document = _document(repository="example/repo-a")
+    foreign_snapshot = _snapshot(foreign_document)
+    transport.documents[foreign_document.id] = mapper.to_solr(foreign_document)
+    transport.documents[foreign_snapshot.id] = foreign_snapshot.to_solr()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository=None, revision="rev-b"))
+
+    result = SolrKnowledgeIndex(_store(transport), indexer).sync(tmp_path)
+
+    expected_repository = tmp_path.name
+    assert result.mode == "full_rebuild"
+    assert result.snapshot.repository == expected_repository
+    assert _store(transport).load_snapshot("example/repo-a") == foreign_snapshot
+    assert _store(transport).load_snapshot(expected_repository).revision == "rev-b"
+    snapshot_queries = [
+        params
+        for path, params in transport.get_calls
+        if path == "select" and "record_kind:snapshot" in cast(list[str], params.get("fq", []))
+    ]
+    assert snapshot_queries
+    assert all(
+        "{!term f=repository}" in " ".join(cast(list[str], params["fq"]))
+        for params in snapshot_queries
+    )
+
+
+def test_transport_failures_are_not_hidden_by_local_fallback() -> None:
+    transport = MemorySolrTransport()
+    transport.failure = KnowledgeSearchError("timed out", category="timeout")
+    backend = SolrBackend(transport_factory=lambda _: transport)
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        backend.search(
+            SearchIntent(semantic_terms=("order",)),
+            SearchScope(
+                workspace=Path("."),
+                revision="rev-a",
+                repository="example/repo",
+                knowledge_types=("code",),
+                max_results=80,
+                settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+            ),
+            (),
+        )
+
+    assert failed.value.category == "timeout"
+
+
+def test_schema_validation_checks_projection_fields() -> None:
+    transport = MemorySolrTransport()
+
+    _store(transport).validate_schema()
+
+    original_get = transport.get
+
+    def missing_field(path: str, params: Mapping[str, object] | None = None) -> dict[str, object]:
+        if path == "schema":
+            fields = [item for item in _schema_fields() if item["name"] != "snapshot_status"]
+            return {"schema": {"uniqueKey": "id", "fields": fields}}
+        return original_get(path, params)
+
+    transport.get = missing_field  # type: ignore[method-assign]
+    with pytest.raises(KnowledgeSearchError) as invalid:
+        _store(transport).validate_schema()
+    assert invalid.value.category == "schema_mismatch"
+    assert invalid.value.metadata["missing_fields"] == ["snapshot_status"]
+
+    def incompatible_type(
+        path: str, params: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        if path == "schema":
+            fields = _schema_fields()
+            identifiers = next(item for item in fields if item["name"] == "identifiers_exact")
+            identifiers["type"] = "text_general"
+            content_identifiers = next(
+                item for item in fields if item["name"] == "content_identifiers_exact"
+            )
+            content_identifiers["type"] = "text_general"
+            payload = next(item for item in fields if item["name"] == "canonical_payload")
+            payload["indexed"] = True
+            return {"schema": {"uniqueKey": "id", "fields": fields}}
+        return original_get(path, params)
+
+    transport.get = incompatible_type  # type: ignore[method-assign]
+    with pytest.raises(KnowledgeSearchError) as wrong_types:
+        _store(transport).validate_schema()
+    assert wrong_types.value.category == "schema_mismatch"
+    incompatible = cast(list[dict[str, object]], wrong_types.value.metadata["incompatible_fields"])
+    assert {item["field"] for item in incompatible} == {
+        "canonical_payload",
+        "content_identifiers_exact",
+        "identifiers_exact",
+    }

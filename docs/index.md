@@ -49,6 +49,8 @@ arquitetura alvo e o que ja esta implementado no repositorio.
     Top-K global, consolidacao e metricas do provider local.
 22. [Repository indexing](repository-indexing.md): contrato canonico de
     `KnowledgeDocument`, identidade, scanning seguro e lifecycle incremental.
+23. [Solr Knowledge Search](solr-knowledge-search.md): projecao persistente,
+    snapshot por revision, BM25 estruturado e ambiente Docker local.
 
 ## Decisoes arquiteturais
 

@@ -1,0 +1,38 @@
+{
+  "adapter": "knowledge-search",
+  "enabled": true,
+  "capabilities": [
+    "discovery",
+    "lexical",
+    "code",
+    "implementation",
+    "tests",
+    "documentation",
+    "configuration"
+  ],
+  "settings": {
+    "backend": "solr",
+    "backend_settings": {
+      "url": "http://localhost:8983/solr",
+      "collection": "agentsorch-knowledge",
+      "timeout_seconds": 10,
+      "projection_version": "2",
+      "batch_size": 200,
+      "field_boosts": {
+        "identifiers_exact": 12,
+        "content_identifiers_exact": 14,
+        "symbols": 10,
+        "filename_exact": 8,
+        "path_text": 3,
+        "technical_role": 2,
+        "content": 1
+      },
+      "signal_type_boosts": {
+        "exact": 1,
+        "reference": 1,
+        "semantic": 1,
+        "hint": 1
+      }
+    }
+  }
+}

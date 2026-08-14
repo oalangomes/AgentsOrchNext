@@ -1,0 +1,264 @@
+"""Operational CLI for the disposable local Solr knowledge projection."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, TypeVar
+
+import click
+
+from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
+from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.solr import (
+    SolrBackend,
+    SolrIndexStore,
+    SolrKnowledgeIndex,
+    SolrSettings,
+    UrllibSolrTransport,
+)
+
+
+_CommandFunction = TypeVar("_CommandFunction", bound=Callable[..., Any])
+
+
+def _environment_default(name: str, fallback: str) -> str:
+    return os.environ.get(name, fallback)
+
+
+@click.group()
+@click.option(
+    "--url",
+    default=lambda: _environment_default("SOLR_URL", "http://localhost:8983/solr"),
+    show_default="http://localhost:8983/solr",
+)
+@click.option(
+    "--collection",
+    default=lambda: _environment_default("SOLR_COLLECTION", "agentsorch-knowledge"),
+    show_default="agentsorch-knowledge",
+)
+@click.option(
+    "--timeout-seconds",
+    type=float,
+    default=lambda: float(_environment_default("SOLR_TIMEOUT_SECONDS", "10")),
+    show_default=10,
+)
+@click.pass_context
+def main(ctx: click.Context, url: str, collection: str, timeout_seconds: float) -> None:
+    """Manage the local, rebuildable AgentsOrch Solr projection."""
+
+    try:
+        settings = SolrSettings.from_mapping(
+            {
+                "url": url,
+                "collection": collection,
+                "timeout_seconds": timeout_seconds,
+            }
+        )
+    except KnowledgeSearchError as exc:
+        raise click.ClickException(f"{exc.category}: {exc}") from exc
+    ctx.obj = settings
+
+
+@main.command()
+@click.pass_obj
+def health(settings: SolrSettings) -> None:
+    """Check collection health."""
+
+    _run(lambda: _store(settings).health())
+
+
+@main.command()
+@click.pass_obj
+def bootstrap(settings: SolrSettings) -> None:
+    """Verify the idempotently pre-created collection and versioned schema."""
+
+    def operation() -> dict[str, object]:
+        store = _store(settings)
+        health_result = store.health()
+        store.validate_schema()
+        return {
+            "status": "ready",
+            "collection": settings.collection,
+            "projection_version": settings.projection_version,
+            "health": health_result,
+        }
+
+    _run(operation)
+
+
+def _index_options(function: _CommandFunction) -> _CommandFunction:
+    decorators = (
+        click.option("--workspace", type=click.Path(path_type=Path), default=Path(".")),
+        click.option("--repository"),
+        click.option("--branch"),
+        click.option("--revision"),
+    )
+    for decorator in reversed(decorators):
+        function = decorator(function)
+    return function
+
+
+@main.command("index")
+@_index_options
+@click.pass_obj
+def index_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Incrementally index a repository, rebuilding when no safe state exists."""
+
+    _sync(settings, workspace, repository, branch, revision, rebuild=False)
+
+
+@main.command("sync")
+@_index_options
+@click.pass_obj
+def sync_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Alias for incremental index synchronization."""
+
+    _sync(settings, workspace, repository, branch, revision, rebuild=False)
+
+
+@main.command("rebuild")
+@_index_options
+@click.pass_obj
+def rebuild_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Replace a repository projection from the canonical source of truth."""
+
+    _sync(settings, workspace, repository, branch, revision, rebuild=True)
+
+
+@main.command("search")
+@click.argument("query")
+@click.option("--exact", "exact_terms", multiple=True)
+@click.option("--hint", "hints", multiple=True)
+@click.option("--repository", required=True)
+@click.option("--revision", required=True)
+@click.option("--knowledge-type", "knowledge_types", multiple=True)
+@click.option("--limit", type=click.IntRange(1, 1000), default=80, show_default=True)
+@click.option("--workspace", type=click.Path(path_type=Path), default=Path("."))
+@click.pass_obj
+def search_command(
+    settings: SolrSettings,
+    query: str,
+    exact_terms: tuple[str, ...],
+    hints: tuple[str, ...],
+    repository: str,
+    revision: str,
+    knowledge_types: tuple[str, ...],
+    limit: int,
+    workspace: Path,
+) -> None:
+    """Search the active snapshot with explicit revision validation."""
+
+    def operation() -> dict[str, object]:
+        response = SolrBackend().search(
+            SearchIntent(
+                exact_terms=exact_terms,
+                semantic_terms=(query,),
+                hints=hints,
+            ),
+            SearchScope(
+                workspace=workspace,
+                revision=revision,
+                repository=repository,
+                knowledge_types=knowledge_types,
+                max_results=limit,
+                settings={
+                    "url": settings.url,
+                    "collection": settings.collection,
+                    "timeout_seconds": settings.timeout_seconds,
+                    "projection_version": settings.projection_version,
+                    "field_boosts": settings.field_boosts,
+                    "signal_type_boosts": settings.signal_type_boosts,
+                    "batch_size": settings.batch_size,
+                },
+            ),
+            (),
+        )
+        return response.to_mapping()
+
+    _run(operation)
+
+
+@main.command("reset")
+@click.option("--repository")
+@click.option("--all-repositories", is_flag=True)
+@click.pass_obj
+def reset_command(
+    settings: SolrSettings,
+    repository: str | None,
+    all_repositories: bool,
+) -> None:
+    """Delete a named local projection, or all projections when explicitly requested."""
+
+    if (repository is None) == (not all_repositories):
+        raise click.UsageError("choose exactly one of --repository or --all-repositories")
+
+    def operation() -> dict[str, object]:
+        _store(settings).reset(None if all_repositories else repository)
+        return {
+            "status": "reset",
+            "repository": "*" if all_repositories else repository,
+        }
+
+    _run(operation)
+
+
+def _sync(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+    *,
+    rebuild: bool,
+) -> None:
+    def operation() -> dict[str, object]:
+        indexer = RepositoryIndexer(
+            RepositoryIndexConfig(
+                repository=repository,
+                branch=branch,
+                revision=revision,
+            )
+        )
+        lifecycle = SolrKnowledgeIndex(_store(settings), indexer)
+        result = lifecycle.rebuild(workspace) if rebuild else lifecycle.sync(workspace)
+        return result.to_mapping()
+
+    _run(operation)
+
+
+def _store(settings: SolrSettings) -> SolrIndexStore:
+    return SolrIndexStore(UrllibSolrTransport(settings), settings)
+
+
+def _run(operation: Callable[[], object]) -> None:
+    try:
+        result = operation()
+    except KnowledgeSearchError as exc:
+        details = f" metadata={json.dumps(exc.metadata, sort_keys=True)}" if exc.metadata else ""
+        raise click.ClickException(f"{exc.category}: {exc}{details}") from exc
+    click.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

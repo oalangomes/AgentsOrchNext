@@ -9,7 +9,7 @@ ContextResolver
     -> KnowledgeSearchProvider
         -> KnowledgeSearchBackend
             -> LocalSemanticBackend
-            -> future backends (for example Solr)
+            -> SolrBackend
 ```
 
 The Resolver only invokes the generic context-provider contract. The
@@ -95,5 +95,10 @@ The context-resolution report exposes `telemetry.knowledge_search_calls` with
 provider, backend, mode, status, candidate count, truncation, and duration.
 Backend identity is also retained on each normalized candidate for provenance.
 
-Solr, indexing, embeddings, vector search, and GraphRAG are outside this
-contract implementation and can be added later without changing the Resolver.
+`SolrBackend` is the optional persistent BM25 implementation. It projects the
+canonical repository corpus, validates revision against an active snapshot,
+normalizes raw BM25 into bounded relevance and reports explicit backend errors.
+It remains outside the default local bootstrap and requires no Resolver change.
+See [`solr-knowledge-search.md`](solr-knowledge-search.md) for schema, lifecycle,
+Docker commands and integration tests. Embeddings, vector search, LTR and
+GraphRAG remain outside this implementation.

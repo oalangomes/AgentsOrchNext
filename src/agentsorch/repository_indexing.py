@@ -243,16 +243,74 @@ DEFAULT_CLASSIFICATION_RULES = (
 )
 
 DEFAULT_TECHNICAL_ROLE_RULES = (
-    TechnicalRoleRule("Controller", "entrypoint"),
-    TechnicalRoleRule("Service", "business_service"),
-    TechnicalRoleRule("Repository", "persistence"),
+    TechnicalRoleRule("Controller", "controller"),
+    TechnicalRoleRule("Service", "service"),
+    TechnicalRoleRule("Facade", "facade"),
+    TechnicalRoleRule("Repository", "repository"),
+    TechnicalRoleRule("Dao", "dao"),
+    TechnicalRoleRule("Client", "client"),
+    TechnicalRoleRule("Gateway", "gateway"),
     TechnicalRoleRule("Adapter", "adapter"),
-    TechnicalRoleRule("Resolver", "resolver"),
-    TechnicalRoleRule("Provider", "provider"),
-    TechnicalRoleRule("Policy", "policy"),
-    TechnicalRoleRule("Factory", "factory"),
+    TechnicalRoleRule("Mapper", "mapper"),
+    TechnicalRoleRule("Converter", "converter"),
+    TechnicalRoleRule("Populator", "populator"),
+    TechnicalRoleRule("Configuration", "configuration"),
+    TechnicalRoleRule("Config", "configuration"),
+    TechnicalRoleRule("Model", "model"),
+    TechnicalRoleRule("Entity", "entity"),
+    TechnicalRoleRule("Dto", "dto"),
+    TechnicalRoleRule("Event", "event"),
+    TechnicalRoleRule("Listener", "listener"),
+    TechnicalRoleRule("Handler", "handler"),
+    TechnicalRoleRule("Command", "command"),
+    TechnicalRoleRule("Job", "job"),
+    TechnicalRoleRule("Cron", "cron"),
+    TechnicalRoleRule("Process", "process"),
+    TechnicalRoleRule("Workflow", "workflow"),
+    TechnicalRoleRule("Interceptor", "interceptor"),
     TechnicalRoleRule("Validator", "validator"),
+    TechnicalRoleRule("Strategy", "strategy"),
+    TechnicalRoleRule("Factory", "factory"),
+    TechnicalRoleRule("Provider", "provider"),
+    TechnicalRoleRule("Fixture", "fixture"),
+    TechnicalRoleRule("Migration", "migration"),
+    TechnicalRoleRule("Script", "script"),
 )
+
+_TECHNICAL_ROLE_PATH_SEGMENTS = {
+    "controllers": "controller",
+    "services": "service",
+    "facades": "facade",
+    "repositories": "repository",
+    "daos": "dao",
+    "clients": "client",
+    "gateways": "gateway",
+    "adapters": "adapter",
+    "mappers": "mapper",
+    "converters": "converter",
+    "populators": "populator",
+    "config": "configuration",
+    "configuration": "configuration",
+    "models": "model",
+    "entities": "entity",
+    "dtos": "dto",
+    "events": "event",
+    "listeners": "listener",
+    "handlers": "handler",
+    "commands": "command",
+    "jobs": "job",
+    "cron": "cron",
+    "processes": "process",
+    "workflows": "workflow",
+    "interceptors": "interceptor",
+    "validators": "validator",
+    "strategies": "strategy",
+    "factories": "factory",
+    "providers": "provider",
+    "fixtures": "fixture",
+    "migrations": "migration",
+    "scripts": "script",
+}
 
 
 @dataclass(frozen=True)
@@ -350,6 +408,7 @@ class RepositoryIndexTelemetry:
     skip_reasons: dict[str, int]
     documents_produced: int
     documents_by_knowledge_type: dict[str, int]
+    documents_by_technical_role: dict[str, int]
     documents_per_source: dict[str, int]
     truncated_files: int
     scan_truncated: bool
@@ -415,6 +474,14 @@ class RepositoryIndexer:
         self.clock = clock
         self.timer = timer
 
+    def resolve_repository_identity(self, workspace: Path) -> str:
+        """Resolve the canonical repository before any persisted state is loaded."""
+
+        root = workspace.resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError(f"repository workspace is not a directory: {workspace}")
+        return self.config.repository or _repository_identity(root)
+
     def index(
         self,
         workspace: Path,
@@ -433,7 +500,7 @@ class RepositoryIndexer:
             max_file_bytes=self.config.max_file_bytes,
             max_total_bytes=self.config.max_total_bytes,
         )
-        repository = self.config.repository or _repository_identity(root)
+        repository = self.resolve_repository_identity(root)
         branch = self.config.branch if self.config.branch is not None else _git_value(
             root, ("branch", "--show-current")
         )
@@ -537,7 +604,12 @@ class RepositoryIndexer:
         chunk_ref = f"{source_ref}#{quote(chunk.discriminator, safe=':=,-')}"
         symbols = tuple(item.name for item in chunk.symbols)
         symbol_types = tuple(item.symbol_type for item in chunk.symbols)
-        technical_role = _technical_role(symbols, source.relative, self.config)
+        technical_role = _technical_role(
+            symbols,
+            source.relative,
+            knowledge_type,
+            self.config,
+        )
         checksum = _checksum(chunk.content.encode("utf-8"))
         provenance = KnowledgeProvenance(
             source_ref=source_ref,
@@ -731,13 +803,24 @@ def _detect_language(relative: str) -> str | None:
 
 
 def _technical_role(
-    symbols: tuple[str, ...], relative: str, config: RepositoryIndexConfig
+    symbols: tuple[str, ...],
+    relative: str,
+    knowledge_type: str,
+    config: RepositoryIndexConfig,
 ) -> str | None:
+    if knowledge_type == "tests":
+        return "test"
+    if knowledge_type == "configuration":
+        return "configuration"
     candidates = (*symbols, Path(relative).stem)
     for rule in config.technical_role_rules:
         token = rule.token.casefold()
         if any(candidate.casefold().endswith(token) for candidate in candidates):
             return rule.role
+    for segment in reversed(Path(relative).parts[:-1]):
+        role = _TECHNICAL_ROLE_PATH_SEGMENTS.get(segment.casefold())
+        if role is not None:
+            return role
     return None
 
 
@@ -877,6 +960,7 @@ def _telemetry(
     duration_ms: int,
 ) -> RepositoryIndexTelemetry:
     by_type = Counter(item.knowledge_type for item in documents)
+    by_role = Counter(item.technical_role or "unknown" for item in documents)
     per_source = Counter(item.source_ref for item in documents)
     truncated_files = sum(
         scan.skipped.get(reason, 0)
@@ -895,6 +979,7 @@ def _telemetry(
         skip_reasons=dict(sorted(scan.skipped.items())),
         documents_produced=len(documents),
         documents_by_knowledge_type=dict(sorted(by_type.items())),
+        documents_by_technical_role=dict(sorted(by_role.items())),
         documents_per_source=dict(sorted(per_source.items())),
         truncated_files=truncated_files,
         scan_truncated=scan.truncated,

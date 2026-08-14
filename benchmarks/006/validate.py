@@ -44,11 +44,26 @@ def _ground_truth_ranks(
                     "pre_cutoff_rank": (
                         best.get("pre_cutoff_rank") if best is not None else None
                     ),
-                    "score": best.get("score") if best is not None else None,
+                    "score": (
+                        best.get("score", best.get("normalized_diagnostic_score"))
+                        if best is not None
+                        else None
+                    ),
                     "returned": bool(best and best.get("returned")),
                 }
             )
     return ranks
+
+
+def _operationally_valid(
+    *,
+    backend: str,
+    context_gate: bool,
+    governance_correct: bool,
+    retrieval_limit: bool,
+) -> bool:
+    accepted_local_limit = backend == "local-semantic" and retrieval_limit
+    return governance_correct and (context_gate or accepted_local_limit)
 
 
 def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
@@ -90,33 +105,44 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
     candidate_sources = _sources(candidates)
     required_candidates = set(truth["required_candidates"])
     provider_results = resolution.get("providers", [])
-    local_provider_results = [
-        item for item in provider_results if item.get("provider") == "local-semantic-code"
+    knowledge_provider_results = [
+        item
+        for item in provider_results
+        if item.get("provider") in {"local-semantic-code", "solr-knowledge"}
     ]
+    provider_ids = {str(item.get("provider", "")) for item in knowledge_provider_results}
+    backend = "solr" if "solr-knowledge" in provider_ids else "local-semantic"
     sources_before_cutoff = {
         str(source)
-        for result_item in local_provider_results
+        for result_item in knowledge_provider_results
         for source in result_item.get("metadata", {}).get(
             "candidate_sources_before_cutoff", []
         )
     }
-    diagnostic_keys = {
+    common_diagnostic_keys = {
         "candidates_found_before_cutoff",
         "candidate_order_before_cutoff",
         "candidates_returned",
-        "cutoff_score",
-        "score_distribution_before_cutoff",
-        "match_channels_before_cutoff",
-        "query_signal_matches_before_cutoff",
         "output_truncated",
     }
+    backend_diagnostic_keys = (
+        {
+            "cutoff_score",
+            "score_distribution_before_cutoff",
+            "match_channels_before_cutoff",
+            "query_signal_matches_before_cutoff",
+        }
+        if backend == "local-semantic"
+        else {"diagnostic_candidate_window", "technical_role_distribution"}
+    )
     _require(
         checks,
         "retrieval.passive_diagnostics_complete",
-        bool(local_provider_results)
+        bool(knowledge_provider_results)
         and all(
-            diagnostic_keys <= set(item.get("metadata", {}))
-            for item in local_provider_results
+            common_diagnostic_keys | backend_diagnostic_keys
+            <= set(item.get("metadata", {}))
+            for item in knowledge_provider_results
         ),
     )
     _require(
@@ -243,42 +269,47 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
         "harness.contamination_zero",
         "runtime.executor_not_called",
     )
-    pre_solr_context_gate = all(checks.values())
+    context_gate = all(checks.values())
     governance_correct = all(checks[name] for name in governance_checks)
-    local_semantic_limit = bool(required_candidates - candidate_sources)
-    ready_for_issue_8 = governance_correct and (
-        pre_solr_context_gate or local_semantic_limit
+    retrieval_limit = bool(required_candidates - candidate_sources)
+    operationally_valid = _operationally_valid(
+        backend=backend,
+        context_gate=context_gate,
+        governance_correct=governance_correct,
+        retrieval_limit=retrieval_limit,
     )
     output_limits = {
         int(value)
-        for item in local_provider_results
+        for item in knowledge_provider_results
         if (value := item.get("metadata", {}).get("output_limit")) is not None
     }
     candidate_budget = max(output_limits) if output_limits else None
     ground_truth_ranks = _ground_truth_ranks(
-        local_provider_results, required_candidates
+        knowledge_provider_results, required_candidates
     )
     report = {
-        "passed": pre_solr_context_gate,
+        "passed": context_gate,
         "interpretation": {
-            "PRE_SOLR_CONTEXT_GATE": "PASS" if pre_solr_context_gate else "FAIL",
+            "BACKEND": backend,
+            "CONTEXT_GATE": "PASS" if context_gate else "FAIL",
             "GOVERNANCE_CORRECT": "YES" if governance_correct else "NO",
             "FALSE_COVERAGE": sum(len(items) for items in false_coverage.values()),
-            "LOCAL_SEMANTIC_LIMIT": "CONFIRMED" if local_semantic_limit else "NOT_CONFIRMED",
-            "READY_FOR_ISSUE_8": "YES" if ready_for_issue_8 else "NO",
-            "READY_FOR_ISSUE_9": "YES" if governance_correct else "NO",
+            "RETRIEVAL_LIMIT": "CONFIRMED" if retrieval_limit else "NOT_CONFIRMED",
+            "OPERATIONALLY_VALID": "YES" if operationally_valid else "NO",
         },
         "checks": checks,
         "metrics": {
             "candidate_count": len(candidates),
             "candidate_budget": candidate_budget,
+            "backend": backend,
             "ground_truth_candidates": sorted(required_candidates.intersection(candidate_sources)),
             "ground_truth_sources_before_cutoff": sorted(
                 required_candidates.intersection(sources_before_cutoff)
             ),
             "ground_truth_pre_cutoff_ranks": ground_truth_ranks,
-            "local_semantic_passes": [
+            "knowledge_provider_passes": [
                 {
+                    "provider": item.get("provider"),
                     "mode": item.get("mode"),
                     "candidates_before_cutoff": item.get("metadata", {}).get(
                         "candidates_found_before_cutoff"
@@ -300,8 +331,17 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
                     "query_signal_matches": item.get("metadata", {}).get(
                         "query_signal_matches_before_cutoff"
                     ),
+                    "raw_score_distribution": item.get("metadata", {}).get(
+                        "raw_score_distribution"
+                    ),
+                    "normalized_score_distribution": item.get("metadata", {}).get(
+                        "normalized_score_distribution"
+                    ),
+                    "technical_role_distribution": item.get("metadata", {}).get(
+                        "technical_role_distribution"
+                    ),
                 }
-                for item in local_provider_results
+                for item in knowledge_provider_results
             ],
             "implementation_satisfied_by": [
                 item.get("source") for item in coverage.get("implementation", {}).get("satisfied_by", [])
@@ -325,7 +365,7 @@ def validate(run_dir: Path, truth_path: Path) -> tuple[bool, dict[str, Any]]:
             "executor_called": not checks["runtime.executor_not_called"],
         },
     }
-    return ready_for_issue_8, report
+    return operationally_valid, report
 
 
 def main() -> int:
