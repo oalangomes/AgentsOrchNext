@@ -275,6 +275,10 @@ Resultados relevantes precisam sobreviver ao executor e ser reutilizáveis, vers
 
 O sistema deve permitir explicar o que aconteceu, por que aconteceu, com qual contexto, usando quais fontes, sob qual versão, qual capacidade produziu o resultado e qual gate permitiu a transição.
 
+## Vocabulário canônico
+
+Os termos normativos da arquitetura e suas fronteiras estão definidos em `docs/canonical-vocabulary.md` e registrados no ADR 0010.
+
 ## Forma curta
 
 **AgentsOrch transforma ciclos de engenharia em workflows governados de estado, contexto, artefatos e execução, permitindo que diferentes IAs e automações trabalhem segundo o processo da organização.**
