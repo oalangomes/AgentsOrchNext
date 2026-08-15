@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Superseded by ADR 0009 (`0009-governed-engineering-lifecycle-product-thesis.md`).
+
+This ADR is preserved as historical record of the initial local-first product thesis.
 
 ## Implementation
 
