@@ -33,6 +33,7 @@ The following rules are normative:
 - executor retries are not lifecycle transitions;
 - lifecycle loops preserve history and create new state/artifact versions instead of rolling history back;
 - fan-out creates StageInstances; joins are explicit and start with a conservative `all` policy;
+- Technical Design fan-out may be based on identified `ImplementationUnit`s and produce one `ImplementationUnitContext` per unit without assuming repository boundaries;
 - named policies/conditions are preferred over arbitrary expression DSLs;
 - lifecycle semantics do not assume AI and do not belong to the executor.
 
@@ -46,7 +47,7 @@ If stronger workflow mechanics are required later, AgentsOrch can preserve lifec
 
 - organizational engineering processes remain declarative configuration;
 - runtime state is separated from lifecycle and stage definitions;
-- fan-out across repositories/fronts/stacks can be represented safely;
+- fan-out across services, frontends, integrations, libraries, repositories or other ImplementationUnits can be represented safely;
 - gaps and human interventions become governed behavior instead of hidden prompt logic;
 - existing events/replay capabilities can preserve all lifecycle attempts and superseded artifacts;
 - future integration with an external workflow engine remains possible without changing the product thesis.
