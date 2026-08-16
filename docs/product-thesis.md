@@ -80,6 +80,8 @@ Um lifecycle pode declarar stages, dependências, entradas, saídas, gates, loop
 
 **O runtime conhece a mecânica de executar lifecycles; o processo de engenharia pertence à configuração da organização.**
 
+A semântica normativa de lifecycle é detalhada em `docs/lifecycle-definition.md`.
+
 ## Contexto orientado à necessidade
 
 O contexto de execução é uma projeção do estado e das fontes relevantes para a necessidade corrente.
@@ -274,10 +276,6 @@ Resultados relevantes precisam sobreviver ao executor e ser reutilizáveis, vers
 ### Governance must be observable
 
 O sistema deve permitir explicar o que aconteceu, por que aconteceu, com qual contexto, usando quais fontes, sob qual versão, qual capacidade produziu o resultado e qual gate permitiu a transição.
-
-## Vocabulário canônico
-
-Os termos normativos da arquitetura e suas fronteiras estão definidos em `docs/canonical-vocabulary.md` e registrados no ADR 0010.
 
 ## Forma curta
 
