@@ -6,6 +6,25 @@
 
 `ArtifactContract` is a definition. `Artifact` is an instance.
 
+Presentation is intentionally separate from semantic validity. The artifact domain is composed of distinct responsibilities:
+
+```text
+ArtifactContract
+      -> defines semantics and validity
+
+Artifact
+      -> canonical governed content
+
+ArtifactRenderProfile
+      -> defines presentation for format/audience
+
+ArtifactRenderer
+      -> performs deterministic rendering
+
+ArtifactPublication
+      -> records publication to an external destination
+```
+
 ## Envelope and payload
 
 Artifacts separate governed metadata from type-specific content.
@@ -167,7 +186,7 @@ Conceptually:
 
 ```json
 {
-  "from": "repository-context-A@2",
+  "from": "implementation-unit-context-A@2",
   "relation": "implements",
   "to": "functional-specification@3"
 }
@@ -201,7 +220,37 @@ Requirement
         -> QA Evidence
 ```
 
-`RepositoryImplementationContext` may reference a BddSpecification, but does not own or embed it as its canonical representation.
+`ImplementationUnitContext` may reference one or more `BddSpecification` Artifacts, but does not own or embed their canonical representation.
+
+BDD and DDD remain distinct concerns. DDD may provide domain language, bounded contexts, aggregates, entities, value objects and invariants; BDD describes observable behavior. They may be used together.
+
+## ImplementationUnitContext
+
+`ImplementationUnitContext` is the canonical Artifact that carries the governed technical context required to implement one identified `ImplementationUnit`.
+
+It replaces `RepositoryImplementationContext` as the canonical term. A repository remains an important locator when applicable, but it is no longer assumed to be the unit of implementation.
+
+An `ImplementationUnit` may represent a backend service, frontend, library, integration, BFF, API, job, infrastructure component or an entire repository when that is the appropriate boundary.
+
+A conceptual `ImplementationUnitContext` may contain:
+
+- `implementation_unit_ref`;
+- repository/location and target revision when applicable;
+- ownership;
+- objective;
+- change targets with path/symbol/component/reason/expected change;
+- contracts;
+- domain rules;
+- patterns to follow;
+- dependencies;
+- BDD specification refs;
+- tests to create/update and required validation levels;
+- constraints;
+- risks;
+- open questions;
+- evidence references.
+
+This allows Technical Design fan-out by implementation unit rather than by repository assumption.
 
 ## Provenance
 
@@ -237,23 +286,204 @@ The original source is preserved with source, revision and checksum metadata.
 
 If AgentsOrch produces a structured extraction from a SourceArtifact, the extraction is a derived Artifact and must reference the original. The extraction never silently replaces the authoritative source.
 
-## Renderers
+## ArtifactRenderProfile
 
-Rendering is separate from ArtifactContract.
+`ArtifactRenderProfile` is a declarative, versioned definition of how a canonical Artifact is presented for a specific format, audience or organizational convention.
 
-```text
-ArtifactContract
-      -> Artifact
-          -> ArtifactRenderer
-              -> Markdown
-              -> HTML
-              -> DOCX
-              -> other representations
+It owns presentation decisions such as:
+
+- section ordering and headings;
+- prose vs list vs ordered steps;
+- tables and their columns;
+- code blocks;
+- callouts;
+- BDD/Gherkin presentation;
+- wiki conventions;
+- Mermaid/diagram embedding when presentation-only;
+- links and reference formatting;
+- format-specific conventions for Markdown, HTML, DOCX, Confluence/wiki or other targets.
+
+Presentation metadata must not leak into the canonical Artifact payload when it is not semantically meaningful.
+
+For example, the Artifact should model:
+
+```json
+{
+  "system_impacts": [
+    {
+      "system": "...",
+      "impact": "...",
+      "change": "..."
+    }
+  ]
+}
 ```
 
-A rendered Markdown document is a projection, not canonical state.
+rather than model a `table`. A RenderProfile may choose to render `system_impacts` as a table.
 
-Manual edits to a rendered representation must not silently mutate the canonical Artifact. Future round-trip support, if introduced, must be an explicit import followed by validation and a new Artifact version.
+Conceptually:
+
+```yaml
+id: functional-specification-markdown
+version: 1
+artifact_type: functional-specification
+target_format: markdown
+
+layout:
+  sections:
+    - field: scope
+      heading: Escopo
+      presentation: prose
+    - field: business_rules
+      heading: Regras de Negócio
+      presentation: table
+    - field: journeys
+      heading: Jornadas
+      presentation: ordered-list
+    - field: acceptance_criteria
+      heading: Critérios de Aceite
+      presentation: bdd-blocks
+```
+
+The organization owns its RenderProfiles. AgentsOrch provides the contract and runtime support rather than hardcoding one corporate document style.
+
+RenderProfiles are versioned independently from ArtifactContracts and Artifact revisions.
+
+## ArtifactRenderer
+
+`ArtifactRenderer` is the capability that transforms an Artifact according to an `ArtifactRenderProfile` into a concrete representation.
+
+A renderer may be implemented as deterministic code, template-based rendering or another governed CapabilityBinding.
+
+Possible strategies include:
+
+- declarative layout rendering;
+- templates;
+- custom renderer capability.
+
+The architecture does not require a single template engine.
+
+Rendering the same Artifact to multiple formats does not create a new Artifact version:
+
+```text
+Artifact v3
+  -> Markdown representation
+  -> HTML representation
+  -> DOCX representation
+  -> Confluence/wiki representation
+```
+
+The Artifact remains v3 unless canonical content changes.
+
+## Semantic visual content vs presentation
+
+Some visual or textual structures are themselves semantic artifacts or semantic fields rather than presentation instructions.
+
+Examples include:
+
+- Mermaid/PlantUML source used as a governed architecture model;
+- BPMN XML/model;
+- C4 model;
+- OpenAPI;
+- Gherkin scenarios.
+
+In these cases the semantic model belongs to the ArtifactContract/payload and the renderer may produce SVG, PNG, Markdown embed or another human representation.
+
+The distinction is: presentation answers how canonical content is shown; semantic model answers what the governed artifact means.
+
+## ArtifactPublication
+
+`ArtifactPublication` records publication of a rendered Artifact representation to an external destination.
+
+Publication is separate from both ArtifactContract and rendering.
+
+Conceptually it may preserve:
+
+- artifact ref/version;
+- render profile ref/version;
+- renderer/capability binding ref;
+- target format;
+- destination type;
+- destination location/ref;
+- publication timestamp;
+- actor/execution;
+- checksum of rendered representation;
+- publication result/status.
+
+Examples:
+
+```text
+Artifact
+  -> RenderProfile: technical-spec-markdown@2
+  -> ArtifactRenderer
+  -> technical-spec.md
+  -> ArtifactPublication: repository docs/
+```
+
+or:
+
+```text
+Artifact
+  -> RenderProfile: functional-spec-confluence@3
+  -> ArtifactRenderer
+  -> Confluence representation
+  -> ArtifactPublication: target space/page
+```
+
+Publication does not mutate canonical Artifact content.
+
+## Multiple views of one Artifact
+
+One canonical Artifact may be rendered differently for different audiences without duplicating its semantics.
+
+```text
+FunctionalSpecification
+        |
+        +-> Product/PO view
+        +-> Technical view
+        +-> QA view
+```
+
+This is presentation/projection, not creation of three independent canonical specifications.
+
+## Artifact configuration capability and UX Integration
+
+Artifact configuration is a domain capability, not a responsibility that must be hardcoded into a UX agent.
+
+AgentsOrch may expose capabilities such as:
+
+- `configure-artifact-contract`;
+- `configure-artifact-render-profile`;
+- `preview-artifact-rendering`;
+- `validate-artifact-configuration`;
+- `publish-artifact`.
+
+A host-specific `UXIntegration` may expose these capabilities through a Codex skill, Copilot agent, Gemini integration, CLI or another UX surface. For example, a user may ask the AgentsOrch UX Integration to create or refine the organization's `FunctionalSpecification` layout, tables and wiki conventions.
+
+The separation is:
+
+```text
+UXIntegration
+  -> interprets user configuration intent
+  -> invokes governed artifact-configuration capability
+
+Artifact configuration capability
+  -> reads/writes versioned AgentsOrch configuration
+  -> validates contracts/render profiles
+  -> previews or tests rendering
+```
+
+The UX Integration remains thin. It does not become the owner of ArtifactContracts, RenderProfiles or organizational policy.
+
+A specialized Artifact Configuration agent/skill may exist, but it is a reusable CapabilityBinding invoked through the UX layer/runtime rather than a new core architectural primitive.
+
+## Renderers and round-trip behavior
+
+A rendered Markdown/HTML/DOCX/wiki document is a projection, not canonical state.
+
+Manual edits to a rendered representation must not silently mutate the canonical Artifact.
+
+Future round-trip support, if introduced, must be an explicit import followed by validation and creation of a new Artifact version.
 
 ## Partial artifacts
 
@@ -269,6 +499,8 @@ The following remain separate entities:
 - ValidationReport
 - Approval
 - ExecutionResult
+- ArtifactRenderProfile
+- ArtifactPublication
 
 An Approval may reference an Artifact, but is not embedded as a simple `approved_by` field because approval has its own actor, time, scope, policy and audit lifecycle.
 
@@ -278,7 +510,7 @@ An ExecutionResult may produce Artifact candidates, but is not itself an Artifac
 
 ArtifactContract may declare semantic requirements that contribute to ContextNeed derivation.
 
-For example, a `RepositoryImplementationContext` may require knowledge about:
+For example, an `ImplementationUnitContext` may require knowledge about:
 
 - affected contracts;
 - existing patterns;
@@ -297,6 +529,14 @@ StageDefinition defines when, why and under which role an Artifact is expected.
 
 LifecycleDefinition defines the consequences and transitions after validation/gates.
 
+ArtifactRenderProfile defines how canonical Artifact content is presented.
+
+ArtifactRenderer performs the transformation into a concrete representation.
+
+ArtifactPublication records distribution/publication to an external destination.
+
+UXIntegration may help users configure these concerns but does not own them.
+
 ArtifactContract does not define:
 
 - executor;
@@ -304,7 +544,9 @@ ArtifactContract does not define:
 - agent;
 - stage transition;
 - producing role;
-- retry/correction limit.
+- retry/correction limit;
+- presentation layout;
+- publication destination.
 
 ## Field-level provenance
 
@@ -328,13 +570,21 @@ It is not mandatory for every field in every Artifact in v1. This avoids turning
 12. Human, script, external system, agent or executor may produce an Artifact.
 13. SourceArtifact preserves original source and provenance.
 14. Derived extraction never silently replaces its SourceArtifact.
-15. Renderer is separate from ArtifactContract.
-16. Markdown/HTML/DOCX representations are not canonical state.
-17. Proposed Artifacts may be partial; approved Artifacts may not violate their contract.
-18. Gate, Approval, ValidationReport and ExecutionResult remain separate from Artifact.
-19. ArtifactContract defines validity, not producer identity.
-20. StageDefinition defines when/by whom an Artifact is expected.
-21. LifecycleDefinition defines transition consequences.
-22. ArtifactContract is independent of model/executor.
-23. ArtifactContract may contribute to ContextNeed derivation.
-24. Field-level provenance is supported selectively rather than universally required.
+15. `ImplementationUnitContext` is the canonical technical handoff artifact; repository is a locator/boundary when applicable, not the universal unit assumption.
+16. `BddSpecification` is first-class and may be referenced by `ImplementationUnitContext`, Developer and QA.
+17. Artifact presentation is separate from Artifact semantics.
+18. ArtifactRenderProfile is versioned and organization-configurable.
+19. ArtifactRenderer is a capability and may use declarative, template or custom strategies.
+20. Rendering does not change Artifact version.
+21. ArtifactPublication is separate from rendering and canonical Artifact state.
+22. Markdown/HTML/DOCX/wiki representations are not canonical state.
+23. Proposed Artifacts may be partial; approved Artifacts may not violate their contract.
+24. Gate, Approval, ValidationReport and ExecutionResult remain separate from Artifact.
+25. ArtifactContract defines validity, not producer identity.
+26. StageDefinition defines when/by whom an Artifact is expected.
+27. LifecycleDefinition defines transition consequences.
+28. ArtifactContract is independent of model/executor.
+29. ArtifactContract may contribute to ContextNeed derivation.
+30. Field-level provenance is supported selectively rather than universally required.
+31. Artifact configuration may be exposed through UXIntegration, but ownership remains in versioned governed configuration/capabilities.
+32. A specialized artifact-configuration agent/skill is a CapabilityBinding, not a new core primitive.
