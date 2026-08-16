@@ -113,11 +113,13 @@ Demand
     -> Functional
       -> FunctionalSpecification
         -> Technical Lead
-          -> RepositoryImplementationContext
+          -> ImplementationUnitContext[]
             -> Developer
 ```
 
 `Product Breakdown` é tratado como artefato do processo organizacional quando aplicável, e não como perfil ou stage canônico obrigatório do runtime.
+
+`ImplementationUnitContext` é o handoff técnico canônico por unidade de implementação. A unidade pode ser um serviço, frontend, integração, biblioteca, API, job, componente de infraestrutura ou um repositório inteiro quando essa for de fato a fronteira adequada.
 
 Um Developer executando uma feature não deveria refazer silenciosamente o Discovery técnico já realizado e governado pelo Technical Lead. Quando faltar informação necessária, a execução deve poder declarar um gap explícito para que o lifecycle resolva a lacuna de forma governada.
 
@@ -125,18 +127,30 @@ Um Developer executando uma feature não deveria refazer silenciosamente o Disco
 
 Resultados relevantes do lifecycle são artefatos governados, versionados e independentes do executor que os produziu.
 
-A representação canônica pode ser estruturada em JSON, enquanto representações humanas podem ser renderizadas posteriormente:
+A semântica canônica do Artifact é separada de sua apresentação humana:
 
 ```text
-Governed Artifact JSON
-      -> Renderer
-         -> Markdown
-         -> HTML
-         -> DOCX
-         -> outros formatos
+ArtifactContract
+      -> define semântica e validade
+
+Artifact
+      -> conteúdo canônico
+
+ArtifactRenderProfile
+      -> define apresentação por formato/audiência
+
+ArtifactRenderer
+      -> gera representação
+
+ArtifactPublication
+      -> registra publicação/destino
 ```
 
-A representação humana não precisa substituir o estado canônico interno.
+Assim, o mesmo Artifact pode ser renderizado como Markdown, HTML, DOCX, wiki/Confluence ou outras representações sem alterar sua versão canônica.
+
+Tabelas, listas, headings, convenções wiki e layout pertencem ao `ArtifactRenderProfile` quando forem apenas apresentação. Modelos semanticamente relevantes, como OpenAPI, Gherkin, BPMN ou C4, podem continuar pertencendo ao Artifact quando carregarem significado de domínio.
+
+A organização pode versionar seus próprios RenderProfiles sem acoplar o ArtifactContract a um padrão visual corporativo.
 
 ## Gates e loops
 
@@ -198,9 +212,12 @@ Essa integração pode:
 - coletar parâmetros necessários;
 - configurar corretamente a execução do runtime;
 - localizar agentes, skills, scripts ou automações existentes que possam ser reaproveitados;
+- auxiliar a configuração do próprio AgentsOrch através de capabilities governadas, incluindo ArtifactContracts e ArtifactRenderProfiles;
 - explicar plano, gates, riscos e estado da demanda.
 
-A UX Integration não é o runtime e não mantém um lifecycle, estado ou policy paralelos. Ela traduz a experiência do host para os contratos do AgentsOrch.
+A UX Integration não é o runtime e não mantém um lifecycle, estado, policy ou configuração canônica paralelos. Ela traduz a experiência do host para os contratos/capabilities do AgentsOrch.
+
+Uma skill/agente especializado em configuração de artifacts pode existir como `CapabilityBinding` reutilizável. Isso não transforma a UX Integration em proprietária da configuração nem cria uma nova primitiva central.
 
 ## Reaproveitamento de capacidades existentes
 
@@ -213,7 +230,8 @@ AgentsOrch deve reutilizar capacidades organizacionais já existentes quando ela
 - comandos;
 - ferramentas MCP;
 - build/test tooling;
-- automações de release.
+- automações de release;
+- capabilities de configuração/renderização/publicação de artifacts.
 
 O AgentsOrch governa o uso dessas capacidades; não precisa reimplementá-las.
 
@@ -272,6 +290,10 @@ O executor não decide sozinho suas fronteiras de execução, contexto ou transi
 ### Artifacts are first-class
 
 Resultados relevantes precisam sobreviver ao executor e ser reutilizáveis, versionáveis e auditáveis.
+
+### Artifact semantics over formatting
+
+Conteúdo governado e apresentação humana são responsabilidades diferentes. Formatação pode variar sem duplicar ou alterar a semântica canônica do Artifact.
 
 ### Governance must be observable
 
