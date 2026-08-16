@@ -119,8 +119,10 @@ inputs:
     - bdd-specification
 
 outputs:
-  - repository-implementation-context
+  - implementation-unit-context
 ```
+
+`ImplementationUnitContext` é o handoff técnico canônico por `ImplementationUnit`; ele não pressupõe que uma unidade de implementação seja sempre um repositório inteiro.
 
 ## Stage completion
 
@@ -243,7 +245,7 @@ Technical Design
   -> StageInstance per implementation unit
 ```
 
-Cada instância pode produzir seu próprio artifact governado.
+Cada instância pode produzir seu próprio `ImplementationUnitContext` governado.
 
 ## Join
 
