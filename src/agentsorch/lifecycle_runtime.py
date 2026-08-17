@@ -9,6 +9,7 @@ from typing import Protocol
 from agentsorch.contracts import Demand, ExecutionResult, content_checksum, stable_id
 from agentsorch.lifecycle import (
     ArtifactCandidate,
+    CapabilityBinding,
     ExecutionContextEnvelope,
     GateEvaluation,
     LifecycleDefinition,
@@ -57,10 +58,12 @@ class GovernedLifecycleRuntime:
         lifecycle: LifecycleDefinition,
         source_artifact: SourceArtifact,
         run_id: str,
+        binding: CapabilityBinding,
         executor: LifecycleExecutor,
     ) -> CanonicalDemandState:
         repository = DemandRepository(self.workspace, demand.id)
         state = repository.ensure(demand=demand, lifecycle=lifecycle, run_id=run_id)
+        lifecycle = repository.pinned_lifecycle()
         state = repository.record_source(source_artifact, run_id=run_id)
         if state.demand_status in {"completed", "failed", "cancelled"}:
             return state
@@ -82,6 +85,10 @@ class GovernedLifecycleRuntime:
             stage = state.stage(stage.id)
 
         definition = lifecycle.stage(stage.stage_id)
+        if binding.capability != definition.required_capability:
+            raise ValueError(
+                "resolved capability binding does not satisfy the stage requirement"
+            )
         state = repository.append(
             event_type="stage.started",
             payload={"stage_instance_id": stage.id},
@@ -98,12 +105,12 @@ class GovernedLifecycleRuntime:
             base_state_version=state.state_version,
             base_state_checksum=state.checksum,
             objective=definition.purpose,
-            capability_binding=definition.capability_binding,
+            capability_grants=(definition.required_capability,),
             expected_artifact_contract=definition.artifact_contract,
             source_artifact_refs=tuple(str(item["id"]) for item in state.source_artifact_refs),
         )
         result = executor.execute(envelope)
-        execution = self._execution_record(envelope, result)
+        execution = self._execution_record(envelope, result, binding)
         repository.write_execution_audit(
             run_id=run_id,
             envelope=envelope.to_mapping(),
@@ -168,7 +175,7 @@ class GovernedLifecycleRuntime:
                 execution_id=str(execution["id"]),
             )
 
-        gate_outcome = _gate_outcome(result)
+        gate_outcome = definition.gate.synthetic_outcome
         gate = GateEvaluation.create(
             gate=definition.gate,
             stage_instance_id=stage.id,
@@ -205,7 +212,7 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=gate.id,
         )
-        outcome = StageOutcome.create(stage.id, _stage_outcome(result))
+        outcome = StageOutcome.create(stage.id, definition.successful_outcome)
         state = repository.append(
             event_type="stage.outcome.recorded",
             payload={"stage_outcome": outcome.to_mapping()},
@@ -260,7 +267,9 @@ class GovernedLifecycleRuntime:
 
     @staticmethod
     def _execution_record(
-        envelope: ExecutionContextEnvelope, result: ExecutionResult
+        envelope: ExecutionContextEnvelope,
+        result: ExecutionResult,
+        binding: CapabilityBinding,
     ) -> dict[str, object]:
         result_mapping = result.to_mapping()
         canonical = {
@@ -271,6 +280,8 @@ class GovernedLifecycleRuntime:
             "lifecycle_instance_id": envelope.lifecycle_instance_id,
             "stage_instance_id": envelope.stage_instance_id,
             "status": result.status,
+            "binding_id": binding.id,
+            "binding_capability": binding.capability,
         }
         return {"id": stable_id("execution", canonical), **canonical}
 

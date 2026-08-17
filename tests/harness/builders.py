@@ -18,7 +18,16 @@ def synthetic_demand() -> Demand:
     return Demand(id="DEM-SYNTHETIC-1", goal="prove generic lifecycle skeleton")
 
 
-def synthetic_lifecycle() -> LifecycleDefinition:
+def synthetic_binding(binding_id: str = "synthetic-binding") -> CapabilityBinding:
+    return CapabilityBinding(id=binding_id, capability="produce-test-artifact")
+
+
+def synthetic_lifecycle(
+    *,
+    gate_outcome: str = "PASS",
+    successful_outcome: str = "completed",
+    required_fields: tuple[str, ...] = ("value",),
+) -> LifecycleDefinition:
     return LifecycleDefinition(
         id="synthetic-lifecycle",
         version=1,
@@ -26,19 +35,18 @@ def synthetic_lifecycle() -> LifecycleDefinition:
             StageDefinition(
                 id="stage-a",
                 purpose="Produce a synthetic test artifact.",
-                capability_binding=CapabilityBinding(
-                    id="synthetic-capability", capability="produce-test-artifact"
-                ),
+                required_capability="produce-test-artifact",
                 artifact_contract=ArtifactContract(
-                    id="test-artifact", version=1, required_fields=("value",)
+                    id="test-artifact", version=1, required_fields=required_fields
                 ),
-                gate=GateDefinition(id="synthetic-gate"),
+                gate=GateDefinition(id="synthetic-gate", synthetic_outcome=gate_outcome),
+                successful_outcome=successful_outcome,
             ),
         ),
         transitions=(
             TransitionDefinition(
                 from_stage_id="stage-a",
-                outcome="completed",
+                outcome=successful_outcome,
                 terminal_status="completed",
             ),
         ),
@@ -57,14 +65,10 @@ def source_artifact() -> SourceArtifact:
 def execution_result(
     *,
     artifact: dict[str, object] | None = None,
-    gate_outcome: str = "PASS",
     status: str = "succeeded",
 ) -> ExecutionResult:
     return ExecutionResult(
         status=status,
         summary="synthetic execution",
-        outputs={
-            "artifact": artifact if artifact is not None else {"value": "accepted"},
-            "gate_outcome": gate_outcome,
-        },
+        outputs={"artifact": artifact if artifact is not None else {"value": "accepted"}},
     )

@@ -113,17 +113,19 @@ class GateDefinition:
     """Declarative gate configuration; evaluations are represented separately."""
 
     id: str
-    accepted_outcomes: tuple[str, ...] = ("PASS",)
+    synthetic_outcome: str = "PASS"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
-        outcomes = _string_tuple(data.get("accepted_outcomes", ["PASS"]))
-        if not outcomes or not set(outcomes).issubset(GATE_OUTCOMES):
-            raise ValueError("gate definition contains an invalid accepted outcome")
-        return cls(id=str(data["id"]), accepted_outcomes=outcomes)
+        outcome = str(data.get("synthetic_outcome", "PASS"))
+        if outcome not in GATE_OUTCOMES:
+            raise ValueError("gate definition contains an invalid synthetic outcome")
+        return cls(id=str(data["id"]), synthetic_outcome=outcome)
 
     def to_mapping(self) -> dict[str, object]:
-        return {"id": self.id, "accepted_outcomes": list(self.accepted_outcomes)}
+        if self.synthetic_outcome not in GATE_OUTCOMES:
+            raise ValueError("gate definition contains an invalid synthetic outcome")
+        return {"id": self.id, "synthetic_outcome": self.synthetic_outcome}
 
 
 @dataclass(frozen=True)
@@ -132,31 +134,32 @@ class StageDefinition:
 
     id: str
     purpose: str
-    capability_binding: CapabilityBinding
+    required_capability: str
     artifact_contract: ArtifactContract
     gate: GateDefinition
+    successful_outcome: str = "completed"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
         return cls(
             id=str(data["id"]),
             purpose=str(data.get("purpose", "")),
-            capability_binding=CapabilityBinding.from_mapping(
-                _mapping(data.get("capability_binding", {}))
-            ),
+            required_capability=str(data["required_capability"]),
             artifact_contract=ArtifactContract.from_mapping(
                 _mapping(data.get("artifact_contract", {}))
             ),
             gate=GateDefinition.from_mapping(_mapping(data.get("gate", {}))),
+            successful_outcome=str(data.get("successful_outcome", "completed")),
         )
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "id": self.id,
             "purpose": self.purpose,
-            "capability_binding": self.capability_binding.to_mapping(),
+            "required_capability": self.required_capability,
             "artifact_contract": self.artifact_contract.to_mapping(),
             "gate": self.gate.to_mapping(),
+            "successful_outcome": self.successful_outcome,
         }
 
 
@@ -242,6 +245,10 @@ class LifecycleDefinition:
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
 
+    @property
+    def checksum(self) -> str:
+        return content_checksum(self.to_mapping())
+
     def stage(self, stage_id: str) -> StageDefinition:
         for stage in self.stages:
             if stage.id == stage_id:
@@ -261,6 +268,7 @@ class LifecycleInstance:
     demand_id: str
     definition_id: str
     definition_version: int
+    definition_checksum: str
     status: str = "planned"
     created_at: str = field(default_factory=utc_now)
 
@@ -273,11 +281,13 @@ class LifecycleInstance:
                     "demand_id": demand.id,
                     "definition_id": definition.id,
                     "definition_version": definition.version,
+                    "definition_checksum": definition.checksum,
                 },
             ),
             demand_id=demand.id,
             definition_id=definition.id,
             definition_version=definition.version,
+            definition_checksum=definition.checksum,
         )
 
     @classmethod
@@ -287,6 +297,7 @@ class LifecycleInstance:
             demand_id=str(data["demand_id"]),
             definition_id=str(data["definition_id"]),
             definition_version=int(str(data["definition_version"])),
+            definition_checksum=str(data.get("definition_checksum", "")),
             status=str(data.get("status", "planned")),
             created_at=str(data.get("created_at", "")),
         )
@@ -349,7 +360,7 @@ class ExecutionContextEnvelope:
     base_state_version: int
     base_state_checksum: str
     objective: str
-    capability_binding: CapabilityBinding
+    capability_grants: tuple[str, ...]
     expected_artifact_contract: ArtifactContract
     source_artifact_refs: tuple[str, ...] = ()
     checksum: str = ""
@@ -365,7 +376,7 @@ class ExecutionContextEnvelope:
         base_state_version: int,
         base_state_checksum: str,
         objective: str,
-        capability_binding: CapabilityBinding,
+        capability_grants: tuple[str, ...],
         expected_artifact_contract: ArtifactContract,
         source_artifact_refs: tuple[str, ...] = (),
     ) -> ExecutionContextEnvelope:
@@ -377,7 +388,7 @@ class ExecutionContextEnvelope:
             "base_state_version": base_state_version,
             "base_state_checksum": base_state_checksum,
             "objective": objective,
-            "capability_binding": capability_binding.to_mapping(),
+            "capability_grants": list(capability_grants),
             "expected_artifact_contract": expected_artifact_contract.to_mapping(),
             "source_artifact_refs": list(source_artifact_refs),
         }
@@ -390,7 +401,7 @@ class ExecutionContextEnvelope:
             base_state_version=base_state_version,
             base_state_checksum=base_state_checksum,
             objective=objective,
-            capability_binding=capability_binding,
+            capability_grants=capability_grants,
             expected_artifact_contract=expected_artifact_contract,
             source_artifact_refs=source_artifact_refs,
             checksum=content_checksum(canonical),
@@ -407,9 +418,7 @@ class ExecutionContextEnvelope:
             base_state_version=int(str(data["base_state_version"])),
             base_state_checksum=str(data["base_state_checksum"]),
             objective=str(data["objective"]),
-            capability_binding=CapabilityBinding.from_mapping(
-                _mapping(data.get("capability_binding", {}))
-            ),
+            capability_grants=_string_tuple(data.get("capability_grants", [])),
             expected_artifact_contract=ArtifactContract.from_mapping(
                 _mapping(data.get("expected_artifact_contract", {}))
             ),
@@ -427,7 +436,7 @@ class ExecutionContextEnvelope:
             "base_state_version": self.base_state_version,
             "base_state_checksum": self.base_state_checksum,
             "objective": self.objective,
-            "capability_binding": self.capability_binding.to_mapping(),
+            "capability_grants": list(self.capability_grants),
             "expected_artifact_contract": self.expected_artifact_contract.to_mapping(),
             "source_artifact_refs": list(self.source_artifact_refs),
             "checksum": self.checksum,
@@ -491,7 +500,7 @@ class ValidationReport:
         violations = tuple(
             f"missing required field: {field_name}"
             for field_name in contract.required_fields
-            if not candidate.payload.get(field_name)
+            if field_name not in candidate.payload
         )
         canonical = {
             "artifact_id": candidate.id,

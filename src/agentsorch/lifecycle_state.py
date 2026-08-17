@@ -41,8 +41,22 @@ DEMAND_EVENT_TYPES = frozenset(
         "transition.applied",
         "lifecycle.completed",
         "legacy.run-event.imported",
+        "legacy.receipt.referenced",
     }
 )
+
+_DEMAND_LOCKS: dict[Path, threading.RLock] = {}
+_DEMAND_LOCKS_GUARD = threading.Lock()
+
+
+def _demand_lock(directory: Path) -> threading.RLock:
+    key = directory.resolve()
+    with _DEMAND_LOCKS_GUARD:
+        lock = _DEMAND_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _DEMAND_LOCKS[key] = lock
+        return lock
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -160,6 +174,7 @@ class CanonicalDemandState:
     stage_outcomes: tuple[StageOutcome, ...] = ()
     transitions: tuple[Transition, ...] = ()
     legacy_event_refs: tuple[dict[str, object], ...] = ()
+    legacy_receipt_refs: tuple[dict[str, object], ...] = ()
     updated_at: str = ""
     checksum: str = ""
 
@@ -206,6 +221,7 @@ class CanonicalDemandState:
                 Transition.from_mapping(item) for item in _mapping_tuple(data.get("transitions", []))
             ),
             legacy_event_refs=_mapping_tuple(data.get("legacy_event_refs", [])),
+            legacy_receipt_refs=_mapping_tuple(data.get("legacy_receipt_refs", [])),
             updated_at=str(data.get("updated_at", "")),
             checksum=str(data.get("checksum", "")),
         )
@@ -228,6 +244,7 @@ class CanonicalDemandState:
             "stage_outcomes": [item.to_mapping() for item in self.stage_outcomes],
             "transitions": [item.to_mapping() for item in self.transitions],
             "legacy_event_refs": list(self.legacy_event_refs),
+            "legacy_receipt_refs": list(self.legacy_receipt_refs),
             "updated_at": self.updated_at,
         }
         if include_checksum:
@@ -271,6 +288,7 @@ class DemandStateReducer:
         outcomes = state.stage_outcomes
         transitions = state.transitions
         legacy = state.legacy_event_refs
+        legacy_receipts = state.legacy_receipt_refs
 
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
@@ -336,6 +354,10 @@ class DemandStateReducer:
             legacy = _append_unique_mapping(
                 legacy, _mapping(event.payload.get("legacy_event", {})), key="id"
             )
+        elif event.type == "legacy.receipt.referenced":
+            legacy_receipts = _append_unique_mapping(
+                legacy_receipts, _mapping(event.payload.get("legacy_receipt", {})), key="checksum"
+            )
 
         return replace(
             state,
@@ -355,6 +377,7 @@ class DemandStateReducer:
             legacy_event_refs=legacy,
             updated_at=event.timestamp,
             checksum="",
+            legacy_receipt_refs=legacy_receipts,
         ).with_checksum()
 
     def replay(
@@ -470,6 +493,7 @@ class DemandStateStore:
 class LegacyDemandHistory:
     demand: Demand
     events: tuple[DemandEvent, ...]
+    receipts: tuple[dict[str, object], ...] = ()
 
 
 def upcast_legacy_run_events(
@@ -507,6 +531,17 @@ def upcast_legacy_run_events(
     return tuple(result)
 
 
+def _legacy_receipt_reference(path: Path) -> dict[str, object]:
+    receipt = _read_json_mapping(path)
+    return {
+        "source_path": str(path.resolve()),
+        "checksum": content_checksum(receipt),
+        "run_id": str(receipt.get("run_id", "")),
+        "execution_id": str(receipt.get("execution_id", "")),
+        "receipt": receipt,
+    }
+
+
 def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
     """Read legacy run artifacts and expose a pure Demand-scoped upcast view."""
 
@@ -514,9 +549,14 @@ def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
 
     demand = Demand.from_mapping(_read_json_mapping(run_directory / "demand.json"))
     legacy_events = EventStore(run_directory / "events.jsonl", run_directory.name).read_all()
+    receipts = tuple(
+        _legacy_receipt_reference(path)
+        for path in sorted((run_directory / "receipts").glob("*.json"))
+    )
     return LegacyDemandHistory(
         demand=demand,
         events=upcast_legacy_run_events(legacy_events, demand_id=demand.id),
+        receipts=receipts,
     )
 
 
@@ -530,8 +570,15 @@ class DemandRepository:
         self.events = DemandEventStore(self.directory / "events.jsonl", demand_id)
         self.states = DemandStateStore(self.directory / "state")
         self.reducer = DemandStateReducer()
+        self._lock = _demand_lock(self.directory)
 
     def ensure(
+        self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
+    ) -> CanonicalDemandState:
+        with self._lock:
+            return self._ensure_locked(demand=demand, lifecycle=lifecycle, run_id=run_id)
+
+    def _ensure_locked(
         self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
     ) -> CanonicalDemandState:
         if demand.id != self.demand_id:
@@ -542,36 +589,57 @@ class DemandRepository:
             _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
             _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
             self.states.save(CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance))
-            self.append(
+            self._append_locked(
                 event_type="lifecycle.started",
                 payload={},
                 run_id=run_id,
                 lifecycle_instance_id=instance.id,
             )
-            self.append(
+            self._append_locked(
                 event_type="run.started",
                 payload={},
                 run_id=run_id,
                 lifecycle_instance_id=instance.id,
             )
         else:
-            persisted = LifecycleDefinition.from_mapping(
-                _read_json_mapping(self.directory / "lifecycle-definition.json")
-            )
-            if (persisted.id, persisted.version) != (lifecycle.id, lifecycle.version):
+            persisted = self._read_pinned_lifecycle()
+            if persisted.checksum != lifecycle.checksum:
                 raise ValueError("lifecycle definition drift requires an explicit migration")
-            state = self.current()
+            state = self._current_locked()
+            if state.lifecycle_instance.definition_checksum != persisted.checksum:
+                raise ValueError(
+                    "persisted lifecycle definition checksum does not match instance"
+                )
             if run_id not in state.run_ids:
-                self.append(
+                self._append_locked(
                     event_type="run.resumed",
                     payload={},
                     run_id=run_id,
                     lifecycle_instance_id=state.lifecycle_instance.id,
                 )
-        return self.current()
+        return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
+        with self._lock:
+            return self._current_locked()
+
+    def _current_locked(self) -> CanonicalDemandState:
         return self.states.load()
+
+    def pinned_lifecycle(self) -> LifecycleDefinition:
+        with self._lock:
+            lifecycle = self._read_pinned_lifecycle()
+            state = self._current_locked()
+            if state.lifecycle_instance.definition_checksum != lifecycle.checksum:
+                raise ValueError(
+                    "persisted lifecycle definition checksum does not match instance"
+                )
+            return lifecycle
+
+    def _read_pinned_lifecycle(self) -> LifecycleDefinition:
+        return LifecycleDefinition.from_mapping(
+            _read_json_mapping(self.directory / "lifecycle-definition.json")
+        )
 
     def append(
         self,
@@ -586,7 +654,33 @@ class DemandRepository:
         correlation_id: str | None = None,
         expected_state_version: int | None = None,
     ) -> CanonicalDemandState:
-        state = self.current()
+        with self._lock:
+            return self._append_locked(
+                event_type=event_type,
+                payload=payload,
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=execution_id,
+                causation_id=causation_id,
+                correlation_id=correlation_id,
+                expected_state_version=expected_state_version,
+            )
+
+    def _append_locked(
+        self,
+        *,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+        expected_state_version: int | None = None,
+    ) -> CanonicalDemandState:
+        state = self._current_locked()
         if expected_state_version is not None and state.state_version != expected_state_version:
             raise StateConflictError(
                 "demand state version conflict: "
@@ -608,12 +702,24 @@ class DemandRepository:
         return updated
 
     def record_source(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
+        with self._lock:
+            return self._record_source_locked(source, run_id=run_id)
+
+    def _record_source_locked(
+        self, source: SourceArtifact, *, run_id: str
+    ) -> CanonicalDemandState:
         checked = source.with_checksum()
-        _write_json(self.directory / "sources" / f"{checked.id}.json", checked.to_mapping())
-        state = self.current()
+        source_path = self.directory / "sources" / f"{checked.id}.json"
+        state = self._current_locked()
+        if source_path.is_file():
+            stored = SourceArtifact.from_mapping(_read_json_mapping(source_path)).with_checksum()
+            if stored.checksum != checked.checksum:
+                raise ValueError("source artifact id already refers to different content")
+        else:
+            _write_json(source_path, checked.to_mapping())
         if any(item.get("id") == checked.id for item in state.source_artifact_refs):
             return state
-        return self.append(
+        return self._append_locked(
             event_type="source.artifact.recorded",
             payload={"source_artifact": checked.to_mapping()},
             run_id=run_id,
@@ -639,6 +745,10 @@ class DemandRepository:
                 "run_id": run_id,
                 "envelope_checksum": envelope["checksum"],
                 "result_checksum": content_checksum(result),
+                "binding": {
+                    "id": execution["binding_id"],
+                    "capability": execution["binding_capability"],
+                },
                 "provenance": {
                     "demand_id": self.demand_id,
                     "lifecycle_instance_id": execution["lifecycle_instance_id"],
@@ -648,12 +758,13 @@ class DemandRepository:
         )
 
     def replay(self) -> CanonicalDemandState:
-        demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
-        instance = LifecycleInstance.from_mapping(
-            _read_json_mapping(self.directory / "lifecycle-instance.json")
-        )
-        initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
-        return self.reducer.replay(initial, self.events.read_all())
+        with self._lock:
+            demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
+            instance = LifecycleInstance.from_mapping(
+                _read_json_mapping(self.directory / "lifecycle-instance.json")
+            )
+            initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+            return self.reducer.replay(initial, self.events.read_all())
 
     def import_legacy_run(
         self,
@@ -665,23 +776,32 @@ class DemandRepository:
         """Persist a pure upcast view while leaving legacy artifacts unchanged."""
 
         history = read_legacy_run_history(run_directory)
-        state = self.ensure(
-            demand=history.demand,
-            lifecycle=lifecycle,
-            run_id=import_run_id,
-        )
-        for event in history.events:
-            state = self.append(
-                event_type=event.type,
-                payload=event.payload,
-                run_id=event.run_id,
-                lifecycle_instance_id=event.lifecycle_instance_id,
-                stage_instance_id=event.stage_instance_id,
-                execution_id=event.execution_id,
-                causation_id=event.causation_id,
-                correlation_id=event.correlation_id,
+        with self._lock:
+            state = self._ensure_locked(
+                demand=history.demand,
+                lifecycle=lifecycle,
+                run_id=import_run_id,
             )
-        return state
+            for event in history.events:
+                state = self._append_locked(
+                    event_type=event.type,
+                    payload=event.payload,
+                    run_id=event.run_id,
+                    lifecycle_instance_id=event.lifecycle_instance_id,
+                    stage_instance_id=event.stage_instance_id,
+                    execution_id=event.execution_id,
+                    causation_id=event.causation_id,
+                    correlation_id=event.correlation_id,
+                )
+            for receipt in history.receipts:
+                state = self._append_locked(
+                    event_type="legacy.receipt.referenced",
+                    payload={"legacy_receipt": receipt},
+                    run_id=import_run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    causation_id=str(receipt["checksum"]),
+                )
+            return state
 
 def _append_unique_strings(values: tuple[str, ...], value: str) -> tuple[str, ...]:
     return values if value in values else (*values, value)
