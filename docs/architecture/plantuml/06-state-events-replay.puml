@@ -1,0 +1,79 @@
+@startuml
+' Derived from docs/canonical-demand-state.md and gates/runtime safety semantics.
+title AgentsOrch — State, Events and Replay
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+rectangle "Governed Runtime Action\nexecution / artifact / gate / human / transition" as Action
+rectangle "Domain Event\nappend-only causal fact" as Event
+queue "Event Log" as EventLog
+rectangle "StateReducer" as Reducer
+rectangle "CanonicalDemandState vN\nmaterialized operational projection" as State
+rectangle "Replay" as Replay
+rectangle "Optimistic Concurrency /\nBase-state Compatibility Check" as Concurrency
+
+package "Canonical referenced domains" {
+  rectangle "Artifact refs / revisions" as Artifacts
+  rectangle "Evidence refs" as Evidence
+  rectangle "Execution / Result / Receipt refs" as Execution
+  rectangle "GateEvaluation refs" as Gates
+  rectangle "Gap / Blocker / PendingAction refs" as Gaps
+  rectangle "Decision / Approval / HumanInput refs" as HumanRefs
+  rectangle "ImplementationUnit[] / StageInstance[]" as RuntimeRefs
+}
+
+Action --> Concurrency : verify applicable base state when required
+Concurrency --> Event : accepted governed fact
+Event --> EventLog : append
+EventLog --> Reducer : ordered events
+Reducer --> State : materialize vN
+
+EventLog --> Replay : historical event stream
+Replay --> Reducer : deterministic rebuild
+
+Artifacts --> State : refs only
+Evidence --> State : governed refs only
+Execution --> State : operational refs
+Gates --> State : evaluation refs
+Gaps --> State : lifecycle refs
+HumanRefs --> State : distinct canonical refs
+RuntimeRefs --> State : current operational identities/statuses
+
+State --> Action : current governed state for next work
+
+note right of State
+  CanonicalDemandState is not a transcript,
+  retrieval index, Artifact payload store or
+  copy of source repositories.
+
+  It primarily carries identities, status and refs.
+end note
+
+note right of EventLog
+  Event Log = what happened.
+  CanonicalDemandState = current operational
+  result of that history.
+end note
+
+note bottom of Replay
+  Replaying the same accepted event history under
+  the same reducer/schema semantics must reconstruct
+  the same canonical state/checksum.
+end note
+
+note bottom of Concurrency
+  Executor success is not enough to apply a result.
+  Results are checked against Envelope/base-state
+  provenance and may be compatible,
+  require revalidation or be stale.
+end note
+
+note bottom of RuntimeRefs
+  There is no mandatory single current_stage.
+  Fan-out is represented by multiple StageInstances.
+end note
+
+@enduml
