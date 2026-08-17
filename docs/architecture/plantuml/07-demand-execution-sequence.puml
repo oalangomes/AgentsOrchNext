@@ -1,0 +1,112 @@
+@startuml
+' Derived from the normative lifecycle, context, execution, gate and state contracts.
+title AgentsOrch — Governed Demand Execution Sequence
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+
+autonumber
+
+actor "Engineer / UX Integration" as User
+participant "AgentsOrch Runtime" as Runtime
+participant "Lifecycle Runtime" as Lifecycle
+participant "Context Engine" as Context
+participant "Context Providers / SearchBackend" as Providers
+participant "ContextProjector" as Projector
+participant "ExecutionPolicy / Binding Resolver" as Policy
+participant "Executor Adapter" as Adapter
+participant "Executor" as Executor
+participant "Artifact Validator" as Validator
+participant "Gate Runtime" as Gate
+participant "TransitionResolver" as Transition
+participant "State/Event Runtime" as State
+
+User -> Runtime : start / continue governed Demand
+Runtime -> State : load CanonicalDemandState
+State --> Runtime : state version + checksum + refs
+Runtime -> Lifecycle : resolve ready StageInstance
+Lifecycle --> Runtime : StageDefinition + scope + expected outputs
+
+Runtime -> Context : derive ContextNeed[] from work + state
+Context -> Context : reuse already sufficient governed knowledge
+
+alt Need still unresolved
+  Context -> Providers : execute allowed reference/discovery queries
+  Providers --> Context : EvidenceCandidate[] + provenance
+end
+
+Context -> Context : evaluate resolution satisfaction
+Context -> Projector : selected governed evidence + requirements
+Projector --> Context : ContextView + projection satisfaction
+
+alt required ContextNeed unresolved without waiver
+  Context --> Runtime : not execution-ready + structured unresolved need/gap
+  Runtime -> State : append blocker/gap/pending-action events as configured
+  State --> Runtime : new CanonicalDemandState
+else execution-ready
+  Context --> Runtime : valid ContextView
+  Runtime -> Policy : resolve eligible CapabilityBindings
+  Policy --> Runtime : selected binding + effective execution options
+  Runtime -> Runtime : compose immutable ExecutionContextEnvelope
+  Runtime -> Adapter : Envelope + selected binding
+  Adapter -> Executor : concrete Invocation
+  Executor --> Adapter : concrete output / exit status
+  Adapter --> Runtime : normalized ExecutionResult + Receipt data
+
+  Runtime -> State : check Envelope base-state compatibility
+  State --> Runtime : compatible / requires_revalidation / stale
+
+  alt result stale/inapplicable
+    Runtime -> State : record rejected/stale result evidence
+    State --> Runtime : state advanced without blind apply
+  else result acceptable
+    Runtime -> Validator : proposed Artifact(s) / validation evidence
+    Validator --> Runtime : ValidationReport(s)
+    Runtime -> Gate : evaluate GateDefinition(s) over governed refs
+    Gate --> Runtime : GateEvaluation[]
+
+    alt NEEDS_REVISION
+      Runtime -> State : record bounded local correction requirement
+      State --> Runtime : same StageInstance remains governable
+    else BLOCKED
+      Runtime -> State : record Blocker / PendingAction
+      State --> Runtime : StageInstance blocked
+    else FAIL
+      Runtime -> Transition : resolve configured failure/escalation handling
+      Transition --> Runtime : allowed transition/terminal handling
+      Runtime -> State : append outcome/transition events
+    else PASS
+      Runtime -> Lifecycle : determine StageOutcome
+      Lifecycle --> Runtime : semantic StageOutcome
+      Runtime -> Transition : LifecycleDefinition + outcome + gates + state
+      Transition --> Runtime : explicitly allowed Transition
+      Runtime -> State : append artifact/gate/outcome/transition events
+      State --> Runtime : CanonicalDemandState vN+1
+    end
+  end
+end
+
+Runtime --> User : current governed state / artifacts / blockers / next work
+
+note over Context,Projector
+  ContextNeed != ContextQuery != ContextView.
+  Required satisfaction is checked before and after projection.
+end note
+
+note over Policy,Executor
+  Lifecycle references policy, not vendor identity.
+  Envelope remains executor-independent.
+end note
+
+note over Gate,Transition
+  GateEvaluation does not choose the next Stage.
+  StageOutcome + LifecycleDefinition drive TransitionResolver.
+end note
+
+note over State
+  Events preserve causal history.
+  CanonicalDemandState is the replayable current projection.
+end note
+
+@enduml
