@@ -1,0 +1,757 @@
+"""Demand-scoped event persistence and replay for the lifecycle Slice 0."""
+
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from collections.abc import Mapping
+
+from agentsorch.contracts import Demand, content_checksum, utc_now
+from agentsorch.lifecycle import (
+    ArtifactCandidate,
+    GateEvaluation,
+    LifecycleDefinition,
+    LifecycleInstance,
+    SourceArtifact,
+    StageInstance,
+    StageOutcome,
+    Transition,
+)
+from agentsorch.state import StateConflictError
+
+
+DEMAND_EVENT_TYPES = frozenset(
+    {
+        "lifecycle.started",
+        "run.started",
+        "run.resumed",
+        "source.artifact.recorded",
+        "stage.created",
+        "stage.started",
+        "execution.recorded",
+        "artifact.proposed",
+        "artifact.validated",
+        "artifact.accepted",
+        "gate.evaluated",
+        "stage.blocked",
+        "stage.outcome.recorded",
+        "transition.applied",
+        "lifecycle.completed",
+        "legacy.run-event.imported",
+    }
+)
+
+
+def _mapping(value: object) -> dict[str, object]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {str(key): item for key, item in value.items()}
+
+
+def _mapping_tuple(value: object) -> tuple[dict[str, object], ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(_mapping(item) for item in value)
+
+
+def _string_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(item) for item in value)
+
+
+@dataclass(frozen=True)
+class DemandEvent:
+    """One immutable domain event in a Demand-owned ordered event stream."""
+
+    id: str
+    sequence: int
+    demand_id: str
+    state_version: int
+    type: str
+    payload: dict[str, object]
+    run_id: str
+    timestamp: str
+    event_schema_version: int = 1
+    lifecycle_instance_id: str | None = None
+    stage_instance_id: str | None = None
+    execution_id: str | None = None
+    causation_id: str | None = None
+    correlation_id: str | None = None
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        sequence: int,
+        demand_id: str,
+        state_version: int,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+    ) -> DemandEvent:
+        if event_type not in DEMAND_EVENT_TYPES:
+            raise ValueError(f"unsupported demand event type: {event_type}")
+        return cls(
+            id=f"demand-event_{uuid.uuid4().hex}",
+            sequence=sequence,
+            demand_id=demand_id,
+            state_version=state_version,
+            type=event_type,
+            payload=_mapping(payload),
+            run_id=run_id,
+            timestamp=utc_now(),
+            lifecycle_instance_id=lifecycle_instance_id,
+            stage_instance_id=stage_instance_id,
+            execution_id=execution_id,
+            causation_id=causation_id,
+            correlation_id=correlation_id,
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> DemandEvent:
+        return cls(
+            id=str(data["id"]),
+            sequence=int(str(data["sequence"])),
+            demand_id=str(data["demand_id"]),
+            state_version=int(str(data["state_version"])),
+            type=str(data["type"]),
+            payload=_mapping(data.get("payload", {})),
+            run_id=str(data["run_id"]),
+            timestamp=str(data["timestamp"]),
+            event_schema_version=int(str(data.get("event_schema_version", 1))),
+            lifecycle_instance_id=_optional_string(data.get("lifecycle_instance_id")),
+            stage_instance_id=_optional_string(data.get("stage_instance_id")),
+            execution_id=_optional_string(data.get("execution_id")),
+            causation_id=_optional_string(data.get("causation_id")),
+            correlation_id=_optional_string(data.get("correlation_id")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        data = asdict(self)
+        return {key: value for key, value in data.items() if value is not None}
+
+
+@dataclass(frozen=True)
+class CanonicalDemandState:
+    """Replayable operational projection for one Demand aggregate."""
+
+    demand_id: str
+    lifecycle_instance: LifecycleInstance
+    state_version: int
+    demand_status: str = "planned"
+    state_schema_version: int = 1
+    run_ids: tuple[str, ...] = ()
+    source_artifact_refs: tuple[dict[str, object], ...] = ()
+    stage_instances: tuple[StageInstance, ...] = ()
+    execution_refs: tuple[dict[str, object], ...] = ()
+    artifact_refs: tuple[dict[str, object], ...] = ()
+    validation_refs: tuple[dict[str, object], ...] = ()
+    accepted_artifact_ids: tuple[str, ...] = ()
+    gate_evaluations: tuple[GateEvaluation, ...] = ()
+    stage_outcomes: tuple[StageOutcome, ...] = ()
+    transitions: tuple[Transition, ...] = ()
+    legacy_event_refs: tuple[dict[str, object], ...] = ()
+    updated_at: str = ""
+    checksum: str = ""
+
+    @classmethod
+    def initial(
+        cls, *, demand: Demand, lifecycle_instance: LifecycleInstance
+    ) -> CanonicalDemandState:
+        return cls(
+            demand_id=demand.id,
+            lifecycle_instance=lifecycle_instance,
+            state_version=0,
+            updated_at=lifecycle_instance.created_at,
+        ).with_checksum()
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> CanonicalDemandState:
+        return cls(
+            demand_id=str(data["demand_id"]),
+            lifecycle_instance=LifecycleInstance.from_mapping(
+                _mapping(data.get("lifecycle_instance", {}))
+            ),
+            state_version=int(str(data["state_version"])),
+            demand_status=str(data.get("demand_status", "planned")),
+            state_schema_version=int(str(data.get("state_schema_version", 1))),
+            run_ids=_string_tuple(data.get("run_ids", [])),
+            source_artifact_refs=_mapping_tuple(data.get("source_artifact_refs", [])),
+            stage_instances=tuple(
+                StageInstance.from_mapping(item)
+                for item in _mapping_tuple(data.get("stage_instances", []))
+            ),
+            execution_refs=_mapping_tuple(data.get("execution_refs", [])),
+            artifact_refs=_mapping_tuple(data.get("artifact_refs", [])),
+            validation_refs=_mapping_tuple(data.get("validation_refs", [])),
+            accepted_artifact_ids=_string_tuple(data.get("accepted_artifact_ids", [])),
+            gate_evaluations=tuple(
+                GateEvaluation.from_mapping(item)
+                for item in _mapping_tuple(data.get("gate_evaluations", []))
+            ),
+            stage_outcomes=tuple(
+                StageOutcome.from_mapping(item)
+                for item in _mapping_tuple(data.get("stage_outcomes", []))
+            ),
+            transitions=tuple(
+                Transition.from_mapping(item) for item in _mapping_tuple(data.get("transitions", []))
+            ),
+            legacy_event_refs=_mapping_tuple(data.get("legacy_event_refs", [])),
+            updated_at=str(data.get("updated_at", "")),
+            checksum=str(data.get("checksum", "")),
+        )
+
+    def to_mapping(self, *, include_checksum: bool = True) -> dict[str, object]:
+        data: dict[str, object] = {
+            "state_schema_version": self.state_schema_version,
+            "demand_id": self.demand_id,
+            "lifecycle_instance": self.lifecycle_instance.to_mapping(),
+            "state_version": self.state_version,
+            "demand_status": self.demand_status,
+            "run_ids": list(self.run_ids),
+            "source_artifact_refs": list(self.source_artifact_refs),
+            "stage_instances": [item.to_mapping() for item in self.stage_instances],
+            "execution_refs": list(self.execution_refs),
+            "artifact_refs": list(self.artifact_refs),
+            "validation_refs": list(self.validation_refs),
+            "accepted_artifact_ids": list(self.accepted_artifact_ids),
+            "gate_evaluations": [item.to_mapping() for item in self.gate_evaluations],
+            "stage_outcomes": [item.to_mapping() for item in self.stage_outcomes],
+            "transitions": [item.to_mapping() for item in self.transitions],
+            "legacy_event_refs": list(self.legacy_event_refs),
+            "updated_at": self.updated_at,
+        }
+        if include_checksum:
+            data["checksum"] = self.checksum
+        return data
+
+    def with_checksum(self) -> CanonicalDemandState:
+        return replace(self, checksum=content_checksum(self.to_mapping(include_checksum=False)))
+
+    def stage(self, stage_id: str) -> StageInstance:
+        for stage in self.stage_instances:
+            if stage.id == stage_id:
+                return stage
+        raise ValueError(f"unknown stage instance: {stage_id}")
+
+
+class DemandStateReducer:
+    """Pure reducer for all supported Demand lifecycle domain events."""
+
+    def reduce(self, state: CanonicalDemandState, event: DemandEvent) -> CanonicalDemandState:
+        if event.demand_id != state.demand_id:
+            raise ValueError("event demand does not match canonical demand state")
+        expected = state.state_version + 1
+        if event.state_version != expected:
+            raise StateConflictError(
+                f"event {event.id} targets state {event.state_version}, expected {expected}"
+            )
+        if event.type not in DEMAND_EVENT_TYPES:
+            raise ValueError(f"unsupported demand event type: {event.type}")
+
+        lifecycle = state.lifecycle_instance
+        demand_status = state.demand_status
+        run_ids = state.run_ids
+        source_refs = state.source_artifact_refs
+        stages = state.stage_instances
+        executions = state.execution_refs
+        artifacts = state.artifact_refs
+        validations = state.validation_refs
+        accepted = state.accepted_artifact_ids
+        gates = state.gate_evaluations
+        outcomes = state.stage_outcomes
+        transitions = state.transitions
+        legacy = state.legacy_event_refs
+
+        if event.type == "lifecycle.started":
+            lifecycle = replace(lifecycle, status="active")
+            demand_status = "active"
+        elif event.type in {"run.started", "run.resumed"}:
+            run_ids = _append_unique_strings(run_ids, event.run_id)
+        elif event.type == "source.artifact.recorded":
+            source = SourceArtifact.from_mapping(_mapping(event.payload.get("source_artifact", {})))
+            source_refs = _append_unique_mapping(
+                source_refs,
+                {
+                    "id": source.id,
+                    "type": source.type,
+                    "source": source.source,
+                    "checksum": source.checksum,
+                },
+                key="id",
+            )
+        elif event.type == "stage.created":
+            stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
+            stages = _append_stage(stages, stage)
+        elif event.type == "stage.started":
+            stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "running")
+        elif event.type == "execution.recorded":
+            executions = _append_unique_mapping(
+                executions, _mapping(event.payload.get("execution", {})), key="id"
+            )
+        elif event.type == "artifact.proposed":
+            artifact = ArtifactCandidate.from_mapping(_mapping(event.payload.get("artifact", {})))
+            artifacts = _append_unique_mapping(
+                artifacts,
+                {
+                    "id": artifact.id,
+                    "execution_id": artifact.execution_id,
+                    "contract_id": artifact.contract_id,
+                    "contract_version": artifact.contract_version,
+                    "checksum": artifact.checksum,
+                },
+                key="id",
+            )
+        elif event.type == "artifact.validated":
+            validations = _append_unique_mapping(
+                validations, _mapping(event.payload.get("validation", {})), key="id"
+            )
+        elif event.type == "artifact.accepted":
+            accepted = _append_unique_strings(accepted, str(event.payload["artifact_id"]))
+        elif event.type == "gate.evaluated":
+            gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
+            gates = _append_gate(gates, gate)
+        elif event.type == "stage.blocked":
+            stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "blocked")
+        elif event.type == "stage.outcome.recorded":
+            outcome = StageOutcome.from_mapping(_mapping(event.payload.get("stage_outcome", {})))
+            outcomes = _append_outcome(outcomes, outcome)
+            stages = _replace_stage_status(stages, outcome.stage_instance_id, outcome.status)
+        elif event.type == "transition.applied":
+            transition = Transition.from_mapping(_mapping(event.payload.get("transition", {})))
+            transitions = _append_transition(transitions, transition)
+        elif event.type == "lifecycle.completed":
+            demand_status = str(event.payload["status"])
+            lifecycle = replace(lifecycle, status=demand_status)
+        elif event.type == "legacy.run-event.imported":
+            legacy = _append_unique_mapping(
+                legacy, _mapping(event.payload.get("legacy_event", {})), key="id"
+            )
+
+        return replace(
+            state,
+            lifecycle_instance=lifecycle,
+            state_version=expected,
+            demand_status=demand_status,
+            run_ids=run_ids,
+            source_artifact_refs=source_refs,
+            stage_instances=stages,
+            execution_refs=executions,
+            artifact_refs=artifacts,
+            validation_refs=validations,
+            accepted_artifact_ids=accepted,
+            gate_evaluations=gates,
+            stage_outcomes=outcomes,
+            transitions=transitions,
+            legacy_event_refs=legacy,
+            updated_at=event.timestamp,
+            checksum="",
+        ).with_checksum()
+
+    def replay(
+        self, initial: CanonicalDemandState, events: tuple[DemandEvent, ...]
+    ) -> CanonicalDemandState:
+        state = initial
+        for event in events:
+            state = self.reduce(state, event)
+        return state
+
+
+class DemandEventStore:
+    """Append-only demand event persistence with stream identity validation."""
+
+    def __init__(self, path: Path, demand_id: str) -> None:
+        self.path = path
+        self.demand_id = demand_id
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+
+    def append(
+        self,
+        *,
+        state_version: int,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+    ) -> DemandEvent:
+        with self._lock:
+            events = self.read_all()
+            event = DemandEvent.create(
+                sequence=len(events) + 1,
+                demand_id=self.demand_id,
+                state_version=state_version,
+                event_type=event_type,
+                payload=payload,
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=execution_id,
+                causation_id=causation_id,
+                correlation_id=correlation_id,
+            )
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event.to_mapping(), ensure_ascii=False, default=str) + "\n")
+            return event
+
+    def read_all(self) -> tuple[DemandEvent, ...]:
+        with self._lock:
+            if not self.path.is_file():
+                return ()
+            events: list[DemandEvent] = []
+            for number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.strip():
+                    continue
+                try:
+                    raw = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"invalid demand event JSON at line {number}") from exc
+                if not isinstance(raw, dict):
+                    raise ValueError(f"invalid demand event object at line {number}")
+                events.append(DemandEvent.from_mapping(raw))
+            for sequence, event in enumerate(events, 1):
+                if event.sequence != sequence:
+                    raise ValueError(
+                        f"demand event sequence gap: expected {sequence}, got {event.sequence}"
+                    )
+                if event.demand_id != self.demand_id:
+                    raise ValueError(f"demand event aggregate mismatch: {event.demand_id!r}")
+            return tuple(events)
+
+
+class DemandStateStore:
+    """JSON snapshots for a Demand aggregate, guarded by state version."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.current_path = directory / "current.json"
+
+    def load(self) -> CanonicalDemandState:
+        if not self.current_path.is_file():
+            raise ValueError("canonical demand state has not been initialized")
+        state = CanonicalDemandState.from_mapping(_read_json_mapping(self.current_path))
+        if state.checksum != state.with_checksum().checksum:
+            raise ValueError("canonical demand state checksum mismatch")
+        return state
+
+    def save(
+        self, state: CanonicalDemandState, *, expected_state_version: int | None = None
+    ) -> Path:
+        if self.current_path.is_file() and expected_state_version is not None:
+            current = self.load()
+            if current.state_version != expected_state_version:
+                raise StateConflictError(
+                    "demand state version conflict: "
+                    f"expected {expected_state_version}, got {current.state_version}"
+                )
+        checked = state.with_checksum()
+        snapshot = self.directory / f"state-v{checked.state_version}.json"
+        rendered = _render_json(checked.to_mapping())
+        snapshot.write_text(rendered, encoding="utf-8")
+        self.current_path.write_text(rendered, encoding="utf-8")
+        return snapshot
+
+
+@dataclass(frozen=True)
+class LegacyDemandHistory:
+    demand: Demand
+    events: tuple[DemandEvent, ...]
+
+
+def upcast_legacy_run_events(
+    legacy_events: tuple[object, ...], *, demand_id: str
+) -> tuple[DemandEvent, ...]:
+    """Purely adapt run-scoped events without mutating legacy files."""
+
+    from agentsorch.contracts import RunEvent
+
+    result: list[DemandEvent] = []
+    for sequence, raw in enumerate(legacy_events, 1):
+        if not isinstance(raw, RunEvent):
+            raise ValueError("legacy history contains an unsupported event")
+        legacy_mapping = raw.to_mapping()
+        result.append(
+            DemandEvent(
+                id=f"upcast_{raw.id}",
+                sequence=sequence,
+                demand_id=demand_id,
+                state_version=sequence,
+                type="legacy.run-event.imported",
+                payload={
+                    "legacy_event": legacy_mapping,
+                    "legacy_checksum": content_checksum(legacy_mapping),
+                },
+                run_id=raw.run_id,
+                timestamp=raw.timestamp,
+                lifecycle_instance_id=None,
+                stage_instance_id=None,
+                execution_id=None,
+                causation_id=raw.causation_id,
+                correlation_id=raw.correlation_id,
+            )
+        )
+    return tuple(result)
+
+
+def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
+    """Read legacy run artifacts and expose a pure Demand-scoped upcast view."""
+
+    from agentsorch.state import EventStore
+
+    demand = Demand.from_mapping(_read_json_mapping(run_directory / "demand.json"))
+    legacy_events = EventStore(run_directory / "events.jsonl", run_directory.name).read_all()
+    return LegacyDemandHistory(
+        demand=demand,
+        events=upcast_legacy_run_events(legacy_events, demand_id=demand.id),
+    )
+
+
+class DemandRepository:
+    """Coordinates demand-owned events, snapshots and separately addressable run audit."""
+
+    def __init__(self, workspace: Path, demand_id: str) -> None:
+        self.directory = workspace.resolve() / ".agentsorch" / "demands" / demand_id
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.demand_id = demand_id
+        self.events = DemandEventStore(self.directory / "events.jsonl", demand_id)
+        self.states = DemandStateStore(self.directory / "state")
+        self.reducer = DemandStateReducer()
+
+    def ensure(
+        self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
+    ) -> CanonicalDemandState:
+        if demand.id != self.demand_id:
+            raise ValueError("demand repository id does not match supplied demand")
+        if not self.states.current_path.is_file():
+            instance = LifecycleInstance.create(demand, lifecycle)
+            _write_json(self.directory / "demand.json", demand.to_mapping())
+            _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+            _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
+            self.states.save(CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance))
+            self.append(
+                event_type="lifecycle.started",
+                payload={},
+                run_id=run_id,
+                lifecycle_instance_id=instance.id,
+            )
+            self.append(
+                event_type="run.started",
+                payload={},
+                run_id=run_id,
+                lifecycle_instance_id=instance.id,
+            )
+        else:
+            persisted = LifecycleDefinition.from_mapping(
+                _read_json_mapping(self.directory / "lifecycle-definition.json")
+            )
+            if (persisted.id, persisted.version) != (lifecycle.id, lifecycle.version):
+                raise ValueError("lifecycle definition drift requires an explicit migration")
+            state = self.current()
+            if run_id not in state.run_ids:
+                self.append(
+                    event_type="run.resumed",
+                    payload={},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                )
+        return self.current()
+
+    def current(self) -> CanonicalDemandState:
+        return self.states.load()
+
+    def append(
+        self,
+        *,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+        expected_state_version: int | None = None,
+    ) -> CanonicalDemandState:
+        state = self.current()
+        if expected_state_version is not None and state.state_version != expected_state_version:
+            raise StateConflictError(
+                "demand state version conflict: "
+                f"expected {expected_state_version}, got {state.state_version}"
+            )
+        event = self.events.append(
+            state_version=state.state_version + 1,
+            event_type=event_type,
+            payload=payload,
+            run_id=run_id,
+            lifecycle_instance_id=lifecycle_instance_id or state.lifecycle_instance.id,
+            stage_instance_id=stage_instance_id,
+            execution_id=execution_id,
+            causation_id=causation_id,
+            correlation_id=correlation_id or run_id,
+        )
+        updated = self.reducer.reduce(state, event)
+        self.states.save(updated, expected_state_version=state.state_version)
+        return updated
+
+    def record_source(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
+        checked = source.with_checksum()
+        _write_json(self.directory / "sources" / f"{checked.id}.json", checked.to_mapping())
+        state = self.current()
+        if any(item.get("id") == checked.id for item in state.source_artifact_refs):
+            return state
+        return self.append(
+            event_type="source.artifact.recorded",
+            payload={"source_artifact": checked.to_mapping()},
+            run_id=run_id,
+            causation_id=checked.id,
+        )
+
+    def write_execution_audit(
+        self,
+        *,
+        run_id: str,
+        envelope: Mapping[str, object],
+        execution: Mapping[str, object],
+        result: Mapping[str, object],
+    ) -> None:
+        execution_id = str(execution["id"])
+        run_directory = self.directory / "runs" / run_id
+        _write_json(run_directory / "executions" / f"{execution_id}.json", dict(envelope))
+        _write_json(run_directory / "results" / f"{execution_id}.json", dict(result))
+        _write_json(
+            run_directory / "receipts" / f"{execution_id}.json",
+            {
+                "execution_id": execution_id,
+                "run_id": run_id,
+                "envelope_checksum": envelope["checksum"],
+                "result_checksum": content_checksum(result),
+                "provenance": {
+                    "demand_id": self.demand_id,
+                    "lifecycle_instance_id": execution["lifecycle_instance_id"],
+                    "stage_instance_id": execution["stage_instance_id"],
+                },
+            },
+        )
+
+    def replay(self) -> CanonicalDemandState:
+        demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
+        instance = LifecycleInstance.from_mapping(
+            _read_json_mapping(self.directory / "lifecycle-instance.json")
+        )
+        initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+        return self.reducer.replay(initial, self.events.read_all())
+
+    def import_legacy_run(
+        self,
+        run_directory: Path,
+        *,
+        lifecycle: LifecycleDefinition,
+        import_run_id: str = "legacy-import",
+    ) -> CanonicalDemandState:
+        """Persist a pure upcast view while leaving legacy artifacts unchanged."""
+
+        history = read_legacy_run_history(run_directory)
+        state = self.ensure(
+            demand=history.demand,
+            lifecycle=lifecycle,
+            run_id=import_run_id,
+        )
+        for event in history.events:
+            state = self.append(
+                event_type=event.type,
+                payload=event.payload,
+                run_id=event.run_id,
+                lifecycle_instance_id=event.lifecycle_instance_id,
+                stage_instance_id=event.stage_instance_id,
+                execution_id=event.execution_id,
+                causation_id=event.causation_id,
+                correlation_id=event.correlation_id,
+            )
+        return state
+
+def _append_unique_strings(values: tuple[str, ...], value: str) -> tuple[str, ...]:
+    return values if value in values else (*values, value)
+
+
+def _append_unique_mapping(
+    values: tuple[dict[str, object], ...], value: Mapping[str, object], *, key: str
+) -> tuple[dict[str, object], ...]:
+    mapped = _mapping(value)
+    identifier = mapped.get(key)
+    if any(item.get(key) == identifier for item in values):
+        return values
+    return (*values, mapped)
+
+
+def _append_stage(
+    values: tuple[StageInstance, ...], value: StageInstance
+) -> tuple[StageInstance, ...]:
+    return values if any(item.id == value.id for item in values) else (*values, value)
+
+
+def _replace_stage_status(
+    values: tuple[StageInstance, ...], stage_id: str, status: str
+) -> tuple[StageInstance, ...]:
+    found = False
+    result: list[StageInstance] = []
+    for item in values:
+        if item.id == stage_id:
+            result.append(replace(item, status=status))
+            found = True
+        else:
+            result.append(item)
+    if not found:
+        raise ValueError(f"unknown stage instance: {stage_id}")
+    return tuple(result)
+
+
+def _append_gate(
+    values: tuple[GateEvaluation, ...], value: GateEvaluation
+) -> tuple[GateEvaluation, ...]:
+    return values if any(item.id == value.id for item in values) else (*values, value)
+
+
+def _append_outcome(
+    values: tuple[StageOutcome, ...], value: StageOutcome
+) -> tuple[StageOutcome, ...]:
+    return values if any(item.id == value.id for item in values) else (*values, value)
+
+
+def _append_transition(
+    values: tuple[Transition, ...], value: Transition
+) -> tuple[Transition, ...]:
+    return values if any(item.id == value.id for item in values) else (*values, value)
+
+
+def _optional_string(value: object) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _read_json_mapping(path: Path) -> dict[str, object]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"expected JSON object: {path}")
+    return _mapping(raw)
+
+
+def _render_json(data: object) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=2, default=str) + "\n"
+
+
+def _write_json(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_render_json(data), encoding="utf-8")

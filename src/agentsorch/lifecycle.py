@@ -1,0 +1,700 @@
+"""Generic, deterministic contracts for the governed lifecycle Slice 0.
+
+The module deliberately contains no organization or executor specific concepts.
+It models only the minimal lifecycle vertical needed to turn a governed
+ExecutionResult into validated artifact, gate, outcome and transition facts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, replace
+from collections.abc import Mapping
+
+from agentsorch.contracts import Demand, content_checksum, stable_id, utc_now
+
+
+GATE_OUTCOMES = frozenset({"PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"})
+TERMINAL_DEMAND_STATUSES = frozenset({"completed", "failed", "cancelled"})
+
+
+def _mapping(value: object) -> dict[str, object]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {str(key): item for key, item in value.items()}
+
+
+def _string_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(item) for item in value)
+
+
+def _mapping_tuple(value: object) -> tuple[dict[str, object], ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(_mapping(item) for item in value)
+
+
+@dataclass(frozen=True)
+class SourceArtifact:
+    """An authoritative input preserved separately from derived artifacts."""
+
+    id: str
+    type: str
+    content: dict[str, object]
+    source: str
+    checksum: str = ""
+
+    def with_checksum(self) -> SourceArtifact:
+        return replace(
+            self,
+            checksum=content_checksum(
+                {
+                    "id": self.id,
+                    "type": self.type,
+                    "content": self.content,
+                    "source": self.source,
+                }
+            ),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> SourceArtifact:
+        artifact = cls(
+            id=str(data["id"]),
+            type=str(data["type"]),
+            content=_mapping(data.get("content", {})),
+            source=str(data.get("source", "")),
+            checksum=str(data.get("checksum", "")),
+        )
+        return artifact.with_checksum() if not artifact.checksum else artifact
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self.with_checksum())
+
+
+@dataclass(frozen=True)
+class ArtifactContract:
+    """A small deterministic contract used by the Slice 0 artifact validator."""
+
+    id: str
+    version: int
+    required_fields: tuple[str, ...] = ()
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ArtifactContract:
+        return cls(
+            id=str(data["id"]),
+            version=int(str(data["version"])),
+            required_fields=_string_tuple(data.get("required_fields", [])),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class CapabilityBinding:
+    """Resolution of a semantic capability without coupling it to an executor."""
+
+    id: str
+    capability: str
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> CapabilityBinding:
+        return cls(id=str(data["id"]), capability=str(data["capability"]))
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class GateDefinition:
+    """Declarative gate configuration; evaluations are represented separately."""
+
+    id: str
+    accepted_outcomes: tuple[str, ...] = ("PASS",)
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
+        outcomes = _string_tuple(data.get("accepted_outcomes", ["PASS"]))
+        if not outcomes or not set(outcomes).issubset(GATE_OUTCOMES):
+            raise ValueError("gate definition contains an invalid accepted outcome")
+        return cls(id=str(data["id"]), accepted_outcomes=outcomes)
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"id": self.id, "accepted_outcomes": list(self.accepted_outcomes)}
+
+
+@dataclass(frozen=True)
+class StageDefinition:
+    """One declared lifecycle stage, independent of role or concrete executor."""
+
+    id: str
+    purpose: str
+    capability_binding: CapabilityBinding
+    artifact_contract: ArtifactContract
+    gate: GateDefinition
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
+        return cls(
+            id=str(data["id"]),
+            purpose=str(data.get("purpose", "")),
+            capability_binding=CapabilityBinding.from_mapping(
+                _mapping(data.get("capability_binding", {}))
+            ),
+            artifact_contract=ArtifactContract.from_mapping(
+                _mapping(data.get("artifact_contract", {}))
+            ),
+            gate=GateDefinition.from_mapping(_mapping(data.get("gate", {}))),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "purpose": self.purpose,
+            "capability_binding": self.capability_binding.to_mapping(),
+            "artifact_contract": self.artifact_contract.to_mapping(),
+            "gate": self.gate.to_mapping(),
+        }
+
+
+@dataclass(frozen=True)
+class TransitionDefinition:
+    """One explicitly allowed routing rule for a stage outcome."""
+
+    from_stage_id: str
+    outcome: str
+    target_stage_id: str | None = None
+    terminal_status: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.target_stage_id is None) == (self.terminal_status is None):
+            raise ValueError("a transition must have exactly one target or terminal status")
+        if self.terminal_status is not None and self.terminal_status not in TERMINAL_DEMAND_STATUSES:
+            raise ValueError("transition terminal status is invalid")
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> TransitionDefinition:
+        target = data.get("target_stage_id")
+        terminal = data.get("terminal_status")
+        return cls(
+            from_stage_id=str(data["from_stage_id"]),
+            outcome=str(data["outcome"]),
+            target_stage_id=str(target) if target is not None else None,
+            terminal_status=str(terminal) if terminal is not None else None,
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        data: dict[str, object] = {
+            "from_stage_id": self.from_stage_id,
+            "outcome": self.outcome,
+        }
+        if self.target_stage_id is not None:
+            data["target_stage_id"] = self.target_stage_id
+        if self.terminal_status is not None:
+            data["terminal_status"] = self.terminal_status
+        return data
+
+
+@dataclass(frozen=True)
+class LifecycleDefinition:
+    """Versioned declarative lifecycle configuration."""
+
+    id: str
+    version: int
+    stages: tuple[StageDefinition, ...]
+    transitions: tuple[TransitionDefinition, ...]
+
+    def __post_init__(self) -> None:
+        if not self.stages:
+            raise ValueError("a lifecycle must define at least one stage")
+        stage_ids = [stage.id for stage in self.stages]
+        if len(stage_ids) != len(set(stage_ids)):
+            raise ValueError("lifecycle stage ids must be unique")
+        known = set(stage_ids)
+        for transition in self.transitions:
+            if transition.from_stage_id not in known:
+                raise ValueError(f"unknown transition source stage: {transition.from_stage_id}")
+            if transition.target_stage_id is not None and transition.target_stage_id not in known:
+                raise ValueError(f"unknown transition target stage: {transition.target_stage_id}")
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:
+        return cls(
+            id=str(data["id"]),
+            version=int(str(data["version"])),
+            stages=tuple(
+                StageDefinition.from_mapping(item) for item in _mapping_tuple(data.get("stages", []))
+            ),
+            transitions=tuple(
+                TransitionDefinition.from_mapping(item)
+                for item in _mapping_tuple(data.get("transitions", []))
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "version": self.version,
+            "stages": [stage.to_mapping() for stage in self.stages],
+            "transitions": [transition.to_mapping() for transition in self.transitions],
+        }
+
+    def stage(self, stage_id: str) -> StageDefinition:
+        for stage in self.stages:
+            if stage.id == stage_id:
+                return stage
+        raise ValueError(f"unknown lifecycle stage: {stage_id}")
+
+    def transition_for(self, stage_id: str, outcome: str) -> TransitionDefinition:
+        for transition in self.transitions:
+            if transition.from_stage_id == stage_id and transition.outcome == outcome:
+                return transition
+        raise ValueError(f"no transition configured for {stage_id!r} with outcome {outcome!r}")
+
+
+@dataclass(frozen=True)
+class LifecycleInstance:
+    id: str
+    demand_id: str
+    definition_id: str
+    definition_version: int
+    status: str = "planned"
+    created_at: str = field(default_factory=utc_now)
+
+    @classmethod
+    def create(cls, demand: Demand, definition: LifecycleDefinition) -> LifecycleInstance:
+        return cls(
+            id=stable_id(
+                "lifecycle",
+                {
+                    "demand_id": demand.id,
+                    "definition_id": definition.id,
+                    "definition_version": definition.version,
+                },
+            ),
+            demand_id=demand.id,
+            definition_id=definition.id,
+            definition_version=definition.version,
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> LifecycleInstance:
+        return cls(
+            id=str(data["id"]),
+            demand_id=str(data["demand_id"]),
+            definition_id=str(data["definition_id"]),
+            definition_version=int(str(data["definition_version"])),
+            status=str(data.get("status", "planned")),
+            created_at=str(data.get("created_at", "")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class StageInstance:
+    id: str
+    lifecycle_instance_id: str
+    stage_id: str
+    visit: int
+    status: str = "ready"
+    created_at: str = field(default_factory=utc_now)
+
+    @classmethod
+    def create(
+        cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int
+    ) -> StageInstance:
+        return cls(
+            id=stable_id(
+                "stage",
+                {
+                    "lifecycle_instance_id": lifecycle_instance.id,
+                    "stage_id": stage_id,
+                    "visit": visit,
+                },
+            ),
+            lifecycle_instance_id=lifecycle_instance.id,
+            stage_id=stage_id,
+            visit=visit,
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> StageInstance:
+        return cls(
+            id=str(data["id"]),
+            lifecycle_instance_id=str(data["lifecycle_instance_id"]),
+            stage_id=str(data["stage_id"]),
+            visit=int(str(data["visit"])),
+            status=str(data.get("status", "ready")),
+            created_at=str(data.get("created_at", "")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ExecutionContextEnvelope:
+    """Immutable executor-independent contract for exactly one execution."""
+
+    id: str
+    demand_id: str
+    lifecycle_instance_id: str
+    stage_instance_id: str
+    run_id: str
+    base_state_version: int
+    base_state_checksum: str
+    objective: str
+    capability_binding: CapabilityBinding
+    expected_artifact_contract: ArtifactContract
+    source_artifact_refs: tuple[str, ...] = ()
+    checksum: str = ""
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        demand_id: str,
+        lifecycle_instance_id: str,
+        stage_instance_id: str,
+        run_id: str,
+        base_state_version: int,
+        base_state_checksum: str,
+        objective: str,
+        capability_binding: CapabilityBinding,
+        expected_artifact_contract: ArtifactContract,
+        source_artifact_refs: tuple[str, ...] = (),
+    ) -> ExecutionContextEnvelope:
+        canonical = {
+            "demand_id": demand_id,
+            "lifecycle_instance_id": lifecycle_instance_id,
+            "stage_instance_id": stage_instance_id,
+            "run_id": run_id,
+            "base_state_version": base_state_version,
+            "base_state_checksum": base_state_checksum,
+            "objective": objective,
+            "capability_binding": capability_binding.to_mapping(),
+            "expected_artifact_contract": expected_artifact_contract.to_mapping(),
+            "source_artifact_refs": list(source_artifact_refs),
+        }
+        return cls(
+            id=stable_id("envelope", canonical),
+            demand_id=demand_id,
+            lifecycle_instance_id=lifecycle_instance_id,
+            stage_instance_id=stage_instance_id,
+            run_id=run_id,
+            base_state_version=base_state_version,
+            base_state_checksum=base_state_checksum,
+            objective=objective,
+            capability_binding=capability_binding,
+            expected_artifact_contract=expected_artifact_contract,
+            source_artifact_refs=source_artifact_refs,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ExecutionContextEnvelope:
+        return cls(
+            id=str(data["id"]),
+            demand_id=str(data["demand_id"]),
+            lifecycle_instance_id=str(data["lifecycle_instance_id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            run_id=str(data["run_id"]),
+            base_state_version=int(str(data["base_state_version"])),
+            base_state_checksum=str(data["base_state_checksum"]),
+            objective=str(data["objective"]),
+            capability_binding=CapabilityBinding.from_mapping(
+                _mapping(data.get("capability_binding", {}))
+            ),
+            expected_artifact_contract=ArtifactContract.from_mapping(
+                _mapping(data.get("expected_artifact_contract", {}))
+            ),
+            source_artifact_refs=_string_tuple(data.get("source_artifact_refs", [])),
+            checksum=str(data["checksum"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "demand_id": self.demand_id,
+            "lifecycle_instance_id": self.lifecycle_instance_id,
+            "stage_instance_id": self.stage_instance_id,
+            "run_id": self.run_id,
+            "base_state_version": self.base_state_version,
+            "base_state_checksum": self.base_state_checksum,
+            "objective": self.objective,
+            "capability_binding": self.capability_binding.to_mapping(),
+            "expected_artifact_contract": self.expected_artifact_contract.to_mapping(),
+            "source_artifact_refs": list(self.source_artifact_refs),
+            "checksum": self.checksum,
+        }
+
+
+@dataclass(frozen=True)
+class ArtifactCandidate:
+    id: str
+    execution_id: str
+    contract_id: str
+    contract_version: int
+    payload: dict[str, object]
+    checksum: str = ""
+
+    @classmethod
+    def create(
+        cls, *, execution_id: str, contract: ArtifactContract, payload: Mapping[str, object]
+    ) -> ArtifactCandidate:
+        canonical = {
+            "execution_id": execution_id,
+            "contract_id": contract.id,
+            "contract_version": contract.version,
+            "payload": _mapping(payload),
+        }
+        return cls(
+            id=stable_id("artifact", canonical),
+            execution_id=execution_id,
+            contract_id=contract.id,
+            contract_version=contract.version,
+            payload=_mapping(payload),
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ArtifactCandidate:
+        return cls(
+            id=str(data["id"]),
+            execution_id=str(data["execution_id"]),
+            contract_id=str(data["contract_id"]),
+            contract_version=int(str(data["contract_version"])),
+            payload=_mapping(data.get("payload", {})),
+            checksum=str(data["checksum"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    id: str
+    artifact_id: str
+    contract_id: str
+    valid: bool
+    violations: tuple[str, ...] = ()
+    checksum: str = ""
+
+    @classmethod
+    def for_candidate(cls, candidate: ArtifactCandidate, contract: ArtifactContract) -> ValidationReport:
+        violations = tuple(
+            f"missing required field: {field_name}"
+            for field_name in contract.required_fields
+            if not candidate.payload.get(field_name)
+        )
+        canonical = {
+            "artifact_id": candidate.id,
+            "contract_id": contract.id,
+            "valid": not violations,
+            "violations": list(violations),
+        }
+        return cls(
+            id=stable_id("validation", canonical),
+            artifact_id=candidate.id,
+            contract_id=contract.id,
+            valid=not violations,
+            violations=violations,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ValidationReport:
+        return cls(
+            id=str(data["id"]),
+            artifact_id=str(data["artifact_id"]),
+            contract_id=str(data["contract_id"]),
+            valid=bool(data["valid"]),
+            violations=_string_tuple(data.get("violations", [])),
+            checksum=str(data["checksum"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "artifact_id": self.artifact_id,
+            "contract_id": self.contract_id,
+            "valid": self.valid,
+            "violations": list(self.violations),
+            "checksum": self.checksum,
+        }
+
+
+@dataclass(frozen=True)
+class GateEvaluation:
+    id: str
+    gate_id: str
+    stage_instance_id: str
+    artifact_id: str
+    validation_report_id: str
+    outcome: str
+    reasons: tuple[str, ...] = ()
+    checksum: str = ""
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        gate: GateDefinition,
+        stage_instance_id: str,
+        artifact_id: str,
+        validation: ValidationReport,
+        outcome: str,
+        reasons: tuple[str, ...] = (),
+    ) -> GateEvaluation:
+        if outcome not in GATE_OUTCOMES:
+            raise ValueError(f"invalid gate outcome: {outcome}")
+        canonical = {
+            "gate_id": gate.id,
+            "stage_instance_id": stage_instance_id,
+            "artifact_id": artifact_id,
+            "validation_report_id": validation.id,
+            "outcome": outcome,
+            "reasons": list(reasons),
+        }
+        return cls(
+            id=stable_id("gate-evaluation", canonical),
+            gate_id=gate.id,
+            stage_instance_id=stage_instance_id,
+            artifact_id=artifact_id,
+            validation_report_id=validation.id,
+            outcome=outcome,
+            reasons=reasons,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> GateEvaluation:
+        return cls(
+            id=str(data["id"]),
+            gate_id=str(data["gate_id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            artifact_id=str(data["artifact_id"]),
+            validation_report_id=str(data["validation_report_id"]),
+            outcome=str(data["outcome"]),
+            reasons=_string_tuple(data.get("reasons", [])),
+            checksum=str(data["checksum"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "gate_id": self.gate_id,
+            "stage_instance_id": self.stage_instance_id,
+            "artifact_id": self.artifact_id,
+            "validation_report_id": self.validation_report_id,
+            "outcome": self.outcome,
+            "reasons": list(self.reasons),
+            "checksum": self.checksum,
+        }
+
+
+@dataclass(frozen=True)
+class StageOutcome:
+    id: str
+    stage_instance_id: str
+    outcome: str
+    status: str = "completed"
+
+    @classmethod
+    def create(cls, stage_instance_id: str, outcome: str) -> StageOutcome:
+        return cls(
+            id=stable_id(
+                "stage-outcome",
+                {"stage_instance_id": stage_instance_id, "outcome": outcome, "status": "completed"},
+            ),
+            stage_instance_id=stage_instance_id,
+            outcome=outcome,
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> StageOutcome:
+        return cls(
+            id=str(data["id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            outcome=str(data["outcome"]),
+            status=str(data.get("status", "completed")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Transition:
+    id: str
+    stage_instance_id: str
+    outcome_id: str
+    target_stage_id: str | None = None
+    terminal_status: str | None = None
+
+    @classmethod
+    def from_definition(
+        cls, stage_instance: StageInstance, outcome: StageOutcome, definition: TransitionDefinition
+    ) -> Transition:
+        canonical = {
+            "stage_instance_id": stage_instance.id,
+            "outcome_id": outcome.id,
+            "target_stage_id": definition.target_stage_id,
+            "terminal_status": definition.terminal_status,
+        }
+        return cls(
+            id=stable_id("transition", canonical),
+            stage_instance_id=stage_instance.id,
+            outcome_id=outcome.id,
+            target_stage_id=definition.target_stage_id,
+            terminal_status=definition.terminal_status,
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> Transition:
+        target = data.get("target_stage_id")
+        terminal = data.get("terminal_status")
+        return cls(
+            id=str(data["id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            outcome_id=str(data["outcome_id"]),
+            target_stage_id=str(target) if target is not None else None,
+            terminal_status=str(terminal) if terminal is not None else None,
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        data: dict[str, object] = {
+            "id": self.id,
+            "stage_instance_id": self.stage_instance_id,
+            "outcome_id": self.outcome_id,
+        }
+        if self.target_stage_id is not None:
+            data["target_stage_id"] = self.target_stage_id
+        if self.terminal_status is not None:
+            data["terminal_status"] = self.terminal_status
+        return data
+
+
+class TransitionResolver:
+    """Resolves configured routing from a semantic outcome, never from a gate."""
+
+    def resolve(
+        self,
+        *,
+        lifecycle: LifecycleDefinition,
+        stage_instance: StageInstance,
+        stage_outcome: StageOutcome,
+        gate_evaluations: tuple[GateEvaluation, ...],
+    ) -> Transition:
+        if stage_outcome.stage_instance_id != stage_instance.id:
+            raise ValueError("stage outcome does not belong to the stage instance")
+        if not gate_evaluations or any(item.outcome != "PASS" for item in gate_evaluations):
+            raise ValueError("a transition requires passing gate evaluations")
+        definition = lifecycle.transition_for(stage_instance.stage_id, stage_outcome.outcome)
+        return Transition.from_definition(stage_instance, stage_outcome, definition)

@@ -1,12 +1,12 @@
 # Estado atual
 
-Data de referencia: 14 de agosto de 2026.
+Data de referencia: 17 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
-atual e lifecycle-first e esta listada em `docs/index.md`; sua implementacao
-continua pendente. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
+esta implementado, enquanto os proximos slices funcionais permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -40,6 +40,13 @@ Demand -> ExecutionPlan -> CanonicalContextState
   deduplicacao, protecao contra ciclos e audit trail;
 - `ContextView` JSON sem campo `agent` obrigatorio;
 - Demand, Plan, State, Context, Invocation, Result e Receipt persistidos em JSON;
+- Slice 0 executavel com lifecycle e stage genericos, sem termos de dominio;
+- aggregate persistente por Demand, event stream, snapshots, replay/checksum e
+  optimistic concurrency por state version;
+- envelope imutavel, fake deterministico, Artifact candidate/validation,
+  GateEvaluation, StageOutcome e TransitionResolver separados;
+- Engineering Harness pytest para sucesso, artefato invalido, gate bloqueado,
+  replay sem efeitos, duas runs, concorrencia e upcast do legado;
 - `events.jsonl` append-only;
 - CLI minima para plan, context build, ask/run, doctor e schemas;
 - JSON Schemas para os artefatos publicos do core;
@@ -112,8 +119,8 @@ O objetivo atual nao e provar uma plataforma completa de agentes. E provar que
 a preparacao e projecao governada de estado/contexto gera valor mensuravel e
 permanece independente do coder escolhido.
 
-O proximo vertical tecnico aprovado e o Slice 0 descrito em
-`docs/lifecycles/new-project-v1.md`. Ele deve provar o esqueleto do lifecycle
+O Slice 0 implementado esta descrito em
+`docs/lifecycles/new-project-v1.md`. Ele prova o esqueleto do lifecycle
 com fakes determinísticos:
 
 ```text
