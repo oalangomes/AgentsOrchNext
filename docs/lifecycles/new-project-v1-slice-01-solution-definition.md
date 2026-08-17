@@ -1,428 +1,357 @@
 # new-project-v1 — Slice 01: Entry + Solution Definition
 
-## Objetivo
+## Purpose
 
-Este slice é o primeiro corte executável do lifecycle `new-project-v1`. Ele prova a admissão governada de uma Demand a partir de um `RequirementGathering` original, a resolução do contexto necessário para `solution-definition`, a produção de `ProductBreakdown` e `HighLevelSolution`, sua validação/gating e a transição determinística para `functional-design`.
+This slice is the first incrementally executable cut of the `new-project-v1` reference lifecycle. It proves admission, source-artifact governance, organization-owned artifact contracts, context resolution, execution policy, artifact validation, composite gates, transition resolution, state evolution, and replay before adding Functional Design.
 
-O slice deve ser provado inicialmente com fake executors e Engineering Harness, sem depender de Codex, Copilot, Solr, Jira, Confluence ou qualquer outro provider/executor concreto.
+This slice is **reference organization configuration**, not a universal AgentsOrch domain model.
 
-## Fluxo normativo
+## Core vs organization configuration
 
-```text
-Demand
-  +
-RequirementGathering SourceArtifact
-        ↓
-Entry Contract
-        ↓
-LifecycleInstance(new-project@1)
-        ↓
-StageInstance(solution-definition)
-        ↓
-ContextNeed[]
-        ↓
-Context resolution / projection
-        ↓
-ExecutionContextEnvelope
-        ↓
-Execution
-        ↓
-ProductBreakdown proposed
-HighLevelSolution proposed
-        ↓
-Artifact validation
-        ↓
-solution-definition-ready
-        ↓
-StageOutcome: completed
-        ↓
-Transition: functional-design
-```
+The AgentsOrch core owns artifact mechanics, lifecycle mechanics, context mechanics, state evolution, gate evaluation, execution policy semantics, and replay.
 
-## Entry validation não é Stage
+The organization configuration owns which artifacts exist, their schemas and semantic rules, which roles/stages consume or produce them, how they render, and which bindings/capabilities are permitted.
 
-A admissão no lifecycle é uma validação de pré-condições e não trabalho de engenharia.
-
-O Entry Contract responde se há material governável suficiente para iniciar `new-project-v1`.
-
-Pré-condições mínimas do slice:
-
-- Demand identificável;
-- `new-project@1` existente e resolvível;
-- `RequirementGathering` original presente como `SourceArtifact`;
-- source reference resolvível;
-- checksum da fonte conhecido;
-- provenance/origin conhecida;
-- media type suportado/configurado.
-
-O Entry Contract não deve tentar provar que o RG está completo ou semanticamente perfeito. Ambiguidades e lacunas de conteúdo são tratadas depois por `ContextNeed`, `HumanInput`, gaps e policies.
-
-## RequirementGathering como SourceArtifact
-
-O RG original permanece a fonte governada e identificável. Seu conteúdo não deve ser duplicado integralmente dentro do `CanonicalDemandState`.
-
-Metadados conceituais esperados:
-
-```yaml
-type: requirement-gathering
-source:
-  ref: ...
-  media_type: ...
-  revision: ...
-  checksum: ...
-origin:
-  actor_or_system: ...
-received_at: ...
-content_ref: ...
-```
-
-## RequirementGatheringExtract
-
-Uma extração estruturada pode existir como Artifact derivado opcional:
+Therefore:
 
 ```text
 RequirementGathering
-        ↓
-extract-source-artifact capability
-        ↓
-RequirementGatheringExtract
+ProductBreakdown
+HighLevelSolution
 ```
 
-A extração:
+are ArtifactContracts in the reference organization pack. They are not hardcoded universal classes or mandatory built-in artifacts of the AgentsOrch core.
 
-- nunca substitui silenciosamente o SourceArtifact original;
-- preserva `derived_from`/source refs;
-- deve permitir rastrear afirmações relevantes de volta ao RG;
-- não é requisito universal para iniciar Solution Definition;
-- pode ser criada somente quando útil à política/organização.
+Another organization may replace them with artifacts such as BusinessCase, RFC, CapabilityMap, EpicBreakdown, SolutionProposal, JiraEpic, IncidentRecord, or other contracts.
 
-Payload conceitual possível:
+## Organization Configuration
 
-```yaml
-business_problem: ...
-objective: ...
-scope:
-  included: []
-  excluded: []
-requirements: []
-constraints: []
-stakeholders: []
-assumptions: []
-open_questions: []
-source_refs: []
+Conceptually:
+
+```text
+AgentsOrch Runtime
+        +
+Organization Configuration
+        =
+Executable engineering process
 ```
 
-O schema final será definido quando o ArtifactContract for implementado.
+The organization configuration may contain:
+
+- LifecycleDefinitions;
+- RoleProfiles;
+- ArtifactContracts;
+- ArtifactRenderProfiles;
+- GateDefinitions;
+- ExecutionPolicies;
+- CapabilityBindings;
+- organization/lifecycle/stage policies.
+
+`new-project-v1` is the first reference lifecycle used to prove these mechanics against a realistic engineering process.
+
+## Entry is not a Stage
+
+Entry validation is lifecycle admission, not an engineering StageInstance.
+
+Conceptually:
+
+```text
+Demand
++
+new-project-v1
++
+configured required SourceArtifacts
+        ↓
+Entry validation
+        ↓
+LifecycleInstance
+        ↓
+solution-definition StageInstance
+```
+
+The reference pack initially requires a `requirement-gathering@1` SourceArtifact, but this is organization configuration rather than a core invariant.
+
+Other lifecycles may require different or multiple SourceArtifacts.
+
+## Reference SourceArtifact: RequirementGathering
+
+The original source is preserved with resolvable identity and provenance. At minimum the reference configuration expects source reference, media type, revision when available, checksum, origin, and content reference.
+
+The original source remains authoritative. Large source content is not duplicated into CanonicalDemandState.
+
+### Structured extraction
+
+Structured extraction is optional and derivative:
+
+```text
+RequirementGathering SourceArtifact
+        ↓
+extract-source-artifact Capability
+        ↓
+RequirementGatheringExtract Artifact
+```
+
+The extract must preserve `derived_from` and source-level provenance. It never silently replaces the original SourceArtifact.
+
+The exact schema of `RequirementGatheringExtract`, if used, belongs to the reference organization pack.
+
+## Entry validation
+
+The admission contract should validate only prerequisites required to govern the source and instantiate the lifecycle, for example:
+
+- configured required SourceArtifact exists;
+- its source reference is resolvable;
+- checksum exists;
+- media type is supported/configured;
+- provenance is known;
+- referenced lifecycle version exists.
+
+Entry does not attempt to prove that the business requirement is complete or semantically perfect. Missing or ambiguous knowledge belongs to ContextNeed resolution inside governed work.
 
 ## Stage: solution-definition
 
-Objetivo semântico:
-
-> Transformar a demanda de negócio e o conhecimento disponível numa definição governada de escopo/produto e numa solução de alto nível suficientemente fundamentada para permitir Functional Design.
-
-### RoleProfile
+Reference RoleProfile:
 
 ```text
 solution-architect
 ```
 
-O RoleProfile não implica uma persona monolítica. PO, Functional e outras pessoas podem contribuir através de SourceArtifacts, `HumanInput`, `Decision` e `Approval` quando o processo exigir.
+Reference ExecutionPolicy:
 
-### Inputs governados
+```text
+solution-definition-default
+```
 
-- `RequirementGathering`;
-- `CanonicalDemandState` corrente;
-- HumanInputs relevantes;
-- Decisions já registradas;
-- knowledge/artifacts aprovados que satisfaçam ContextNeeds aplicáveis.
+Reference outputs:
 
-### Outputs governados
+```text
+product-breakdown@1
+high-level-solution@1
+```
 
-- `ProductBreakdown`;
-- `HighLevelSolution`.
+These identifiers point to organization-owned ArtifactContracts.
+
+The Stage objective is to transform the governed source demand and available organizational knowledge into a sufficiently grounded product/scope decomposition and high-level solution for the next Stage.
 
 ## ExecutionPolicy
 
-O Stage referencia uma `ExecutionPolicy` organization-owned.
+The organization decides how the Stage may execute. Supported policy semantics include:
 
-A política pode operar em três modos:
+### Required binding
 
-1. binding obrigatório;
-2. binding preferido com fallbacks explícitos;
-3. seleção capability-based entre bindings permitidos.
+A specific approved agent/skill/executor binding is mandatory. If unavailable, work is BLOCKED.
 
-Exemplos conceituais:
+### Preferred with explicit fallback
 
-```yaml
-solution-definition-default:
-  required_binding: solution-architect-agent
-```
+The organization declares preferred bindings and allowed fallbacks.
 
-ou:
+### Capability-based selection
 
-```yaml
-solution-definition-default:
-  preferred_bindings:
-    - solution-architect-agent
-  fallback_bindings:
-    - codex
-    - copilot-cli
-```
+The organization declares required capabilities plus a bounded set of permitted bindings. Runtime/UX may choose only within that governed set.
 
-ou:
+`ExecutionPolicy != ExecutionContextEnvelope != CapabilityBinding != Executor`.
 
-```yaml
-solution-definition-default:
-  required_capabilities:
-    - analyze-demand
-    - create-artifact
-    - request-context
-  allowed_bindings:
-    - solution-architect-agent
-    - codex
-    - copilot-cli
-```
+## Reference ArtifactContract: ProductBreakdown
 
-A indisponibilidade de binding obrigatório produz `BLOCKED`; indisponibilidade de preferido permite fallback apenas quando explicitamente autorizado.
+The reference pack may initially model product/scope decomposition using concepts such as:
 
-## ProductBreakdown — contrato mínimo conceitual
+- problem statement;
+- objectives;
+- included/excluded scope;
+- stable breakdown-item identities;
+- impacted capabilities;
+- constraints;
+- assumptions;
+- open questions;
+- requirement/source references.
 
-`ProductBreakdown` representa decomposição semântica da demanda sem antecipar implementação técnica.
+These are **reference-contract candidates**, not core schema fields.
 
-Estrutura conceitual:
+Stable identities for decomposition items are strongly preferred because they enable later traceability from source requirement through Functional Design, BDD, technical discovery, implementation units, and QA.
 
-```yaml
-problem:
-  statement: ...
-objectives: []
-scope:
-  included: []
-  excluded: []
-breakdown_items:
-  - id: PB-001
-    title: ...
-    description: ...
-    rationale: ...
-    requirement_refs: []
-impacted_capabilities: []
-constraints: []
-assumptions: []
-open_questions: []
-source_refs: []
-```
+The reference ProductBreakdown should remain above implementation detail. Repository paths, classes, methods, tables, or concrete code targets belong to later technical work unless the organization explicitly configures otherwise.
 
-Cada breakdown item deve possuir identidade estável para suportar rastreabilidade downstream.
+## Reference ArtifactContract: HighLevelSolution
 
-Detalhes como repository, class, method, database table ou arquivo não pertencem a este Artifact.
+The reference pack may initially model high-level solution knowledge such as:
 
-## HighLevelSolution — contrato mínimo conceitual
+- solution summary;
+- architecture scope;
+- impacted systems;
+- high-level components;
+- integrations;
+- high-level flows;
+- constraints;
+- non-functional considerations;
+- assumptions;
+- decisions;
+- risks;
+- open questions;
+- assessment references;
+- evidence references.
 
-Estrutura conceitual:
+Again, these are organization-owned schema choices, not universal AgentsOrch fields.
 
-```yaml
-solution_summary: ...
-architecture_scope: ...
-impacted_systems: []
-high_level_components: []
-integrations: []
-high_level_flows: []
-constraints: []
-non_functional_considerations: []
-assumptions: []
-decisions: []
-risks: []
-open_questions: []
-assessment_refs: []
-evidence_refs: []
-```
+Organization-specific assessments such as DAS, C1, C2, or equivalents are configured through ArtifactContracts, required assessments, policies, ContextNeeds, relationships, or separate artifacts as appropriate. The core must not hardcode their semantics.
 
-`HighLevelSolution` deve poder relacionar decisões de alto nível com `breakdown_item_refs` e requirements relevantes.
+## Traceability
 
-## Assessments organizacionais
+The reference pack should preserve traceability from source requirements into ProductBreakdown and HighLevelSolution.
 
-DAS, C1, C2 e outros assessments podem ser exigidos por ArtifactContract, Stage policy ou configuration da organização.
+The exact fields/relations are organization-defined, but the core mechanics must support typed ArtifactRelations, provenance, evidence references, and field/section-level provenance where configured.
 
-Esses conceitos não são hardcoded no runtime.
+## ContextNeed derivation
 
-A configuração pode exigir referências/sections/artifacts correspondentes; a modelagem exata depende do processo organizacional real.
-
-## ContextNeed em Solution Definition
-
-Os ContextNeeds são derivados do Stage, RoleProfile, ArtifactContracts, CanonicalDemandState e gaps conhecidos, descontando conhecimento já suficiente.
-
-Exemplos possíveis:
-
-- business objective;
-- scope ambiguity;
-- existing system landscape;
-- architectural constraints;
-- organizational standards;
-- required assessment criteria;
-- known integrations;
-- relevant previous decisions.
-
-`ContextNeed` required unresolved não chega silenciosamente ao executor.
-
-### Exemplo de HumanInput
-
-Se o RG não deixa claro o escopo de negócio:
+ContextNeeds are derived from:
 
 ```text
-ContextNeed: checkout-business-scope
-required: true
-        ↓
-resolution unsuccessful
-        ↓
+StageDefinition
++ RoleProfile
++ configured ArtifactContracts
++ CanonicalDemandState
++ existing approved artifacts/evidence
++ known gaps
+- already sufficient knowledge
+```
+
+Possible reference-pack needs include business objective, scope ambiguity, architecture constraints, system landscape, organizational standards, assessment criteria, integrations, and relevant previous decisions.
+
+These are not a fixed universal list.
+
+### HumanInput scenario
+
+If a required ContextNeed remains unresolved after governed resolution, the runtime may create a PendingAction for HumanInput according to policy.
+
+The executor must not silently infer missing required business information.
+
+Example:
+
+```text
+ContextNeed(required): checkout-business-scope
+        ↓ unresolved
 PendingAction: human_input
         ↓
-HumanInput: "Somente Fixa B2C"
+HumanInput recorded
         ↓
 ContextNeed satisfied
         ↓
 new ContextView
         ↓
 new ExecutionContextEnvelope
+        ↓
+execution continues
 ```
-
-Open questions não se tornam Blockers automaticamente; apenas requirements efetivamente obrigatórios impedem progressão.
 
 ## ExecutionContextEnvelope
 
-O Envelope da Execution deve conter semanticamente:
+Once required ContextNeeds are satisfied or explicitly waived and projection preserves coverage, the runtime creates an immutable Envelope for the concrete execution.
 
-- work objective;
-- `solution-architect` RoleProfile ref;
-- governed input refs;
-- ContextView ref/checksum;
-- effective permissions/constraints;
-- authorized capability grants;
-- expected ArtifactContracts;
-- completion criteria;
-- gap protocol;
-- source State version/checksum;
-- provenance.
+It includes the work objective, governed input references, ContextView, effective permissions/constraints, authorized capabilities, expected ArtifactContracts, completion criteria, gap protocol, state version/checksum provenance, and known context limitations.
 
-Executor/model/options concretos permanecem no binding/invocation, não no contrato semântico do Envelope.
+Executor/model-specific binding details remain outside the semantic envelope.
 
-## Executor output e canonicalização
+## Result canonicalization
 
-O executor produz `ExecutionResult` com proposals canônicas de:
-
-- `ProductBreakdown`;
-- `HighLevelSolution`;
-- gaps/evidence quando aplicável.
-
-Markdown formatado não é o produto canônico do Stage.
-
-Fluxo:
+Executor output does not directly mutate CanonicalDemandState.
 
 ```text
 ExecutionResult
-        ↓
-Artifact proposals
-        ↓
+    ↓
+proposed Artifact instances
+    ↓
 Artifact validation
-        ↓
+    ↓
 GateEvaluation
-        ↓
-State/transition
+    ↓
+StageOutcome
+    ↓
+TransitionResolver
+    ↓
+Domain Events
+    ↓
+CanonicalDemandState vN+1
 ```
 
-## Gate: solution-definition-ready
+## Solution-definition gate
 
-Gate composto conceitual:
+The reference pack defines a composite gate similar in intent to:
 
 ```text
 solution-definition-ready
-             ALL
-      ┌──────┼──────────┬───────────┐
-      ▼      ▼          ▼           ▼
-Product   HighLevel   Required    Traceability
-Breakdown Solution   ContextNeeds   valid
- valid     valid      satisfied
+          ALL
+   ┌──────┼─────────┬───────────┐
+   ▼      ▼         ▼           ▼
+ PB      HLS     Required     Traceability
+valid   valid    Context      valid
+                 satisfied
 ```
 
-Human approval não faz parte do gate por default. Caso a organização exija approval real, ela pode compor um Human Approval Gate adicional.
+Exact child GateDefinitions belong to the reference configuration.
 
-### NEEDS_REVISION versus BLOCKED
+Human approval is added only when configured by the organization; it is not an implicit enterprise default.
 
-- Artifact estrutural/semanticamente corrigível inválido → `NEEDS_REVISION`;
-- ContextNeed required unresolved / approval externa ainda ausente → `BLOCKED`.
+### NEEDS_REVISION vs BLOCKED
 
-Esses estados não são intercambiáveis.
+- correctable Artifact contract/semantic violations produce `NEEDS_REVISION` and bounded correction;
+- unresolved required ContextNeed, required unavailable binding, missing human action, or other unavailable prerequisite produces `BLOCKED`;
+- the executor is never asked to compensate for missing governed information by guessing.
 
-## Transition
+## Golden Engineering Harness scenarios
 
-Quando o gate passa:
+The first slice should prove, with fake executors whenever intelligence is not required:
 
-```text
-GateEvaluation: PASS
-        ↓
-StageOutcome: completed
-        ↓
-TransitionResolver
-        ↓
-functional-design READY
-```
+1. valid configured SourceArtifact admits the Demand and creates `solution-definition`;
+2. missing required SourceArtifact prevents execution and records the governed prerequisite/blocker;
+3. happy path produces valid configured artifacts, Gate PASS, StageOutcome completed, and makes the next Stage ready;
+4. invalid Artifact produces NEEDS_REVISION with no lifecycle transition;
+5. unresolved required ContextNeed produces BLOCKED plus PendingAction when policy supports human resolution;
+6. HumanInput satisfies the Need, produces new context/envelope, and allows continuation;
+7. replay of the same domain events produces the same canonical state checksum;
+8. required ExecutionPolicy binding unavailable produces BLOCKED;
+9. preferred binding unavailable with an explicitly allowed fallback selects that fallback and records the selection/provenance.
 
-O executor não escolhe a transition.
+The Harness proves the configured mechanics, not that ProductBreakdown or HighLevelSolution are universal artifacts.
 
-## Golden scenarios do Engineering Harness
+## Slice completion criterion
 
-O slice deve cobrir pelo menos:
-
-1. RG válido → LifecycleInstance e Solution Definition criados;
-2. RG ausente → prerequisite bloqueado e nenhuma execução de Solution Definition;
-3. happy path → ProductBreakdown + HighLevelSolution válidos → Gate PASS → `functional-design` ready;
-4. Artifact inválido → `NEEDS_REVISION`, sem transition;
-5. ContextNeed required unresolved → `BLOCKED` + PendingAction;
-6. HumanInput satisfaz Need → novo ContextView/Envelope e continuação;
-7. replay dos mesmos events → mesmo State checksum;
-8. required binding indisponível → `BLOCKED`;
-9. preferred binding indisponível + fallback permitido → binding fallback selecionado.
-
-O Harness deve usar fake executors para testar essas invariantes sem depender de inteligência/modelo real.
-
-## Critério de conclusão do slice
-
-O slice está pronto quando uma fixture governada de RG consegue seguir deterministicamente até:
+The first implementation slice is considered complete when a configured fixture can execute conceptually as:
 
 ```text
-RequirementGathering
-   ↓
-new-project-v1
-   ↓
-Fake Solution Definition
-   ↓
-ProductBreakdown + HighLevelSolution
-   ↓
+configured SourceArtifact
+        ↓
+new-project-v1 admission
+        ↓
+Fake Solution Definition execution
+        ↓
+configured Artifact A + Artifact B
+        ↓
 validation
-   ↓
-Gate PASS
-   ↓
+        ↓
+composite Gate PASS
+        ↓
 CanonicalDemandState vN
-   ↓
-functional-design READY
+        ↓
+next configured Stage READY
 ```
 
-E o replay dos mesmos eventos produz o mesmo checksum de State.
+and replay produces the same state checksum.
 
-## Invariantes congeladas
+For the reference pack, Artifact A/B are initially ProductBreakdown and HighLevelSolution and the next Stage is Functional Design. Those choices remain replaceable organization configuration.
 
-1. Entry validation não é Stage.
-2. RG original é `RequirementGathering SourceArtifact`.
-3. Structured extraction é Artifact derivado e opcional.
-4. Extração nunca substitui silenciosamente a fonte.
-5. Solution Definition produz `ProductBreakdown` e `HighLevelSolution`.
-6. ProductBreakdown não contém detalhes de implementação técnica.
-7. HighLevelSolution representa solução arquitetural de alto nível.
-8. Assessments organizacionais entram por configuration/contracts/policies, não core hardcoded.
-9. ProductBreakdown e HighLevelSolution preservam traceability ao RG.
-10. Stage usa `ExecutionPolicy` para governar bindings/executores permitidos.
-11. Colaboradores humanos entram via SourceArtifact/HumanInput/Decision/Approval, não persona composta obrigatória.
-12. required ContextNeed unresolved produz `BLOCKED`.
-13. Artifact corrigível inválido produz `NEEDS_REVISION`.
-14. Human approval só existe quando configurado pelo processo.
-15. `solution-definition-ready` é composite gate determinístico sempre que possível.
-16. fake executors provam runtime/lifecycle antes de executores reais.
-17. o slice termina quando `functional-design` está ready e replay é determinístico.
+## Frozen decisions
+
+1. Entry validation is lifecycle admission, not a Stage.
+2. Required SourceArtifacts are organization-configurable.
+3. SourceArtifact originals remain authoritative and are not duplicated into state.
+4. Structured extraction is optional, derivative, provenance-preserving, and organization-configured.
+5. Stage outputs reference ArtifactContracts rather than hardcoded artifact classes.
+6. Artifact schemas and semantic rules belong to organization configuration.
+7. ProductBreakdown and HighLevelSolution are reference-pack artifacts, not core universal primitives.
+8. Organization-specific assessments such as DAS/C1/C2 are configured, never core-hardcoded.
+9. Traceability/provenance mechanics are core capabilities; exact fields/relations are configured.
+10. ExecutionPolicy governs permitted/preferred/required execution bindings.
+11. Required unresolved ContextNeed produces BLOCKED rather than silent executor guessing.
+12. Correctable Artifact invalidity produces NEEDS_REVISION.
+13. Human approval exists only when configured.
+14. Fake executors prove lifecycle semantics before real-model benchmarks.
+15. Slice success is defined by governed state/transition/replay behavior, not by a specific artifact vocabulary.
