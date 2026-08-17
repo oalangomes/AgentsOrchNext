@@ -10,11 +10,11 @@ from agentsorch.contracts import Demand, ExecutionResult, content_checksum, stab
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     CapabilityBinding,
+    GateDefinition,
     ExecutionContextEnvelope,
     GateEvaluation,
     LifecycleDefinition,
     SourceArtifact,
-    StageDefinition,
     StageInstance,
     StageOutcome,
     TransitionResolver,
@@ -29,6 +29,41 @@ class LifecycleExecutor(Protocol):
 
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
         """Return a normalized result without mutating governed state."""
+
+
+class GateEvaluator(Protocol):
+    """Boundary that turns validated evidence into a governed gate evaluation."""
+
+    def evaluate(
+        self,
+        *,
+        gate: GateDefinition,
+        stage_instance: StageInstance,
+        artifact: ArtifactCandidate,
+        validation: ValidationReport,
+    ) -> GateEvaluation:
+        """Evaluate a gate from governed evidence only."""
+
+
+class DefaultGateEvaluator:
+    """Minimal Slice 0 evaluator for validated artifacts."""
+
+    def evaluate(
+        self,
+        *,
+        gate: GateDefinition,
+        stage_instance: StageInstance,
+        artifact: ArtifactCandidate,
+        validation: ValidationReport,
+    ) -> GateEvaluation:
+        return GateEvaluation.create(
+            gate=gate,
+            stage_instance_id=stage_instance.id,
+            artifact_id=artifact.id,
+            validation=validation,
+            outcome="PASS" if validation.valid else "NEEDS_REVISION",
+            reasons=() if validation.valid else validation.violations,
+        )
 
 
 @dataclass
@@ -47,9 +82,12 @@ class DeterministicFakeExecutor:
 class GovernedLifecycleRuntime:
     """Advance one ready generic stage through execution, validation and routing."""
 
-    def __init__(self, workspace: Path) -> None:
+    def __init__(
+        self, workspace: Path, *, gate_evaluator: GateEvaluator | None = None
+    ) -> None:
         self.workspace = workspace.resolve()
         self.transition_resolver = TransitionResolver()
+        self.gate_evaluator = gate_evaluator or DefaultGateEvaluator()
 
     def advance(
         self,
@@ -163,25 +201,11 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=candidate.id,
         )
-        if not validation.valid:
-            return self._block_for_validation(
-                repository=repository,
-                state=state,
-                definition=definition,
-                stage=stage,
-                candidate=candidate,
-                validation=validation,
-                run_id=run_id,
-                execution_id=str(execution["id"]),
-            )
-
-        gate_outcome = definition.gate.synthetic_outcome
-        gate = GateEvaluation.create(
+        gate = self.gate_evaluator.evaluate(
             gate=definition.gate,
-            stage_instance_id=stage.id,
-            artifact_id=candidate.id,
+            stage_instance=stage,
+            artifact=candidate,
             validation=validation,
-            outcome=gate_outcome,
         )
         state = repository.append(
             event_type="gate.evaluated",
@@ -192,6 +216,16 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=validation.id,
         )
+        if not validation.valid:
+            return repository.append(
+                event_type="stage.blocked",
+                payload={"stage_instance_id": stage.id, "reason": "artifact_invalid"},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                execution_id=str(execution["id"]),
+                causation_id=gate.id,
+            )
         if gate.outcome != "PASS":
             return repository.append(
                 event_type="stage.blocked",
@@ -285,60 +319,11 @@ class GovernedLifecycleRuntime:
         }
         return {"id": stable_id("execution", canonical), **canonical}
 
-    @staticmethod
-    def _block_for_validation(
-        *,
-        repository: DemandRepository,
-        state: CanonicalDemandState,
-        definition: StageDefinition,
-        stage: StageInstance,
-        candidate: ArtifactCandidate,
-        validation: ValidationReport,
-        run_id: str,
-        execution_id: str,
-    ) -> CanonicalDemandState:
-        gate = GateEvaluation.create(
-            gate=definition.gate,
-            stage_instance_id=stage.id,
-            artifact_id=candidate.id,
-            validation=validation,
-            outcome="NEEDS_REVISION",
-            reasons=validation.violations,
-        )
-        state = repository.append(
-            event_type="gate.evaluated",
-            payload={"gate_evaluation": gate.to_mapping()},
-            run_id=run_id,
-            lifecycle_instance_id=state.lifecycle_instance.id,
-            stage_instance_id=stage.id,
-            execution_id=execution_id,
-            causation_id=validation.id,
-        )
-        return repository.append(
-            event_type="stage.blocked",
-            payload={"stage_instance_id": stage.id, "reason": "artifact_invalid"},
-            run_id=run_id,
-            lifecycle_instance_id=state.lifecycle_instance.id,
-            stage_instance_id=stage.id,
-            execution_id=execution_id,
-            causation_id=gate.id,
-        )
 
 
 def _artifact_payload(result: ExecutionResult) -> dict[str, object]:
     raw = result.outputs.get("artifact", {})
     return dict(raw) if isinstance(raw, dict) else {}
-
-
-def _gate_outcome(result: ExecutionResult) -> str:
-    raw = str(result.outputs.get("gate_outcome", "PASS"))
-    if raw not in {"PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"}:
-        raise ValueError(f"invalid gate outcome from execution result: {raw}")
-    return raw
-
-
-def _stage_outcome(result: ExecutionResult) -> str:
-    return str(result.outputs.get("stage_outcome", "completed"))
 
 
 def _next_visit(state: CanonicalDemandState, stage_id: str) -> int:

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-import threading
+import multiprocessing
+from multiprocessing.queues import Queue
 from pathlib import Path
 
 import pytest
@@ -13,18 +14,49 @@ from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     LifecycleDefinition,
     SourceArtifact,
+    TransitionDefinition,
     ValidationReport,
 )
-from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
-from agentsorch.lifecycle_state import CanonicalDemandState, DemandRepository, read_legacy_run_history
+from agentsorch.lifecycle_runtime import (
+    DeterministicFakeExecutor,
+    GateEvaluator,
+    GovernedLifecycleRuntime,
+)
+from agentsorch.lifecycle_state import (
+    CanonicalDemandState,
+    DemandRepository,
+    read_legacy_run_history,
+)
 from agentsorch.state import EventStore, StateConflictError
 from tests.harness.builders import (
+    DeterministicFakeGateEvaluator,
     execution_result,
     source_artifact,
     synthetic_binding,
     synthetic_demand,
     synthetic_lifecycle,
 )
+
+
+def _append_from_process(
+    workspace: str,
+    demand_id: str,
+    expected_state_version: int,
+    run_id: str,
+    result_queue: Queue[str],
+) -> None:
+    repository = DemandRepository(Path(workspace), demand_id)
+    try:
+        repository.append(
+            event_type="run.resumed",
+            payload={},
+            run_id=run_id,
+            expected_state_version=expected_state_version,
+        )
+    except StateConflictError:
+        result_queue.put("conflict")
+    else:
+        result_queue.put("committed")
 
 
 def _advance(
@@ -35,9 +67,12 @@ def _advance(
     lifecycle: LifecycleDefinition | None = None,
     binding: CapabilityBinding | None = None,
     source: SourceArtifact | None = None,
+    gate_evaluator: GateEvaluator | None = None,
 ) -> tuple[DemandRepository, CanonicalDemandState]:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path).advance(
+    state = GovernedLifecycleRuntime(
+        tmp_path, gate_evaluator=gate_evaluator
+    ).advance(
         demand=demand,
         lifecycle=lifecycle or synthetic_lifecycle(),
         source_artifact=source or source_artifact(),
@@ -88,37 +123,42 @@ def test_invalid_artifact_is_not_accepted_or_silently_completed(tmp_path: Path) 
     assert not state.transitions
 
 
-def test_gate_policy_not_executor_output_controls_non_passing_gate(tmp_path: Path) -> None:
+def test_injected_gate_evaluator_controls_the_same_execution_result(tmp_path: Path) -> None:
     result = execution_result()
-    executor = DeterministicFakeExecutor(result)
+    passing_evaluator = DeterministicFakeGateEvaluator({"synthetic-gate": "PASS"})
+    blocking_evaluator = DeterministicFakeGateEvaluator({"synthetic-gate": "BLOCKED"})
 
-    _, state = _advance(
-        tmp_path,
-        run_id="run-gate",
-        executor=executor,
-        lifecycle=synthetic_lifecycle(gate_outcome="BLOCKED"),
+    _, passed = _advance(
+        tmp_path / "passed",
+        run_id="run-passed",
+        executor=DeterministicFakeExecutor(result),
+        gate_evaluator=passing_evaluator,
+    )
+    _, blocked = _advance(
+        tmp_path / "blocked",
+        run_id="run-blocked",
+        executor=DeterministicFakeExecutor(result),
+        gate_evaluator=blocking_evaluator,
     )
 
-    assert "gate_outcome" not in result.outputs
-    assert state.execution_refs[0]["status"] == "succeeded"
-    assert state.validation_refs[0]["valid"] is True
-    assert state.gate_evaluations[0].outcome == "BLOCKED"
-    assert state.stage_instances[0].status == "blocked"
-    assert not state.stage_outcomes
-    assert not state.transitions
+    assert passed.demand_status == "completed"
+    assert passed.gate_evaluations[0].outcome == "PASS"
+    assert blocked.execution_refs[0]["status"] == "succeeded"
+    assert blocked.validation_refs[0]["valid"] is True
+    assert blocked.gate_evaluations[0].outcome == "BLOCKED"
+    assert blocked.stage_instances[0].status == "blocked"
+    assert not blocked.stage_outcomes
+    assert not blocked.transitions
 
 
 def test_stage_outcome_is_governed_by_definition_not_executor(tmp_path: Path) -> None:
-    result = execution_result()
-
     _, state = _advance(
         tmp_path,
         run_id="run-alternate-outcome",
-        executor=DeterministicFakeExecutor(result),
+        executor=DeterministicFakeExecutor(execution_result()),
         lifecycle=synthetic_lifecycle(successful_outcome="accepted-with-notes"),
     )
 
-    assert "stage_outcome" not in result.outputs
     assert state.stage_outcomes[0].outcome == "accepted-with-notes"
     assert state.demand_status == "completed"
 
@@ -135,13 +175,24 @@ def test_replay_has_no_executor_effects(tmp_path: Path) -> None:
 
 
 def test_second_run_resumes_the_same_demand_aggregate(tmp_path: Path) -> None:
-    lifecycle = synthetic_lifecycle(gate_outcome="BLOCKED")
+    lifecycle = synthetic_lifecycle()
+    evaluator = DeterministicFakeGateEvaluator({"synthetic-gate": "BLOCKED"})
     executor = DeterministicFakeExecutor(execution_result())
     repository, first = _advance(
-        tmp_path, run_id="run-1", executor=executor, lifecycle=lifecycle
+        tmp_path,
+        run_id="run-1",
+        executor=executor,
+        lifecycle=lifecycle,
+        gate_evaluator=evaluator,
     )
 
-    _, second = _advance(tmp_path, run_id="run-2", executor=executor, lifecycle=lifecycle)
+    _, second = _advance(
+        tmp_path,
+        run_id="run-2",
+        executor=executor,
+        lifecycle=lifecycle,
+        gate_evaluator=evaluator,
+    )
 
     assert second.lifecycle_instance.id == first.lifecycle_instance.id
     assert second.state_version > first.state_version
@@ -150,12 +201,13 @@ def test_second_run_resumes_the_same_demand_aggregate(tmp_path: Path) -> None:
     assert repository.replay().checksum == second.checksum
 
 
-def test_optimistic_concurrency_rejects_a_stale_demand_write(tmp_path: Path) -> None:
+def test_optimistic_concurrency_rejects_a_stale_demand_write_without_orphaning_an_event(
+    tmp_path: Path,
+) -> None:
     repository, state = _advance(
         tmp_path,
         run_id="run-1",
         executor=DeterministicFakeExecutor(execution_result()),
-        lifecycle=synthetic_lifecycle(gate_outcome="BLOCKED"),
     )
 
     repository.append(
@@ -164,6 +216,7 @@ def test_optimistic_concurrency_rejects_a_stale_demand_write(tmp_path: Path) -> 
         run_id="run-2",
         expected_state_version=state.state_version,
     )
+    event_count_before_conflict = len(repository.events.read_all())
 
     with pytest.raises(StateConflictError, match="expected"):
         repository.append(
@@ -173,49 +226,95 @@ def test_optimistic_concurrency_rejects_a_stale_demand_write(tmp_path: Path) -> 
             expected_state_version=state.state_version,
         )
 
+    assert len(repository.events.read_all()) == event_count_before_conflict
+    assert repository.replay().checksum == repository.current().checksum
 
-def test_concurrent_append_commits_exactly_one_event_and_snapshot(tmp_path: Path) -> None:
+
+def test_concurrent_processes_commit_exactly_one_expected_version(tmp_path: Path) -> None:
     repository, state = _advance(
         tmp_path,
         run_id="run-1",
         executor=DeterministicFakeExecutor(execution_result()),
-        lifecycle=synthetic_lifecycle(gate_outcome="BLOCKED"),
     )
-    barrier = threading.Barrier(2)
-    results: list[CanonicalDemandState] = []
-    conflicts: list[StateConflictError] = []
-    result_lock = threading.Lock()
+    context = multiprocessing.get_context("spawn")
+    result_queue = context.Queue()
+    processes = [
+        context.Process(
+            target=_append_from_process,
+            args=(
+                str(tmp_path),
+                synthetic_demand().id,
+                state.state_version,
+                run_id,
+                result_queue,
+            ),
+        )
+        for run_id in ("run-2", "run-3")
+    ]
 
-    def append_from_independent_repository(run_id: str) -> None:
-        independent = DemandRepository(tmp_path, synthetic_demand().id)
-        barrier.wait()
-        try:
-            result = independent.append(
-                event_type="run.resumed",
-                payload={},
-                run_id=run_id,
-                expected_state_version=state.state_version,
-            )
-        except StateConflictError as exc:
-            with result_lock:
-                conflicts.append(exc)
-        else:
-            with result_lock:
-                results.append(result)
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=10)
+        assert process.exitcode == 0
 
-    first = threading.Thread(target=append_from_independent_repository, args=("run-2",))
-    second = threading.Thread(target=append_from_independent_repository, args=("run-3",))
-    first.start()
-    second.start()
-    first.join()
-    second.join()
-
-    assert len(results) == 1
-    assert len(conflicts) == 1
+    assert sorted(result_queue.get(timeout=2) for _ in processes) == [
+        "committed",
+        "conflict",
+    ]
     events = repository.events.read_all()
     assert len(events) == state.state_version + 1
     assert [event.sequence for event in events] == list(range(1, len(events) + 1))
     assert repository.replay().checksum == repository.current().checksum
+
+
+def test_current_recovers_when_events_are_ahead_of_the_snapshot(tmp_path: Path) -> None:
+    repository, state = _advance(
+        tmp_path,
+        run_id="run-1",
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+    stale_snapshot = repository.states.directory / f"state-v{state.state_version - 1}.json"
+    assert stale_snapshot.is_file()
+    repository.states.current_path.write_text(
+        stale_snapshot.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    recovered = DemandRepository(tmp_path, synthetic_demand().id).current()
+
+    assert recovered.checksum == state.checksum
+    assert recovered.state_version == state.state_version
+    assert repository.states.load().checksum == state.checksum
+
+
+def test_lifecycle_definition_requires_complete_unambiguous_success_routing() -> None:
+    lifecycle = synthetic_lifecycle()
+    stage = lifecycle.stages[0]
+
+    with pytest.raises(ValueError, match="unique"):
+        LifecycleDefinition(
+            id=lifecycle.id,
+            version=lifecycle.version,
+            stages=lifecycle.stages,
+            transitions=(
+                lifecycle.transitions[0],
+                TransitionDefinition(
+                    from_stage_id=stage.id,
+                    outcome=stage.successful_outcome,
+                    terminal_status="failed",
+                ),
+            ),
+        )
+    with pytest.raises(ValueError, match="successful outcome"):
+        LifecycleDefinition(
+            id=lifecycle.id,
+            version=lifecycle.version,
+            stages=lifecycle.stages,
+            transitions=(),
+        )
+
+    assert lifecycle.transition_for(stage.id, stage.successful_outcome) == lifecycle.transitions[0]
+
 
 
 def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence() -> None:
@@ -298,7 +397,7 @@ def test_binding_identity_is_operational_not_semantic_envelope_content(tmp_path:
 
 
 def test_definition_checksum_is_pinned_and_rejects_same_version_drift(tmp_path: Path) -> None:
-    original = synthetic_lifecycle(gate_outcome="BLOCKED")
+    original = synthetic_lifecycle()
     repository, _ = _advance(
         tmp_path,
         run_id="run-1",
@@ -313,14 +412,12 @@ def test_definition_checksum_is_pinned_and_rejects_same_version_drift(tmp_path: 
             tmp_path,
             run_id="run-2",
             executor=DeterministicFakeExecutor(execution_result()),
-            lifecycle=synthetic_lifecycle(
-                gate_outcome="BLOCKED",
-                successful_outcome="content-changed",
-            ),
+            lifecycle=synthetic_lifecycle(successful_outcome="content-changed"),
         )
 
     assert (repository.directory / "events.jsonl").read_text(encoding="utf-8") == events_before
     assert repository.current().checksum == snapshot_before
+
 
 
 def test_source_artifact_id_is_immutable_and_idempotent(tmp_path: Path) -> None:
@@ -375,7 +472,12 @@ def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(tmp
     assert history.demand.id == demand.id
     assert history.events[0].type == "legacy.run-event.imported"
     assert history.events[0].payload["legacy_event"] == original.to_mapping()
-    assert history.receipts[0]["receipt"] == legacy_receipt
+    assert set(history.receipts[0]) == {
+        "checksum",
+        "execution_id",
+        "run_id",
+        "source_path",
+    }
     assert history.receipts[0]["source_path"] == str(receipt_path.resolve())
     assert EventStore(legacy_run / "events.jsonl", legacy_run.name).read_all() == (original,)
     assert receipt_path.read_text(encoding="utf-8") == receipt_before
@@ -385,6 +487,6 @@ def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(tmp
         legacy_run, lifecycle=synthetic_lifecycle(), import_run_id="legacy-import"
     )
     assert adapted.legacy_event_refs[0] == original.to_mapping()
-    assert adapted.legacy_receipt_refs[0]["checksum"] == history.receipts[0]["checksum"]
-    assert adapted.legacy_receipt_refs[0]["receipt"] == legacy_receipt
+    assert adapted.legacy_receipt_refs[0] == history.receipts[0]
+    assert "receipt" not in adapted.legacy_receipt_refs[0]
     assert repository.replay().checksum == adapted.checksum

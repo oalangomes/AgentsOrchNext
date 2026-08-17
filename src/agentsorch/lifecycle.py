@@ -113,19 +113,13 @@ class GateDefinition:
     """Declarative gate configuration; evaluations are represented separately."""
 
     id: str
-    synthetic_outcome: str = "PASS"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
-        outcome = str(data.get("synthetic_outcome", "PASS"))
-        if outcome not in GATE_OUTCOMES:
-            raise ValueError("gate definition contains an invalid synthetic outcome")
-        return cls(id=str(data["id"]), synthetic_outcome=outcome)
+        return cls(id=str(data["id"]))
 
     def to_mapping(self) -> dict[str, object]:
-        if self.synthetic_outcome not in GATE_OUTCOMES:
-            raise ValueError("gate definition contains an invalid synthetic outcome")
-        return {"id": self.id, "synthetic_outcome": self.synthetic_outcome}
+        return {"id": self.id}
 
 
 @dataclass(frozen=True)
@@ -217,11 +211,29 @@ class LifecycleDefinition:
         if len(stage_ids) != len(set(stage_ids)):
             raise ValueError("lifecycle stage ids must be unique")
         known = set(stage_ids)
+        transition_keys = [(item.from_stage_id, item.outcome) for item in self.transitions]
+        if len(transition_keys) != len(set(transition_keys)):
+            raise ValueError("lifecycle transitions must be unique per stage and outcome")
         for transition in self.transitions:
             if transition.from_stage_id not in known:
                 raise ValueError(f"unknown transition source stage: {transition.from_stage_id}")
-            if transition.target_stage_id is not None and transition.target_stage_id not in known:
-                raise ValueError(f"unknown transition target stage: {transition.target_stage_id}")
+            if (
+                transition.target_stage_id is not None
+                and transition.target_stage_id not in known
+            ):
+                raise ValueError(
+                    f"unknown transition target stage: {transition.target_stage_id}"
+                )
+        for stage in self.stages:
+            matching = sum(
+                (item.from_stage_id, item.outcome)
+                == (stage.id, stage.successful_outcome)
+                for item in self.transitions
+            )
+            if matching != 1:
+                raise ValueError(
+                    "lifecycle stage successful outcome must have exactly one transition"
+                )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:
@@ -229,7 +241,8 @@ class LifecycleDefinition:
             id=str(data["id"]),
             version=int(str(data["version"])),
             stages=tuple(
-                StageDefinition.from_mapping(item) for item in _mapping_tuple(data.get("stages", []))
+                StageDefinition.from_mapping(item)
+                for item in _mapping_tuple(data.get("stages", []))
             ),
             transitions=tuple(
                 TransitionDefinition.from_mapping(item)

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from collections.abc import Mapping
+from typing import Self, TextIO
 
 from agentsorch.contracts import Demand, content_checksum, utc_now
 from agentsorch.lifecycle import (
@@ -57,6 +60,37 @@ def _demand_lock(directory: Path) -> threading.RLock:
             lock = threading.RLock()
             _DEMAND_LOCKS[key] = lock
         return lock
+
+
+class DemandMutationLock:
+    """Local process-safe lock for all writes to one Demand aggregate."""
+
+    def __init__(self, directory: Path) -> None:
+        self.path = directory / ".mutation.lock"
+        self._thread_lock = _demand_lock(directory)
+        self._handle: TextIO | None = None
+
+    def __enter__(self) -> Self:
+        self._thread_lock.acquire()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            handle = self.path.open("a+", encoding="utf-8")
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            self._handle = handle
+            return self
+        except Exception:
+            self._thread_lock.release()
+            raise
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        del exc_type, exc, traceback
+        if self._handle is not None:
+            try:
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                self._handle.close()
+                self._handle = None
+        self._thread_lock.release()
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -484,8 +518,8 @@ class DemandStateStore:
         checked = state.with_checksum()
         snapshot = self.directory / f"state-v{checked.state_version}.json"
         rendered = _render_json(checked.to_mapping())
-        snapshot.write_text(rendered, encoding="utf-8")
-        self.current_path.write_text(rendered, encoding="utf-8")
+        _write_atomic_text(snapshot, rendered)
+        _write_atomic_text(self.current_path, rendered)
         return snapshot
 
 
@@ -538,8 +572,8 @@ def _legacy_receipt_reference(path: Path) -> dict[str, object]:
         "checksum": content_checksum(receipt),
         "run_id": str(receipt.get("run_id", "")),
         "execution_id": str(receipt.get("execution_id", "")),
-        "receipt": receipt,
     }
+
 
 
 def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
@@ -570,7 +604,7 @@ class DemandRepository:
         self.events = DemandEventStore(self.directory / "events.jsonl", demand_id)
         self.states = DemandStateStore(self.directory / "state")
         self.reducer = DemandStateReducer()
-        self._lock = _demand_lock(self.directory)
+        self._lock = DemandMutationLock(self.directory)
 
     def ensure(
         self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
@@ -583,9 +617,10 @@ class DemandRepository:
     ) -> CanonicalDemandState:
         if demand.id != self.demand_id:
             raise ValueError("demand repository id does not match supplied demand")
-        if not self.states.current_path.is_file():
+        demand_path = self.directory / "demand.json"
+        if not demand_path.is_file():
             instance = LifecycleInstance.create(demand, lifecycle)
-            _write_json(self.directory / "demand.json", demand.to_mapping())
+            _write_json(demand_path, demand.to_mapping())
             _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
             _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
             self.states.save(CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance))
@@ -601,22 +636,21 @@ class DemandRepository:
                 run_id=run_id,
                 lifecycle_instance_id=instance.id,
             )
-        else:
-            persisted = self._read_pinned_lifecycle()
-            if persisted.checksum != lifecycle.checksum:
-                raise ValueError("lifecycle definition drift requires an explicit migration")
-            state = self._current_locked()
-            if state.lifecycle_instance.definition_checksum != persisted.checksum:
-                raise ValueError(
-                    "persisted lifecycle definition checksum does not match instance"
-                )
-            if run_id not in state.run_ids:
-                self._append_locked(
-                    event_type="run.resumed",
-                    payload={},
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                )
+            return self._current_locked()
+
+        persisted = self._read_pinned_lifecycle()
+        if persisted.checksum != lifecycle.checksum:
+            raise ValueError("lifecycle definition drift requires an explicit migration")
+        state = self._current_locked()
+        if state.lifecycle_instance.definition_checksum != persisted.checksum:
+            raise ValueError("persisted lifecycle definition checksum does not match instance")
+        if run_id not in state.run_ids:
+            self._append_locked(
+                event_type="run.resumed",
+                payload={},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+            )
         return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
@@ -624,16 +658,28 @@ class DemandRepository:
             return self._current_locked()
 
     def _current_locked(self) -> CanonicalDemandState:
-        return self.states.load()
+        replayed = self._replay_locked()
+        try:
+            current = self.states.load()
+        except ValueError:
+            self.states.save(replayed)
+            return replayed
+        if current.state_version > replayed.state_version:
+            raise ValueError("canonical demand state is ahead of the event stream")
+        if (
+            current.state_version != replayed.state_version
+            or current.checksum != replayed.checksum
+        ):
+            self.states.save(replayed)
+            return replayed
+        return current
 
     def pinned_lifecycle(self) -> LifecycleDefinition:
         with self._lock:
             lifecycle = self._read_pinned_lifecycle()
             state = self._current_locked()
             if state.lifecycle_instance.definition_checksum != lifecycle.checksum:
-                raise ValueError(
-                    "persisted lifecycle definition checksum does not match instance"
-                )
+                raise ValueError("persisted lifecycle definition checksum does not match instance")
             return lifecycle
 
     def _read_pinned_lifecycle(self) -> LifecycleDefinition:
@@ -734,6 +780,22 @@ class DemandRepository:
         execution: Mapping[str, object],
         result: Mapping[str, object],
     ) -> None:
+        with self._lock:
+            self._write_execution_audit_locked(
+                run_id=run_id,
+                envelope=envelope,
+                execution=execution,
+                result=result,
+            )
+
+    def _write_execution_audit_locked(
+        self,
+        *,
+        run_id: str,
+        envelope: Mapping[str, object],
+        execution: Mapping[str, object],
+        result: Mapping[str, object],
+    ) -> None:
         execution_id = str(execution["id"])
         run_directory = self.directory / "runs" / run_id
         _write_json(run_directory / "executions" / f"{execution_id}.json", dict(envelope))
@@ -759,12 +821,15 @@ class DemandRepository:
 
     def replay(self) -> CanonicalDemandState:
         with self._lock:
-            demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
-            instance = LifecycleInstance.from_mapping(
-                _read_json_mapping(self.directory / "lifecycle-instance.json")
-            )
-            initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
-            return self.reducer.replay(initial, self.events.read_all())
+            return self._replay_locked()
+
+    def _replay_locked(self) -> CanonicalDemandState:
+        demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
+        instance = LifecycleInstance.from_mapping(
+            _read_json_mapping(self.directory / "lifecycle-instance.json")
+        )
+        initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+        return self.reducer.replay(initial, self.events.read_all())
 
     def import_legacy_run(
         self,
@@ -837,6 +902,20 @@ def _replace_stage_status(
     if not found:
         raise ValueError(f"unknown stage instance: {stage_id}")
     return tuple(result)
+
+
+def _write_atomic_text(path: Path, rendered: str) -> None:
+    """Publish one snapshot only after its complete content is durable on disk."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(rendered, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 
 
 def _append_gate(

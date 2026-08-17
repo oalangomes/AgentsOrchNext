@@ -2,16 +2,46 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from agentsorch.contracts import Demand, ExecutionResult
 from agentsorch.lifecycle import (
+    ArtifactCandidate,
     ArtifactContract,
     CapabilityBinding,
     GateDefinition,
+    GateEvaluation,
     LifecycleDefinition,
     SourceArtifact,
     StageDefinition,
+    StageInstance,
     TransitionDefinition,
+    ValidationReport,
 )
+
+
+@dataclass(frozen=True)
+class DeterministicFakeGateEvaluator:
+    """Harness-only evaluator with outcomes controlled independently of executors."""
+
+    outcomes: dict[str, str]
+
+    def evaluate(
+        self,
+        *,
+        gate: GateDefinition,
+        stage_instance: StageInstance,
+        artifact: ArtifactCandidate,
+        validation: ValidationReport,
+    ) -> GateEvaluation:
+        return GateEvaluation.create(
+            gate=gate,
+            stage_instance_id=stage_instance.id,
+            artifact_id=artifact.id,
+            validation=validation,
+            outcome=self.outcomes[gate.id],
+            reasons=() if validation.valid else validation.violations,
+        )
 
 
 def synthetic_demand() -> Demand:
@@ -24,7 +54,6 @@ def synthetic_binding(binding_id: str = "synthetic-binding") -> CapabilityBindin
 
 def synthetic_lifecycle(
     *,
-    gate_outcome: str = "PASS",
     successful_outcome: str = "completed",
     required_fields: tuple[str, ...] = ("value",),
 ) -> LifecycleDefinition:
@@ -39,7 +68,7 @@ def synthetic_lifecycle(
                 artifact_contract=ArtifactContract(
                     id="test-artifact", version=1, required_fields=required_fields
                 ),
-                gate=GateDefinition(id="synthetic-gate", synthetic_outcome=gate_outcome),
+                gate=GateDefinition(id="synthetic-gate"),
                 successful_outcome=successful_outcome,
             ),
         ),
