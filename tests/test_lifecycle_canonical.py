@@ -11,9 +11,13 @@ from jsonschema import ValidationError
 from agentsorch.lifecycle import ExecutionContextEnvelope
 from agentsorch.lifecycle_canonical import (
     to_canonical_artifact_contract,
+    to_canonical_capability_binding,
     to_canonical_demand_state,
     to_canonical_execution_context_envelope,
+    to_canonical_gate_definition,
     to_canonical_gate_evaluation,
+    to_canonical_lifecycle_definition,
+    to_canonical_stage_definition,
     validate_canonical_contract,
 )
 from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
@@ -112,6 +116,56 @@ def test_gate_evaluation_adapter_validates_and_requires_reason_codes(tmp_path: P
     canonical.pop("reason_codes")
     with pytest.raises(ValidationError):
         validate_canonical_contract("gate-evaluation.schema.json", canonical)
+
+
+def test_lifecycle_definition_adapter_validates_and_requires_entry_stage() -> None:
+    lifecycle = synthetic_lifecycle()
+    canonical = to_canonical_lifecycle_definition(lifecycle)
+
+    validate_canonical_contract("lifecycle-definition.schema.json", canonical)
+    assert canonical["entry_stage"] == lifecycle.stages[0].id
+    canonical.pop("entry_stage")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("lifecycle-definition.schema.json", canonical)
+
+
+def test_stage_definition_adapter_validates_and_requires_role_profile_ref() -> None:
+    stage = synthetic_lifecycle().stages[0]
+    canonical = to_canonical_stage_definition(stage)
+
+    validate_canonical_contract("stage-definition.schema.json", canonical)
+    assert str(canonical["role_profile_ref"]).startswith("slice0-role-profile://not-materialized/")
+    assert str(canonical["execution_policy_ref"]).startswith(
+        "slice0-execution-policy://not-materialized/"
+    )
+    canonical.pop("role_profile_ref")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("stage-definition.schema.json", canonical)
+
+
+def test_gate_definition_adapter_validates_and_requires_aggregation() -> None:
+    gate = synthetic_lifecycle().stages[0].gate
+    canonical = to_canonical_gate_definition(gate)
+
+    validate_canonical_contract("gate-definition.schema.json", canonical)
+    assert str(canonical["input_refs"][0]).startswith(
+        "slice0-validation-report://not-materialized/"
+    )
+    canonical.pop("aggregation")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("gate-definition.schema.json", canonical)
+
+
+def test_capability_binding_adapter_validates_and_requires_availability_probe() -> None:
+    binding = synthetic_binding()
+    canonical = to_canonical_capability_binding(binding)
+
+    validate_canonical_contract("capability-binding.schema.json", canonical)
+    assert canonical["implementation_kind"] == "fake_executor"
+    assert canonical["availability_probe"] == "slice0://deterministic-fake-executor"
+    canonical.pop("availability_probe")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("capability-binding.schema.json", canonical)
 
 
 def test_slice0_runtime_has_no_reference_pack_hardcoding() -> None:

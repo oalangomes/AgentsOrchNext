@@ -9,7 +9,15 @@ from collections.abc import Mapping
 from jsonschema import Draft202012Validator
 
 from agentsorch.contracts import content_checksum
-from agentsorch.lifecycle import ArtifactContract, ExecutionContextEnvelope, GateEvaluation
+from agentsorch.lifecycle import (
+    ArtifactContract,
+    CapabilityBinding,
+    ExecutionContextEnvelope,
+    GateDefinition,
+    GateEvaluation,
+    LifecycleDefinition,
+    StageDefinition,
+)
 from agentsorch.lifecycle_state import CanonicalDemandState
 
 
@@ -105,6 +113,77 @@ def to_canonical_artifact_contract(contract: ArtifactContract) -> dict[str, obje
         ),
         "provenance_required": True,
         "relation_kinds": [],
+    }
+
+
+def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[str, object]:
+    """Adapt runtime routing without introducing lifecycle behavior."""
+
+    terminal_outcomes = tuple(
+        dict.fromkeys(
+            str(transition.terminal_status)
+            for transition in definition.transitions
+            if transition.terminal_status is not None
+        )
+    )
+    if not terminal_outcomes:
+        raise ValueError("canonical lifecycle requires at least one terminal outcome")
+    return {
+        "schema_version": 1,
+        "id": definition.id,
+        "version": definition.version,
+        "entry_stage": definition.stages[0].id,
+        "stages": [stage.id for stage in definition.stages],
+        "terminal_outcomes": list(terminal_outcomes),
+        "transitions": [
+            {
+                "from": transition.from_stage_id,
+                "outcome": transition.outcome,
+                "to": transition.target_stage_id or str(transition.terminal_status),
+            }
+            for transition in definition.transitions
+        ],
+    }
+
+
+def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
+    """Adapt a stage with explicit Slice 0 refs for unmaterialized foundations."""
+
+    contract = stage.artifact_contract
+    return {
+        "schema_version": 1,
+        "id": stage.id,
+        "role_profile_ref": (f"slice0-role-profile://not-materialized/{stage.required_capability}"),
+        "execution_policy_ref": (
+            f"slice0-execution-policy://not-materialized/{stage.required_capability}"
+        ),
+        "outputs": [f"artifact-contract://slice0/{contract.id}/v{contract.version}"],
+        "completion_gate_refs": [stage.gate.id],
+        "allowed_outcomes": [stage.successful_outcome],
+    }
+
+
+def to_canonical_gate_definition(gate: GateDefinition) -> dict[str, object]:
+    """Adapt a Slice 0 validation gate without creating composite-gate behavior."""
+
+    return {
+        "schema_version": 1,
+        "id": gate.id,
+        "kind": "validation",
+        "aggregation": "all",
+        "input_refs": [f"slice0-validation-report://not-materialized/{gate.id}"],
+    }
+
+
+def to_canonical_capability_binding(binding: CapabilityBinding) -> dict[str, object]:
+    """Expose a Slice 0 fake binding with its explicit deterministic availability probe."""
+
+    return {
+        "schema_version": 1,
+        "id": binding.id,
+        "implementation_kind": "fake_executor",
+        "capabilities": [binding.capability],
+        "availability_probe": "slice0://deterministic-fake-executor",
     }
 
 
