@@ -163,7 +163,16 @@ The current runtime still uses `ExecutionPlan`, `PlanStep`,
 These are proven compatibility surfaces that will be decomposed and evolved
 incrementally. They are not a second normative architecture.
 
-The first implementation vertical is Slice 0: frozen-contract validation and
-Demand-keyed persistence/replay, with Run correlation and legacy upcasting. It
-does not schedule or execute stages. Slice 01 then introduces the first fake
-execution/Harness path before any real model integration.
+The first implementation vertical is Slice 0. With deterministic fakes and no
+functional Solution Definition behavior, it proves:
+
+```text
+SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
+-> Fake Execution -> ExecutionResult -> Artifact candidate
+-> Artifact validation -> GateEvaluation -> StageOutcome
+-> TransitionResolver -> Domain Event -> CanonicalDemandState -> Replay
+```
+
+Replay reconstructs state without repeating the fake execution or other
+effects. Slice 01 remains the first functional slice; Slice 0 is already the
+first executable proof of the lifecycle semantics.

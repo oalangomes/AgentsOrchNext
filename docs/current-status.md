@@ -114,4 +114,14 @@ permanece independente do coder escolhido.
 
 O proximo vertical tecnico aprovado e o Slice 0 descrito em
 `docs/lifecycles/new-project-v1.md`. Ele deve provar o esqueleto do lifecycle
-com fakes, sem antecipar os Slices 01-05 ou integrar modelos/providers reais.
+com fakes determinísticos:
+
+```text
+SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
+-> Fake Execution -> ExecutionResult -> Artifact candidate/validation
+-> GateEvaluation -> StageOutcome -> TransitionResolver
+-> Domain Event -> CanonicalDemandState -> Replay
+```
+
+Slice 01 continua sendo o primeiro slice funcional. Slice 0 não usa modelos,
+providers reais nem lógica de Solution Definition, e replay não repete efeitos.

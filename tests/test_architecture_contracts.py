@@ -139,16 +139,40 @@ def test_adr_numbers_are_unique_and_gate_result_is_not_normative() -> None:
 
 
 @pytest.mark.parametrize(
-    "policy_id, capability, expected_available",
+    "policy_id, capability, expected_declared",
     [
         ("developer-default", "integration-tests", True),
         ("qa-default", "integration-tests", False),
     ],
 )
-def test_required_when_available_uses_all_eligible_bindings(
-    policy_id: str, capability: str, expected_available: bool
+def test_reference_policy_considers_capabilities_from_all_eligible_bindings(
+    policy_id: str, capability: str, expected_declared: bool
 ) -> None:
     policies = {item["id"]: item for item in load_yaml(PACK / "execution-policies" / "policies.yaml")}
     bindings = {item["id"]: item for item in load_yaml(PACK / "capability-bindings" / "bindings.yaml")}
     eligible = [bindings[ref] for ref in policies[policy_id]["eligible_binding_refs"]]
-    assert any(capability in binding["capabilities"] for binding in eligible) is expected_available
+    assert any(capability in binding["capabilities"] for binding in eligible) is expected_declared
+
+
+def test_fixture_justifies_integration_tests_unavailable() -> None:
+    fixture = load_yaml(PACK / "fixtures" / "complete-lifecycle.yaml")
+    policies = {item["id"]: item for item in load_yaml(PACK / "execution-policies" / "policies.yaml")}
+    bindings = {item["id"]: item for item in load_yaml(PACK / "capability-bindings" / "bindings.yaml")}
+    availability = fixture["availability_metadata"]["bindings"]
+    eligible_refs = policies["developer-default"]["eligible_binding_refs"]
+
+    assert set(eligible_refs) <= set(availability)
+    available_capabilities = {
+        capability
+        for binding_ref in eligible_refs
+        if availability[binding_ref]["available"]
+        for capability in bindings[binding_ref]["capabilities"]
+    }
+    assert "unit-tests" in available_capabilities
+    assert "integration-tests" not in available_capabilities
+    assert "integration-tests-unavailable" in fixture["artifacts"]["implementation-result"][
+        "limitations"
+    ]
+    assert "integration-tests-unavailable" in fixture["artifacts"]["qa-assessment"][
+        "known_limitations"
+    ]

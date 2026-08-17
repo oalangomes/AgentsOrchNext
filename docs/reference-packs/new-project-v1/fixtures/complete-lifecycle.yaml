@@ -6,6 +6,15 @@ source_artifact:
   uri: fixture://new-project/brief
   checksum: sha256:fixture-source
 expected_stage_order: [solution-definition, functional-design, technical-discovery, implementation-design, implementation, quality-assurance, delivery-readiness]
+availability_metadata:
+  environment_id: synthetic-no-integration-runtime
+  bindings:
+    fake-implementation:
+      available: true
+      reason: deterministic-fixture-binding
+    governed-coder:
+      available: false
+      reason: integration-test-runtime-absent-in-synthetic-environment
 artifacts:
   requirement-gathering:
     requirements: [{id: req-1, statement: "A user can create a governed project"}]

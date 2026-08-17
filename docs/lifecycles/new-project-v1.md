@@ -784,6 +784,32 @@ The lifecycle is implemented incrementally and proved with deterministic fake ex
 
 Mandatory scenario families include:
 
+### Slice 0 — Minimal lifecycle skeleton
+
+Using only deterministic fakes and fixtures, Slice 0 proves the minimum
+semantic path:
+
+```text
+SourceArtifact
+→ Demand
+→ LifecycleInstance
+→ StageInstance
+→ Fake Execution
+→ ExecutionResult
+→ Artifact candidate
+→ Artifact validation
+→ GateEvaluation
+→ StageOutcome
+→ TransitionResolver
+→ Domain Event
+→ CanonicalDemandState
+→ Replay
+```
+
+The fake Stage has no Solution Definition behavior or other organization
+business logic. Replay consumes the persisted event and must not invoke the
+fake executor, validation or transition effects again.
+
 ### Slice 01 — Entry + Solution Definition
 
 - valid/invalid entry;
@@ -851,7 +877,7 @@ Harness v1 uses existing test infrastructure (pytest/fixtures/builders/fakes) ra
 
 The lifecycle must not be implemented as a big-bang rewrite.
 
-0. **Slice 0 — contracts and persistence foundation:** validate frozen v1 meta-schemas and reference pack; introduce Demand-keyed event streams, projection/replay and Run correlation without executing lifecycle stages;
+0. **Slice 0 — minimum lifecycle skeleton:** validate the frozen v1 contracts/reference pack and prove one deterministic fake Stage end to end, including ExecutionResult, Artifact candidate validation, GateEvaluation, StageOutcome, transition, Demand-keyed event persistence, state projection and replay;
 1. Slice 01 — Entry + Solution Definition;
 2. Slice 02 — Functional Design;
 3. Slice 03 — Technical Discovery + Implementation Design fan-out;
@@ -859,7 +885,7 @@ The lifecycle must not be implemented as a big-bang rewrite.
 5. Slice 05 — QA + Delivery + lifecycle completion;
 6. full end-to-end Harness over the integrated runtime.
 
-Slice 0 is complete only when an existing run-scoped history can be migrated/upcast without losing checksums, receipts or correlation; replay by `demand_id` is deterministic; and the complete reference-pack fixture validates. It deliberately does not schedule or execute stages.
+Slice 0 is complete only when the minimum path above passes with deterministic fakes; replay by `demand_id` reproduces the same state without repeating execution effects; an existing run-scoped history can be migrated/upcast without losing checksums, receipts or correlation; and the reference-pack fixtures validate. It introduces no model, real provider or functional Solution Definition behavior. Slice 01 remains the first functional slice, not the first proof of lifecycle semantics.
 
 Existing proven structures should evolve incrementally, especially:
 
