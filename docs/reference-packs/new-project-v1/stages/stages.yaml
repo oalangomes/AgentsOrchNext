@@ -1,0 +1,60 @@
+- schema_version: 1
+  id: solution-definition
+  role_profile_ref: solution-architect
+  execution_policy_ref: solution-architect-default
+  required_inputs: [source-artifact]
+  outputs: [requirement-gathering@1, product-breakdown@1, high-level-solution@1]
+  completion_gate_refs: [solution-definition-ready]
+  allowed_outcomes: [completed, needs_revision, blocked]
+- schema_version: 1
+  id: functional-design
+  role_profile_ref: functional
+  execution_policy_ref: functional-default
+  required_inputs: [product-breakdown@1, high-level-solution@1]
+  outputs: [functional-specification@1, bdd-specification@1]
+  completion_gate_refs: [functional-ready]
+  allowed_outcomes: [completed, needs_revision, architecture_gap, blocked]
+- schema_version: 1
+  id: technical-discovery
+  role_profile_ref: technical-lead
+  execution_policy_ref: technical-lead-default
+  required_inputs: [functional-specification@1, bdd-specification@1]
+  outputs: [technical-discovery@1]
+  completion_gate_refs: [technical-discovery-ready]
+  allowed_outcomes: [completed, functional_gap, architecture_gap, blocked]
+- schema_version: 1
+  id: implementation-design
+  role_profile_ref: technical-lead
+  execution_policy_ref: technical-lead-default
+  required_inputs: [technical-discovery@1]
+  outputs: [implementation-unit-context@1]
+  completion_gate_refs: [implementation-unit-ready]
+  allowed_outcomes: [completed, functional_gap, architecture_gap, blocked]
+  fan_out_by: implementation_units
+  join: all
+- schema_version: 1
+  id: implementation
+  role_profile_ref: developer
+  execution_policy_ref: developer-default
+  required_inputs: [implementation-unit-context@1, bdd-specification@1]
+  outputs: [implementation-result@1]
+  completion_gate_refs: [implementation-ready]
+  allowed_outcomes: [completed, context_gap, needs_revision, blocked]
+  fan_out_by: implementation_units
+  join: all
+- schema_version: 1
+  id: quality-assurance
+  role_profile_ref: qa
+  execution_policy_ref: qa-default
+  required_inputs: [implementation-result@1, bdd-specification@1]
+  outputs: [qa-assessment@1]
+  completion_gate_refs: [qa-ready]
+  allowed_outcomes: [completed, implementation_gap, functional_gap, architecture_gap, blocked]
+- schema_version: 1
+  id: delivery-readiness
+  role_profile_ref: delivery
+  execution_policy_ref: delivery-default
+  required_inputs: [qa-assessment@1]
+  outputs: [delivery-readiness@1]
+  completion_gate_refs: [delivery-ready]
+  allowed_outcomes: [completed, blocked]

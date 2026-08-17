@@ -1,71 +1,108 @@
-# Documentacao do AgentsOrch
+# AgentsOrch documentation
 
-Este diretorio consolida as decisoes tomadas durante a redefinicao do
-AgentsOrch. A documentacao separa intencionalmente a visao de produto, a
-arquitetura alvo e o que ja esta implementado no repositorio.
+AgentsOrch is a governed runtime for configurable engineering lifecycles. The
+central unit is a persistent Demand; agents, models, scripts and executor CLIs
+are replaceable implementations behind governed contracts.
 
-## Leitura recomendada
+Read [Document authority](document-authority.md) before using older design
+material. It defines precedence and distinguishes target contracts from shipped
+runtime behavior.
 
-1. [Definicao do produto](product-definition.md): problema, proposta, escopo e
-   principios.
-2. [Resumo das decisoes](decision-summary.md): cada pergunta da descoberta e a
-   decisao correspondente.
-3. [Arquitetura](architecture.md): componentes, responsabilidades e ciclo de
-   execucao.
-4. [Configuracao e flows](configuration-and-flows.md): onde o usuario configura
-   agentes, flows, coders, scripts e politicas.
-5. [Context packs](context-packs.md): contexto por perfil, coletores e controle
-   de custo.
-6. [Runtime e coder adapters](runtime-and-coder-adapters.md): contrato de
-   execucao para Codex CLI e outros coders.
-7. [Executores builtin](builtin-executors.md): Git, CI/PR, build e test sob
-   confirmacao, policy de rede e receipts.
-8. [Registry e Hub](registry-and-hub.md): agentes repo-owned/adopted e evolucao
-   para um Hub federado.
-9. [Estrategia de reaproveitamento](reuse-strategy.md): o que trazer do
-   prototipo anterior e o que deixar para tras.
-10. [Estado atual](current-status.md): capacidades reais, lacunas e criterio de
-   pronto.
-11. [Roadmap](roadmap.md): sequencia de entrega.
-12. [Estado e contexto governados](adr/0008-governed-state-and-context.md):
-    estado canonico, projecoes, eventos, replay e memory.
-13. [Benchmark AgentsOrch vs Codex CLI direto](benchmarks/agentsorch-vs-direct-codex-2026-08-09.md):
-    comparacao controlada de aceite, seguranca, qualidade, custo e governanca.
-14. [Benchmark do AgentsOrch legado implementando a ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md):
-    tentativa isolada, gates finais e lacunas operacionais do runtime anterior.
-15. [Context Resolution V2](context-resolution.md): providers multi-source,
-    referencias deterministicas, ranking por autoridade e evidence graph.
-16. [Criando um Context Provider](context-provider-development.md): contrato,
-    seguranca, falhas e testes de adapters externos.
-17. [Knowledge Search backends](knowledge-search.md): contrato substituivel de
-    retrieval, normalizacao e configuracao declarativa de backend.
-18. [Context Resolution V2 — Benchmark 003](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md):
-    gates reais de referencia explicita e discovery no NeuroTrack_MS.
-19. [Regressao offline — Benchmark 002](benchmarks/context-resolution-regression-002.md):
-    corpus sintetico para discovery local, authority e ground truth.
-20. [Regressao offline — Benchmark 003](benchmarks/context-resolution-regression-003.md):
-    grafo congelado de issues para referencia direta e discovery sem rede.
-21. [Regressao offline — Benchmark 004](benchmarks/local-semantic-regression-004.md):
-    Top-K global, consolidacao e metricas do provider local.
-22. [Repository indexing](repository-indexing.md): contrato canonico de
-    `KnowledgeDocument`, identidade, scanning seguro e lifecycle incremental.
-23. [Solr Knowledge Search](solr-knowledge-search.md): projecao persistente,
-    snapshot por revision, BM25 estruturado e ambiente Docker local.
+## Current normative architecture
 
-## Decisoes arquiteturais
+Read in this order:
 
-- [ADR 0001: tese do produto](adr/0001-product-thesis.md)
-- [ADR 0002: definicoes de agentes e flows](adr/0002-agent-definitions-and-flows.md)
-- [ADR 0003: context packs por perfil](adr/0003-profile-context-packs.md)
-- [ADR 0004: adapters por coder](adr/0004-coder-adapters.md)
-- [ADR 0005: UX Agent, configuracao e planner](adr/0005-ux-agent-configuration-and-planner.md)
-- [ADR 0006: Hub depois do nucleo local](adr/0006-local-first-hub-compatible.md)
-- [ADR 0007: Solr como Knowledge Provider](adr/0007-solr-knowledge-provider.md)
-- [ADR 0008: estado e contexto governados](adr/0008-governed-state-and-context.md)
+1. [Product Thesis](product-thesis.md)
+2. [Canonical Vocabulary](canonical-vocabulary.md)
+3. [LifecycleDefinition](lifecycle-definition.md)
+4. [RoleProfile v2](role-profile-v2.md)
+5. [ArtifactContract](artifact-contract.md)
+6. [CanonicalDemandState](canonical-demand-state.md)
+7. [ContextNeed](context-need.md)
+8. [ExecutionContextEnvelope](execution-context-envelope.md)
+9. [Gates, Loops and Engineering Harness](gates-loops-engineering-harness.md)
+10. [new-project-v1](lifecycles/new-project-v1.md)
+11. [Demand persistent aggregate decision](adr/0024-demand-persistent-lifecycle-aggregate.md)
 
-## Regra de interpretacao
+The implementation contracts are frozen by the
+[v1 meta-schemas](schemas/v1/README.md) and the
+[new-project-v1 reference organization pack](reference-packs/new-project-v1/README.md).
 
-Os documentos de arquitetura descrevem o destino. O arquivo
-`current-status.md` e a referencia para saber o que funciona hoje. Uma
-capacidade so deve ser anunciada como pronta quando estiver implementada,
-testada e exercitada por um teste real via CLI.
+The five lifecycle slice documents under `docs/lifecycles/` are implementation
+and Engineering Harness guidance derived from the contracts above. They are not
+parallel normative definitions.
+
+## Current implemented runtime
+
+[Current status](current-status.md) is the authoritative capability inventory.
+The implemented context-first vertical currently provides Demand,
+ExecutionPlan, CanonicalContextState, evidence resolution, bounded ContextView,
+executor adapters, events, reducer/replay and receipts. Lifecycle execution,
+Artifact stores and GateEvaluation are not implemented merely because their v1
+contracts are documented.
+
+Implementation detail and extension references:
+
+- [Consolidated architecture](architecture.md)
+- [Context resolution](context-resolution.md)
+- [Context projection compatibility](context-packs.md)
+- [Runtime and executor adapters](runtime-and-coder-adapters.md)
+- [Context provider development](context-provider-development.md)
+- [Knowledge search](knowledge-search.md)
+- [Repository indexing](repository-indexing.md)
+- [Solr knowledge search](solr-knowledge-search.md)
+
+## ADRs
+
+Current lifecycle decisions:
+
+- [ADR 0008: Governed state and context](adr/0008-governed-state-and-context.md)
+- [ADR 0009: Governed lifecycle product thesis](adr/0009-governed-engineering-lifecycle-product-thesis.md)
+- [ADR 0010: Canonical vocabulary](adr/0010-canonical-lifecycle-vocabulary.md)
+- [ADR 0011: LifecycleDefinition](adr/0011-lifecycle-definition.md)
+- [ADR 0012: RoleProfile v2](adr/0012-role-profile-v2.md)
+- [ADR 0013: ArtifactContract](adr/0013-artifact-contract.md)
+- [ADR 0014: CanonicalDemandState](adr/0014-canonical-demand-state.md)
+- [ADR 0015: ContextNeed](adr/0015-context-need.md)
+- [ADR 0016: ExecutionContextEnvelope](adr/0016-execution-context-envelope.md)
+- [ADR 0017: Gates, loops and Engineering Harness](adr/0017-gates-loops-engineering-harness.md)
+- [ADR 0018: new-project-v1 and ExecutionPolicy](adr/0018-new-project-v1-and-execution-policy.md)
+- [ADRs 0019–0023: reference lifecycle slices](adr/0019-new-project-slice-01-solution-definition.md)
+- [ADR 0024: Demand persistent aggregate](adr/0024-demand-persistent-lifecycle-aggregate.md)
+
+Historical or partially superseded decisions remain available for rationale:
+
+- [ADR 0001: initial product thesis](adr/0001-product-thesis.md)
+- [ADR 0002: agent definitions and flows](adr/0002-agent-definitions-and-flows.md)
+- [ADR 0003: profile context packs](adr/0003-profile-context-packs.md)
+- [ADR 0004: coder adapters](adr/0004-coder-adapters.md)
+- [ADR 0005: UX Agent, configuration and planner](adr/0005-ux-agent-configuration-and-planner.md)
+- [ADR 0006: local-first Hub compatibility](adr/0006-local-first-hub-compatible.md)
+- [ADR 0007: Solr knowledge provider](adr/0007-solr-knowledge-provider.md)
+
+## Historical and superseded design
+
+The following documents preserve previous product framing and migration
+lessons. They do not override current contracts:
+
+- [Previous product definition](product-definition.md)
+- [Previous discovery decision summary](decision-summary.md)
+- [Legacy flow/configuration model](configuration-and-flows.md)
+- [Registry and Hub history](registry-and-hub.md)
+- [Reuse strategy](reuse-strategy.md)
+- [Roadmap history](roadmap.md)
+
+Each affected document states which parts remain reusable.
+
+## Benchmarks and research
+
+- [AgentsOrch vs direct Codex](benchmarks/agentsorch-vs-direct-codex-2026-08-09.md)
+- [Legacy implementation of ADR 0008](benchmarks/omestree-implements-adr8-2026-08-09.md)
+- [Context Resolution V2 benchmark](benchmarks/context-resolution-v2-benchmark-003-2026-08-11.md)
+- [Context resolution regression 002](benchmarks/context-resolution-regression-002.md)
+- [Context resolution regression 003](benchmarks/context-resolution-regression-003.md)
+- [Local semantic regression 004](benchmarks/local-semantic-regression-004.md)
+- [Context gate benchmark 006](benchmarks/context-gate-benchmark-006-2026-08-14.md)
+
+Benchmarks evaluate runtime behavior; they are not product semantics or sources
+of architectural authority.

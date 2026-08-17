@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Documento historico do bootstrap.** Os marcos abaixo registram o runtime ja construido. O proximo plano normativo e o [plano incremental de `new-project-v1`](lifecycles/new-project-v1.md#incremental-implementation-plan), iniciado pelo Slice 0 de contratos e persistencia por Demand.
+
 ## Milestone 0: Fundacao escrita
 
 - [x] tese e principios do produto;

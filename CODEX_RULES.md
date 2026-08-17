@@ -6,12 +6,12 @@ neste repositorio com AgentsOrch.
 ## Como navegar
 - `AGENTS.md`: checklist rapido e fluxo entre agentes.
 - `CODEX_RULES.md`: regra detalhada, excecoes e criterios de entrega.
-- `config/settings.yaml`: comandos por linguagem, quality gates e politicas.
-- `pipelines/`: definicao declarativa do fluxo.
+- `.agentsorch/config.yaml`: configuracao corrente do produto.
+- `pyproject.toml`: comandos e configuracao dos quality gates Python.
 
 ## Bootstrap automatico
-- Antes de qualquer acao, verifique se `config/agents.yaml` e `config/settings.yaml` existem.
-- Se faltar qualquer um deles, execute `agentsorch init --stack python`.
+- Antes de comandos do produto, verifique se `.agentsorch/config.yaml` existe.
+- Se faltar, execute `agentsorch init`. Nao use flags ou agentes auxiliares que nao existam na CLI instalada.
 
 ## Requisitos de testes e qualidade
 - Build padrao detectado: `python3 -m build`.
@@ -19,7 +19,7 @@ neste repositorio com AgentsOrch.
 - Lint padrao detectado: `ruff check .`.
 - Cobertura padrao detectada: `pytest --cov -q`.
 - Typecheck padrao detectado: `mypy .`.
-- Mantenha quality gates configurados em `settings.yaml` sempre verdes no PR.
+- Mantenha os quality gates configurados em `pyproject.toml` e na branch sempre verdes no PR.
 - Sempre adicionar/ajustar testes para comportamento alterado.
 - Evite PR com somente ruido de geracao automatica de cobertura/badges.
 
@@ -61,8 +61,8 @@ neste repositorio com AgentsOrch.
 - PR deve referenciar issue quando aplicavel (`Closes #<numero>`).
 
 ## Regra de CI/CD
-- O fluxo recomendado e: `sync-with-main` -> `finalize-and-pr` -> `ci-check` -> `merge-pr`.
-- Discussao pendente de PR deve ser resolvida por `discussion-resolver` antes do merge quando necessario.
+- Verifique sincronismo com `origin/main`, rode os gates locais, revise o diff e confirme os checks do GitHub.
+- Nomes como `sync-with-main`, `finalize-and-pr`, `ci-check`, `merge-pr` e `discussion-resolver` documentam automacoes legadas; so os use se estiverem efetivamente instalados no ambiente.
 
 ## Estado governado
 - Nao altere planos persistidos in-place; gere uma nova versao.

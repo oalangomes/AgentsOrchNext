@@ -2,12 +2,24 @@
 
 ## Status
 
-Accepted.
+Partially superseded by ADR 0009 and ADRs 0010-0018.
+
+The reusable decisions are declarative identity, provenance, checksum, trust
+and governed binding for external/repository-owned capabilities. The decision
+that `AgentDefinition` and `FlowDefinition` are central process primitives is
+superseded. Current semantics are:
+
+```text
+StageDefinition != RoleProfile != Agent != Executor
+LifecycleDefinition != FlowDefinition
+```
 
 ## Implementation
 
-Complete. Canonical definitions, declarative multi-agent flows, repo-owned and
-adopted sources, compatibility validation, handoffs and drift checks are live.
+Historical implementation record. Compatibility models may remain in the
+repository, but the context-first bootstrap and lifecycle target do not require
+an Agent Registry or Flow Registry. Existing agents/flows may be reused through
+CapabilityBinding or transitional adapters.
 
 ## Context
 
@@ -78,3 +90,10 @@ profile.
 - The UX Agent chooses a flow and fills parameters.
 - The planner turns the flow into an execution plan.
 - The runtime executes the plan.
+
+## Current interpretation
+
+Agent definitions may describe reusable implementations, but they do not own
+stages, transitions, canonical state or artifact semantics. `ExecutionPlan` and
+legacy flows remain transitional execution structures during incremental
+migration; `LifecycleDefinition` is the normative process contract.

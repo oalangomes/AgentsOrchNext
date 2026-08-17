@@ -1,0 +1,93 @@
+schema_version: 1
+demand_id: demand-fixture-001
+source_artifact:
+  id: source-001
+  kind: product-brief
+  uri: fixture://new-project/brief
+  checksum: sha256:fixture-source
+expected_stage_order: [solution-definition, functional-design, technical-discovery, implementation-design, implementation, quality-assurance, delivery-readiness]
+availability_metadata:
+  environment_id: synthetic-no-integration-runtime
+  bindings:
+    fake-implementation:
+      available: true
+      reason: deterministic-fixture-binding
+    governed-coder:
+      available: false
+      reason: integration-test-runtime-absent-in-synthetic-environment
+artifacts:
+  requirement-gathering:
+    requirements: [{id: req-1, statement: "A user can create a governed project"}]
+    open_questions: []
+  product-breakdown:
+    items: [{id: item-1, requirement_refs: [req-1], outcome: "Project is created"}]
+  high-level-solution:
+    summary: "Add a governed creation boundary"
+    components: [project-service]
+    constraints: [auditable]
+  functional-specification:
+    rules: [{id: rule-1, description: "Valid input creates one project", requirement_refs: [req-1]}]
+    acceptance_criteria: ["Creation is persisted and auditable"]
+  bdd-specification:
+    scenarios: [{id: bdd-1, rule_ref: rule-1, given: "valid input", when: "creation is requested", then: "one governed project exists"}]
+  technical-discovery:
+    implementation_units: [{id: unit-api, scope: src/project_service, depends_on: []}]
+    risks: [concurrent-creation]
+  implementation-unit-context:
+    unit_ref: unit-api
+    change_targets: [src/project_service]
+    constraints: [preserve-audit]
+    validation_refs: [bdd-1]
+  implementation-result:
+    unit_ref: unit-api
+    change_refs: [git:fixture-change]
+    validation_evidence_refs: [evidence:unit-tests]
+    limitations: [integration-tests-unavailable]
+  qa-assessment:
+    recommendation: pass
+    evidence_refs: [evidence:unit-tests]
+    known_limitations: [integration-tests-unavailable]
+  delivery-readiness:
+    ready: true
+    qa_assessment_ref: qa-assessment@fixture
+    requirement_results: [{requirement: quality-gate, status: satisfied}]
+canonical_demand_state:
+  schema_version: 1
+  demand_id: demand-fixture-001
+  lifecycle_ref: new-project-v1@1
+  state_version: 14
+  status: completed
+  stage_instances: [{id: stage-delivery-1, stage_ref: delivery-readiness, status: completed}]
+  artifact_refs: [delivery-readiness@fixture]
+  implementation_units: [{id: unit-api, depends_on: []}]
+  last_event_sequence: 14
+context_need:
+  schema_version: 1
+  id: need-source-1
+  demand_id: demand-fixture-001
+  stage_instance_id: stage-technical-1
+  kind: source
+  requirement: required
+  status: satisfied
+  evidence_refs: [evidence:source-1]
+execution_context_envelope:
+  schema_version: 1
+  demand_id: demand-fixture-001
+  run_id: run-fixture-001
+  execution_id: execution-fixture-001
+  stage_instance_id: stage-implementation-1
+  state_version: 9
+  context_view_ref: context-view:fixture
+  input_artifact_refs: [implementation-unit-context@fixture]
+  capability_requirements: [code-editing, unit-tests]
+  checksum: sha256:fixture-envelope
+gate_evaluation:
+  schema_version: 1
+  id: gate-evaluation-fixture
+  gate_ref: delivery-ready
+  demand_id: demand-fixture-001
+  state_version: 14
+  status: passed
+  evaluated_input_refs: [delivery-readiness@fixture]
+  reason_codes: [all-configured-requirements-satisfied]
+expected_terminal_outcome: completed

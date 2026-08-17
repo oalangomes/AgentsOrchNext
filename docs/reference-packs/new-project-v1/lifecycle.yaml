@@ -1,0 +1,16 @@
+schema_version: 1
+id: new-project-v1
+version: 1
+entry_stage: solution-definition
+stages: [solution-definition, functional-design, technical-discovery, implementation-design, implementation, quality-assurance, delivery-readiness]
+terminal_outcomes: [completed, cancelled]
+transitions:
+  - {from: solution-definition, outcome: completed, to: functional-design}
+  - {from: functional-design, outcome: completed, to: technical-discovery}
+  - {from: technical-discovery, outcome: completed, to: implementation-design}
+  - {from: implementation-design, outcome: completed, to: implementation}
+  - {from: implementation, outcome: completed, to: quality-assurance}
+  - {from: implementation, outcome: context_gap, to: implementation-design, preserve_scope: true}
+  - {from: quality-assurance, outcome: completed, to: delivery-readiness}
+  - {from: quality-assurance, outcome: implementation_gap, to: implementation, preserve_scope: true}
+  - {from: delivery-readiness, outcome: completed, to: completed}

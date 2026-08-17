@@ -2,6 +2,14 @@
 
 Data de referencia: 14 de agosto de 2026.
 
+## Autoridade e target aprovado
+
+Este arquivo descreve somente o que esta implementado. A arquitetura normativa
+atual e lifecycle-first e esta listada em `docs/index.md`; sua implementacao
+continua pendente. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+`ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
+do bootstrap, nao uma arquitetura concorrente.
+
 ## Recorte atual
 
 A branch `refactor/context-first-core` redefine o bootstrap do AgentsOrch para
@@ -48,6 +56,13 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 
 ## Intencionalmente fora do bootstrap
 
+- `LifecycleDefinition`/`LifecycleInstance` executaveis;
+- `StageDefinition`/`StageInstance`, transitions, fan-out e joins;
+- aggregate e event stream persistentes por Demand;
+- ArtifactContract/Artifact store, ValidationReport e ArtifactPublication;
+- GateEvaluation e composite gates do lifecycle;
+- ContextNeed e ExecutionContextEnvelope como contratos persistidos separados;
+- reference organization pack executado pelo runtime;
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
@@ -96,3 +111,17 @@ pelo coder e via ContextView governada, medindo ao menos:
 O objetivo atual nao e provar uma plataforma completa de agentes. E provar que
 a preparacao e projecao governada de estado/contexto gera valor mensuravel e
 permanece independente do coder escolhido.
+
+O proximo vertical tecnico aprovado e o Slice 0 descrito em
+`docs/lifecycles/new-project-v1.md`. Ele deve provar o esqueleto do lifecycle
+com fakes determinísticos:
+
+```text
+SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
+-> Fake Execution -> ExecutionResult -> Artifact candidate/validation
+-> GateEvaluation -> StageOutcome -> TransitionResolver
+-> Domain Event -> CanonicalDemandState -> Replay
+```
+
+Slice 01 continua sendo o primeiro slice funcional. Slice 0 não usa modelos,
+providers reais nem lógica de Solution Definition, e replay não repete efeitos.

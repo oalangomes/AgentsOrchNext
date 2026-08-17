@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"HighLevelSolution payload v1","type":"object","required":["summary","components","constraints"],"properties":{"summary":{"type":"string"},"components":{"type":"array","minItems":1,"items":{"type":"string"}},"constraints":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}

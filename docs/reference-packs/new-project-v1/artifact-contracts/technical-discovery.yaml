@@ -1,0 +1,6 @@
+schema_version: 1
+id: technical-discovery
+version: 1
+payload_schema: ../artifacts/technical-discovery.schema.json
+provenance_required: true
+relation_kinds: [impacts, identifies]

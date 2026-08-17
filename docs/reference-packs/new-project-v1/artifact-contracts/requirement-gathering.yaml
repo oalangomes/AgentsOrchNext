@@ -1,0 +1,6 @@
+schema_version: 1
+id: requirement-gathering
+version: 1
+payload_schema: ../artifacts/requirement-gathering.schema.json
+provenance_required: true
+relation_kinds: [derived-from, clarifies]

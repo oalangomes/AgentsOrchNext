@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v1/artifact-contract.schema.json", "title": "ArtifactContract v1",
+  "type": "object", "required": ["schema_version", "id", "version", "payload_schema", "provenance_required"],
+  "properties": {"schema_version": {"const": 1}, "id": {"type": "string"}, "version": {"type": "integer", "minimum": 1}, "payload_schema": {"type": "string"}, "provenance_required": {"const": true}, "relation_kinds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}},
+  "additionalProperties": false
+}

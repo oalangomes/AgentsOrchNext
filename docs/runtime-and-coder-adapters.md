@@ -1,5 +1,7 @@
 # Runtime e coder adapters
 
+> **Documento do runtime atual/transicional.** Adapters, receipts e normalizacao sao legado reaproveitavel; `ExecutionPlan`/`StepResult` nao substituem o lifecycle normativo. Veja [Architecture](architecture.md).
+
 ## Objetivo
 
 O runtime executa um `ExecutionPlan` sem depender da sintaxe particular de

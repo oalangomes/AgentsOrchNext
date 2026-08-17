@@ -1,0 +1,6 @@
+schema_version: 1
+id: product-breakdown
+version: 1
+payload_schema: ../artifacts/product-breakdown.schema.json
+provenance_required: true
+relation_kinds: [derived-from, decomposes]

@@ -1,5 +1,7 @@
 # Registry e Hub
 
+> **Documento historico/transicional.** O registry implementado e fonte de mecanismos reutilizaveis. No lifecycle alvo, a selecao executavel e formalizada por `ExecutionPolicy` e `CapabilityBinding`.
+
 ## Decisao
 
 O Hub faz parte da direcao do AgentsOrch, mas nao do primeiro caminho critico.

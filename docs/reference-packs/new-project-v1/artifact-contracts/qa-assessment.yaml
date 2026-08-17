@@ -1,0 +1,6 @@
+schema_version: 1
+id: qa-assessment
+version: 1
+payload_schema: ../artifacts/qa-assessment.schema.json
+provenance_required: true
+relation_kinds: [assesses, verifies]

@@ -1,0 +1,6 @@
+schema_version: 1
+id: implementation-unit-context
+version: 1
+payload_schema: ../artifacts/implementation-unit-context.schema.json
+provenance_required: true
+relation_kinds: [scoped-to, depends-on]
