@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/stage-definition.schema.json",
+  "title": "StageDefinition v1",
+  "type": "object",
+  "required": ["schema_version", "id", "role_profile_ref", "execution_policy_ref", "outputs", "completion_gate_refs", "allowed_outcomes"],
+  "properties": {
+    "schema_version": {"const": 1}, "id": {"type": "string"}, "role_profile_ref": {"type": "string"}, "execution_policy_ref": {"type": "string"},
+    "required_inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "optional_inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "outputs": {"type": "array", "items": {"type": "string"}},
+    "completion_gate_refs": {"type": "array", "items": {"type": "string"}},
+    "allowed_outcomes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "fan_out_by": {"enum": ["implementation_units"]}, "join": {"enum": ["all"]}
+  },
+  "additionalProperties": false
+}

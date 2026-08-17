@@ -1,0 +1,10 @@
+schema_version: 1
+id: new-project-v1-reference
+lifecycle: lifecycle.yaml
+stages: stages/stages.yaml
+roles: roles/roles.yaml
+artifact_contracts: artifact-contracts
+gates: gates/gates.yaml
+execution_policies: execution-policies/policies.yaml
+capability_bindings: capability-bindings/bindings.yaml
+complete_fixture: fixtures/complete-lifecycle.yaml

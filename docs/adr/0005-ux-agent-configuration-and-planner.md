@@ -2,12 +2,18 @@
 
 ## Status
 
-Aceito.
+Parcialmente substituido pelo ADR 0009 e ADRs 0010-0018.
+
+A experiencia UX, configuracao declarativa e validacao deterministica
+permanecem validas. UX Agent como centro do produto, flow selection como centro
+do runtime e ExecutionPlan como representacao normativa do lifecycle foram
+substituidos.
 
 ## Implementacao
 
-Completa. UX rules/LLM/hybrid, overrides, planner deterministico, painel
-multiagente opcional, agente assessor e skill de configuracao estao disponiveis.
+Registro historico de implementacao. Integracoes/skills existentes podem
+continuar como UXIntegration ou CapabilityBinding, sem possuir lifecycle,
+estado ou policy paralelos.
 
 ## Contexto
 
@@ -36,3 +42,12 @@ configuracao. Essa skill propoe mudancas; nao se torna o source of truth.
 - multiagente nao fica escondido em um prompt monolitico;
 - defaults e overrides aparecem no plano;
 - policy continua deterministica e separada da interpretacao por LLM.
+
+## Interpretacao atual
+
+UXIntegration e interface fina para criar/selecionar uma Demand/lifecycle,
+coletar parametros e invocar capacidades governadas. LifecycleDefinition,
+CanonicalDemandState e runtime policies continuam sendo as fontes canonicas.
+
+`ExecutionPlan` e `PlanStep` permanecem estruturas transicionais do bootstrap,
+nao substitutos de LifecycleDefinition e StageInstance.

@@ -2,11 +2,11 @@
 
 ## Status
 
-**Approved normative reference lifecycle — end-to-end design complete.**
+**Approved lifecycle semantics; v1 implementation contracts frozen; runtime implementation pending.**
 
-This document is the consolidated normative view of the first concrete lifecycle used to prove the governed engineering runtime end to end. The five slice documents remain the detailed execution/Harness specifications for incremental implementation.
+This document is the consolidated normative view of the first concrete lifecycle used to prove the governed engineering runtime end to end. Slice documents are derived implementation and Harness guidance; they cannot redefine the canonical contracts.
 
-The document is configuration-oriented and does not freeze the final YAML/JSON runtime schema.
+The minimum interoperable YAML/JSON shapes are frozen by the [v1 schemas](../schemas/v1/README.md) and instantiated by the [reference pack](../reference-packs/new-project-v1/README.md). Future compatible fields may be added; breaking changes require a new schema version.
 
 ## Purpose
 
@@ -360,6 +360,9 @@ NOT_APPLICABLE
 
 Rules:
 
+- availability is evaluated before concrete executor selection, over every `CapabilityBinding` eligible under the Stage's `ExecutionPolicy`, scope, permissions and current environment;
+- a capability is available when at least one eligible binding declares and can currently satisfy it; an unavailable preferred binding does not make the capability unavailable when another eligible binding can satisfy it;
+- concrete binding selection happens after that availability set is established and is preserved in the receipt;
 - `NOT_APPLICABLE` is not failure;
 - `UNAVAILABLE` under `required_when_available` remains visible as a limitation/coverage gap but does not block by itself;
 - an explicitly `required` validation may block when capability/evidence is unavailable;
@@ -771,7 +774,7 @@ stages:
       completed: done
 ```
 
-Fields such as `creates`, `preserve_scope`, `validations` and `on` express required semantics conceptually; concrete configuration syntax remains unfrozen.
+Fields such as `creates`, `validations` and `on` in this illustrative excerpt express semantics conceptually. The frozen configuration syntax is the normalized lifecycle, stage and transition shape in the v1 schemas/reference pack.
 
 ---
 
@@ -848,13 +851,15 @@ Harness v1 uses existing test infrastructure (pytest/fixtures/builders/fakes) ra
 
 The lifecycle must not be implemented as a big-bang rewrite.
 
-1. foundation runtime/schema evolution + Harness contract;
-2. Slice 01 — Entry + Solution Definition;
-3. Slice 02 — Functional Design;
-4. Slice 03 — Technical Discovery + Implementation Design fan-out;
-5. Slice 04 — Developer + scoped context gap + validation/source safety;
-6. Slice 05 — QA + Delivery + lifecycle completion;
-7. full end-to-end Harness over the integrated runtime.
+0. **Slice 0 — contracts and persistence foundation:** validate frozen v1 meta-schemas and reference pack; introduce Demand-keyed event streams, projection/replay and Run correlation without executing lifecycle stages;
+1. Slice 01 — Entry + Solution Definition;
+2. Slice 02 — Functional Design;
+3. Slice 03 — Technical Discovery + Implementation Design fan-out;
+4. Slice 04 — Developer + scoped context gap + validation/source safety;
+5. Slice 05 — QA + Delivery + lifecycle completion;
+6. full end-to-end Harness over the integrated runtime.
+
+Slice 0 is complete only when an existing run-scoped history can be migrated/upcast without losing checksums, receipts or correlation; replay by `demand_id` is deterministic; and the complete reference-pack fixture validates. It deliberately does not schedule or execute stages.
 
 Existing proven structures should evolve incrementally, especially:
 
@@ -886,8 +891,7 @@ It can govern capabilities/bindings that integrate with those systems when lifec
 
 The design also does not freeze:
 
-- final lifecycle YAML/JSON syntax;
-- concrete artifact schemas;
+- organization artifact schemas beyond this versioned reference pack;
 - corporate render profiles;
 - concrete executor/model selections;
 - provider-specific Solr/Jira/Confluence configuration;
@@ -944,10 +948,12 @@ The design also does not freeze:
 45. Every important lifecycle semantic is proved through Engineering Harness scenarios.
 46. Replay of the same event history must reproduce the same CanonicalDemandState checksum.
 47. The implementation evolves existing proven structures incrementally rather than rewriting the runtime wholesale.
+48. `ImplementationUnit.depends_on` is informational/traceability metadata in v1; it does not create scheduling, automatic ordering or DAG semantics.
+49. Demand is the persistent aggregate and event-stream key; Run is a correlated execution session/attempt, not the lifecycle aggregate.
 
-## Detailed slice specifications
+## Derived slice implementation guidance
 
-The following files remain normative detailed specifications for incremental implementation and Harness assertions:
+The following files derive implementation and Harness scenarios from this lifecycle:
 
 - `new-project-v1-slice-01-solution-definition.md`;
 - `new-project-v1-slice-02-functional-design.md`;
@@ -955,4 +961,4 @@ The following files remain normative detailed specifications for incremental imp
 - `new-project-v1-slice-04-implementation.md`;
 - `new-project-v1-slice-05-quality-delivery.md`.
 
-When this consolidated document and a slice differ in level of detail, the slice elaborates the same approved semantics; neither should redefine core/reference-pack boundaries established by the canonical architecture documents and ADRs.
+When this consolidated document and a slice differ, this document, canonical architecture documents, frozen schemas and ADRs take precedence. A slice must be corrected; it cannot create competing normative semantics.

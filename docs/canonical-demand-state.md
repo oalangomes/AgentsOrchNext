@@ -107,6 +107,8 @@ The canonical model therefore tracks `StageInstance[]`. A user-facing projection
 
 `ImplementationUnit` is a first-class operational entity in CanonicalDemandState. It identifies a concrete implementation boundary discovered during governed technical work.
 
+In v1, `ImplementationUnit.depends_on` records traceability and engineering knowledge only. The runtime must not infer execution order, scheduling edges, readiness or automatic blocking from it. Any future ordering semantics require an explicit versioned lifecycle policy.
+
 An ImplementationUnit may represent, for example:
 
 - backend service;

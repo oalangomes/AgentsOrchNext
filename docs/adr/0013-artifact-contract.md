@@ -31,7 +31,7 @@ Key decisions:
 - ProducedArtifacts carry structured provenance;
 - SourceArtifacts preserve their original authoritative source;
 - derived extraction never silently replaces a SourceArtifact;
-- GateResult, Approval, ValidationReport and ExecutionResult remain separate entities;
+- GateEvaluation, Approval, ValidationReport and ExecutionResult remain separate entities;
 - ArtifactContract may contribute semantic requirements to ContextNeed derivation;
 - ArtifactContract does not define producer role, executor/model, transition or retry policy;
 - field-level provenance is supported selectively rather than universally required.

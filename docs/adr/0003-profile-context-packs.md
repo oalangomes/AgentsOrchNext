@@ -2,13 +2,18 @@
 
 ## Status
 
-Accepted.
+Partially superseded by ADRs 0012, 0015 and 0016.
+
+Projection budgets, deterministic collection, provenance and selective
+handoff remain accepted. `ContextProfileDefinition`/`ProfileContextPack` no
+longer aggregate role behavior, concrete work, context need and execution
+authorization into one normative abstraction.
 
 ## Implementation
 
-Complete. Profile packs, deterministic collectors, repository scripts,
-selective handoffs, budgets, checksums, persistent cache and auditable
-summarization are implemented.
+Historical implementation record. The current ContextView/Projector preserves
+the proven projection mechanics. Target ownership is decomposed into
+RoleProfile, ContextNeed, ContextView and ExecutionContextEnvelope.
 
 ## Context
 
@@ -73,3 +78,22 @@ expected_outputs:
 - Context is auditable and cacheable by checksum.
 - Multi-agent plans can pass only the necessary outputs between steps.
 - Repo scripts and AgentsOrch builtins can both act as collectors.
+
+## Current interpretation
+
+```text
+RoleProfile
+  -> stable function defaults and preferences
+
+ContextNeed
+  -> concrete knowledge delta
+
+ContextView
+  -> bounded projected knowledge
+
+ExecutionContextEnvelope
+  -> objective, scope, permissions and execution contract
+```
+
+`ProfileContextPack` remains a compatibility name for the current ContextView,
+not the target aggregate contract.

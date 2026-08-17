@@ -1,5 +1,7 @@
 # new-project-v1 — Slice 03: Technical Discovery + Implementation Design
 
+> **Status:** implementation/Harness guidance derived from the canonical lifecycle and frozen v1 contracts; not an independent normative source.
+
 ## Objetivo
 
 Este slice prova a passagem de comportamento funcional aprovado para decomposição técnica governada. Ele introduz `ImplementationUnit` como entidade operacional first-class do runtime, usa `TechnicalDiscovery` como ArtifactContract do reference organization pack para identificar essas unidades e realiza fan-out de `implementation-design` por unidade para produzir `ImplementationUnitContext` configurável por organização.
@@ -34,7 +36,7 @@ O pack de referência define os ArtifactContracts e conteúdo organizacional:
 
 `TechnicalDiscovery` e `ImplementationUnitContext` não são schemas universais do core.
 
-## Fluxo normativo
+## Fluxo de referência derivado
 
 ```text
 Functional Design approved
@@ -185,6 +187,8 @@ checkout-api
 Essas relações podem ser derivadas de TechnicalDiscovery e ficam disponíveis para ContextNeed derivation, scope projection, gates e downstream handoffs.
 
 CanonicalDemandState não se torna Graph DB; mantém apenas relações operacionalmente relevantes.
+
+Em v1, `depends_on` é somente informação de traceability/engenharia. Não agenda, ordena, bloqueia nem cria semântica de DAG; qualquer ordem deve estar explícita no lifecycle/policy.
 
 ## Gate: technical-discovery-ready
 

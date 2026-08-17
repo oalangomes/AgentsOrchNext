@@ -1,5 +1,7 @@
 # Resumo das decisoes da descoberta
 
+> **Documento historico.** Registra a descoberta do prototipo baseado em planner/flow/run. Para arquitetura normativa atual, comece por [Document authority](document-authority.md), [Product definition](product-definition.md) e [Architecture](architecture.md).
+
 Este documento liga as perguntas que originaram o novo AgentsOrch as decisoes
 consolidadas. Os demais documentos detalham os contratos e a implementacao.
 

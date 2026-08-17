@@ -1,5 +1,7 @@
 # new-project-v1 — Slice 01: Entry + Solution Definition
 
+> **Status:** implementation/Harness guidance derived from the canonical lifecycle and frozen v1 contracts; not an independent normative source.
+
 ## Purpose
 
 This slice is the first incrementally executable cut of the `new-project-v1` reference lifecycle. It proves admission, source-artifact governance, organization-owned artifact contracts, context resolution, execution policy, artifact validation, composite gates, transition resolution, state evolution, and replay before adding Functional Design.

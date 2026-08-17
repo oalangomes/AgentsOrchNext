@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "new-project-v1 complete structural fixture",
+  "type": "object",
+  "required": ["schema_version", "demand_id", "source_artifact", "expected_stage_order", "artifacts", "canonical_demand_state", "context_need", "execution_context_envelope", "gate_evaluation", "expected_terminal_outcome"],
+  "properties": {
+    "schema_version": {"const": 1}, "demand_id": {"type": "string"},
+    "source_artifact": {"type": "object", "required": ["id", "kind", "uri", "checksum"], "properties": {"id": {"type": "string"}, "kind": {"type": "string"}, "uri": {"type": "string"}, "checksum": {"type": "string"}}, "additionalProperties": false},
+    "expected_stage_order": {"type": "array", "minItems": 7, "items": {"type": "string"}},
+    "artifacts": {"type": "object", "minProperties": 10, "additionalProperties": {"type": "object"}},
+    "canonical_demand_state": {"type": "object"}, "context_need": {"type": "object"}, "execution_context_envelope": {"type": "object"}, "gate_evaluation": {"type": "object"},
+    "expected_terminal_outcome": {"const": "completed"}
+  },
+  "additionalProperties": false
+}

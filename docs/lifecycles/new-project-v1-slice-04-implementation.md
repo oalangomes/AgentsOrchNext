@@ -1,12 +1,14 @@
 # new-project-v1 — Slice 04: Developer / Implementation
 
+> **Status:** implementation/Harness guidance derived from the canonical lifecycle and frozen v1 contracts; not an independent normative source.
+
 ## Objetivo
 
 Este slice define a execução de implementação por `ImplementationUnit` no reference organization pack do `new-project-v1`. Ele começa quando os `ImplementationUnitContext`s exigidos estão aprovados e o join de Implementation Design foi satisfeito, e termina quando todas as implementações requeridas foram validadas e `quality-assurance` está ready.
 
 O slice preserva a separação entre semântica organizacional e infraestrutura concreta: coder, modelo, CLI flags, provider de source, estratégia de workspace e comandos de teste/build são selecionados por `ExecutionPolicy`, `CapabilityBinding` e runtime policies, não hardcoded no lifecycle.
 
-## Fluxo normativo
+## Fluxo de referência derivado
 
 ```text
 ImplementationUnitContext[] approved

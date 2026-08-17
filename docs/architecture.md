@@ -1,190 +1,169 @@
-# Arquitetura
+# Consolidated architecture
 
-## Visao geral
+## Status
 
-```text
-Chat / CLI
-    |
-    v
-UX Agent -------- configuracao e defaults do usuario
-    |
-    v
-Intent + Flow Selection
-    |
-    v
-Planner --------- Agent Registry + Flow Registry + Coder Registry
-    |
-    v
-ExecutionPlan
-    |
-    v
-Canonical Context State <------ Knowledge/Evidence
-    |
-    +----> Context Projector ----> ProfileContextPacks
-    |
-    v
-Runtime ---------- policies + budgets + gates + audit
-    |
-    +----> Agent Binding
-              |
-              +----> prompt/skill/script
-              |
-              +----> Coder Adapter ----> Codex/Claude/Gemini CLI
-    |
-    v
-AgentResult -> Events -> State Reducer -> State + Receipt
-```
+Current architectural overview. Canonical contract details live in the
+documents listed by [document authority](document-authority.md). Shipped
+capabilities remain listed separately in [current status](current-status.md).
 
-## Componentes e responsabilidades
-
-### UX Agent
-
-- recebe linguagem natural do chat ou da CLI;
-- identifica intencao, alvo, risco e informacoes ausentes;
-- escolhe um flow permitido ou recomenda uma configuracao;
-- aplica overrides explicitos do usuario;
-- explica o plano e solicita confirmacao quando a politica exigir;
-- nao executa shell diretamente e nao redefine politicas.
-
-O UX Agent e a porta principal do produto, mas nao e um agente onipotente. Ele
-orquestra contratos que continuam visiveis e substituiveis.
-
-### Planner
-
-- recebe `UserRequest`, flow, agentes, coders e politicas;
-- valida tipos e compatibilidades;
-- resolve dependencias entre passos;
-- calcula budgets e requisitos de confirmacao;
-- congela versoes/checksums relevantes;
-- produz um `ExecutionPlan` deterministico e inspecionavel.
-
-O planner pode usar um LLM para decompor uma demanda complexa ou escolher entre
-flows candidatos. A saida final precisa passar pela validacao deterministica.
-O proprio planner pode ser composto por mais de um agente, desde que essa
-composicao esteja declarada e limitada por budget e profundidade.
-
-### Registries
-
-O MVP usa registries locais para:
-
-- `AgentDefinition`;
-- `FlowDefinition`;
-- `CoderDefinition`;
-- `ContextProfileDefinition`;
-- scripts/commands permitidos.
-
-Os registries resolvem configuracao, nao executam trabalho. No futuro, o Hub
-pode federar essas definicoes sem mudar o contrato do runtime.
-
-### Canonical Context State
-
-- consolida evidencias, decisoes, handoffs, relacoes e progresso da run;
-- preserva source, revision, checksum e trust sem duplicar fontes autoritativas;
-- usa versao monotona, snapshots atomicos e optimistic locking;
-- pode ser reconstruido pelo reducer a partir dos eventos sem historico de chat.
-
-### Context Projector
-
-- seleciona coletores conforme o perfil e a demanda;
-- executa scripts builtin ou do repositorio dentro de politicas;
-- limita tamanho, arquivos, saidas e tempo;
-- projeta somente campos do estado autorizados pelo perfil;
-- aplica budget por categoria, ranking e deduplicacao;
-- gera packs tipados com proveniencia, state version e checksum;
-- incorpora apenas resultados necessarios de passos anteriores.
-
-### Runtime
-
-- percorre o grafo do ExecutionPlan;
-- cria o contexto de cada passo;
-- resolve o binding do agente;
-- chama script, skill ou coder adapter;
-- aplica timeout, retry, gates e cancelamento;
-- registra eventos, custos e resultados;
-- persiste invocation, resultado e receipt para cada tentativa;
-- reduz resultados estruturados em novas versoes do estado;
-- bloqueia passos dependentes quando um gate falha.
-
-### Agent Binding
-
-Conecta uma `AgentDefinition` canonica a sua forma executavel. Exemplos:
-
-- prompt Markdown dentro do repositorio;
-- skill instalada no ambiente do coder;
-- script com entrada e saida estruturadas;
-- agente builtin do AgentsOrch;
-- referencia externa permitida por politica.
-
-Identidade e binding sao separados. Mover a implementacao nao deve trocar a
-identidade logica do agente, mas altera checksum/versao e pode invalidar um
-plano ja criado.
-
-### Coder Adapter
-
-Recebe uma invocacao normalizada e a converte para argumentos, stdin, arquivos
-temporarios e variaveis suportadas por uma CLI especifica. Tambem normaliza o
-resultado para o runtime.
-
-## Ciclo de uma execucao
-
-1. `ask`: registra a demanda e cria um `UserRequest`.
-2. `interpret`: UX Agent classifica a intencao e resolve parametros.
-3. `plan`: planner seleciona/instancia o flow e valida contratos.
-4. `approve`: politica decide se a execucao exige confirmacao.
-5. `prepare`: context builder gera packs e congela checksums.
-6. `execute`: runtime chama os bindings/adapters por ordem de dependencia.
-7. `gate`: testes, lint, review ou politicas avaliam cada resultado.
-8. `reduce`: evidencias, decisoes e handoffs evoluem o estado.
-9. `handoff`: apenas saidas declaradas entram na projecao seguinte.
-10. `finish`: runtime gera resultado, receipt e snapshot final.
-
-## Estados
+## Overview
 
 ```text
-planned -> awaiting_confirmation -> preparing -> running
-running  -> succeeded | failed | cancelled | blocked
+User / UXIntegration
+        |
+        v
+Demand (persistent aggregate root)
+        |
+        v
+LifecycleInstance -> StageInstance[]
+        |
+        v
+ContextNeed[]
+        |
+        v
+Context Providers -> EvidenceCandidate[] -> Context Resolver
+        |
+        v
+CanonicalDemandState -> ContextProjector -> bounded ContextView
+        |
+        +-----------------------------+
+        |                             |
+        v                             v
+ExecutionPolicy                Artifact / policy inputs
+        |
+        v
+eligible CapabilityBindings
+        |
+        v
+ExecutionContextEnvelope
+        |
+        v
+Execution -> Adapter -> Executor / CapabilityBinding
+        |
+        v
+ExecutionResult -> Artifact/Evidence/Gap proposals
+        |
+        v
+Validation -> GateEvaluation -> StageOutcome -> TransitionResolver
+        |
+        v
+Domain Events -> StateReducer -> CanonicalDemandState vN+1
 ```
 
-Cada passo possui seu proprio estado. Uma run so e `succeeded` quando todos os
-passos obrigatorios e gates requeridos forem aprovados.
+## Runtime center
 
-## Fronteiras de confianca
+The runtime governs evolution of a Demand. It owns lifecycle interpretation,
+state/event semantics, policy resolution, artifact canonicalization, gates,
+transitions and auditability. It does not delegate those responsibilities to an
+agent, model, provider or host integration.
 
-- configuracao do repositorio nao ganha permissao automaticamente;
-- agente adopted inicia com confianca menor que builtin/repo-owned revisado;
-- comandos precisam existir no inventario permitido;
-- paths de leitura e escrita sao limitados por pack e policy;
-- segredos nunca entram no context pack ou no log;
-- confirmacao humana e exigida para acoes destrutivas ou fora do workspace;
-- drift de agente, flow, script ou contexto invalida a execucao congelada.
+`Demand` is long-lived. A `Run` is one attempt/session to advance the same
+Demand and LifecycleInstance. An `Execution` is one concrete call and owns its
+Envelope, Result and Receipt references. ADR 0024 defines persistence and the
+incremental migration from current run-scoped storage.
 
-## Persistencia local
+## Lifecycle and stages
+
+`LifecycleDefinition` is organization-owned, versioned configuration.
+`LifecycleInstance` binds a Demand to one exact definition version.
+`StageDefinition` describes governed work; `StageInstance` is a concrete,
+possibly scoped occurrence. A stage may perform multiple Executions and may
+produce multiple Artifacts.
+
+Transitions, fan-out, joins, bounded loops and terminal outcomes are runtime
+semantics. They are not agent-to-agent conversation or an implicit generic DAG
+engine.
+
+## State and artifacts
+
+`CanonicalDemandState` is the materialized projection of the Demand event
+history. It contains operational state and references, not complete source
+systems, artifact payloads, transcripts or executor logs.
+
+Artifacts are immutable per revision and validated through versioned
+ArtifactContracts. Original SourceArtifacts remain authoritative. Derived
+extractions, ContextViews, indexes and rendered representations preserve
+provenance and do not gain authority through convenience.
+
+## Context
+
+`ContextNeed` describes the provider-independent knowledge delta for concrete
+work. Providers retrieve and normalize candidates; the Resolver applies global
+authority, trust, relevance, conflict and limit policy. The Projector creates a
+bounded ContextView and makes loss visible.
+
+Required unresolved or projection-lost needs do not silently reach an executor.
+RoleProfile contributes stable preferences/defaults, but it is not an agent
+persona and does not own concrete provider queries, lifecycle transitions or
+executor binding.
+
+## Execution boundary
+
+`ExecutionPolicy` determines eligible bindings. The immutable
+`ExecutionContextEnvelope` contains the effective objective, scope, governed
+inputs, ContextView, permissions, capability grants, expected outputs,
+completion criteria, gap protocol and provenance for one Execution.
+
+The semantic envelope is executor-independent. Adapter-specific model names,
+reasoning controls, flags and transport remain in binding/invocation/receipt
+concerns.
+
+Executor output is a proposal:
 
 ```text
-.agentsorch/
-  agents.yaml
-  coders.yaml
-  context-profiles.yaml
-  flows.yaml
-  policies.yaml
-  scripts.yaml
-  agents/
-  runs/                 # ignorado pelo Git por padrao
-    <run-id>/
-      request.yaml
-      plan.yaml
-      demand.yaml
-      plans/plan-vN.yaml
-      state/current.yaml
-      state/state-vN.yaml
-      context/<step>.yaml
-      invocations/<step>-attempt-N.yaml
-      results/<step>-attempt-N.yaml
-      receipts/<step>-attempt-N.yaml
-      events.jsonl
-      result.yaml
+ExecutionResult
+  -> proposed Artifact / Evidence / Gap
+  -> validation and policy
+  -> GateEvaluation when configured
+  -> domain event
+  -> CanonicalDemandState
 ```
 
-So configuracoes deliberadas entram no controle de versao. Prompts montados,
-logs detalhados e material temporario pertencem a `runs/` e devem ter retencao
-configuravel.
+## Capabilities and external systems
+
+`Capability` describes a semantic function. `CapabilityBinding` connects it to
+a script, CLI, skill, agent, service, CI job or other implementation.
+`Capability != CapabilityBinding != Executor`.
+
+Solr, LocalSemantic, GitHub, Jira, Confluence, CI/CD and coder CLIs may be used
+through providers or bindings. They do not define lifecycle semantics. Agents
+may be reused as bindings, but no Agent Registry is required by the core path.
+
+## UXIntegration
+
+UXIntegration is a thin host-specific interface. It may interpret intent,
+suggest a lifecycle, collect parameters, present plans and invoke governed
+capabilities.
+
+```text
+UXIntegration != Runtime
+UXIntegration != lifecycle owner
+UXIntegration != state owner
+UXIntegration != policy owner
+```
+
+Codex skills, Copilot agents, CLI commands and IDE integrations may provide the
+experience without becoming canonical state or policy.
+
+## Safety and replay
+
+- policies can restrict but lower layers cannot silently expand permissions;
+- external and cross-repository access is explicit and observable;
+- mutable executions bind source/workspace and base revision;
+- conflicting writes require isolation or serialization;
+- stale result compatibility is checked before canonicalization;
+- replay consumes persisted events/artifacts and never repeats effects;
+- secrets are referenced through governed handles and are not persisted in
+  envelopes or receipts.
+
+## Transitional implementation
+
+The current runtime still uses `ExecutionPlan`, `PlanStep`,
+`CanonicalContextState`, `ContextProfileDefinition` and run-scoped persistence.
+These are proven compatibility surfaces that will be decomposed and evolved
+incrementally. They are not a second normative architecture.
+
+The first implementation vertical is Slice 0: frozen-contract validation and
+Demand-keyed persistence/replay, with Run correlation and legacy upcasting. It
+does not schedule or execute stages. Slice 01 then introduces the first fake
+execution/Harness path before any real model integration.

@@ -1,0 +1,6 @@
+schema_version: 1
+id: implementation-result
+version: 1
+payload_schema: ../artifacts/implementation-result.schema.json
+provenance_required: true
+relation_kinds: [implements, changes]

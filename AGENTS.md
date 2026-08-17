@@ -4,9 +4,9 @@ Este arquivo define as regras operacionais para agentes (Codex/Copilot/Jules)
 neste repositorio usando AgentsOrch.
 
 ## Pre-requisito obrigatorio
-- Se `config/agents.yaml` ou `config/settings.yaml` nao existir, rode `agentsorch init --stack python --format yaml` antes de qualquer comando.
-- Execute `sync-with-main` antes de iniciar qualquer desenvolvimento.
-- Se houver conflito, rode `resolve-conflicts` antes de continuar.
+- Se `.agentsorch/config.yaml` nao existir, rode `agentsorch init` antes de comandos do produto.
+- Antes de desenvolver, atualize as referencias remotas e confirme que a branch nao esta atras de `origin/main` (`git fetch origin` e `git rev-list --left-right --count origin/main...HEAD`).
+- Se houver conflito com `main`, resolva-o explicitamente antes de continuar. Nao presuma que agentes auxiliares legados estejam instalados.
 
 ## 10 mandamentos para agentes de dev
 Detalhamento operacional em `CODEX_RULES.md`.
@@ -22,15 +22,13 @@ Detalhamento operacional em `CODEX_RULES.md`.
 10. Seguir padrao de commit e PR (template + checklist) definido no repositorio.
 
 ## Fluxo recomendado
-1. `agentsorch run-agent --name sync-with-main --input '{"branch":"main"}'`
-2. Implementacao da tarefa
-3. `agentsorch run-pipeline --config pipelines/ci.yaml --name ci`
-4. `agentsorch run-agent --name finalize-and-pr`
-5. `agentsorch run-agent --name ci-check`
-6. `agentsorch run-agent --name merge-pr`
+1. Verificar sincronismo com `origin/main` por Git.
+2. Implementar a tarefa em mudancas pequenas.
+3. Executar os quality gates declarados em `pyproject.toml` e na protecao da branch.
+4. Revisar diff, documentacao e checklist do PR.
+5. Publicar/mesclar somente quando explicitamente autorizado e com checks verdes.
 
-## Pipeline issue -> PR
-- Pipeline padrao: `pipelines/issue-to-pr.yaml`
+## Issue -> PR
 - O PR deve referenciar a issue (`Closes #<numero>`).
 
 ## Modo de execucao
@@ -46,13 +44,9 @@ Detalhamento operacional em `CODEX_RULES.md`.
 - Typecheck: `mypy .`
 
 ## Personalizacao por projeto
-- Ajuste comandos em `config/settings.yaml`.
-- Ajuste regras de PR em `config/pr_template_rules.yaml`.
-- Ajuste regras de commit em `config/commitlint_rules.yaml`.
-- Ajuste gates por branch em `config/ci_required_checks.yaml`.
-- Ajuste aprovacao de PR por branch em `config/ci_required_checks.yaml` (`required_approving_reviews`).
-- Aplique no GitHub: `agentsorch apply-branch-review-policy --base-ref main`.
-- Ajuste policies em `policies/allow.rego`.
+- Configuracao corrente do produto fica em `.agentsorch/config.yaml`.
+- Quality gates Python ficam em `pyproject.toml`; regras remotas ficam na protecao de branch do GitHub.
+- Arquivos `config/*.yaml`, `pipelines/*.yaml`, `policies/*.rego` e comandos `run-agent`/`run-pipeline` pertencem ao modelo legado e nao sao pre-requisitos do nucleo atual.
 
 ## Contratos do novo nucleo
 - Configuracao de runtime do produto fica em `.agentsorch/`.

@@ -1,5 +1,7 @@
 # Estrategia de reaproveitamento
 
+> **Status atual:** esta estrategia continua valida, mas o corte de autoridade e feito por [Document authority](document-authority.md). Estado/replay, contexto, adapters, receipts, registry e validacoes sao candidatos a evolucao incremental; planner/flow/run nao devem virar um segundo motor concorrente do lifecycle.
+
 ## Por que um novo repositorio
 
 O prototipo anterior cresceu mais rapido que sua tese de produto. Continuar

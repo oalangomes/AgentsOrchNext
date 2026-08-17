@@ -495,7 +495,7 @@ Incomplete/proposed Artifacts cannot become `approved` without satisfying the ap
 
 The following remain separate entities:
 
-- GateResult
+- GateEvaluation
 - ValidationReport
 - Approval
 - ExecutionResult

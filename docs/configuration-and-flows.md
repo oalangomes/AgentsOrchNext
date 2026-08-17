@@ -1,5 +1,7 @@
 # Configuracao e flows
 
+> **Documento historico/transicional.** Descreve o runtime implementado de flows e `ExecutionPlan`; nao define o lifecycle alvo. Novas configuracoes normativas seguem [LifecycleDefinition](lifecycle-definition.md), [new-project-v1](lifecycles/new-project-v1.md) e os [schemas v1](schemas/v1/README.md).
+
 ## Onde fica a configuracao
 
 A configuracao deve ser distribuida por responsabilidade, com precedencia

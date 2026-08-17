@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v1/execution-context-envelope.schema.json", "title": "ExecutionContextEnvelope v1",
+  "type": "object", "required": ["schema_version", "demand_id", "run_id", "execution_id", "stage_instance_id", "state_version", "context_view_ref", "input_artifact_refs", "capability_requirements", "checksum"],
+  "properties": {"schema_version": {"const": 1}, "demand_id": {"type": "string"}, "run_id": {"type": "string"}, "execution_id": {"type": "string"}, "stage_instance_id": {"type": "string"}, "state_version": {"type": "integer", "minimum": 0}, "context_view_ref": {"type": "string"}, "input_artifact_refs": {"type": "array", "items": {"type": "string"}}, "capability_requirements": {"type": "array", "items": {"type": "string"}}, "checksum": {"type": "string", "minLength": 8}},
+  "additionalProperties": false
+}

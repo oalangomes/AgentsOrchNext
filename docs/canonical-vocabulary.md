@@ -251,6 +251,8 @@ A UXIntegration não possui lifecycle, state ou policy paralelos.
 
 `Run` é uma tentativa governada de fazer a Demand avançar dentro do lifecycle e pode envolver vários stages, executions e gates.
 
+`Demand` é o aggregate persistente e a chave do event stream. `Run` é uma sessão/tentativa correlacionada por `run_id`; terminar uma Run não encerra nem recria automaticamente a Demand.
+
 `Execution` é uma chamada concreta a um Executor ou CapabilityBinding. Cada Execution pode possuir seu próprio `ExecutionContextEnvelope`.
 
 ## Event

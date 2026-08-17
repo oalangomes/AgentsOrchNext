@@ -1,5 +1,7 @@
 # Context packs
 
+> **Documento historico/transicional.** `CanonicalContextState` e `ProfileContextPack` sao mecanismos implementados e reaproveitaveis. A semantica alvo e `CanonicalDemandState` + `ContextNeed` + `ContextView` + `ExecutionContextEnvelope`; veja [Document authority](document-authority.md).
+
 ## Objetivo
 
 Context pack e o pacote de informacao fornecido a um passo do plano. Ele evita

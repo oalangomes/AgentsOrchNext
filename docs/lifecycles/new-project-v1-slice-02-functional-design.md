@@ -1,12 +1,14 @@
 # new-project-v1 — Slice 02: Functional Design + BDD
 
+> **Status:** implementation/Harness guidance derived from the canonical lifecycle and frozen v1 contracts; not an independent normative source.
+
 ## Objetivo
 
 Este slice adiciona `functional-design` ao reference organization pack do `new-project-v1`. Ele transforma artifacts aprovados de Solution Definition em especificação funcional e comportamento verificável configurados pela organização, preserva traceability e somente libera `technical-discovery` quando o Functional Gate estiver satisfeito.
 
 `FunctionalSpecification` e `BddSpecification` são ArtifactContracts do reference organization pack. Seus schemas não pertencem ao core do AgentsOrch e podem ser alterados, substituídos ou removidos por outra organização/lifecycle.
 
-## Fluxo normativo
+## Fluxo de referência derivado
 
 ```text
 Solution Definition

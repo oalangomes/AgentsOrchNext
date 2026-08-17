@@ -77,6 +77,6 @@ The runtime can explain why a query occurred, which contract/stage/gap caused th
 
 ## Non-goals
 
-This ADR does not define the final JSON schema for ContextNeed, a closed hierarchy of need types, a provider-routing DSL, a separate ContextNeedSet aggregate, or executor-specific prompt formatting.
+This ADR did not originally define the JSON representation. The minimum `ContextNeed` v1 implementation shape is now frozen in `docs/schemas/v1/context-need.schema.json`; a closed hierarchy of need types, provider-routing DSL, separate ContextNeedSet aggregate and executor-specific prompt formatting remain out of scope.
 
 Those concerns remain for later implementation contracts and `ExecutionContextEnvelope`.

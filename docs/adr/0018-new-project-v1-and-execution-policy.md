@@ -136,6 +136,6 @@ The runtime and Engineering Harness must support lifecycle causality, scoped Sta
 
 ## Non-goals
 
-This ADR does not freeze the final lifecycle schema, ExecutionPolicy YAML/JSON syntax, concrete artifact schemas, corporate tool bindings, deployment process, streaming fan-out release or vendor-specific executor selection algorithms.
+This ADR did not originally freeze serialized contracts. The minimum lifecycle and `ExecutionPolicy` v1 shapes are now frozen by `docs/schemas/v1/`, and the concrete reference artifact schemas live in `docs/reference-packs/new-project-v1/`. Corporate tool bindings, deployment process, streaming fan-out release and vendor-specific executor selection algorithms remain out of scope.
 
 It also does not introduce an agent-centric ownership model. Agents and skills remain replaceable bindings/capabilities governed by the lifecycle.

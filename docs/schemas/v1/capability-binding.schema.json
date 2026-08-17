@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v1/capability-binding.schema.json", "title": "CapabilityBinding v1",
+  "type": "object", "required": ["schema_version", "id", "implementation_kind", "capabilities", "availability_probe"],
+  "properties": {"schema_version": {"const": 1}, "id": {"type": "string"}, "implementation_kind": {"enum": ["fake_executor", "executor", "script", "skill", "agent", "service"]}, "capabilities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}, "availability_probe": {"type": "string", "minLength": 1}, "allowed_scopes": {"type": "array", "items": {"type": "string"}}},
+  "additionalProperties": false
+}

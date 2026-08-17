@@ -1,12 +1,14 @@
 # new-project-v1 — Slice 05: Quality Assurance + Delivery Readiness
 
+> **Status:** implementation/Harness guidance derived from the canonical lifecycle and frozen v1 contracts; not an independent normative source.
+
 ## Objetivo
 
 Este slice encerra o primeiro lifecycle end-to-end de referência do AgentsOrch. Ele prova Quality Assurance, loops de gaps de volta ao nível correto do lifecycle, Delivery Readiness e transição terminal para `completed`.
 
 `QAAssessment` e `DeliveryReadiness` são `ArtifactContract`s do reference organization pack. Seus schemas e regras pertencem à configuração da organização; não são classes nem contratos universais hardcoded no core.
 
-## Fluxo normativo
+## Fluxo de referência derivado
 
 ```text
 Implementation[]

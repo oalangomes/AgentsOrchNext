@@ -1,0 +1,6 @@
+schema_version: 1
+id: high-level-solution
+version: 1
+payload_schema: ../artifacts/high-level-solution.schema.json
+provenance_required: true
+relation_kinds: [addresses, constrains]

@@ -1,0 +1,6 @@
+schema_version: 1
+id: delivery-readiness
+version: 1
+payload_schema: ../artifacts/delivery-readiness.schema.json
+provenance_required: true
+relation_kinds: [assesses, requires]
