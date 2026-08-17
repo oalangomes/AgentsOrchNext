@@ -2,337 +2,663 @@
 
 ## Status
 
-Approved conceptual lifecycle skeleton. This document is intentionally configuration-oriented and does not yet freeze the final runtime schema.
+**Approved normative reference lifecycle — end-to-end design complete.**
+
+This document is the consolidated normative view of the first concrete lifecycle used to prove the governed engineering runtime end to end. The five slice documents remain the detailed execution/Harness specifications for incremental implementation.
+
+The document is configuration-oriented and does not freeze the final YAML/JSON runtime schema.
 
 ## Purpose
 
-`new-project-v1` is the first concrete lifecycle configuration used to prove the governed engineering runtime end to end.
+`new-project-v1` starts from governed source material and matures a Demand through solution definition, functional design, technical discovery, implementation-unit design, implementation, quality assurance and delivery readiness while preserving artifacts, context, evidence, gaps, gates, scopes, provenance and causal history.
 
-It starts from a governed `RequirementGathering` SourceArtifact and matures a Demand through solution definition, functional design, technical discovery, implementation-unit design, implementation, quality assurance and delivery readiness while preserving artifacts, context, gaps, gates, scoped loops, provenance and causal history.
+The lifecycle exists to exercise approved runtime primitives. It must not introduce organization-specific behavior as hardcoded core semantics.
 
-The goal is not to introduce new core primitives. The lifecycle exists to exercise the primitives already approved.
+## Core versus reference organization pack
 
-## Entry contract
+`new-project-v1` is **reference organization configuration**, not a universal built-in SDLC.
 
-The lifecycle requires a governed `RequirementGathering` SourceArtifact with source identity, revision/checksum and provenance.
+```text
+AgentsOrch Runtime
+        +
+Organization Configuration
+        =
+Executable engineering process
+```
 
-Structured extraction may be produced as a derived Artifact, but it never silently replaces the original source.
+The core owns generic mechanics such as:
 
-If the required source artifact is missing, implementation work must not begin. The runtime may represent the missing prerequisite through a PendingAction/Blocker according to policy.
+- Artifact / SourceArtifact envelopes;
+- ArtifactContract resolution/versioning/validation;
+- provenance and ArtifactRelations;
+- CanonicalDemandState/events/reducer/replay;
+- ContextNeed/ContextView/ContextProjector;
+- ExecutionContextEnvelope;
+- GateDefinition/GateEvaluation;
+- StageOutcome/TransitionResolver;
+- Capability/CapabilityBinding;
+- ExecutionPolicy semantics;
+- ArtifactRenderProfile/Renderer/Publication mechanics;
+- ImplementationUnit as operational scope.
+
+The organization owns concrete configuration such as:
+
+- LifecycleDefinitions;
+- RoleProfiles;
+- ArtifactContracts and schemas;
+- ArtifactRenderProfiles;
+- GateDefinitions;
+- ExecutionPolicies;
+- CapabilityBindings;
+- organization/lifecycle/stage policies;
+- approvals/publications/validations required by its process.
+
+Therefore `RequirementGathering`, `ProductBreakdown`, `HighLevelSolution`, `FunctionalSpecification`, `BddSpecification`, `TechnicalDiscovery`, `ImplementationUnitContext`, `ImplementationResult`, `QAAssessment` and `DeliveryReadiness` are ArtifactContracts of this reference pack. Their schemas are replaceable/customizable and are not universal core classes.
+
+`ImplementationUnit` is different: it remains a first-class runtime operational entity because fan-out, joins, scoped transitions and concurrency safety require a concrete scope.
 
 ## Lifecycle shape
 
 ```text
-RequirementGathering
-    SourceArtifact
-         |
-         v
+SourceArtifact / Entry
+        ↓
 Solution Definition
-         |
-         +--> ProductBreakdown
-         +--> HighLevelSolution
-         |
-         v
+        ↓
 Functional Design
-         |
-         +--> FunctionalSpecification
-         +--> BddSpecification
-         |
-         v
+        ↓
 Technical Discovery
-         |
-         +--> TechnicalDiscovery
-         +--> ImplementationUnit[]
-         |
-         v
+        ↓
 Implementation Design
-    fan-out by ImplementationUnit
-         |
-         +--> ImplementationUnitContext[]
-         |
-       join: all
-         |
-         v
+   fan-out by ImplementationUnit
+        ↓ join: all
 Implementation
-    fan-out by ImplementationUnit
-         |
-         +--> ImplementationResult[]
-         |
-       join: all
-         |
-         v
+   fan-out by ImplementationUnit
+        ↓ join: all
 Quality Assurance
-         |
-         +--> QAAssessment
-         |
-         v
+        ↓
 Delivery Readiness
-         |
-         +--> DeliveryReadiness
-         |
-         v
-      COMPLETED
+        ↓
+COMPLETED
 ```
 
-Stage names in this lifecycle are organizational configuration, not universal runtime primitives.
+Reference-pack artifacts:
+
+```text
+RequirementGathering
+        ↓
+ProductBreakdown + HighLevelSolution
+        ↓
+FunctionalSpecification + BddSpecification
+        ↓
+TechnicalDiscovery + ImplementationUnit[]
+        ↓
+ImplementationUnitContext[]
+        ↓
+ImplementationResult[]
+        ↓
+QAAssessment
+        ↓
+DeliveryReadiness
+```
+
+Stage names and artifact names above are configuration, not universal runtime primitives.
+
+---
+
+## Entry contract
+
+Entry validation is a lifecycle admission precondition, not a StageDefinition.
+
+The reference pack requires a governed `RequirementGathering` SourceArtifact with source identity, revision/checksum and provenance. Another lifecycle may start from JiraEpic, RFC, BusinessCase, BugReport, IncidentRecord or multiple SourceArtifacts.
+
+Structured extraction may be produced as a derived Artifact, but it never silently replaces the original source authority.
+
+If a required SourceArtifact is missing, engineering execution does not begin; the runtime may represent the missing prerequisite through PendingAction/Blocker according to configured policy.
+
+Entry validation checks governability of the source, not semantic completeness of the demand. Ambiguities are handled later through ContextNeed, HumanInput, Decision, Approval and gaps.
+
+---
 
 ## Solution Definition
 
-RoleProfile: `solution-architect`.
+Reference RoleProfile: `solution-architect`.
 
-Inputs may include:
-
-- RequirementGathering;
-- current CanonicalDemandState;
-- governed organizational knowledge required by ContextNeed derivation.
-
-Expected Artifacts:
+Expected reference-pack Artifacts:
 
 - `ProductBreakdown`;
 - `HighLevelSolution`.
 
-`ProductBreakdown` remains an Artifact, not a StageDefinition or RoleProfile.
+`ProductBreakdown` is an Artifact, not a Stage or RoleProfile. In this pack it represents semantic decomposition of the demand without implementation-level details.
 
-The ArtifactContracts may represent organization-specific concerns such as system/domain impacts, architectural assumptions, DAS/C1/C2 requirements or other required solution criteria. These concerns belong to configuration/contracts, not hardcoded core behavior.
+`HighLevelSolution` represents the high-level architectural solution and may reference requirements, ProductBreakdown items, constraints, decisions, risks, integrations, assessments and evidence.
 
-A solution-definition completion gate may compose Artifact validation and any explicit approvals required by organizational policy.
+Organization-specific concerns such as DAS/C1/C2 may be required by ArtifactContract or Stage policy, but they are not hardcoded core concepts.
+
+PO, Functional and other humans can contribute through SourceArtifact, HumanInput, Decision or Approval without being collapsed into a mandatory composite persona.
+
+A composite `solution-definition-ready` Gate may check Artifact validity, required ContextNeed satisfaction/waiver and traceability. Human approval participates only when configuration requires it.
+
+Correctable Artifact invalidity normally yields `NEEDS_REVISION`; required information still unavailable yields `BLOCKED`.
+
+---
 
 ## Functional Design
 
-RoleProfile: `functional`.
+Reference RoleProfile: `functional`.
 
-Inputs:
-
-- RequirementGathering;
-- ProductBreakdown;
-- HighLevelSolution.
-
-Expected Artifacts:
+Expected reference-pack Artifacts:
 
 - `FunctionalSpecification`;
 - `BddSpecification`.
 
-In this lifecycle configuration, Functional may be the initial producer of BddSpecification. This is not a universal AgentsOrch rule; another lifecycle may assign BDD creation differently.
+Their schemas belong to the organization.
 
-The functional gate may require valid traceability from requirement/business rule to observable BDD behavior.
+`FunctionalSpecification` represents configured functional behavior/rules/journeys/acceptance semantics.
+
+`BddSpecification` is a separate first-class Artifact used to express observable/verifiable behavior. BDD is not universally equivalent to Gherkin or `.feature` files; a RenderProfile may present canonical semantic content as Given/When/Then when desired.
+
+The reference pack may require traceability such as:
+
+```text
+Source Requirement
+      ↓
+ProductBreakdown Item
+      ↓
+Functional Rule
+      ↓
+BDD Scenario
+```
+
+BDD must not invent undefined behavior. Missing existing knowledge is a ContextNeed; a new organizational choice is a Decision.
+
+Functional Design does not perform broad Technical Discovery in this reference lifecycle.
+
+A `functional-ready` Gate can combine Artifact validity, required ContextNeed satisfaction and configured traceability.
+
+An `architecture_gap` may route back to Solution Definition. The returned work produces new versions/new StageInstances over evolved state; it is not rollback.
+
+---
 
 ## Technical Discovery
 
-RoleProfile: `technical-lead`.
+Reference RoleProfile: `technical-lead`.
 
 Technical Discovery answers which concrete implementation boundaries are affected and how they relate.
 
-Expected Artifact:
+Expected reference-pack Artifact:
 
 - `TechnicalDiscovery`.
 
-`TechnicalDiscovery` may contain or reference:
+Technical Discovery may use guided/exploratory governed context discovery through ContextNeeds. Providers can include LocalSemantic, Solr, GitHub, repository access or future Graph providers without changing lifecycle semantics.
 
-- affected domains/systems;
-- architectural constraints;
-- identified implementation units;
-- cross-unit dependencies;
-- integration points;
-- relevant existing patterns;
-- technical risks;
-- functional/architecture gaps;
-- supporting evidence.
+Provider output is not dumped raw into the executor by default:
 
-A successful TechnicalDiscovery identifies `ImplementationUnit[]`, which become first-class operational entities in CanonicalDemandState.
+```text
+Provider/Search Backend
+        ↓
+EvidenceCandidate
+        ↓
+Context Resolver
+        ↓
+Context Projector
+        ↓
+ContextView
+```
 
-The separation is normative for this lifecycle:
+A successful TechnicalDiscovery identifies `ImplementationUnit[]`, which the runtime materializes as first-class operational entities in CanonicalDemandState.
+
+The separation is normative:
 
 ```text
 Technical Discovery
-  -> identifies ImplementationUnit[]
+  → identifies/canonicalizes ImplementationUnit[]
 
 Implementation Design
-  -> creates ImplementationUnitContext per unit
+  → produces ImplementationUnitContext per unit
 ```
 
 Discovery and per-unit design are not collapsed into one StageInstance.
 
-Possible semantic outcomes include:
+Possible semantic outcomes include `completed`, `functional_gap` and `architecture_gap` according to lifecycle configuration.
 
-- `completed`;
-- `functional_gap` -> Functional Design;
-- `architecture_gap` -> Solution Definition.
-
-Loops evolve state and artifacts; they do not roll back history.
+---
 
 ## Implementation Design
 
-RoleProfile: `technical-lead`.
+Reference RoleProfile: `technical-lead`.
 
-This stage fans out by the ImplementationUnits produced by TechnicalDiscovery.
+This Stage fans out by canonical ImplementationUnits. Each StageInstance is scoped to one unit and produces one `ImplementationUnitContext` ArtifactContract instance.
 
-Each StageInstance is scoped to one ImplementationUnit and produces one governed `ImplementationUnitContext` for that unit.
-
-The scope is conceptually:
+Conceptual scope:
 
 ```text
 stage: implementation-design
 implementation_unit_ref: <unit>
 ```
 
-The concrete schema notation remains an implementation detail.
+ContextNeed derivation is Stage-specific even when the same RoleProfile participates in both Technical Discovery and Implementation Design.
 
-A unit context can use FunctionalSpecification, BddSpecification, TechnicalDiscovery, current State and ContextNeeds relevant to that unit.
+Implementation Design may resolve targeted knowledge such as change targets, contracts, patterns, dependencies, tests, constraints, risks and BDD references for that unit.
 
-The initial join policy is `all`: all required ImplementationUnitContext artifacts must be ready before the lifecycle releases the implementation fan-out. Streaming release of individual units is intentionally deferred until the simpler semantics are proven.
+`repository_ref` is optional because repository is not the universal implementation boundary.
 
-A context/functional/architecture gap remains structured and routed by lifecycle policy.
+Cross-unit dependencies remain governed relationships and can be referenced selectively in each unit context.
+
+The initial join policy is `all`: all required unit contexts must be accepted before implementation fan-out begins. Streaming release is deferred for v1.
+
+Local ContextNeeds may be resolved within the Stage; functional/architecture gaps can route upstream according to lifecycle policy.
+
+Approved knowledge should be reused before equivalent external rediscovery — **handoff over rediscovery**.
+
+---
 
 ## Implementation
 
-RoleProfile: `developer`.
+Reference RoleProfile: `developer`.
 
-The stage fans out by the same ImplementationUnits.
+Implementation fans out by the same ImplementationUnits.
 
-Each Developer StageInstance consumes its corresponding approved `ImplementationUnitContext` plus relevant BddSpecification and projected ContextView.
+Each Developer StageInstance starts from its approved technical handoff (`ImplementationUnitContext`), relevant `BddSpecification`, approved Artifact/Evidence refs and a scoped ContextView.
 
-For a mature feature flow, the default effective context access is expected to be restrictive rather than broad rediscovery.
+### Restricted context
 
-The Developer does not receive all TechnicalDiscovery material by default. Cross-unit information required for correct implementation should be represented/referenced by the relevant ImplementationUnitContext and ContextView.
+For mature feature work in this reference lifecycle, Developer uses bounded/restricted context rather than broad rediscovery.
 
-If a Developer raises a `context_gap`, the lifecycle can return only that unit to `implementation-design`, preserving scope:
+Restricted does **not** mean absence of intelligence. It can allow:
+
+- targeted source inspection;
+- direct dependency navigation;
+- related test inspection;
+- compiler/runtime error analysis;
+- authorized build/test execution;
+- local investigation inside governed scope.
+
+It does not automatically authorize organization-wide semantic rediscovery or architectural redesign.
+
+Other lifecycles such as bugfix/incident/research may configure exploratory Developer access.
+
+### ExecutionPolicy and bindings
+
+Every executable Stage may reference an organization-owned `ExecutionPolicy`.
+
+A policy can express:
+
+1. **required binding**;
+2. **preferred binding(s) with explicit fallback**;
+3. **capability-based selection among allowed bindings**.
+
+Example concepts:
+
+```yaml
+technical-discovery-default:
+  preferred_bindings:
+    - technical-lead-agent
+  fallback_bindings:
+    - codex
+    - copilot-cli
+
+developer-default:
+  required_capabilities:
+    - code-editing
+    - test-execution
+  allowed_bindings:
+    - codex
+    - copilot-cli
+    - gemini-cli
+```
+
+The lifecycle references ExecutionPolicy; it does not embed vendor identity.
+
+`ExecutionPolicy != ExecutionContextEnvelope != CapabilityBinding != Executor`.
+
+The Envelope remains executor-independent. Model name, `reasoning_effort`, CLI flags and other concrete options belong to binding/invocation/receipt concerns.
+
+### Source/workspace safety
+
+Every mutable Execution operates on explicitly identified source/workspace and a known base revision.
+
+The runtime does not need to create a new `ExecutionWorkspace` primitive in v1, but it must preserve semantic references for source, base revision, readable/writable scope and resulting change/revision.
+
+Fan-out does not imply destructive parallelism.
+
+> Concurrent writes against the same mutable workspace/revision require explicit isolation; otherwise the runtime serializes conflicting executions.
+
+Isolation may be implemented by worktree, branch, sandbox, container, remote workspace or equivalent binding infrastructure.
+
+Silent concurrent overwrite is a runtime safety violation, not an organization Gate.
+
+### Code and ImplementationResult
+
+Code remains in its source of truth. CanonicalDemandState does not copy complete source code.
+
+The reference-pack `ImplementationResult` records/references the governed implementation handoff: unit identity, change refs, base/resulting revision where available, implemented requirements/BDD refs, validation evidence, limitations, risks and gaps.
+
+`ExecutionResult != ImplementationResult`.
+
+`ExecutionResult` is normalized operational output; `ImplementationResult` is an organization-configured Artifact proposal produced from that execution.
+
+### Validation policy
+
+The runtime does **not** impose universal test types.
+
+Organizations configure validations as concepts such as:
+
+```text
+required
+optional
+required_when_available
+```
+
+Validation outcomes remain semantically distinct:
+
+```text
+PASS
+FAIL
+UNAVAILABLE
+NOT_APPLICABLE
+```
+
+Rules:
+
+- `NOT_APPLICABLE` is not failure;
+- `UNAVAILABLE` under `required_when_available` remains visible as a limitation/coverage gap but does not block by itself;
+- an explicitly `required` validation may block when capability/evidence is unavailable;
+- a waiver never converts missing evidence into fake `PASS`;
+- executed validation evidence must be verifiable when the policy requires evidence.
+
+Integration, e2e and unit tests are **not universal runtime requirements**. In the reference pack they run when configured/applicable/available according to policy.
+
+A correctable required validation failure normally produces `NEEDS_REVISION` and a bounded correction loop in the same StageInstance.
+
+### Context gap loop
+
+If targeted resolution cannot satisfy a Developer ContextNeed inside authorized scope, the executor can report a scoped `context_gap`:
 
 ```text
 implementation/<unit>
-  -> context_gap
-  -> implementation-design/<same unit>
-  -> ImplementationUnitContext new version
-  -> implementation/<same unit>
+  → context_gap
+  → implementation-design/<same unit>
+  → new ImplementationUnitContext version
+  → new implementation execution for <same unit>
 ```
 
-Other implementation units are not automatically restarted.
+Unrelated units are not restarted automatically.
 
-## Scoped transitions
+### Policy violation
 
-A StageOutcome with an identifiable ImplementationUnit scope may create a target StageInstance with the same scope when the configured transition is scope-preserving.
+Writes outside scope, unauthorized capabilities or other material policy violations are distinct from Artifact correction. The change cannot be accepted canonically until a new governed execution satisfies policy.
+
+### Compatibility and stale result protection
+
+Global State version changes do not automatically make an execution stale because fan-out can advance unrelated work.
+
+Compatibility analysis considers relevant inputs/provenance including:
+
+- Envelope checksum;
+- ContextView checksum;
+- input Artifact versions;
+- ImplementationUnit scope;
+- relevant policies;
+- source base revision.
+
+Possible outcomes:
+
+```text
+compatible
+requires_revalidation
+stale
+```
+
+A superseded IUC for the same unit or incompatible source revision cannot be applied blindly. Optimistic concurrency never permits silent overwrite.
+
+---
+
+## Scoped transitions and loops
+
+A StageOutcome with identifiable ImplementationUnit scope can create a target StageInstance with the same scope when the configured transition is scope-preserving.
 
 Example:
 
 ```text
 implementation/checkout-api
-  -> context_gap
-  -> implementation-design/checkout-api
+  → context_gap
+  → implementation-design/checkout-api
 ```
 
-A transition to an upstream global concern, such as `functional_gap` or `architecture_gap`, may intentionally drop local scope because the resulting change can affect multiple units.
+A Gap can affect one or multiple ImplementationUnits.
 
-Scope preservation is lifecycle semantics expressed by configuration; it is not delegated to the executor.
+Upstream functional/architecture transitions can intentionally broaden scope because revised upstream artifacts may affect multiple units.
+
+Lifecycle loops create new work over evolved state. They never erase previous StageInstances, Artifact versions, Gap records, GateEvaluations or causal history.
+
+Correction loops, retries and lifecycle loops are bounded by configuration/runtime policy; no unbounded LLM retry loops are allowed.
+
+---
 
 ## Quality Assurance
 
-RoleProfile: `qa`.
+Reference RoleProfile: `qa`.
 
-QA starts after the implementation fan-out satisfies its initial `all` join.
+QA starts after the implementation `all` join is satisfied.
 
 Inputs may include:
 
-- BddSpecification;
-- FunctionalSpecification;
-- ImplementationResult[];
-- test/CI evidence;
-- known gaps, waivers and assumptions relevant to quality.
+- `BddSpecification`;
+- `FunctionalSpecification`;
+- `ImplementationResult[]`;
+- validation/test/CI evidence;
+- known limitations;
+- waivers;
+- change refs;
+- Decisions/HumanInputs relevant to quality.
 
-Expected Artifact:
+Expected reference-pack Artifact:
 
 - `QAAssessment`.
 
-QA may evaluate observable behavior, BDD coverage, implementation evidence, regressions and known context limitations.
+QA is not synonymous with “run tests”. It evaluates behavior, evidence, limitations, configured validations and risk according to organization policy.
 
-A scoped implementation defect may route back only to the affected ImplementationUnit, followed by a new QA StageInstance after the required implementation work is completed.
+A single QA StageInstance may include multiple Executions (automated validation, QA agent, scripts, human interaction) without forcing each execution to become a separate Stage.
 
-A functional gap may route to Functional Design when the problem is upstream rather than implementation-local.
+QA may use a broader ContextAccess policy than Developer because it correlates multiple units and evidence sources.
+
+### QA traceability
+
+The reference pack should be able to verify chains such as:
+
+```text
+Requirement
+  ↓
+ProductBreakdown Item
+  ↓
+Functional Rule
+  ↓
+BDD Scenario
+  ↓
+ImplementationUnit
+  ↓
+ImplementationResult
+  ↓
+QA Evidence
+```
+
+### QA gaps
+
+QA may produce:
+
+- `implementation_gap` scoped to one or multiple units;
+- `functional_gap` when the configured behavior itself must be revised;
+- `architecture_gap` when the root cause is upstream in solution architecture.
+
+QA does not label every failure as a Developer bug.
+
+A scoped implementation gap can re-run only affected units. After their new results, join/readiness is re-evaluated and QA runs again over updated evidence.
+
+### qa-ready Gate
+
+`QAAssessment.recommendation` does not authorize transition by itself.
+
+The configured `qa-ready` Gate evaluates Artifact validity, applicable required validations/coverage, required gaps/limitations/waivers and any configured approval requirements.
+
+Known limitations do not automatically mean FAIL.
+
+`UNAVAILABLE` under `required_when_available` remains visible and QA may still pass if no policy blocks progression.
+
+An explicitly required unavailable validation can produce `BLOCKED`.
+
+---
 
 ## Delivery Readiness
 
-RoleProfile: `delivery`.
+Reference RoleProfile: `delivery`.
 
-Expected Artifact:
+Expected reference-pack Artifact:
 
 - `DeliveryReadiness`.
 
-Detailed delivery/release semantics are intentionally deferred. The stage exists in the skeleton so the lifecycle has an explicit governed transition from quality evidence to completion rather than treating QA success as deployment/release success.
+Delivery Readiness asks whether the Demand satisfies the organization-configured conditions to be considered ready for delivery/conclusion.
 
-Possible concerns include approved QA, required publications, approvals, blockers and release/change evidence, when required by organizational configuration.
+It is **not** synonymous with deployment.
 
-## ExecutionPolicy
+It may verify:
 
-Each executable StageDefinition may reference an `ExecutionPolicy` owned by organizational configuration.
+- QA readiness;
+- required artifacts;
+- approvals;
+- ArtifactPublications;
+- delivery/release evidence;
+- absence of active blockers;
+- explicit known limitations and waivers.
 
-`ExecutionPolicy` governs how the runtime may select the concrete execution mechanism without embedding vendor/tool identity into lifecycle semantics.
+### ArtifactPublication
 
-It may express three useful levels of organizational control:
-
-1. **required binding** — one specific binding/agent/automation is mandatory and the stage blocks when it is unavailable;
-2. **preferred with fallback** — one or more preferred bindings are tried/selected before explicitly allowed fallbacks;
-3. **capability-based selection** — any allowed binding satisfying required capabilities may be selected by runtime/UX policy.
-
-Conceptually:
-
-```yaml
-stages:
-  technical-discovery:
-    role: technical-lead
-    execution_policy: technical-discovery-default
-
-  implementation:
-    role: developer
-    execution_policy: developer-default
-```
-
-Separate organizational configuration may conceptually define:
-
-```yaml
-execution_policies:
-  technical-discovery-default:
-    preferred_bindings:
-      - technical-lead-agent
-    fallback_bindings:
-      - codex
-      - copilot-cli
-
-  developer-default:
-    required_capabilities:
-      - code-editing
-      - test-execution
-    allowed_bindings:
-      - codex
-      - copilot-cli
-      - gemini-cli
-```
-
-The exact schema remains unfrozen.
-
-`ExecutionPolicy` is distinct from `ExecutionContextEnvelope`:
+A lifecycle may require publications such as Functional/Architecture/release documentation.
 
 ```text
-StageDefinition
-   |                    
-   +--> semantic work requirements
-   |
-   +--> ExecutionPolicy
-           -> binding selection constraints/preferences
-
-Stage + State + Context + effective policies
-   -> ExecutionContextEnvelope
-
-ExecutionContextEnvelope + selected binding
-   -> Invocation
+Artifact
+  ↓ ArtifactRenderProfile
+Representation
+  ↓ publication capability
+ArtifactPublication
 ```
 
-The Envelope remains executor-independent. Executor/model/provider-specific options remain invocation/binding concerns.
+Destinations such as Confluence, GitHub Wiki, repository docs or SharePoint are bindings/configuration, not core semantics.
 
-## Infrastructure is integrated through bindings/providers
+Required publication missing/failed may block; optional publication does not block by default.
 
-The lifecycle may use Solr, Codex, Copilot, Gemini, Jira/Azure Boards, Confluence, repository scripts, CI/CD, DOCX renderers or organization-specific capabilities.
+### Human approval
 
-These are not forbidden. They are intentionally not embedded in the semantic definition of `new-project-v1`.
+Human approval participates only when configuration requires it.
 
-They participate through mechanisms such as:
+Missing required approval produces `BLOCKED + PendingAction`; recording the Approval allows Gate re-evaluation.
+
+`HumanInput != Decision != Approval` remains true.
+
+### delivery-ready Gate and terminal
+
+A configured composite Delivery Gate may combine QA readiness, required approvals, publications and absence of blockers.
+
+When it passes:
+
+```text
+DeliveryReadiness valid
+      ↓
+delivery-ready PASS
+      ↓
+StageOutcome: completed
+      ↓
+TransitionResolver
+      ↓
+Lifecycle terminal: completed
+```
+
+In this reference lifecycle:
+
+```text
+completed = configured delivery readiness satisfied
+```
+
+It does **not** universally mean production deployment occurred.
+
+Another lifecycle can add deployment/post-deployment stages before its terminal state.
+
+Delivery v1 intentionally avoids becoming a generic technical backward router. Administrative/external prerequisites usually block; technical loops are preferably identified by QA unless a real organizational case requires additional Delivery transitions.
+
+---
+
+## ExecutionContextEnvelope
+
+Every concrete Execution receives an immutable executor-independent Envelope built from governed state/context/policy.
+
+Conceptually it includes:
+
+- Demand/Lifecycle/Stage identity;
+- RoleProfile;
+- work objective and scope;
+- ImplementationUnit when applicable;
+- governed input Artifact refs;
+- ContextView;
+- effective permissions/constraints;
+- CapabilityGrants;
+- expected Artifact/result contracts;
+- completion criteria;
+- gap protocol;
+- provenance and source State/input checksums.
+
+Concrete executor/model/options remain outside the semantic Envelope and appear in Invocation/Receipt.
+
+A required ContextNeed unresolved/unqueued without waiver does not silently reach the executor.
+
+Secrets use handles/references, never plaintext in Envelope/Receipt.
+
+---
+
+## Gates, outcomes and transitions
+
+The lifecycle preserves the approved separation:
+
+```text
+GateDefinition
+      ↓
+GateEvaluation
+      ↓
+StageOutcome
+      ↓
+TransitionResolver
+      ↓
+Transition
+```
+
+Gate outcomes:
+
+```text
+PASS
+FAIL
+NEEDS_REVISION
+BLOCKED
+```
+
+Composite Gates support initially:
+
+```text
+all
+any
+at_least(N)
+```
+
+with deterministic aggregation, nested acyclic composition and no arbitrary Boolean expression DSL.
+
+GateEvaluation never decides the next Stage; LifecycleDefinition + StageOutcome drive TransitionResolver.
+
+Runtime safety invariants such as concurrency/version/source protection are not disableable organization Gates.
+
+---
+
+## Infrastructure through providers/bindings
+
+The reference lifecycle may use Solr, LocalSemantic, GitHub, Jira/Azure Boards, Confluence, Codex, Copilot, Gemini, repository scripts, CI/CD, DOCX renderers, publication endpoints or organization-specific agents.
+
+They participate through:
 
 - Context Providers / KnowledgeSearchBackend;
 - Capability / CapabilityBinding;
@@ -342,39 +668,41 @@ They participate through mechanisms such as:
 - ArtifactPublication;
 - external source integrations.
 
-The same lifecycle semantics should therefore survive replacement of infrastructure or executor vendor.
+They are not embedded in semantic Stage definitions.
 
-## Conceptual skeleton
+The organizational process therefore remains valid when infrastructure or executor vendors change.
 
-The following is explanatory notation, not a frozen runtime schema:
+---
+
+## Conceptual configuration skeleton
+
+The following notation illustrates semantics and does not freeze final schema:
 
 ```yaml
 id: new-project
 version: 1
 
 entry:
-  requires:
-    - requirement-gathering
+  artifacts:
+    - contract: requirement-gathering@1
+      required: true
 
 stages:
   solution-definition:
     role: solution-architect
     execution_policy: solution-definition-default
     outputs:
-      - product-breakdown
-      - high-level-solution
+      - product-breakdown@1
+      - high-level-solution@1
     on:
       completed: functional-design
 
   functional-design:
     role: functional
     execution_policy: functional-default
-    inputs:
-      - product-breakdown
-      - high-level-solution
     outputs:
-      - functional-specification
-      - bdd-specification
+      - functional-specification@1
+      - bdd-specification@1
     on:
       completed: technical-discovery
       architecture_gap: solution-definition
@@ -383,7 +711,7 @@ stages:
     role: technical-lead
     execution_policy: technical-discovery-default
     outputs:
-      - technical-discovery
+      - technical-discovery@1
     creates:
       - implementation-units
     on:
@@ -397,7 +725,7 @@ stages:
     fan_out:
       by: implementation-units
     outputs:
-      - implementation-unit-context
+      - implementation-unit-context@1
     join:
       mode: all
     on:
@@ -410,11 +738,11 @@ stages:
     execution_policy: developer-default
     fan_out:
       by: implementation-units
-    inputs:
-      - implementation-unit-context
-      - bdd-specification
     join:
       mode: all
+    validations:
+      - capability: integration-tests
+        policy: required_when_available
     on:
       completed: quality-assurance
       context_gap:
@@ -424,95 +752,207 @@ stages:
   quality-assurance:
     role: qa
     execution_policy: qa-default
-    inputs:
-      - implementation-results
-      - bdd-specification
     outputs:
-      - qa-assessment
+      - qa-assessment@1
     on:
       completed: delivery-readiness
       implementation_gap:
         stage: implementation
         preserve_scope: true
       functional_gap: functional-design
+      architecture_gap: solution-definition
 
   delivery-readiness:
     role: delivery
     execution_policy: delivery-default
-    inputs:
-      - qa-assessment
     outputs:
-      - delivery-readiness
+      - delivery-readiness@1
     on:
       completed: done
 ```
 
-`creates`, `preserve_scope`, `on` and other notation above illustrate required semantics and do not freeze the concrete configuration format.
+Fields such as `creates`, `preserve_scope`, `validations` and `on` express required semantics conceptually; concrete configuration syntax remains unfrozen.
 
-## Initial Engineering Harness scenarios
+---
 
-Before using a real LLM executor, the lifecycle must be proven with deterministic fake executors.
+## Engineering Harness
 
-### Happy path
+The lifecycle is implemented incrementally and proved with deterministic fake executors/providers whenever model intelligence is not necessary.
 
-RequirementGathering -> Solution Definition -> Functional Design -> Technical Discovery -> N ImplementationUnits -> N ImplementationUnitContexts -> N ImplementationResults -> QA -> Delivery -> completed.
+Mandatory scenario families include:
 
-Assertions include monotonic state versioning, artifact preservation, correct fan-out count, correct joins, correct scopes, gate causality and deterministic replay.
+### Slice 01 — Entry + Solution Definition
 
-### Functional gap loop
+- valid/invalid entry;
+- Artifact correction;
+- unresolved required ContextNeed;
+- HumanInput resolution;
+- ExecutionPolicy required/preferred/fallback behavior;
+- deterministic replay.
 
-TechnicalDiscovery reports functional_gap -> Functional Design produces a new FunctionalSpecification -> Technical Discovery runs again over evolved state.
+### Slice 02 — Functional Design
 
-### Developer context gap
+- valid FS + BDD;
+- local correction;
+- BDD does not invent undefined behavior;
+- traceability failure;
+- architecture gap loop back to Solution Definition;
+- replay of the loop.
 
-Implementation for Unit A reports context_gap -> only Implementation Design for Unit A runs again -> new ImplementationUnitContext supersedes the previous version -> Unit A implementation resumes without automatically restarting Unit B.
+### Slice 03 — Technical Discovery + Implementation Design
 
-### QA scoped implementation gap
+- canonicalize N ImplementationUnits;
+- scoped fan-out;
+- join `all`;
+- functional/architecture gaps;
+- context reuse before rediscovery;
+- provider independence;
+- replay.
 
-QA identifies implementation_gap scoped to Unit B -> Unit B implementation runs again -> QA runs again over the updated implementation evidence.
+### Slice 04 — Implementation
 
-## Incremental delivery plan
+- strict/targeted Developer context;
+- scoped context-gap loop;
+- write-scope violation;
+- workspace conflict serialization versus isolation;
+- required validation FAIL → NEEDS_REVISION;
+- integration validation PASS/FAIL/UNAVAILABLE/NOT_APPLICABLE semantics;
+- `required_when_available` does not block on unavailable capability;
+- stale/revalidation/compatible result handling;
+- executor independence;
+- replay.
 
-The lifecycle should not be implemented in one big-bang change.
+### Slice 05 — QA + Delivery
 
-1. lifecycle skeleton + harness contract;
-2. entry + Solution Definition;
-3. Functional Design;
-4. Technical Discovery + Implementation Design fan-out;
-5. Developer + scoped context-gap loop;
-6. QA + Delivery + backward scoped transitions.
+- full happy path to `completed`;
+- QA implementation gap for one/multiple units;
+- functional/architecture gaps;
+- unavailable required_when_available validation preserved as limitation;
+- unavailable required validation blocks;
+- waiver preserves missing evidence rather than inventing PASS;
+- required ArtifactPublication block/re-evaluation;
+- required Approval block/re-evaluation;
+- historical QAAssessment/DeliveryReadiness preservation;
+- full provenance explaining completion;
+- full lifecycle deterministic replay.
 
-Each slice must prove the required runtime semantics before the next slice is added.
+Normative policy:
+
+> No relevant new lifecycle semantic should enter without an Engineering Harness scenario proving its invariants.
+
+Harness v1 uses existing test infrastructure (pytest/fixtures/builders/fakes) rather than inventing a new generic workflow-test DSL.
+
+---
+
+## Incremental implementation plan
+
+The lifecycle must not be implemented as a big-bang rewrite.
+
+1. foundation runtime/schema evolution + Harness contract;
+2. Slice 01 — Entry + Solution Definition;
+3. Slice 02 — Functional Design;
+4. Slice 03 — Technical Discovery + Implementation Design fan-out;
+5. Slice 04 — Developer + scoped context gap + validation/source safety;
+6. Slice 05 — QA + Delivery + lifecycle completion;
+7. full end-to-end Harness over the integrated runtime.
+
+Existing proven structures should evolve incrementally, especially:
+
+- state/events/reducer/replay;
+- EvidenceRequirement → ContextNeed evolution;
+- ContextView/ContextProjector;
+- execution/adapters/receipts;
+- evidence/relationships.
+
+---
 
 ## Non-goals
 
-This document does not freeze:
+`new-project-v1` does not turn AgentsOrch into:
 
-- the final lifecycle YAML/JSON schema;
+- generic DAG scheduler;
+- distributed job platform;
+- deployment engine;
+- Kubernetes orchestrator;
+- rollback engine;
+- release train;
+- cron scheduler;
+- environment manager;
+- generic CI/CD replacement;
+- observability platform;
+- arbitrary workflow expression DSL.
+
+It can govern capabilities/bindings that integrate with those systems when lifecycle configuration requires them.
+
+The design also does not freeze:
+
+- final lifecycle YAML/JSON syntax;
+- concrete artifact schemas;
+- corporate render profiles;
 - concrete executor/model selections;
-- Solr/Jira/Confluence configuration;
-- concrete Artifact schemas;
-- concrete corporate RenderProfiles;
-- deployment/release implementation;
-- a generic workflow DSL;
-- streaming implementation release before all ImplementationUnitContexts are ready.
+- provider-specific Solr/Jira/Confluence configuration;
+- streaming Implementation release before all required unit contexts are ready.
 
-## Invariants
+---
 
-1. `new-project-v1` is organizational lifecycle configuration, not core hardcoded process.
-2. RequirementGathering remains an authoritative SourceArtifact reference; derived extraction does not replace it silently.
-3. ProductBreakdown remains an Artifact.
-4. Technical Discovery identifies ImplementationUnits; Implementation Design produces ImplementationUnitContext per unit.
-5. ImplementationUnit is an operational entity; ImplementationUnitContext is an Artifact.
-6. Initial fan-out joins use `all` for deterministic v1 semantics.
-7. Scope-preserving backward transitions may affect one ImplementationUnit without restarting unrelated units.
-8. Upstream functional/architecture loops may intentionally broaden scope.
-9. Developer feature work reuses governed technical handoff before broad rediscovery.
-10. QA may consume known waivers/assumptions as explicit quality risk context.
-11. Delivery Readiness is distinct from QA success.
-12. StageDefinition may reference ExecutionPolicy; lifecycle does not embed concrete vendor/tool bindings in semantic work definitions.
-13. ExecutionPolicy can require, prefer/fallback or capability-select execution bindings according to organization policy.
-14. ExecutionPolicy != ExecutionContextEnvelope.
-15. Concrete Solr/Codex/Copilot/Jira/Confluence/render/publish mechanisms enter through providers, capabilities, policies and bindings rather than hardcoded lifecycle semantics.
-16. The first lifecycle is proven with deterministic Engineering Harness scenarios before depending on real model behavior.
-17. Implementation proceeds incrementally; each added stage must prove the already-approved invariants.
+## Consolidated invariants
+
+1. `new-project-v1` is reference organization configuration, not core hardcoded process.
+2. Concrete artifact types/schemas belong to organization configuration; generic Artifact mechanics belong to the core.
+3. SourceArtifact originals remain authoritative; derived extraction preserves provenance and never silently replaces authority.
+4. Entry validation is not a Stage.
+5. ProductBreakdown remains an Artifact, not Stage/RoleProfile.
+6. `BddSpecification` is separate from FunctionalSpecification and does not need to be Gherkin in the core.
+7. Technical Discovery identifies/canonicalizes ImplementationUnits before fan-out.
+8. `ImplementationUnit` is a runtime operational entity; `ImplementationUnitContext` is an organization-owned ArtifactContract.
+9. Technical Discovery and Implementation Design are separate stages even with the same RoleProfile.
+10. Fan-out StageInstances are scoped by ImplementationUnit.
+11. Initial Implementation Design and Implementation joins use `all`.
+12. Scope-preserving backward transitions can affect one/multiple units without restarting unrelated units.
+13. Upstream functional/architecture changes may intentionally broaden scope.
+14. Approved knowledge is reused before equivalent rediscovery.
+15. Developer feature work uses governed technical handoff before broad rediscovery.
+16. Restricted Developer context permits targeted/local reasoning; it is not absence of intelligence.
+17. ExecutionPolicy governs allowed/preferred/required bindings; lifecycle does not hardcode executor vendors.
+18. ExecutionContextEnvelope remains executor-independent.
+19. Mutable executions identify source/workspace and base revision.
+20. Fan-out never authorizes silent concurrent mutation; conflicting writes require isolation or serialization.
+21. Code remains in its source of truth; CanonicalDemandState/ImplementationResult reference changes rather than duplicating source by default.
+22. `ExecutionResult != ImplementationResult`.
+23. Runtime imposes no universal unit/integration/e2e test requirement.
+24. Validation requirement/applicability is organization-owned policy.
+25. `PASS`, `FAIL`, `UNAVAILABLE`, `NOT_APPLICABLE` remain distinct.
+26. `required_when_available` records unavailable capability without blocking solely for absence.
+27. Waiver never converts missing evidence into fake PASS.
+28. Correctable implementation/Artifact/validation issues use bounded correction; no unbounded retries.
+29. Policy violation is distinct from ordinary correction.
+30. Result compatibility considers relevant State/input/context/artifact/policy/source revisions; global state-version change alone does not make a result stale.
+31. Results can be `compatible`, `requires_revalidation` or `stale`.
+32. QA is not synonymous with running tests and may aggregate multiple Executions/evidence sources.
+33. QA recommendation does not replace GateEvaluation.
+34. QA may route implementation gaps to one/multiple units and functional/architecture gaps upstream.
+35. Known limitation does not automatically mean FAIL.
+36. HumanInput, Decision and Approval remain distinct.
+37. ArtifactPublication and Human Approval block only when configured as requirements.
+38. Delivery Readiness is distinct from deployment.
+39. `completed` means the configured lifecycle terminal was reached; it does not universally mean production deployment.
+40. GateDefinition configuration is distinct from GateEvaluation runtime result.
+41. GateEvaluation does not choose the next Stage; StageOutcome + LifecycleDefinition drive TransitionResolver.
+42. Composite Gate v1 supports `all`, `any`, `at_least(N)`, nested acyclic composition and deterministic aggregation.
+43. Runtime safety invariants are not disableable organization Gates.
+44. Lifecycle/correction loops preserve causal history; they do not rollback history.
+45. Every important lifecycle semantic is proved through Engineering Harness scenarios.
+46. Replay of the same event history must reproduce the same CanonicalDemandState checksum.
+47. The implementation evolves existing proven structures incrementally rather than rewriting the runtime wholesale.
+
+## Detailed slice specifications
+
+The following files remain normative detailed specifications for incremental implementation and Harness assertions:
+
+- `new-project-v1-slice-01-solution-definition.md`;
+- `new-project-v1-slice-02-functional-design.md`;
+- `new-project-v1-slice-03-technical-discovery.md`;
+- `new-project-v1-slice-04-implementation.md`;
+- `new-project-v1-slice-05-quality-delivery.md`.
+
+When this consolidated document and a slice differ in level of detail, the slice elaborates the same approved semantics; neither should redefine core/reference-pack boundaries established by the canonical architecture documents and ADRs.
