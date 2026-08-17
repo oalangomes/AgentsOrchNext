@@ -6,6 +6,7 @@ from multiprocessing.queues import Queue
 from pathlib import Path
 
 import pytest
+from agentsorch.contracts import ExecutionResult
 
 from agentsorch.lifecycle import (
     ArtifactCandidate,
@@ -70,9 +71,7 @@ def _advance(
     gate_evaluator: GateEvaluator | None = None,
 ) -> tuple[DemandRepository, CanonicalDemandState]:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(
-        tmp_path, gate_evaluator=gate_evaluator
-    ).advance(
+    state = GovernedLifecycleRuntime(tmp_path, gate_evaluator=gate_evaluator).advance(
         demand=demand,
         lifecycle=lifecycle or synthetic_lifecycle(),
         source_artifact=source or source_artifact(),
@@ -151,6 +150,36 @@ def test_injected_gate_evaluator_controls_the_same_execution_result(tmp_path: Pa
     assert not blocked.transitions
 
 
+def test_malicious_executor_outputs_have_no_governance_authority(tmp_path: Path) -> None:
+    malicious_result = ExecutionResult(
+        status="succeeded",
+        summary="attempt to force governed outcomes",
+        outputs={
+            "artifact": {"value": "valid proposal"},
+            "gate_outcome": "PASS",
+            "stage_outcome": "completed",
+            "next_stage": "forged-stage",
+            "approved": True,
+            "accepted": True,
+        },
+    )
+
+    _, state = _advance(
+        tmp_path,
+        run_id="run-malicious",
+        executor=DeterministicFakeExecutor(malicious_result),
+        gate_evaluator=DeterministicFakeGateEvaluator({"synthetic-gate": "BLOCKED"}),
+    )
+
+    assert state.validation_refs[0]["valid"] is True
+    assert state.gate_evaluations[0].outcome == "BLOCKED"
+    assert not state.accepted_artifact_ids
+    assert state.stage_instances[0].status == "blocked"
+    assert not state.stage_outcomes
+    assert not state.transitions
+    assert state.demand_status == "active"
+
+
 def test_stage_outcome_is_governed_by_definition_not_executor(tmp_path: Path) -> None:
     _, state = _advance(
         tmp_path,
@@ -167,11 +196,55 @@ def test_replay_has_no_executor_effects(tmp_path: Path) -> None:
     executor = DeterministicFakeExecutor(execution_result())
 
     repository, state = _advance(tmp_path, run_id="run-replay", executor=executor)
+    events_before = repository.events.read_all()
+    receipt_path = next((repository.directory / "runs" / "run-replay" / "receipts").iterdir())
+    result_path = next((repository.directory / "runs" / "run-replay" / "results").iterdir())
+    receipt_before = receipt_path.read_bytes()
+    result_before = result_path.read_bytes()
     replayed = repository.replay()
 
     assert executor.calls == 1
     assert replayed.checksum == state.checksum
     assert replayed.state_version == state.state_version
+    assert replayed.demand_status == state.demand_status
+    assert replayed.stage_instances == state.stage_instances
+    assert replayed.accepted_artifact_ids == state.accepted_artifact_ids
+    assert replayed.gate_evaluations == state.gate_evaluations
+    assert replayed.transitions == state.transitions
+    assert repository.events.read_all() == events_before
+    assert receipt_path.read_bytes() == receipt_before
+    assert result_path.read_bytes() == result_before
+
+
+def test_demand_event_causation_and_correlation_form_a_navigable_chain(tmp_path: Path) -> None:
+    repository, state = _advance(
+        tmp_path,
+        run_id="run-causal",
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+    events = {event.type: event for event in repository.events.read_all()}
+    stage = state.stage_instances[0]
+    execution = state.execution_refs[0]
+    artifact = state.artifact_refs[0]
+    validation = state.validation_refs[0]
+    gate = state.gate_evaluations[0]
+    outcome = state.stage_outcomes[0]
+    transition = state.transitions[0]
+
+    assert events["run.started"].demand_id == state.demand_id
+    assert events["run.started"].run_id == "run-causal"
+    assert {event.correlation_id for event in events.values()} == {"run-causal"}
+    assert events["stage.created"].stage_instance_id == stage.id
+    assert events["execution.recorded"].stage_instance_id == stage.id
+    assert events["execution.recorded"].execution_id == execution["id"]
+    assert events["execution.recorded"].causation_id == execution["envelope_id"]
+    assert events["artifact.proposed"].causation_id == execution["id"]
+    assert events["artifact.proposed"].execution_id == execution["id"]
+    assert events["artifact.validated"].causation_id == artifact["id"]
+    assert events["gate.evaluated"].causation_id == validation["id"]
+    assert events["stage.outcome.recorded"].causation_id == gate.id
+    assert events["transition.applied"].causation_id == outcome.id
+    assert events["lifecycle.completed"].causation_id == transition.id
 
 
 def test_second_run_resumes_the_same_demand_aggregate(tmp_path: Path) -> None:
@@ -316,7 +389,6 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
     assert lifecycle.transition_for(stage.id, stage.successful_outcome) == lifecycle.transitions[0]
 
 
-
 def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence() -> None:
     contract = ArtifactContract(id="presence-contract", version=1, required_fields=("a", "b", "c"))
     present = ArtifactCandidate.create(
@@ -419,7 +491,6 @@ def test_definition_checksum_is_pinned_and_rejects_same_version_drift(tmp_path: 
     assert repository.current().checksum == snapshot_before
 
 
-
 def test_source_artifact_id_is_immutable_and_idempotent(tmp_path: Path) -> None:
     demand = synthetic_demand()
     repository = DemandRepository(tmp_path, demand.id)
@@ -443,17 +514,20 @@ def test_source_artifact_id_is_immutable_and_idempotent(tmp_path: Path) -> None:
 
     assert second.checksum == first.checksum
     assert source_path.read_text(encoding="utf-8") == persisted_before
-    assert repository.current().source_artifact_refs[0]["checksum"] == original.with_checksum().checksum
+    assert (
+        repository.current().source_artifact_refs[0]["checksum"]
+        == original.with_checksum().checksum
+    )
     assert repository.replay().checksum == repository.current().checksum
 
 
-def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(tmp_path: Path) -> None:
+def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(
+    tmp_path: Path,
+) -> None:
     legacy_run = tmp_path / "legacy-run"
     legacy_run.mkdir()
     demand = synthetic_demand()
-    (legacy_run / "demand.json").write_text(
-        json.dumps(demand.to_mapping()), encoding="utf-8"
-    )
+    (legacy_run / "demand.json").write_text(json.dumps(demand.to_mapping()), encoding="utf-8")
     events = EventStore(legacy_run / "events.jsonl", legacy_run.name)
     original = events.append("run.started", state_version=1, data={"legacy": True})
     receipt_dir = legacy_run / "receipts"
@@ -465,7 +539,11 @@ def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(tmp
     }
     receipt_path = receipt_dir / "legacy-execution.json"
     receipt_path.write_text(json.dumps(legacy_receipt), encoding="utf-8")
-    receipt_before = receipt_path.read_text(encoding="utf-8")
+    legacy_bytes_before = {
+        path.relative_to(legacy_run): path.read_bytes()
+        for path in legacy_run.rglob("*")
+        if path.is_file()
+    }
 
     history = read_legacy_run_history(legacy_run)
 
@@ -479,13 +557,17 @@ def test_legacy_run_history_preserves_receipts_without_mutating_legacy_files(tmp
         "source_path",
     }
     assert history.receipts[0]["source_path"] == str(receipt_path.resolve())
-    assert EventStore(legacy_run / "events.jsonl", legacy_run.name).read_all() == (original,)
-    assert receipt_path.read_text(encoding="utf-8") == receipt_before
 
     repository = DemandRepository(tmp_path, demand.id)
     adapted = repository.import_legacy_run(
         legacy_run, lifecycle=synthetic_lifecycle(), import_run_id="legacy-import"
     )
+
+    assert {
+        path.relative_to(legacy_run): path.read_bytes()
+        for path in legacy_run.rglob("*")
+        if path.is_file()
+    } == legacy_bytes_before
     assert adapted.legacy_event_refs[0] == original.to_mapping()
     assert adapted.legacy_receipt_refs[0] == history.receipts[0]
     assert "receipt" not in adapted.legacy_receipt_refs[0]

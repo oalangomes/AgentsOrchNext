@@ -1,0 +1,169 @@
+"""Contract-fidelity tests for explicit Slice 0 v1 adapters."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from jsonschema import ValidationError
+
+from agentsorch.lifecycle import ExecutionContextEnvelope
+from agentsorch.lifecycle_canonical import (
+    to_canonical_artifact_contract,
+    to_canonical_demand_state,
+    to_canonical_execution_context_envelope,
+    to_canonical_gate_evaluation,
+    validate_canonical_contract,
+)
+from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
+from agentsorch.lifecycle_state import CanonicalDemandState, DemandRepository
+from tests.harness.builders import (
+    execution_result,
+    source_artifact,
+    synthetic_binding,
+    synthetic_demand,
+    synthetic_lifecycle,
+)
+
+
+def _envelope() -> ExecutionContextEnvelope:
+    lifecycle = synthetic_lifecycle()
+    return ExecutionContextEnvelope.create(
+        demand_id=synthetic_demand().id,
+        lifecycle_instance_id="lifecycle-instance-1",
+        stage_instance_id="stage-instance-1",
+        run_id="run-1",
+        base_state_version=3,
+        base_state_checksum="state-checksum",
+        objective="produce a synthetic artifact",
+        capability_grants=("produce-test-artifact",),
+        expected_artifact_contract=lifecycle.stages[0].artifact_contract,
+        source_artifact_refs=("source-1",),
+    )
+
+
+def _completed_state(tmp_path: Path) -> tuple[DemandRepository, CanonicalDemandState]:
+    demand = synthetic_demand()
+    state = GovernedLifecycleRuntime(tmp_path).advance(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        source_artifact=source_artifact(),
+        run_id="run-1",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+    return DemandRepository(tmp_path, demand.id), state
+
+
+def test_execution_context_envelope_adapter_validates_and_requires_execution_id() -> None:
+    canonical = to_canonical_execution_context_envelope(
+        _envelope(), execution_id="execution-associated-1"
+    )
+
+    validate_canonical_contract("execution-context-envelope.schema.json", canonical)
+    assert canonical["context_view_ref"].startswith("slice0-context-view://not-materialized/")
+    canonical.pop("execution_id")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("execution-context-envelope.schema.json", canonical)
+
+
+def test_canonical_demand_state_adapter_validates_and_requires_lifecycle_ref(
+    tmp_path: Path,
+) -> None:
+    repository, state = _completed_state(tmp_path)
+    events = repository.events.read_all()
+    canonical = to_canonical_demand_state(state, last_event_sequence=events[-1].sequence)
+
+    validate_canonical_contract("canonical-demand-state.schema.json", canonical)
+    assert canonical["artifact_refs"] == [state.artifact_refs[0]["id"]]
+    canonical.pop("lifecycle_ref")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("canonical-demand-state.schema.json", canonical)
+
+
+def test_artifact_contract_adapter_validates_and_requires_provenance() -> None:
+    contract = synthetic_lifecycle().stages[0].artifact_contract
+    canonical = to_canonical_artifact_contract(contract)
+
+    validate_canonical_contract("artifact-contract.schema.json", canonical)
+    assert str(canonical["payload_schema"]).startswith("artifact-contract://slice0/")
+    canonical.pop("provenance_required")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("artifact-contract.schema.json", canonical)
+
+
+def test_gate_evaluation_adapter_validates_and_requires_reason_codes(tmp_path: Path) -> None:
+    repository, state = _completed_state(tmp_path)
+    gate_event = next(
+        event for event in repository.events.read_all() if event.type == "gate.evaluated"
+    )
+    canonical = to_canonical_gate_evaluation(
+        state.gate_evaluations[0],
+        demand_id=state.demand_id,
+        state_version=gate_event.state_version,
+    )
+
+    validate_canonical_contract("gate-evaluation.schema.json", canonical)
+    assert canonical["evaluated_input_refs"] == [
+        state.gate_evaluations[0].artifact_id,
+        state.gate_evaluations[0].validation_report_id,
+    ]
+    canonical.pop("reason_codes")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("gate-evaluation.schema.json", canonical)
+
+
+def test_slice0_runtime_has_no_reference_pack_hardcoding() -> None:
+    root = Path(__file__).parents[1]
+    runtime_files = (
+        root / "src" / "agentsorch" / "lifecycle.py",
+        root / "src" / "agentsorch" / "lifecycle_runtime.py",
+        root / "src" / "agentsorch" / "lifecycle_state.py",
+        root / "src" / "agentsorch" / "lifecycle_canonical.py",
+    )
+    prohibited_terms = (
+        "solution-definition",
+        "productbreakdown",
+        "developer",
+        "sap",
+        "solr",
+    )
+
+    runtime_text = "\n".join(path.read_text(encoding="utf-8").lower() for path in runtime_files)
+
+    assert all(term not in runtime_text for term in prohibited_terms)
+
+
+def test_canonical_adapters_reject_missing_context_and_unsupported_runtime_statuses(
+    tmp_path: Path,
+) -> None:
+    envelope = _envelope()
+    repository, state = _completed_state(tmp_path)
+    last_event_sequence = repository.events.read_all()[-1].sequence
+
+    with pytest.raises(ValueError, match="unknown canonical schema"):
+        validate_canonical_contract("not-a-schema.json", {})
+    with pytest.raises(ValueError, match="execution id"):
+        to_canonical_execution_context_envelope(envelope, execution_id="")
+    with pytest.raises(ValueError, match="last event sequence"):
+        to_canonical_demand_state(state, last_event_sequence=-1)
+    with pytest.raises(ValueError, match="state version"):
+        to_canonical_gate_evaluation(
+            state.gate_evaluations[0],
+            demand_id=state.demand_id,
+            state_version=-1,
+        )
+    with pytest.raises(ValueError, match="demand status"):
+        to_canonical_demand_state(
+            replace(state, demand_status="failed"),
+            last_event_sequence=last_event_sequence,
+        )
+    with pytest.raises(ValueError, match="stage status"):
+        to_canonical_demand_state(
+            replace(
+                state,
+                stage_instances=(replace(state.stage_instances[0], status="planned"),),
+            ),
+            last_event_sequence=last_event_sequence,
+        )

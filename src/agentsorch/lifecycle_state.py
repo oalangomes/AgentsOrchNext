@@ -63,7 +63,7 @@ def _demand_lock(directory: Path) -> threading.RLock:
 
 
 class DemandMutationLock:
-    """Local process-safe lock for all writes to one Demand aggregate."""
+    """Local process-safe lock for Demand writes; fcntl.flock targets POSIX/Linux/WSL semantics."""
 
     def __init__(self, directory: Path) -> None:
         self.path = directory / ".mutation.lock"
@@ -252,7 +252,8 @@ class CanonicalDemandState:
                 for item in _mapping_tuple(data.get("stage_outcomes", []))
             ),
             transitions=tuple(
-                Transition.from_mapping(item) for item in _mapping_tuple(data.get("transitions", []))
+                Transition.from_mapping(item)
+                for item in _mapping_tuple(data.get("transitions", []))
             ),
             legacy_event_refs=_mapping_tuple(data.get("legacy_event_refs", [])),
             legacy_receipt_refs=_mapping_tuple(data.get("legacy_receipt_refs", [])),
@@ -345,7 +346,9 @@ class DemandStateReducer:
             stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
             stages = _append_stage(stages, stage)
         elif event.type == "stage.started":
-            stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "running")
+            stages = _replace_stage_status(
+                stages, str(event.payload["stage_instance_id"]), "running"
+            )
         elif event.type == "execution.recorded":
             executions = _append_unique_mapping(
                 executions, _mapping(event.payload.get("execution", {})), key="id"
@@ -373,7 +376,9 @@ class DemandStateReducer:
             gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
             gates = _append_gate(gates, gate)
         elif event.type == "stage.blocked":
-            stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "blocked")
+            stages = _replace_stage_status(
+                stages, str(event.payload["stage_instance_id"]), "blocked"
+            )
         elif event.type == "stage.outcome.recorded":
             outcome = StageOutcome.from_mapping(_mapping(event.payload.get("stage_outcome", {})))
             outcomes = _append_outcome(outcomes, outcome)
@@ -575,7 +580,6 @@ def _legacy_receipt_reference(path: Path) -> dict[str, object]:
     }
 
 
-
 def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
     """Read legacy run artifacts and expose a pure Demand-scoped upcast view."""
 
@@ -623,7 +627,9 @@ class DemandRepository:
             _write_json(demand_path, demand.to_mapping())
             _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
             _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
-            self.states.save(CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance))
+            self.states.save(
+                CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+            )
             self._append_locked(
                 event_type="lifecycle.started",
                 payload={},
@@ -666,10 +672,7 @@ class DemandRepository:
             return replayed
         if current.state_version > replayed.state_version:
             raise ValueError("canonical demand state is ahead of the event stream")
-        if (
-            current.state_version != replayed.state_version
-            or current.checksum != replayed.checksum
-        ):
+        if current.state_version != replayed.state_version or current.checksum != replayed.checksum:
             self.states.save(replayed)
             return replayed
         return current
@@ -751,9 +754,7 @@ class DemandRepository:
         with self._lock:
             return self._record_source_locked(source, run_id=run_id)
 
-    def _record_source_locked(
-        self, source: SourceArtifact, *, run_id: str
-    ) -> CanonicalDemandState:
+    def _record_source_locked(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
         checked = source.with_checksum()
         source_path = self.directory / "sources" / f"{checked.id}.json"
         state = self._current_locked()
@@ -868,6 +869,7 @@ class DemandRepository:
                 )
             return state
 
+
 def _append_unique_strings(values: tuple[str, ...], value: str) -> tuple[str, ...]:
     return values if value in values else (*values, value)
 
@@ -916,8 +918,6 @@ def _write_atomic_text(path: Path, rendered: str) -> None:
         temporary.unlink(missing_ok=True)
 
 
-
-
 def _append_gate(
     values: tuple[GateEvaluation, ...], value: GateEvaluation
 ) -> tuple[GateEvaluation, ...]:
@@ -930,9 +930,7 @@ def _append_outcome(
     return values if any(item.id == value.id for item in values) else (*values, value)
 
 
-def _append_transition(
-    values: tuple[Transition, ...], value: Transition
-) -> tuple[Transition, ...]:
+def _append_transition(values: tuple[Transition, ...], value: Transition) -> tuple[Transition, ...]:
     return values if any(item.id == value.id for item in values) else (*values, value)
 
 
