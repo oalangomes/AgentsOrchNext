@@ -24,7 +24,7 @@ Execução de uma versão específica de `LifecycleDefinition` para uma Demand. 
 
 Fase governável do lifecycle. Responde ao que precisa acontecer em determinado ponto para que a Demand possa avançar.
 
-Um stage pode referenciar profile/role, inputs, artifacts esperados, gates, permissions, transition rules e comportamento diante de gaps.
+Um stage pode referenciar profile/role, inputs, artifacts esperados, gates, permissions, transition rules, execution policy e comportamento diante de gaps.
 
 `StageDefinition != RoleProfile`.
 
@@ -55,6 +55,7 @@ Exemplos:
 - `HighLevelSolution`;
 - `FunctionalSpecification`;
 - `BddSpecification`;
+- `TechnicalDiscovery`;
 - `ImplementationUnitContext`;
 - `ImplementationResult`;
 - `QAAssessment`.
@@ -92,6 +93,12 @@ Registro first-class da publicação de uma representação de Artifact em desti
 Artifact first-class que descreve comportamentos esperados de forma verificável, podendo usar cenários Given/When/Then ou representação equivalente.
 
 Pode ser consumida por Developer e QA e referenciada por `ImplementationUnitContext`.
+
+## TechnicalDiscovery
+
+Artifact técnico governado que registra quais fronteiras de implementação foram identificadas, por que são afetadas e como se relacionam. Pode sustentar a criação de `ImplementationUnit[]` e o fan-out posterior de Implementation Design.
+
+`TechnicalDiscovery` não é o mesmo que `ImplementationUnitContext`: o primeiro identifica e relaciona unidades; o segundo prepara uma unidade específica para implementação.
 
 ## ImplementationUnit
 
@@ -174,6 +181,32 @@ ExecutionContextEnvelope
 
 O envelope não transfere autoridade de lifecycle ou CanonicalDemandState ao executor.
 
+## ExecutionPolicy
+
+Definição organizacional que governa como o runtime pode selecionar o mecanismo concreto para executar trabalho de um StageDefinition sem acoplar a semântica do lifecycle a um vendor, modelo ou agente específico.
+
+Uma ExecutionPolicy pode expressar:
+
+- binding obrigatório;
+- binding preferido com fallbacks explicitamente permitidos;
+- seleção baseada em capabilities entre bindings permitidos.
+
+Exemplos de bindings concretos podem incluir Codex, Copilot CLI, Gemini CLI, custom agent, skill, script, pipeline ou automação, mas esses mecanismos não se tornam semântica do StageDefinition.
+
+`ExecutionPolicy` define restrições/preferências de seleção. `ExecutionContextEnvelope` define o contrato de uma Execution concreta.
+
+```text
+StageDefinition
+  -> ExecutionPolicy
+       -> selection constraints/preferences
+
+Stage + State + Context
+  -> ExecutionContextEnvelope
+
+ExecutionContextEnvelope + selected binding
+  -> Invocation
+```
+
 ## Executor
 
 Mecanismo que efetivamente realiza uma execução, como Codex CLI, GitHub Copilot CLI, Gemini CLI, OpenCode, script ou outro runtime futuro.
@@ -243,12 +276,16 @@ Artifact != ArtifactRenderProfile
 ArtifactRenderProfile != ArtifactRenderer
 ArtifactRenderer != ArtifactPublication
 Artifact != CanonicalDemandState
+TechnicalDiscovery != ImplementationUnitContext
 BddSpecification != ImplementationUnitContext
 ContextNeed != ContextQuery
 ContextNeed != Provider
 ContextNeed != ContextView
 ContextNeed != HumanInput
 ContextView != ExecutionContextEnvelope
+ExecutionPolicy != ExecutionContextEnvelope
+ExecutionPolicy != CapabilityBinding
+ExecutionPolicy != Executor
 CompletionCriteria != Gate
 Capability != CapabilityBinding
 CapabilityGrant != CapabilityBinding
