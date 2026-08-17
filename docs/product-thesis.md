@@ -35,10 +35,12 @@ Demand
   -> Lifecycle
     -> Stage
       -> Role / ContextNeed
-        -> Execution
-          -> Artifact / Decision / Evidence
-            -> Gate
-              -> Canonical Demand State vN+1
+        -> ContextView
+          -> ExecutionContextEnvelope
+            -> Execution
+              -> Artifact / Decision / Evidence
+                -> Gate
+                  -> Canonical Demand State vN+1
 ```
 
 Agentes, skills, coders, scripts e automações são formas substituíveis de executar trabalho dentro desse ciclo.
@@ -47,13 +49,13 @@ Agentes, skills, coders, scripts e automações são formas substituíveis de ex
 
 Cada demanda possui um estado canônico versionado que pode representar, ao longo do tempo:
 
-- lifecycle e estágio corrente;
+- lifecycle e StageInstances;
 - artefatos produzidos, aprovados ou superseded;
-- decisões;
+- decisões e aprovações;
 - evidências;
-- gaps;
+- gaps, blockers e pending actions;
+- implementation units;
 - relações;
-- gates;
 - handoffs;
 - execuções e resultados;
 - provenance;
@@ -62,6 +64,8 @@ Cada demanda possui um estado canônico versionado que pode representar, ao long
 As fontes originais continuam sendo as fontes de verdade. Código, documentos, sistemas de gestão, ADRs, APIs e outras fontes organizacionais não são substituídos pelo estado do AgentsOrch.
 
 O estado é a representação operacional governada necessária para conduzir a demanda.
+
+A evolução de `CanonicalContextState` para `CanonicalDemandState` é incremental, preservando mecanismos já provados de versioning, events, reducer, replay, evidence e relationships.
 
 ## Lifecycle configurável
 
@@ -76,9 +80,9 @@ A organização configura os ciclos adequados às suas necessidades, por exemplo
 - incidente;
 - migração.
 
-Um lifecycle pode declarar stages, dependências, entradas, saídas, gates, loops, aprovações, branches, fan-out, joins e critérios de término.
+Um lifecycle pode declarar stages, entradas, saídas, gates, loops, aprovações, conditions, fan-out, joins e critérios de término.
 
-**O runtime conhece a mecânica de executar lifecycles; o processo de engenharia pertence à configuração da organização.**
+**O runtime conhece a mecânica semântica de executar lifecycles; o processo de engenharia pertence à configuração da organização.**
 
 A semântica normativa de lifecycle é detalhada em `docs/lifecycle-definition.md`.
 
@@ -90,16 +94,42 @@ Conceitualmente:
 
 ```text
 Canonical Demand State
-+ Current Stage
-+ Role Profile
-+ Expected Artifact
++ Current StageInstance
++ RoleProfile
++ Expected ArtifactContract
 + Known Gaps
+- already sufficient knowledge
       -> ContextNeed
       -> Evidence / Context Resolution
       -> ContextView
 ```
 
+`ContextNeed` representa o delta de conhecimento ainda necessário. Conhecimento já suficiente deve ser reutilizado antes de iniciar nova descoberta.
+
 O estado pode acumular a história operacional da demanda, enquanto cada execução recebe apenas o contexto necessário ao seu papel e objetivo.
+
+## Contrato de execução
+
+`ContextView` descreve o conhecimento governado entregue à execução. `ExecutionContextEnvelope` descreve o contrato completo daquela Execution.
+
+```text
+ContextView
+= o que precisa ser conhecido
+
+ExecutionContextEnvelope
+= conhecimento
++ objetivo
++ escopo
++ inputs governados
++ permissões efetivas
++ capabilities autorizadas
++ outputs esperados
++ completion criteria
++ gap protocol
++ provenance
+```
+
+O envelope é executor-independent e imutável para a Execution. Model/executor/options concretos permanecem nas camadas de binding/adapter/invocation.
 
 ## Handoffs e redução de redescoberta
 
@@ -113,8 +143,9 @@ Demand
     -> Functional
       -> FunctionalSpecification
         -> Technical Lead
-          -> ImplementationUnitContext[]
-            -> Developer
+          -> ImplementationUnit[]
+            -> ImplementationUnitContext[]
+              -> Developer
 ```
 
 `Product Breakdown` é tratado como artefato do processo organizacional quando aplicável, e não como perfil ou stage canônico obrigatório do runtime.
@@ -163,7 +194,7 @@ Gates podem ser determinísticos ou assistidos por modelos, incluindo:
 - validação de schema;
 - scripts e testes;
 - policies;
-- cobertura de evidência;
+- cobertura de evidência/context needs;
 - critérios de artefato;
 - aprovação humana;
 - avaliações por modelo quando necessárias.
@@ -178,14 +209,15 @@ O harness deve validar propriedades como:
 
 - transições de estado;
 - schemas de artefato;
-- evidências obrigatórias;
+- evidências e ContextNeeds obrigatórios;
 - preservação de handoffs;
 - comportamento de gates e loops;
 - replay;
 - determinismo quando aplicável;
 - provenance;
 - enforcement de policy;
-- fuga de contexto ou de fluxo.
+- fuga de contexto ou de fluxo;
+- compatibilidade/concorrência de ExecutionResult com a state version de origem.
 
 Modelos podem participar da avaliação quando necessário, mas não devem ser o único mecanismo de validação.
 
@@ -194,9 +226,11 @@ Modelos podem participar da avaliação quando necessário, mas não devem ser o
 O mesmo lifecycle deve poder utilizar executores diferentes sem alterar a semântica do processo.
 
 ```text
-Stage
-  -> Execution Context
-    -> Codex | Copilot | Gemini | OpenCode | Agent | Skill | Script | Automation
+StageInstance
+  -> ContextNeed
+  -> ContextView
+  -> ExecutionContextEnvelope
+  -> Codex | Copilot | Gemini | OpenCode | Agent | Skill | Script | Automation
 ```
 
 Adapters e bindings traduzem contratos governados para a superfície específica de cada executor ou capacidade.
@@ -249,6 +283,7 @@ AgentsOrch não é:
 - um substituto de Jira, Confluence, GitHub ou ferramentas equivalentes;
 - um CI/CD;
 - um gerenciador universal de prompts;
+- um workflow engine genérico;
 - uma tentativa de recriar todas as ferramentas de engenharia.
 
 Essas capacidades podem ser integradas ao produto quando servirem a um lifecycle governado.
