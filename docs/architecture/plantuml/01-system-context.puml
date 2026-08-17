@@ -1,0 +1,77 @@
+@startuml
+' Derived from docs/product-thesis.md and related normative architecture docs.
+title AgentsOrch — System Context
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+actor "Engineering Organization" as Org
+actor "Engineer / Operator" as User
+
+rectangle "UX Integration\n(IDE / Chat / CLI / Skill / Agent)" as UX
+rectangle "AgentsOrch\nGoverned Engineering Runtime" as AO
+rectangle "Organization Configuration" as Config
+
+package "Knowledge and Source Systems" {
+  rectangle "Source Repositories" as Repos
+  rectangle "LocalSemantic / SearchBackend / Solr" as Search
+  rectangle "GitHub / Jira / Azure Boards" as WorkSystems
+  rectangle "Confluence / Documents / APIs" as Docs
+  rectangle "HumanInput / Decisions / Approvals" as Humans
+}
+
+package "Replaceable Execution Capabilities" {
+  rectangle "Codex" as Codex
+  rectangle "GitHub Copilot" as Copilot
+  rectangle "Gemini" as Gemini
+  rectangle "OpenCode" as OpenCode
+  rectangle "Scripts / Automations / Other Executors" as OtherExec
+}
+
+package "Presentation / Publication Targets" {
+  rectangle "Markdown / HTML / DOCX" as Rendered
+  rectangle "Wiki / Confluence / Repository Docs / Other Destinations" as Publication
+}
+
+Org --> Config : defines process semantics
+User --> UX : intent / commands / review
+UX --> AO : configures or invokes governed runtime
+Config --> AO : LifecycleDefinitions\nRoleProfiles\nArtifactContracts\nGateDefinitions\nExecutionPolicies\nCapabilityBindings
+
+AO --> Repos : governed source access
+AO --> Search : governed retrieval
+AO --> WorkSystems : source / evidence integration
+AO --> Docs : source / evidence integration
+Humans --> AO : governed human contribution
+
+AO --> Codex : governed execution
+AO --> Copilot : governed execution
+AO --> Gemini : governed execution
+AO --> OpenCode : governed execution
+AO --> OtherExec : governed execution
+
+AO --> Rendered : Artifact rendering
+AO --> Publication : Artifact publication
+
+note right of AO
+  The Demand and its governed lifecycle state
+  are the primary runtime unit.
+
+  Models, coders, agents, skills, scripts and
+  automations are replaceable ways to execute work.
+end note
+
+note bottom of Search
+  Knowledge infrastructure is replaceable.
+  Sources remain sources of truth; indexes are
+  reconstructable projections.
+end note
+
+note bottom of Config
+  AgentsOrch Runtime + Organization Configuration
+  = executable engineering process.
+end note
+
+@enduml

@@ -1,0 +1,80 @@
+@startuml
+' Derived from docs/lifecycles/new-project-v1.md.
+title AgentsOrch — new-project-v1 Governed Lifecycle
+
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+state "Entry\nSourceArtifact admission" as Entry
+state "Solution Definition\nProductBreakdown + HighLevelSolution" as Solution
+state "Functional Design\nFunctionalSpecification + BddSpecification" as Functional
+state "Technical Discovery\nTechnicalDiscovery + ImplementationUnit[]" as Technical
+state "Implementation Design\nfan-out by ImplementationUnit\nImplementationUnitContext[]\njoin: all" as ImplDesign
+state "Implementation\nfan-out by ImplementationUnit\nImplementationResult[]\njoin: all" as Implementation
+state "Quality Assurance\nQAAssessment" as QA
+state "Delivery Readiness\nDeliveryReadiness" as Delivery
+state "COMPLETED" as Completed
+
+[*] --> Entry
+Entry --> Solution : entry contract satisfied
+Solution --> Functional : completed
+Functional --> Technical : completed
+Technical --> ImplDesign : completed
+ImplDesign --> Implementation : all required unit contexts accepted
+Implementation --> QA : all required unit results accepted
+QA --> Delivery : qa-ready PASS
+Delivery --> Completed : delivery-ready PASS
+Completed --> [*]
+
+Functional --> Solution : architecture_gap
+Technical --> Functional : functional_gap
+Technical --> Solution : architecture_gap
+ImplDesign --> Functional : functional_gap
+ImplDesign --> Solution : architecture_gap
+Implementation --> ImplDesign : context_gap\npreserve same ImplementationUnit scope
+QA --> Implementation : implementation_gap\nscoped to affected unit(s)
+QA --> Functional : functional_gap
+QA --> Solution : architecture_gap
+
+note right of Entry
+  Entry validation is a lifecycle admission
+  precondition, not a StageDefinition.
+end note
+
+note right of ImplDesign
+  Technical Discovery identifies/canonicalizes
+  ImplementationUnit[].
+
+  Implementation Design produces one governed
+  ImplementationUnitContext per unit.
+end note
+
+note right of Implementation
+  Restricted Developer context allows bounded
+  targeted inspection without broad rediscovery.
+
+  Fan-out does not imply unsafe concurrent writes.
+end note
+
+note right of QA
+  QA is not synonymous with "run tests".
+  It assesses configured behavior, evidence,
+  limitations, validations and risk.
+end note
+
+note bottom of Delivery
+  completed = configured lifecycle terminal
+  conditions satisfied.
+
+  It does not universally mean production
+  deployment occurred.
+end note
+
+note left of Technical
+  Lifecycle loops create new work over evolved
+  state. They never erase prior StageInstances,
+  Artifacts, Gaps or GateEvaluations.
+end note
+
+@enduml

@@ -1,0 +1,94 @@
+@startuml
+' Derived from docs/product-thesis.md, docs/lifecycle-definition.md,
+' docs/canonical-demand-state.md, docs/context-need.md,
+' docs/execution-context-envelope.md and docs/gates-loops-engineering-harness.md.
+title AgentsOrch — Governed Runtime Architecture
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+package "Organization Configuration" as ConfigPlane {
+  component "LifecycleDefinition" as LifecycleDef
+  component "RoleProfile" as RoleProfile
+  component "ArtifactContract" as ArtifactContract
+  component "GateDefinition" as GateDef
+  component "ExecutionPolicy" as ExecutionPolicy
+  component "CapabilityBinding" as CapabilityBinding
+  component "ArtifactRenderProfile" as RenderProfile
+}
+
+package "Governed Runtime" as Runtime {
+  component "Lifecycle Runtime\nLifecycleInstance / StageInstance" as LifecycleRuntime
+  component "Context Engine\nContextNeed / Resolver / Projector / ContextView" as ContextEngine
+  component "Artifact Runtime\nArtifact / Validation / Relations" as ArtifactRuntime
+  component "Gate & Transition Runtime\nGateEvaluation / StageOutcome / TransitionResolver" as GateRuntime
+  component "Execution Runtime\nEnvelope / Execution / Result / Receipt" as ExecutionRuntime
+  component "State & Event Runtime\nEvents / Reducer / Replay / CanonicalDemandState" as StateRuntime
+}
+
+package "Replaceable Infrastructure" as Infra {
+  component "Context Providers" as Providers
+  component "KnowledgeSearchBackend\nLocalSemantic / Solr" as SearchBackend
+  component "Executor Adapters" as Adapters
+  component "Executors\nCodex / Copilot / Gemini / OpenCode / ..." as Executors
+  component "Artifact Renderers" as Renderers
+  component "Publication Bindings" as Publishers
+}
+
+LifecycleDef --> LifecycleRuntime : configured process
+RoleProfile --> ContextEngine : knowledge defaults
+RoleProfile --> ExecutionRuntime : role behavior defaults
+ArtifactContract --> ContextEngine : semantic knowledge requirements
+ArtifactContract --> ArtifactRuntime : validity contract
+GateDef --> GateRuntime : evaluation contract
+ExecutionPolicy --> ExecutionRuntime : binding / execution policy
+CapabilityBinding --> ExecutionRuntime : eligible concrete capability
+RenderProfile --> ArtifactRuntime : presentation configuration
+
+LifecycleRuntime --> ContextEngine : stage/work objective
+ContextEngine --> ExecutionRuntime : valid ContextView
+LifecycleRuntime --> ExecutionRuntime : execution scope
+ExecutionRuntime --> ArtifactRuntime : proposed artifacts / results
+ArtifactRuntime --> GateRuntime : validation evidence
+ExecutionRuntime --> GateRuntime : ExecutionResult refs
+ContextEngine --> GateRuntime : ContextNeed satisfaction refs
+GateRuntime --> LifecycleRuntime : allowed transition resolution
+
+LifecycleRuntime --> StateRuntime : lifecycle events
+ContextEngine --> StateRuntime : context/evidence events
+ArtifactRuntime --> StateRuntime : artifact refs/events
+GateRuntime --> StateRuntime : gate/outcome/transition events
+ExecutionRuntime --> StateRuntime : execution/result/receipt events
+StateRuntime --> LifecycleRuntime : current governed state
+StateRuntime --> ContextEngine : state / governed knowledge refs
+StateRuntime --> ExecutionRuntime : base state binding
+
+Providers --> ContextEngine : EvidenceCandidate[]
+SearchBackend --> ContextEngine : EvidenceCandidate[]
+ExecutionRuntime --> Adapters : governed execution contract
+Adapters --> Executors : concrete invocation
+Executors --> Adapters : concrete result
+Adapters --> ExecutionRuntime : normalized ExecutionResult
+ArtifactRuntime --> Renderers : canonical Artifact
+Renderers --> Publishers : representation
+Publishers --> ArtifactRuntime : ArtifactPublication ref/status
+
+note right of Runtime
+  Core owns runtime mechanics.
+  Organization configuration owns process semantics.
+  Infrastructure is replaceable.
+end note
+
+note bottom of LifecycleRuntime
+  AgentsOrch governs engineering lifecycle semantics;
+  it is not a generic DAG/workflow scheduler.
+end note
+
+note bottom of StateRuntime
+  Event Log = causal history.
+  CanonicalDemandState = current materialized projection.
+end note
+
+@enduml

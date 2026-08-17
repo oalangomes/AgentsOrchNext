@@ -1,0 +1,91 @@
+@startuml
+' Derived from docs/context-need.md and the Context Resolution V2 contracts.
+title AgentsOrch — ContextNeed-driven Context Resolution
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+rectangle "Work Objective\n+ StageDefinition\n+ RoleProfile\n+ ArtifactContract\n+ CanonicalDemandState\n+ Known Gaps" as Inputs
+rectangle "ContextNeed[]\nprovider-independent knowledge delta" as Need
+
+package "Reuse-first governed knowledge" {
+  rectangle "CanonicalDemandState" as State
+  rectangle "Approved Artifacts" as Artifacts
+  rectangle "Existing selected Evidence" as ExistingEvidence
+  rectangle "Direct authoritative references" as DirectRefs
+}
+
+rectangle "Satisfaction Check" as ReuseCheck
+rectangle "Context Query Planning\nexact terms / semantic terms / references / hints" as QueryPlan
+
+package "Eligible Context Sources / Providers" {
+  rectangle "Local / Repository" as Local
+  rectangle "KnowledgeSearchBackend\nLocalSemantic / Solr" as Search
+  rectangle "GitHub / Jira / Confluence / ..." as External
+  rectangle "HumanInput\nwhen appropriate" as Human
+}
+
+rectangle "EvidenceCandidate[]\nsource identity / revision / checksum / provenance" as Candidates
+rectangle "Context Resolver\nrelevance / authority / trust / relationships / budgets" as Resolver
+rectangle "RequirementSatisfaction\nresolution satisfaction" as ResolutionSat
+rectangle "ContextProjector" as Projector
+rectangle "Projection Satisfaction" as ProjectionSat
+rectangle "ContextView\nbounded governed knowledge projection" as View
+rectangle "ExecutionContextEnvelope" as Envelope
+
+Inputs --> Need : derive only missing knowledge
+Need --> ReuseCheck
+State --> ReuseCheck
+Artifacts --> ReuseCheck
+ExistingEvidence --> ReuseCheck
+DirectRefs --> ReuseCheck
+
+ReuseCheck --> ResolutionSat : sufficient without new retrieval
+ReuseCheck --> QueryPlan : still unmet
+
+QueryPlan --> Local
+QueryPlan --> Search
+QueryPlan --> External
+QueryPlan --> Human
+
+Local --> Candidates
+Search --> Candidates
+External --> Candidates
+Human --> Candidates
+Candidates --> Resolver
+Resolver --> ResolutionSat
+ResolutionSat --> Projector : required needs satisfied\nor explicitly waived by policy
+Projector --> ProjectionSat
+ProjectionSat --> View : required coverage preserved
+View --> Envelope : execution-ready context
+
+ResolutionSat --> QueryPlan : bounded targeted follow-up\nfor remaining unmet need
+
+note right of Need
+  ContextNeed != ContextQuery
+  ContextNeed != Provider
+  ContextNeed != ContextView
+  ContextNeed != Gap
+end note
+
+note right of Resolver
+  Providers fetch/normalize evidence.
+  Resolver governs final selection,
+  authority, trust and satisfaction.
+end note
+
+note bottom of ResolutionSat
+  waived != satisfied
+
+  Required unresolved needs do not
+  silently reach an executor-ready Envelope.
+end note
+
+note bottom of View
+  Resolution satisfaction and projection
+  satisfaction are distinct checks.
+end note
+
+@enduml

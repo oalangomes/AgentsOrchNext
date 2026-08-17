@@ -1,0 +1,94 @@
+@startuml
+' Derived from docs/execution-context-envelope.md and new-project-v1 execution semantics.
+title AgentsOrch — Executor-independent Execution Contract
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam defaultTextAlignment center
+
+rectangle "StageInstance" as Stage
+rectangle "ExecutionPolicy" as Policy
+rectangle "Eligible CapabilityBindings" as Eligible
+rectangle "Selected CapabilityBinding" as Binding
+rectangle "ContextView" as ContextView
+rectangle "Effective Permissions\n+ Scope + Capability Grants" as Permissions
+rectangle "ExecutionContextEnvelope\nimmutable / executor-independent\nbase state + objective + inputs + context + constraints" as Envelope
+rectangle "Adapter\ntranslates governed contract" as Adapter
+rectangle "Invocation\nconcrete executor options" as Invocation
+
+package "Replaceable Executors" {
+  rectangle "Codex" as Codex
+  rectangle "GitHub Copilot" as Copilot
+  rectangle "Gemini" as Gemini
+  rectangle "OpenCode" as OpenCode
+  rectangle "Other executor / script / automation" as Other
+}
+
+rectangle "ExecutionResult\nnormalized operational output" as Result
+rectangle "Compatibility Check\ncompatible / requires_revalidation / stale" as Compatibility
+rectangle "Proposed Artifact / Validation Evidence" as Proposed
+rectangle "Artifact Validation" as Validation
+rectangle "GateEvaluation" as Gate
+rectangle "StageOutcome" as Outcome
+rectangle "Receipt" as Receipt
+
+Stage --> Policy : references effective execution policy
+Policy --> Eligible : required/preferred/fallback/capability rules
+Eligible --> Binding : runtime selection
+Stage --> Envelope : work objective / Stage identity
+ContextView --> Envelope : governed knowledge
+Permissions --> Envelope : resolved policy decisions
+Envelope --> Adapter : semantic execution contract
+Binding --> Adapter : concrete capability implementation
+Adapter --> Invocation : argv/stdin/env/config
+
+Invocation --> Codex
+Invocation --> Copilot
+Invocation --> Gemini
+Invocation --> OpenCode
+Invocation --> Other
+
+Codex --> Result
+Copilot --> Result
+Gemini --> Result
+OpenCode --> Result
+Other --> Result
+
+Result --> Receipt : invocation/result metadata
+Result --> Compatibility : validate against Envelope base state
+Envelope --> Compatibility : checksum / base state / scope
+Compatibility --> Proposed : if acceptable
+Proposed --> Validation
+Validation --> Gate
+Gate --> Outcome
+
+note right of Envelope
+  ContextView = what the execution needs to know.
+
+  Envelope = what it needs to know
+  + what it must do
+  + scope
+  + effective permissions/constraints
+  + capability grants
+  + expected outputs
+  + gap protocol/provenance.
+end note
+
+note right of Invocation
+  Model name, reasoning effort and vendor-specific
+  flags belong to binding/invocation/receipt concerns,
+  not to the semantic Envelope.
+end note
+
+note bottom of Result
+  ExecutionResult != governed Artifact.
+  Executor success does not complete a Stage.
+end note
+
+note bottom of Binding
+  CapabilityBinding is replaceable infrastructure.
+  It cannot expand permissions granted by the Envelope.
+end note
+
+@enduml
