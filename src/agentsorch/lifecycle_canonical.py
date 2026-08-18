@@ -1,10 +1,10 @@
-"""Explicit adapters from Slice 0 runtime models to frozen v1 contracts."""
+"""Explicit adapters from Slice 0 runtime models to frozen versioned contracts."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from collections.abc import Mapping
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
@@ -21,15 +21,18 @@ from agentsorch.lifecycle import (
 from agentsorch.lifecycle_state import CanonicalDemandState
 
 
-_SCHEMA_DIRECTORY = Path(__file__).resolve().parents[2] / "docs" / "schemas" / "v1"
+_SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "docs" / "schemas"
 
 
-def validate_canonical_contract(schema_name: str, mapping: Mapping[str, object]) -> None:
-    """Validate a v1 adapter output against the frozen schema file in the repository."""
+def validate_canonical_contract(
+    schema_name: str, mapping: Mapping[str, object], *, version: int = 1
+) -> None:
+    """Validate an adapter output against the requested frozen schema version."""
 
-    path = (_SCHEMA_DIRECTORY / schema_name).resolve()
-    if path.parent != _SCHEMA_DIRECTORY or not path.is_file():
-        raise ValueError(f"unknown canonical schema: {schema_name!r}")
+    schema_directory = (_SCHEMA_ROOT / f"v{version}").resolve()
+    path = (schema_directory / schema_name).resolve()
+    if path.parent != schema_directory or not path.is_file():
+        raise ValueError(f"unknown canonical schema v{version}: {schema_name!r}")
     schema = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(schema, dict):
         raise ValueError(f"canonical schema must be a JSON object: {schema_name!r}")
@@ -62,26 +65,26 @@ def to_canonical_execution_context_envelope(
         "input_artifact_refs": list(envelope.source_artifact_refs),
         "capability_requirements": list(envelope.capability_grants),
     }
-    return {**base, "checksum": content_checksum(base)}
+    return {**base, "checksum": envelope.checksum}
 
 
 def to_canonical_demand_state(
     state: CanonicalDemandState, *, last_event_sequence: int
 ) -> dict[str, object]:
-    """Project the replayable Slice 0 state into canonical-demand-state v1."""
+    """Project the replayable Slice 0 state into lossless canonical-demand-state v2."""
 
     if last_event_sequence < 0:
         raise ValueError("last event sequence cannot be negative")
     instance = state.lifecycle_instance
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "demand_id": state.demand_id,
         "lifecycle_ref": (
             f"lifecycle-instance://{instance.id}/definition/{instance.definition_id}"
             f"/v{instance.definition_version}/{instance.definition_checksum}"
         ),
         "state_version": state.state_version,
-        "status": _canonical_demand_status(state.demand_status),
+        "status": _canonical_demand_status_v2(state.demand_status),
         "stage_instances": [
             {
                 "id": stage.id,
@@ -89,7 +92,7 @@ def to_canonical_demand_state(
                     f"lifecycle-stage://{instance.definition_id}/"
                     f"v{instance.definition_version}/{stage.stage_id}"
                 ),
-                "status": _canonical_stage_status(stage.status),
+                "status": _canonical_stage_status_v2(stage.status),
             }
             for stage in state.stage_instances
         ],
@@ -97,6 +100,22 @@ def to_canonical_demand_state(
         "implementation_units": [],
         "last_event_sequence": last_event_sequence,
     }
+
+
+def upcast_canonical_demand_state_v1(mapping: Mapping[str, object]) -> dict[str, object]:
+    """Read the frozen v1 projection and expose its structurally compatible v2 form."""
+
+    source = dict(mapping)
+    version = source.get("schema_version")
+    if version == 1:
+        validate_canonical_contract("canonical-demand-state.schema.json", source, version=1)
+        upcast = {**source, "schema_version": 2}
+        validate_canonical_contract("canonical-demand-state.schema.json", upcast, version=2)
+        return upcast
+    if version == 2:
+        validate_canonical_contract("canonical-demand-state.schema.json", source, version=2)
+        return source
+    raise ValueError(f"unsupported canonical demand state schema version: {version!r}")
 
 
 def to_canonical_artifact_contract(contract: ArtifactContract) -> dict[str, object]:
@@ -213,37 +232,21 @@ _GATE_STATUSES = {
     "NEEDS_REVISION": "needs_revision",
 }
 
-_DEMAND_STATUSES = {
-    "planned": "active",
-    "active": "active",
-    "blocked": "blocked",
-    "completed": "completed",
-    "cancelled": "cancelled",
-}
-
-_STAGE_STATUSES = {
-    "ready": "ready",
-    "running": "active",
-    "active": "active",
-    "blocked": "blocked",
-    "completed": "completed",
-    "cancelled": "cancelled",
-}
+_DEMAND_STATUSES_V2 = frozenset(
+    {"planned", "active", "blocked", "completed", "failed", "cancelled"}
+)
+_STAGE_STATUSES_V2 = frozenset(
+    {"ready", "active", "running", "blocked", "completed", "failed", "cancelled"}
+)
 
 
-def _canonical_demand_status(status: str) -> str:
-    try:
-        return _DEMAND_STATUSES[status]
-    except KeyError as exc:
-        raise ValueError(
-            f"runtime demand status has no canonical v1 equivalent: {status!r}"
-        ) from exc
+def _canonical_demand_status_v2(status: str) -> str:
+    if status not in _DEMAND_STATUSES_V2:
+        raise ValueError(f"runtime demand status has no canonical v2 equivalent: {status!r}")
+    return status
 
 
-def _canonical_stage_status(status: str) -> str:
-    try:
-        return _STAGE_STATUSES[status]
-    except KeyError as exc:
-        raise ValueError(
-            f"runtime stage status has no canonical v1 equivalent: {status!r}"
-        ) from exc
+def _canonical_stage_status_v2(status: str) -> str:
+    if status not in _STAGE_STATUSES_V2:
+        raise ValueError(f"runtime stage status has no canonical v2 equivalent: {status!r}")
+    return status

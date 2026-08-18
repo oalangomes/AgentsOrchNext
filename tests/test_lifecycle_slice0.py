@@ -91,10 +91,15 @@ def test_happy_path_persists_a_demand_scoped_lifecycle_and_replays(tmp_path: Pat
     assert state.demand_status == "completed"
     assert state.lifecycle_instance.status == "completed"
     assert state.stage_instances[0].status == "completed"
-    assert state.accepted_artifact_ids
+    assert state.approved_artifact_ids
+    assert state.artifact_refs[0]["status"] == "approved"
     assert state.gate_evaluations[0].outcome == "PASS"
     assert state.stage_outcomes[0].outcome == "completed"
     assert state.transitions[0].terminal_status == "completed"
+    event_types = [event.type for event in repository.events.read_all()]
+    assert event_types.index("artifact.proposed") < event_types.index("artifact.validated")
+    assert event_types.index("artifact.validated") < event_types.index("artifact.approved")
+    assert event_types.index("artifact.approved") < event_types.index("stage.outcome.recorded")
     assert repository.replay().checksum == state.checksum
     execution = state.execution_refs[0]
     assert execution["binding_id"] == "synthetic-binding"
@@ -108,18 +113,22 @@ def test_happy_path_persists_a_demand_scoped_lifecycle_and_replays(tmp_path: Pat
     assert receipt["provenance"]["demand_id"] == synthetic_demand().id
 
 
-def test_invalid_artifact_is_not_accepted_or_silently_completed(tmp_path: Path) -> None:
+def test_invalid_artifact_needs_revision_without_blocking_or_silent_completion(
+    tmp_path: Path,
+) -> None:
     executor = DeterministicFakeExecutor(execution_result(artifact={}))
 
-    _, state = _advance(tmp_path, run_id="run-invalid", executor=executor)
+    repository, state = _advance(tmp_path, run_id="run-invalid", executor=executor)
 
     assert state.demand_status == "active"
-    assert state.stage_instances[0].status == "blocked"
-    assert not state.accepted_artifact_ids
+    assert state.stage_instances[0].status == "ready"
+    assert not state.approved_artifact_ids
+    assert state.artifact_refs[0]["status"] == "proposed"
     assert state.validation_refs[0]["valid"] is False
     assert state.gate_evaluations[0].outcome == "NEEDS_REVISION"
     assert not state.stage_outcomes
     assert not state.transitions
+    assert "stage.blocked" not in {event.type for event in repository.events.read_all()}
 
 
 def test_injected_gate_evaluator_controls_the_same_execution_result(tmp_path: Path) -> None:
@@ -146,8 +155,34 @@ def test_injected_gate_evaluator_controls_the_same_execution_result(tmp_path: Pa
     assert blocked.validation_refs[0]["valid"] is True
     assert blocked.gate_evaluations[0].outcome == "BLOCKED"
     assert blocked.stage_instances[0].status == "blocked"
+    assert not blocked.approved_artifact_ids
     assert not blocked.stage_outcomes
     assert not blocked.transitions
+
+
+def test_needs_revision_and_blocked_remain_distinct_replayable_histories(tmp_path: Path) -> None:
+    revision_repository, revision = _advance(
+        tmp_path / "revision",
+        run_id="run-revision",
+        executor=DeterministicFakeExecutor(execution_result(artifact={})),
+    )
+    blocked_repository, blocked = _advance(
+        tmp_path / "blocked",
+        run_id="run-blocked",
+        executor=DeterministicFakeExecutor(execution_result()),
+        gate_evaluator=DeterministicFakeGateEvaluator({"synthetic-gate": "BLOCKED"}),
+    )
+
+    assert revision.gate_evaluations[0].outcome == "NEEDS_REVISION"
+    assert revision.stage_instances[0].status == "ready"
+    assert "stage.ready" in {event.type for event in revision_repository.events.read_all()}
+    assert "stage.blocked" not in {event.type for event in revision_repository.events.read_all()}
+    assert blocked.gate_evaluations[0].outcome == "BLOCKED"
+    assert blocked.stage_instances[0].status == "blocked"
+    assert "stage.blocked" in {event.type for event in blocked_repository.events.read_all()}
+    assert revision.checksum != blocked.checksum
+    assert revision_repository.replay() == revision
+    assert blocked_repository.replay() == blocked
 
 
 def test_malicious_executor_outputs_have_no_governance_authority(tmp_path: Path) -> None:
@@ -173,11 +208,58 @@ def test_malicious_executor_outputs_have_no_governance_authority(tmp_path: Path)
 
     assert state.validation_refs[0]["valid"] is True
     assert state.gate_evaluations[0].outcome == "BLOCKED"
-    assert not state.accepted_artifact_ids
+    assert not state.approved_artifact_ids
     assert state.stage_instances[0].status == "blocked"
     assert not state.stage_outcomes
     assert not state.transitions
     assert state.demand_status == "active"
+
+
+def test_malicious_executor_cannot_approve_an_invalid_artifact(tmp_path: Path) -> None:
+    malicious_result = ExecutionResult(
+        status="succeeded",
+        summary="attempt to approve an invalid proposal",
+        outputs={
+            "artifact": {},
+            "gate_outcome": "PASS",
+            "stage_outcome": "completed",
+            "next_stage": "forged-stage",
+            "approved": True,
+            "accepted": True,
+        },
+    )
+    executor = DeterministicFakeExecutor(malicious_result)
+
+    repository, state = _advance(
+        tmp_path,
+        run_id="run-malicious-invalid",
+        executor=executor,
+    )
+
+    assert executor.calls == 1
+    assert state.validation_refs[0]["valid"] is False
+    assert state.gate_evaluations[0].outcome == "NEEDS_REVISION"
+    assert not state.approved_artifact_ids
+    assert state.stage_instances[0].status == "ready"
+    assert not state.stage_outcomes
+    assert not state.transitions
+    assert state.demand_status != "completed"
+    assert "artifact.approved" not in {event.type for event in repository.events.read_all()}
+
+
+def test_slice0_artifact_state_uses_approved_without_parallel_accepted_vocabulary() -> None:
+    root = Path(__file__).parents[1]
+    runtime_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (
+            root / "src" / "agentsorch" / "lifecycle_runtime.py",
+            root / "src" / "agentsorch" / "lifecycle_state.py",
+        )
+    )
+
+    assert "artifact.approved" in runtime_text
+    assert "artifact.accepted" not in runtime_text
+    assert "accepted_artifact_ids" not in runtime_text
 
 
 def test_stage_outcome_is_governed_by_definition_not_executor(tmp_path: Path) -> None:
@@ -208,7 +290,7 @@ def test_replay_has_no_executor_effects(tmp_path: Path) -> None:
     assert replayed.state_version == state.state_version
     assert replayed.demand_status == state.demand_status
     assert replayed.stage_instances == state.stage_instances
-    assert replayed.accepted_artifact_ids == state.accepted_artifact_ids
+    assert replayed.approved_artifact_ids == state.approved_artifact_ids
     assert replayed.gate_evaluations == state.gate_evaluations
     assert replayed.transitions == state.transitions
     assert repository.events.read_all() == events_before
@@ -408,13 +490,15 @@ def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence()
     )
 
 
-def test_binding_identity_is_operational_not_semantic_envelope_content(tmp_path: Path) -> None:
+def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(
+    tmp_path: Path,
+) -> None:
     contract = ArtifactContract(id="test-artifact", version=1, required_fields=("value",))
     envelope_a = ExecutionContextEnvelope.create(
         demand_id="demand",
         lifecycle_instance_id="lifecycle",
         stage_instance_id="stage",
-        run_id="run",
+        run_id="run-a",
         base_state_version=3,
         base_state_checksum="state",
         objective="objective",
@@ -425,7 +509,7 @@ def test_binding_identity_is_operational_not_semantic_envelope_content(tmp_path:
         demand_id="demand",
         lifecycle_instance_id="lifecycle",
         stage_instance_id="stage",
-        run_id="run",
+        run_id="run-b",
         base_state_version=3,
         base_state_checksum="state",
         objective="objective",
@@ -433,8 +517,22 @@ def test_binding_identity_is_operational_not_semantic_envelope_content(tmp_path:
         expected_artifact_contract=contract,
     )
 
-    assert envelope_a.id == envelope_b.id
+    changed_input = ExecutionContextEnvelope.create(
+        demand_id="demand",
+        lifecycle_instance_id="lifecycle",
+        stage_instance_id="stage",
+        run_id="run-b",
+        base_state_version=3,
+        base_state_checksum="state",
+        objective="changed objective",
+        capability_grants=("produce-test-artifact",),
+        expected_artifact_contract=contract,
+    )
+
+    assert envelope_a.id != envelope_b.id
     assert envelope_a.checksum == envelope_b.checksum
+    assert changed_input.checksum != envelope_a.checksum
+    assert envelope_a.run_id != envelope_b.run_id
     assert "binding" not in envelope_a.to_mapping()
 
     binding_a = synthetic_binding("binding-a")

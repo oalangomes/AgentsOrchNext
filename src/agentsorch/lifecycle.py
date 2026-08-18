@@ -393,11 +393,10 @@ class ExecutionContextEnvelope:
         expected_artifact_contract: ArtifactContract,
         source_artifact_refs: tuple[str, ...] = (),
     ) -> ExecutionContextEnvelope:
-        canonical = {
+        semantic_content = {
             "demand_id": demand_id,
             "lifecycle_instance_id": lifecycle_instance_id,
             "stage_instance_id": stage_instance_id,
-            "run_id": run_id,
             "base_state_version": base_state_version,
             "base_state_checksum": base_state_checksum,
             "objective": objective,
@@ -405,8 +404,9 @@ class ExecutionContextEnvelope:
             "expected_artifact_contract": expected_artifact_contract.to_mapping(),
             "source_artifact_refs": list(source_artifact_refs),
         }
+        operational_identity = {**semantic_content, "run_id": run_id}
         return cls(
-            id=stable_id("envelope", canonical),
+            id=stable_id("envelope", operational_identity),
             demand_id=demand_id,
             lifecycle_instance_id=lifecycle_instance_id,
             stage_instance_id=stage_instance_id,
@@ -417,7 +417,7 @@ class ExecutionContextEnvelope:
             capability_grants=capability_grants,
             expected_artifact_contract=expected_artifact_contract,
             source_artifact_refs=source_artifact_refs,
-            checksum=content_checksum(canonical),
+            checksum=content_checksum(semantic_content),
         )
 
     @classmethod

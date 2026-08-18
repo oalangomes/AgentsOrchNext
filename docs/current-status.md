@@ -43,8 +43,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - Slice 0 executavel com lifecycle e stage genericos, sem termos de dominio;
 - aggregate persistente por Demand, event stream, snapshots, replay/checksum e
   optimistic concurrency por state version;
-- envelope imutavel, fake deterministico, Artifact candidate/validation,
-  GateEvaluation, StageOutcome e TransitionResolver separados;
+- envelope imutavel com checksum semantico independente de `run_id`, fake
+  deterministico, Artifact `proposed`/`validated`/`approved`, GateEvaluation,
+  StageOutcome e TransitionResolver separados;
+- `NEEDS_REVISION` preservado como condicao corrigivel/runnable distinta de
+  `BLOCKED`; `CanonicalDemandState v2` representa `failed` sem perda e possui
+  reader/upcast estrutural para a projecao v1;
 - Engineering Harness pytest para sucesso, artefato invalido, gate bloqueado,
   replay sem efeitos, duas runs, concorrencia e upcast do legado;
 - `events.jsonl` append-only;

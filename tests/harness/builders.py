@@ -56,6 +56,7 @@ def synthetic_lifecycle(
     *,
     successful_outcome: str = "completed",
     required_fields: tuple[str, ...] = ("value",),
+    terminal_status: str = "completed",
 ) -> LifecycleDefinition:
     return LifecycleDefinition(
         id="synthetic-lifecycle",
@@ -76,7 +77,7 @@ def synthetic_lifecycle(
             TransitionDefinition(
                 from_stage_id="stage-a",
                 outcome=successful_outcome,
-                terminal_status="completed",
+                terminal_status=terminal_status,
             ),
         ),
     )

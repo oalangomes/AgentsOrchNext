@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v2/canonical-demand-state.schema.json",
+  "title": "CanonicalDemandState v2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "demand_id",
+    "lifecycle_ref",
+    "state_version",
+    "status",
+    "stage_instances",
+    "artifact_refs",
+    "implementation_units",
+    "last_event_sequence"
+  ],
+  "properties": {
+    "schema_version": {"const": 2},
+    "demand_id": {"type": "string"},
+    "lifecycle_ref": {"type": "string"},
+    "state_version": {"type": "integer", "minimum": 0},
+    "status": {
+      "enum": ["planned", "active", "blocked", "completed", "failed", "cancelled"]
+    },
+    "stage_instances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "stage_ref", "status"],
+        "properties": {
+          "id": {"type": "string"},
+          "stage_ref": {"type": "string"},
+          "status": {
+            "enum": [
+              "ready",
+              "active",
+              "running",
+              "blocked",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "scope_ref": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "artifact_refs": {"type": "array", "items": {"type": "string"}},
+    "implementation_units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "depends_on"],
+        "properties": {
+          "id": {"type": "string"},
+          "depends_on": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "last_event_sequence": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false
+}

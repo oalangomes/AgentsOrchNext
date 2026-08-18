@@ -1,4 +1,4 @@
-"""Contract-fidelity tests for explicit Slice 0 v1 adapters."""
+"""Contract-fidelity tests for explicit Slice 0 versioned adapters."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from agentsorch.lifecycle_canonical import (
     to_canonical_gate_evaluation,
     to_canonical_lifecycle_definition,
     to_canonical_stage_definition,
+    upcast_canonical_demand_state_v1,
     validate_canonical_contract,
 )
 from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
@@ -67,23 +68,86 @@ def test_execution_context_envelope_adapter_validates_and_requires_execution_id(
 
     validate_canonical_contract("execution-context-envelope.schema.json", canonical)
     assert canonical["context_view_ref"].startswith("slice0-context-view://not-materialized/")
+    assert canonical["checksum"] == _envelope().checksum
     canonical.pop("execution_id")
     with pytest.raises(ValidationError):
         validate_canonical_contract("execution-context-envelope.schema.json", canonical)
 
 
-def test_canonical_demand_state_adapter_validates_and_requires_lifecycle_ref(
+def test_canonical_demand_state_v2_adapter_validates_and_requires_lifecycle_ref(
     tmp_path: Path,
 ) -> None:
     repository, state = _completed_state(tmp_path)
     events = repository.events.read_all()
     canonical = to_canonical_demand_state(state, last_event_sequence=events[-1].sequence)
 
-    validate_canonical_contract("canonical-demand-state.schema.json", canonical)
+    validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=2)
+    assert canonical["schema_version"] == 2
     assert canonical["artifact_refs"] == [state.artifact_refs[0]["id"]]
     canonical.pop("lifecycle_ref")
     with pytest.raises(ValidationError):
-        validate_canonical_contract("canonical-demand-state.schema.json", canonical)
+        validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=2)
+
+
+def test_canonical_demand_state_v1_reader_upcasts_without_changing_v1_meaning(
+    tmp_path: Path,
+) -> None:
+    repository, state = _completed_state(tmp_path)
+    v2 = to_canonical_demand_state(
+        state, last_event_sequence=repository.events.read_all()[-1].sequence
+    )
+    v1 = {**v2, "schema_version": 1}
+
+    validate_canonical_contract("canonical-demand-state.schema.json", v1)
+    upcast = upcast_canonical_demand_state_v1(v1)
+
+    validate_canonical_contract("canonical-demand-state.schema.json", upcast, version=2)
+    assert upcast == v2
+
+
+def test_failed_terminal_state_is_lossless_in_v2_and_replayable(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    state = GovernedLifecycleRuntime(tmp_path).advance(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(terminal_status="failed"),
+        source_artifact=source_artifact(),
+        run_id="run-failed",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+    repository = DemandRepository(tmp_path, demand.id)
+    canonical = to_canonical_demand_state(
+        state, last_event_sequence=repository.events.read_all()[-1].sequence
+    )
+
+    validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=2)
+    assert canonical["status"] == "failed"
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "canonical-demand-state.schema.json", {**canonical, "schema_version": 1}
+        )
+    assert repository.current().demand_status == "failed"
+    assert repository.replay().demand_status == "failed"
+    assert upcast_canonical_demand_state_v1(canonical) == canonical
+
+
+def test_running_stage_status_is_lossless_in_v2(tmp_path: Path) -> None:
+    repository, state = _completed_state(tmp_path)
+    running = replace(
+        state,
+        demand_status="active",
+        stage_instances=(replace(state.stage_instances[0], status="running"),),
+    )
+    canonical = to_canonical_demand_state(
+        running, last_event_sequence=repository.events.read_all()[-1].sequence
+    )
+
+    validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=2)
+    assert canonical["stage_instances"][0]["status"] == "running"
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "canonical-demand-state.schema.json", {**canonical, "schema_version": 1}
+        )
 
 
 def test_artifact_contract_adapter_validates_and_requires_provenance() -> None:
@@ -207,11 +271,6 @@ def test_canonical_adapters_reject_missing_context_and_unsupported_runtime_statu
             state.gate_evaluations[0],
             demand_id=state.demand_id,
             state_version=-1,
-        )
-    with pytest.raises(ValueError, match="demand status"):
-        to_canonical_demand_state(
-            replace(state, demand_status="failed"),
-            last_event_sequence=last_event_sequence,
         )
     with pytest.raises(ValueError, match="stage status"):
         to_canonical_demand_state(

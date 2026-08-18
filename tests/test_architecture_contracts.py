@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).parents[1]
 SCHEMAS = ROOT / "docs" / "schemas" / "v1"
+SCHEMAS_V2 = ROOT / "docs" / "schemas" / "v2"
 PACK = ROOT / "docs" / "reference-packs" / "new-project-v1"
 
 
@@ -34,6 +35,14 @@ def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
         schema = load_json(path)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         Draft202012Validator.check_schema(schema)
+
+
+def test_canonical_demand_state_v2_schema_is_a_valid_successor() -> None:
+    schema = load_json(SCHEMAS_V2 / "canonical-demand-state.schema.json")
+
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema["properties"]["schema_version"] == {"const": 2}
+    Draft202012Validator.check_schema(schema)
 
 
 def test_reference_pack_validates_and_all_references_resolve() -> None:

@@ -207,6 +207,15 @@ class GovernedLifecycleRuntime:
             artifact=candidate,
             validation=validation,
         )
+        if not validation.valid and gate.outcome == "PASS":
+            gate = GateEvaluation.create(
+                gate=definition.gate,
+                stage_instance_id=stage.id,
+                artifact_id=candidate.id,
+                validation=validation,
+                outcome="NEEDS_REVISION",
+                reasons=validation.violations,
+            )
         state = repository.append(
             event_type="gate.evaluated",
             payload={"gate_evaluation": gate.to_mapping()},
@@ -216,10 +225,10 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=validation.id,
         )
-        if not validation.valid:
+        if gate.outcome == "NEEDS_REVISION":
             return repository.append(
-                event_type="stage.blocked",
-                payload={"stage_instance_id": stage.id, "reason": "artifact_invalid"},
+                event_type="stage.ready",
+                payload={"stage_instance_id": stage.id, "reason": "gate_needs_revision"},
                 run_id=run_id,
                 lifecycle_instance_id=state.lifecycle_instance.id,
                 stage_instance_id=stage.id,
@@ -238,7 +247,7 @@ class GovernedLifecycleRuntime:
             )
 
         state = repository.append(
-            event_type="artifact.accepted",
+            event_type="artifact.approved",
             payload={"artifact_id": candidate.id},
             run_id=run_id,
             lifecycle_instance_id=state.lifecycle_instance.id,
@@ -318,8 +327,6 @@ class GovernedLifecycleRuntime:
             "binding_capability": binding.capability,
         }
         return {"id": stable_id("execution", canonical), **canonical}
-
-
 
 def _artifact_payload(result: ExecutionResult) -> dict[str, object]:
     raw = result.outputs.get("artifact", {})

@@ -360,6 +360,10 @@ Given the same governed semantic inputs, the canonical envelope payload should b
 
 Checksum computation should exclude non-semantic volatile metadata such as generation timestamps or random identifiers when those would prevent meaningful comparison. Identity metadata and canonical payload can therefore be separated for hashing/audit purposes.
 
+`run_id` is correlation/audit metadata. A different Run may have a different
+operational envelope identity, but it must not alone change the semantic
+checksum when the governed work inputs are unchanged.
+
 ## Migration from current ContextView
 
 The bootstrap `ContextView` currently carries execution-oriented fields such as objective, repository, instructions, constraints and expected outputs in addition to projected knowledge.

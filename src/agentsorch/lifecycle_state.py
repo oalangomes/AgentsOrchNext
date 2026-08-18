@@ -34,10 +34,11 @@ DEMAND_EVENT_TYPES = frozenset(
         "source.artifact.recorded",
         "stage.created",
         "stage.started",
+        "stage.ready",
         "execution.recorded",
         "artifact.proposed",
         "artifact.validated",
-        "artifact.accepted",
+        "artifact.approved",
         "gate.evaluated",
         "stage.blocked",
         "stage.outcome.recorded",
@@ -196,14 +197,14 @@ class CanonicalDemandState:
     lifecycle_instance: LifecycleInstance
     state_version: int
     demand_status: str = "planned"
-    state_schema_version: int = 1
+    state_schema_version: int = 2
     run_ids: tuple[str, ...] = ()
     source_artifact_refs: tuple[dict[str, object], ...] = ()
     stage_instances: tuple[StageInstance, ...] = ()
     execution_refs: tuple[dict[str, object], ...] = ()
     artifact_refs: tuple[dict[str, object], ...] = ()
     validation_refs: tuple[dict[str, object], ...] = ()
-    accepted_artifact_ids: tuple[str, ...] = ()
+    approved_artifact_ids: tuple[str, ...] = ()
     gate_evaluations: tuple[GateEvaluation, ...] = ()
     stage_outcomes: tuple[StageOutcome, ...] = ()
     transitions: tuple[Transition, ...] = ()
@@ -232,7 +233,7 @@ class CanonicalDemandState:
             ),
             state_version=int(str(data["state_version"])),
             demand_status=str(data.get("demand_status", "planned")),
-            state_schema_version=int(str(data.get("state_schema_version", 1))),
+            state_schema_version=int(str(data.get("state_schema_version", 2))),
             run_ids=_string_tuple(data.get("run_ids", [])),
             source_artifact_refs=_mapping_tuple(data.get("source_artifact_refs", [])),
             stage_instances=tuple(
@@ -242,7 +243,7 @@ class CanonicalDemandState:
             execution_refs=_mapping_tuple(data.get("execution_refs", [])),
             artifact_refs=_mapping_tuple(data.get("artifact_refs", [])),
             validation_refs=_mapping_tuple(data.get("validation_refs", [])),
-            accepted_artifact_ids=_string_tuple(data.get("accepted_artifact_ids", [])),
+            approved_artifact_ids=_string_tuple(data.get("approved_artifact_ids", [])),
             gate_evaluations=tuple(
                 GateEvaluation.from_mapping(item)
                 for item in _mapping_tuple(data.get("gate_evaluations", []))
@@ -274,7 +275,7 @@ class CanonicalDemandState:
             "execution_refs": list(self.execution_refs),
             "artifact_refs": list(self.artifact_refs),
             "validation_refs": list(self.validation_refs),
-            "accepted_artifact_ids": list(self.accepted_artifact_ids),
+            "approved_artifact_ids": list(self.approved_artifact_ids),
             "gate_evaluations": [item.to_mapping() for item in self.gate_evaluations],
             "stage_outcomes": [item.to_mapping() for item in self.stage_outcomes],
             "transitions": [item.to_mapping() for item in self.transitions],
@@ -318,7 +319,7 @@ class DemandStateReducer:
         executions = state.execution_refs
         artifacts = state.artifact_refs
         validations = state.validation_refs
-        accepted = state.accepted_artifact_ids
+        approved = state.approved_artifact_ids
         gates = state.gate_evaluations
         outcomes = state.stage_outcomes
         transitions = state.transitions
@@ -349,6 +350,8 @@ class DemandStateReducer:
             stages = _replace_stage_status(
                 stages, str(event.payload["stage_instance_id"]), "running"
             )
+        elif event.type == "stage.ready":
+            stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "ready")
         elif event.type == "execution.recorded":
             executions = _append_unique_mapping(
                 executions, _mapping(event.payload.get("execution", {})), key="id"
@@ -363,15 +366,21 @@ class DemandStateReducer:
                     "contract_id": artifact.contract_id,
                     "contract_version": artifact.contract_version,
                     "checksum": artifact.checksum,
+                    "status": "proposed",
                 },
                 key="id",
             )
         elif event.type == "artifact.validated":
-            validations = _append_unique_mapping(
-                validations, _mapping(event.payload.get("validation", {})), key="id"
-            )
-        elif event.type == "artifact.accepted":
-            accepted = _append_unique_strings(accepted, str(event.payload["artifact_id"]))
+            validation = _mapping(event.payload.get("validation", {}))
+            validations = _append_unique_mapping(validations, validation, key="id")
+            if bool(validation.get("valid")):
+                artifacts = _replace_artifact_status(
+                    artifacts, str(validation["artifact_id"]), "validated"
+                )
+        elif event.type == "artifact.approved":
+            artifact_id = str(event.payload["artifact_id"])
+            approved = _append_unique_strings(approved, artifact_id)
+            artifacts = _replace_artifact_status(artifacts, artifact_id, "approved")
         elif event.type == "gate.evaluated":
             gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
             gates = _append_gate(gates, gate)
@@ -409,7 +418,7 @@ class DemandStateReducer:
             execution_refs=executions,
             artifact_refs=artifacts,
             validation_refs=validations,
-            accepted_artifact_ids=accepted,
+            approved_artifact_ids=approved,
             gate_evaluations=gates,
             stage_outcomes=outcomes,
             transitions=transitions,
@@ -903,6 +912,22 @@ def _replace_stage_status(
             result.append(item)
     if not found:
         raise ValueError(f"unknown stage instance: {stage_id}")
+    return tuple(result)
+
+
+def _replace_artifact_status(
+    values: tuple[dict[str, object], ...], artifact_id: str, status: str
+) -> tuple[dict[str, object], ...]:
+    found = False
+    result: list[dict[str, object]] = []
+    for item in values:
+        if item.get("id") == artifact_id:
+            result.append({**item, "status": status})
+            found = True
+        else:
+            result.append(item)
+    if not found:
+        raise ValueError(f"unknown artifact: {artifact_id}")
     return tuple(result)
 
 
