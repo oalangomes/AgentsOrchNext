@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from jsonschema import ValidationError
+import agentsorch.lifecycle_runtime as lifecycle_runtime_module
 
 from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact, StageDefinition
 from agentsorch.lifecycle_canonical import (
@@ -539,6 +540,54 @@ def test_same_demand_semantic_change_stales_execution(tmp_path: Path) -> None:
     assert repository.current().semantic_checksum != executor.semantic_before
     events = repository.events.read_all()
     assert "source.artifact.recorded" in {event.type for event in events}
+    assert "execution.recorded" not in {event.type for event in events}
+    state = repository.current()
+    assert not state.execution_refs
+    assert not state.artifact_refs
+    assert not state.validation_refs
+    assert not state.gate_evaluations
+    assert not state.stage_outcomes
+    assert not state.transitions
+
+
+def test_semantic_change_after_executor_return_is_rejected_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class InterferingRepository(DemandRepository):
+        def write_execution_result_audit(self, *, run_id, envelope, execution, result):
+            super().write_execution_result_audit(
+                run_id=run_id,
+                envelope=envelope,
+                execution=execution,
+                result=result,
+            )
+            self.record_source(
+                SourceArtifact(
+                    id="source-after-return",
+                    type="synthetic-source",
+                    content={"requirement": "changed after executor return"},
+                    source="fixture",
+                    revision="fixture-r3",
+                    provenance={"origin": "harness"},
+                ),
+                run_id="run-interferer",
+            )
+
+    monkeypatch.setattr(lifecycle_runtime_module, "DemandRepository", InterferingRepository)
+    with pytest.raises(StateConflictError, match="stale"):
+        GovernedLifecycleRuntime(
+            tmp_path, resolution_registry=synthetic_resolution_registry()
+        ).advance(
+            demand=synthetic_demand(),
+            lifecycle=synthetic_lifecycle(),
+            source_artifact=source_artifact(),
+            run_id="run-1",
+            binding=synthetic_binding(),
+            executor=DeterministicFakeExecutor(execution_result()),
+        )
+
+    repository = DemandRepository(tmp_path, synthetic_demand().id)
+    events = repository.events.read_all()
     assert "execution.recorded" not in {event.type for event in events}
     state = repository.current()
     assert not state.execution_refs
