@@ -356,6 +356,8 @@ def test_concurrent_ready_stage_claim_runs_one_executor_and_replays(tmp_path: Pa
         payload={"stage_instance": stage.to_mapping()},
         run_id="run-concurrent",
         stage_instance_id=stage.id,
+        expected_state_version=state.state_version,
+        expected_event_sequence=state.event_sequence,
     )
 
     barrier = threading.Barrier(2)
@@ -398,6 +400,103 @@ def test_concurrent_ready_stage_claim_runs_one_executor_and_replays(tmp_path: Pa
     assert sum(event.type == "stage.started" for event in events) == 1
     assert sum(event.type == "execution.recorded" for event in events) == 1
     assert repository.replay() == repository.current()
+
+
+def test_concurrent_cold_start_creates_and_claims_one_stage(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    lifecycle = synthetic_lifecycle()
+    barrier = threading.Barrier(2)
+
+    class BarrierColdStartRuntime(GovernedLifecycleRuntime):
+        def _create_initial_stage(
+            self,
+            repository: DemandRepository,
+            state: CanonicalDemandState,
+            lifecycle: LifecycleDefinition,
+            *,
+            run_id: str,
+        ) -> CanonicalDemandState:
+            assert not state.stage_instances
+            barrier.wait(timeout=10)
+            return super()._create_initial_stage(
+                repository, state, lifecycle, run_id=run_id
+            )
+
+    def invoke(executor: DeterministicFakeExecutor):
+        try:
+            return BarrierColdStartRuntime(
+                tmp_path, resolution_registry=synthetic_resolution_registry()
+            ).advance(
+                demand=demand,
+                lifecycle=lifecycle,
+                source_artifact=source_artifact(),
+                run_id="run-cold-start",
+                binding=synthetic_binding(),
+                executor=executor,
+            )
+        except StateConflictError as error:
+            return error
+
+    executors = [DeterministicFakeExecutor(execution_result()) for _ in range(2)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(invoke, executors))
+
+    assert sum(isinstance(result, StateConflictError) for result in results) == 1
+    assert [executor.calls for executor in executors].count(1) == 1
+    assert [executor.calls for executor in executors].count(0) == 1
+    repository = DemandRepository(tmp_path, demand.id)
+    events = repository.events.read_all()
+    assert sum(event.type == "stage.created" for event in events) == 1
+    assert sum(event.type == "stage.started" for event in events) == 1
+    assert sum(event.type == "execution.recorded" for event in events) == 1
+    state = repository.current()
+    assert len(state.stage_instances) == 1
+    assert state.stage_instances[0].stage_id == lifecycle.entry_stage
+    assert [event.sequence for event in events] == list(range(1, len(events) + 1))
+    assert state.event_sequence == len(events)
+    assert repository.states.load() == state
+    assert repository.replay() == state
+
+
+def test_running_stage_cannot_be_claimed_again(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    lifecycle = synthetic_lifecycle()
+    repository = DemandRepository(tmp_path, demand.id)
+    state = repository.ensure(demand=demand, lifecycle=lifecycle, run_id="run-claim")
+    state = repository.record_source(source_artifact(), run_id="run-claim")
+    stage = StageInstance.create(state.lifecycle_instance, lifecycle.entry_stage, visit=1)
+    state = repository.append(
+        event_type="stage.created",
+        payload={"stage_instance": stage.to_mapping()},
+        run_id="run-claim",
+        stage_instance_id=stage.id,
+        expected_state_version=state.state_version,
+        expected_event_sequence=state.event_sequence,
+    )
+    state = repository.claim_ready_stage(
+        stage_instance_id=stage.id,
+        run_id="run-claim",
+        expected_state_version=state.state_version,
+        expected_event_sequence=state.event_sequence,
+    )
+    before = repository.current()
+    event_count = len(repository.events.read_all())
+    executor = DeterministicFakeExecutor(execution_result())
+
+    with pytest.raises(StateConflictError, match="READY"):
+        repository.claim_ready_stage(
+            stage_instance_id=stage.id,
+            run_id="run-claim-loser",
+            expected_state_version=before.state_version,
+            expected_event_sequence=before.event_sequence,
+        )
+
+    after = repository.current()
+    assert executor.calls == 0
+    assert len(repository.events.read_all()) == event_count
+    assert after.state_version == before.state_version
+    assert after.event_sequence == before.event_sequence
+    assert after.stage(stage.id).status == "running"
 
 
 def test_explicit_entry_stage_b_is_the_first_stage_instance(tmp_path: Path) -> None:

@@ -115,17 +115,11 @@ class GovernedLifecycleRuntime:
         if stage is None:
             if state.stage_instances:
                 return state
-            stage = StageInstance.create(
-                state.lifecycle_instance, str(lifecycle.entry_stage), visit=1
+            state = self._create_initial_stage(repository, state, lifecycle, run_id=run_id)
+            stage = next(
+                item for item in state.stage_instances
+                if item.stage_id == str(lifecycle.entry_stage)
             )
-            state = repository.append(
-                event_type="stage.created",
-                payload={"stage_instance": stage.to_mapping()},
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                stage_instance_id=stage.id,
-            )
-            stage = state.stage(stage.id)
 
         definition = lifecycle.stage(stage.stage_id)
         if self.resolution_registry is None:
@@ -319,6 +313,8 @@ class GovernedLifecycleRuntime:
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=next_stage.id,
             causation_id=transition.id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
         )
 
     @staticmethod
@@ -329,9 +325,26 @@ class GovernedLifecycleRuntime:
         *,
         run_id: str,
     ) -> CanonicalDemandState:
+        return repository.claim_ready_stage(
+            stage_instance_id=stage.id,
+            run_id=run_id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+        )
+
+    @staticmethod
+    def _create_initial_stage(
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        lifecycle: LifecycleDefinition,
+        *,
+        run_id: str,
+    ) -> CanonicalDemandState:
+        stage = StageInstance.create(state.lifecycle_instance, str(lifecycle.entry_stage), visit=1)
         return repository.append(
-            event_type="stage.started",
-            payload={"stage_instance_id": stage.id},
+            event_type="stage.created",
+            payload={"stage_instance": stage.to_mapping()},
             run_id=run_id,
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id,

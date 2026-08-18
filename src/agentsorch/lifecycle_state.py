@@ -400,6 +400,8 @@ class DemandStateReducer:
             )
         elif event.type == "stage.created":
             stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
+            if any(item.id == stage.id for item in stages):
+                raise StateConflictError(f"stage instance already exists: {stage.id}")
             stages = _append_stage(stages, stage)
         elif event.type == "stage.started":
             stage_id = str(event.payload["stage_instance_id"])
@@ -861,6 +863,12 @@ class DemandRepository:
         expected_state_version: int | None = None,
         expected_event_sequence: int | None = None,
     ) -> CanonicalDemandState:
+        if event_type in {"stage.created", "stage.started"} and (
+            expected_state_version is None or expected_event_sequence is None
+        ):
+            raise StateConflictError(
+                f"{event_type} requires state and event optimistic preconditions"
+            )
         state = self._current_locked()
         if expected_state_version is not None and state.state_version != expected_state_version:
             raise StateConflictError(
@@ -891,6 +899,42 @@ class DemandRepository:
             expected_event_sequence=state.event_sequence,
         )
         return updated
+
+    def claim_ready_stage(
+        self,
+        *,
+        stage_instance_id: str,
+        run_id: str,
+        expected_state_version: int,
+        expected_event_sequence: int,
+        lifecycle_instance_id: str | None = None,
+    ) -> CanonicalDemandState:
+        """Atomically claim one READY StageInstance for execution."""
+
+        with self._lock:
+            state = self._current_locked()
+            if state.state_version != expected_state_version:
+                raise StateConflictError(
+                    f"demand state version conflict: expected {expected_state_version}, got {state.state_version}"
+                )
+            if state.event_sequence != expected_event_sequence:
+                raise StateConflictError(
+                    f"demand event sequence conflict: expected {expected_event_sequence}, got {state.event_sequence}"
+                )
+            stage = state.stage(stage_instance_id)
+            if stage.status != "ready":
+                raise StateConflictError(
+                    f"stage claim requires READY stage, got {stage.status}"
+                )
+            return self._append_locked(
+                event_type="stage.started",
+                payload={"stage_instance_id": stage_instance_id},
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id or state.lifecycle_instance.id,
+                stage_instance_id=stage_instance_id,
+                expected_state_version=expected_state_version,
+                expected_event_sequence=expected_event_sequence,
+            )
 
     def record_source(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
         with self._lock:
