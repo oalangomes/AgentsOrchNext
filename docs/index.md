@@ -24,7 +24,6 @@ Read in this order:
 10. [new-project-v1](lifecycles/new-project-v1.md)
 11. [Demand persistent aggregate decision](adr/0024-demand-persistent-lifecycle-aggregate.md)
 12. [Governed context access and retrieval cache decision](adr/0025-governed-context-access-and-retrieval-cache.md)
-13. [Governed OpenCode executor adapter decision](adr/0026-opencode-governed-executor-adapter.md)
 
 The implementation contracts are frozen by the
 [v1 meta-schemas](schemas/v1/README.md) and the
@@ -72,6 +71,9 @@ Current lifecycle decisions:
 - [ADRs 0019–0023: reference lifecycle slices](adr/0019-new-project-slice-01-solution-definition.md)
 - [ADR 0024: Demand persistent aggregate](adr/0024-demand-persistent-lifecycle-aggregate.md)
 - [ADR 0025: Governed context access and retrieval cache](adr/0025-governed-context-access-and-retrieval-cache.md)
+
+Executor-specific decisions:
+
 - [ADR 0026: OpenCode as a governed executor adapter](adr/0026-opencode-governed-executor-adapter.md)
 
 Historical or partially superseded decisions remain available for rationale:
