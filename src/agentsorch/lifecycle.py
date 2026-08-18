@@ -80,24 +80,52 @@ class SourceArtifact:
     contract_version: int = 1
     media_type: str = ""
     content_ref: str = ""
+    checksum_version: int = 2
 
     def with_checksum(self) -> SourceArtifact:
         return replace(
-            self,
-            checksum=content_checksum(
+            self, checksum=content_checksum(self._checksum_payload()), checksum_version=2
+        )
+
+    def checksum_is_valid(self) -> bool:
+        """Accept the historical checksum shape only for a legacy source shape."""
+
+        if not self.checksum:
+            return False
+        if self.checksum_version == 2:
+            return self.checksum == content_checksum(self._checksum_payload())
+        if self.checksum_version != 1 or not self._is_legacy_shape():
+            return False
+        return self.checksum == content_checksum(
+            self._checksum_payload(legacy=True)
+        )
+
+    def content_identity(self) -> dict[str, object]:
+        """Identity used to prevent source-id reuse without rewriting its checksum."""
+
+        return self._checksum_payload()
+
+    def _is_legacy_shape(self) -> bool:
+        return self.contract_version == 1 and not self.media_type and not self.content_ref
+
+    def _checksum_payload(self, *, legacy: bool = False) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "id": self.id,
+            "type": self.type,
+            "content": self.content,
+            "source": self.source,
+            "revision": self.revision,
+            "provenance": self.provenance,
+        }
+        if not legacy:
+            payload.update(
                 {
-                    "id": self.id,
-                    "type": self.type,
-                    "content": self.content,
-                    "source": self.source,
-                    "revision": self.revision,
-                    "provenance": self.provenance,
                     "contract_version": self.contract_version,
                     "media_type": self.media_type,
                     "content_ref": self.content_ref,
                 }
-            ),
-        )
+            )
+        return payload
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> SourceArtifact:
@@ -112,11 +140,19 @@ class SourceArtifact:
             contract_version=int(str(data.get("contract_version", 1))),
             media_type=str(data.get("media_type", "")),
             content_ref=str(data.get("content_ref", "")),
+            checksum_version=int(
+                str(
+                    data.get(
+                        "checksum_version",
+                        2 if any(key in data for key in ("contract_version", "media_type", "content_ref")) else 1,
+                    )
+                )
+            ),
         )
         return artifact.with_checksum() if not artifact.checksum else artifact
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self.with_checksum())
+        return asdict(self if self.checksum else self.with_checksum())
 
 
 @dataclass(frozen=True)
@@ -351,6 +387,8 @@ class StageDefinition:
                 raise ValueError("v2 stage output contracts must be unique")
             if self.max_correction_attempts is None or self.max_correction_attempts < 0:
                 raise ValueError("v2 stage requires a non-negative correction limit")
+            if self.schema_version == 2 and self.context_need_kinds:
+                raise ValueError("v2 stage cannot carry v3 context requirements")
         elif self.output_contracts or self.max_correction_attempts is not None or self.context_need_kinds:
             raise ValueError("v1 stage cannot carry v2 output cardinality or correction policy")
 

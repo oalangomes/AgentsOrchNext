@@ -287,6 +287,13 @@ provenance metadata. Canonical Demand state and source-record events keep only
 the governed reference/store locator; the source content remains in the
 separately addressable source store.
 
+Source checksum interpretation is versioned. Historical SourceArtifact mappings
+without a checksum version use canonicalization of the historical source shape;
+newly written sources use checksum version 2, which includes contract version,
+media type and content reference. Readers preserve an accepted historical
+checksum and reject an unknown checksum version or a mismatch; they never
+silently rewrite a persisted checksum during admission or replay.
+
 If AgentsOrch produces a structured extraction from a SourceArtifact, the extraction is a derived Artifact and must reference the original. The extraction never silently replaces the authoritative source.
 
 ## ArtifactRenderProfile

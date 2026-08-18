@@ -1057,12 +1057,14 @@ class DemandRepository:
             return self._record_source_locked(source, run_id=run_id)
 
     def _record_source_locked(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
-        checked = source.with_checksum()
+        checked = source if source.checksum else source.with_checksum()
+        if not checked.checksum_is_valid():
+            raise ValueError("source artifact checksum mismatch")
         source_path = self.directory / "sources" / f"{checked.id}.json"
         state = self._current_locked()
         if source_path.is_file():
-            stored = SourceArtifact.from_mapping(_read_json_mapping(source_path)).with_checksum()
-            if stored.checksum != checked.checksum:
+            stored = SourceArtifact.from_mapping(_read_json_mapping(source_path))
+            if stored.content_identity() != checked.content_identity():
                 raise ValueError("source artifact id already refers to different content")
         else:
             _write_json(source_path, checked.to_mapping())

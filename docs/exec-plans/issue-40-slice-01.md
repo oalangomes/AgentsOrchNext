@@ -118,13 +118,13 @@ TransitionResolver release of the next configured stage.
 | AC | Behavior to prove | Test(s) | Evidence/file | Status |
 |---|---|---|---|---|
 | AC-01 | Configured entry admission precedes lifecycle/stage creation and failure has zero execution effects. | `test_entry_admission_is_configured_and_failure_creates_no_lifecycle_effects`; `test_entry_rejects_checksum_provenance_and_media_policy_without_execution` | `tests/test_lifecycle_slice01.py`; `AdmissionStore` | verified |
-| AC-02 | Schema evolution is lossless with prior readers/upcasts preserved. | `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral`; `test_v4_state_rejects_malformed_nested_canonical_records`; existing Slice 0 canonical tests | `docs/schemas/v2`–`v4`; canonical readers | verified |
+| AC-02 | Schema evolution is lossless with prior readers/upcasts preserved. | `test_stage_definition_v2_rejects_v3_context_requirements_and_v3_round_trips`; `test_historical_source_checksum_is_accepted_without_rewriting_and_tampering_fails`; existing v3/v4 reader tests | `StageDefinition`; `SourceArtifact`; canonical readers | verified |
 | AC-03 | Source requirement is input-only; stage no longer emits a source copy. | `test_reference_pack_solution_definition_uses_source_as_input_only` | reference lifecycle/stage configuration | verified |
 | AC-04 | Derived required ContextNeed uses the existing resolution/projector path and blocks pre-envelope. | `test_context_reuses_governed_source_knowledge_before_resolution`; `test_role_preference_without_configured_delta_creates_no_required_need`; `test_unresolved_context_blocks_before_envelope_or_execution` | `ConfiguredLifecycleRuntime._resolve_context`; `ContextResolver` | verified |
 | AC-05 | All canonical ContextNeed statuses round-trip without mapping waived to satisfied. | `test_context_need_statuses_are_lossless` | `ContextNeed v2` | verified |
 | AC-06 | Exact RoleProfile version and configured discovery behavior are auditably materialized. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral` | `ExecutionContextEnvelope v3`, execution audit | verified |
-| AC-07 | Projection coverage loss prevents envelope/execution. | `test_projection_coverage_loss_blocks_before_execution`; `test_real_projection_budget_loss_blocks_before_execution` | `ContextProjector` integration | verified |
-| AC-08 | HumanInput resolves the same lifecycle/stage with a new context/envelope. | `test_human_input_resumes_same_lifecycle_and_stage_with_new_context` | state events/audit | verified |
+| AC-07 | Projection coverage loss prevents envelope/execution. | `test_real_projection_budget_loss_blocks_before_execution`; `test_role_profile_runtime_and_schema_reject_zero_default_budget` | `ContextProjector` integration | verified |
+| AC-08 | HumanInput resolves the same lifecycle/stage with a new context/envelope. | `test_human_input_resumes_same_lifecycle_and_stage_with_new_context`; `test_nonempty_insufficient_human_input_keeps_need_and_pending_action_open`; blank-input regression | state events/audit | verified |
 | AC-09 | Policy selects preferred, permitted fallback, and blocks unavailable required binding without call. | `test_execution_policy_prefers_then_explicitly_falls_back_and_required_unavailable_blocks` | `LifecycleConfigurationCatalog.select_binding` | verified |
 | AC-10 | Configured multi-output candidates validate against real reference schemas. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_multi_artifact_contract_failures_remain_proposals_without_approval_or_transition`; `test_invalid_configured_artifact_payload_remains_unapproved` | `ValidationReport` and pack schemas | verified |
 | AC-11 | Configured traceability passes/fails from typed evidence/relations. | `test_invalid_traceability_and_malicious_executor_claim_do_not_govern`; `test_typed_artifact_relation_must_be_configured` | artifact traceability config | verified |
@@ -175,7 +175,7 @@ Issue #40 while this section remains in progress.
 | F-01 | Replace Slice-01 local ContextNeed resolver/evidence model with the existing resolver and projector contracts. | Existing resolver/provider path is invoked; replay has no effect. |
 | F-02 | Derive Needs only from a typed knowledge delta, never merely from role preferences. | Sufficient governed input creates no artificial required Need. |
 | F-03 | Persist factual HumanInput evidence and re-evaluate it through the same requirement path on resume. | Valid/invalid human input produces the corresponding status without fabricated content. |
-| F-04 | Make v4 canonical state a strict, lossless v3 superset. | Historical and v4 nested semantic round trips retain every field. |
+| F-04 | Keep v4 strict for its native records without claiming implicit v3-to-v4 validity. | v3 and v4 readers remain versioned; v4 nested semantic round trips retain every native field. |
 | F-05 | Restrict Slice 01 execution to its configured entry stage boundary. | A second advance after release makes no executor/state side effect. |
 | F-06 | Validate traceability relation target format, version and governed applicability from contract data. | Bad target/reference/version fails before approval. |
 | F-07 | Restore the lifecycle transition invariant for every configured stage/outcome. | Invalid later-stage lifecycle configuration is rejected. |
@@ -244,9 +244,8 @@ runtime branch, or development tooling dependency was introduced.
 
 ## PR #52 architectural remediation — round 2 (2026-08-18)
 
-Status: **resolved**. The prior completion declaration was superseded while
-these architectural findings were remediated. The PR may close #40 because the
-evidence below and the full validation suite are complete.
+Status: **resolved**. This round was complete when recorded; its completion
+declaration is superseded by round 3 while the findings below are rechecked.
 
 | Finding | Status | Required evidence |
 |---|---|---|
@@ -267,16 +266,61 @@ evidence below and the full validation suite are complete.
 
 #### Evidence
 
-The final diff retains the Slice-01 boundary and uses the existing
+That round's diff retained the Slice-01 boundary and used the existing
 ContextResolver/ContextProjector pipeline. Stage knowledge requirements are
-typed configuration rather than RoleProfile mandates; v4 preserves strict v3
-record shapes plus explicit Slice-01 records; GateEvaluation v3 remains
+typed configuration rather than RoleProfile mandates; v4 preserves strict
+native records plus explicit Slice-01 records; GateEvaluation v3 remains
 lossless without fabricated identifiers; future-stage pack outcomes do not
 model operational gate states. No reference-pack vocabulary branch, provider
 policy, future-stage execution, or replay side effect was introduced.
 
 Validation: `397 passed, 1 skipped`; coverage `85.12%`; Ruff, mypy, build,
 repository guidance and `git diff --check` passed.
+
+## PR #52 architectural remediation — round 3 (2026-08-18)
+
+Status: **resolved**. AC-02, AC-07 and AC-08 were reverified after the
+localized compatibility and consistency corrections below.
+
+| Finding | Status | Required evidence |
+|---|---|---|
+| F-01 HumanInput/PendingAction consistency | resolved | Insufficient/blank input leaves the required Need unresolved and PendingAction open; sufficient declared evidence resolves both during canonical reevaluation; replay retains each state. |
+| F-02 StageDefinition v2 lossless boundary | resolved | v2 rejects `context_need_kinds`; v3 mapping/canonical reader round-trips it. |
+| F-03 SourceArtifact checksum compatibility | resolved | Historical checksum version 1 is accepted without rewriting, tampering fails and version 2 remains valid. |
+| F-04 valid projection-loss proof | resolved | Runtime and schema reject a zero budget; valid budget 1 causes real Projector coverage loss before execution. |
+| F-05 CDS v3/v4 compatibility wording | resolved | Documentation preserves versioned readers and makes no implicit v3-to-v4-validity claim. |
+
+### Final Architecture Guardian Review (2026-08-18)
+
+#### Verdict
+
+`PASS`
+
+#### Scope reviewed
+
+Round 3 only: factual HumanInput evidence and pending-action state, versioned
+SourceArtifact checksum compatibility, StageDefinition version boundary,
+RoleProfile budget parity, ContextProjector coverage proof and v3/v4 contract
+wording.
+
+#### Invariants checked
+
+AG-01, AG-03–AG-05, AG-10–AG-11, AG-13, AG-17 and AG-20.
+
+#### Findings
+
+No remaining blocker or major finding. HumanInput no longer gains relevance,
+alignment, authority, trust or knowledge type by being non-empty; its declared
+facts go through the canonical evaluator before resolving its PendingAction.
+SourceArtifact checksum version 1 retains historical canonicalization while
+version 2 covers the new auditable fields. No migration, future-stage behavior
+or reference-pack hardcode was introduced.
+
+#### Regression proof
+
+The isolated required battery passed. Full validation: `401 passed, 1 skipped`;
+coverage `85.11%`; Ruff, mypy, build, repository guidance and `git diff --check`
+passed.
 
 ## Implementation notes
 

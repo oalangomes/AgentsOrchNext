@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema.exceptions import ValidationError
 
-from agentsorch.contracts import Demand, ExecutionResult
+from agentsorch.contracts import Demand, ExecutionResult, content_checksum
 from agentsorch.context_resolution import EvidenceCandidate
 from agentsorch.configuration import load_config
 from agentsorch.context_resolution import (
@@ -23,7 +23,9 @@ from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     GateDefinition,
     GateEvaluation,
+    OutputContract,
     SourceArtifact,
+    StageDefinition,
 )
 from agentsorch.lifecycle_canonical import (
     from_canonical_demand_state,
@@ -42,6 +44,7 @@ from agentsorch.lifecycle_slice01 import (
     ContextNeed,
     ExecutionPolicy,
     LifecycleConfigurationCatalog,
+    RoleProfile,
     ResolvedContextView,
     _aggregate_all,
 )
@@ -97,6 +100,16 @@ def _valid_result() -> ExecutionResult:
             ]
         },
     )
+
+
+def _sufficient_human_semantics(kind: str = "architecture") -> dict[str, object]:
+    return {
+        "actor": "architect",
+        "knowledge_type": kind,
+        "relevance_score": 1.0,
+        "alignment_score": 1.0,
+        "trust_level": "reviewed",
+    }
 
 
 class FixtureContextProvider:
@@ -246,7 +259,7 @@ def test_real_projection_budget_loss_blocks_before_execution(tmp_path: Path) -> 
     role = catalog.role("solution-architect@2")
     runtime = ConfiguredLifecycleRuntime(
         tmp_path,
-        replace(catalog, roles=(replace(role, default_budget=0), *catalog.roles[1:])),
+        replace(catalog, roles=(replace(role, default_budget=1), *catalog.roles[1:])),
     )
 
     _, executor, _, advanced = _advance(tmp_path, runtime=runtime)
@@ -255,6 +268,11 @@ def test_real_projection_budget_loss_blocks_before_execution(tmp_path: Path) -> 
     assert advanced.state.stage_instances[0].status == "blocked"
     assert not advanced.state.context_view_refs
     assert executor.calls == 0
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert any(
+        event.type == "stage.blocked" and event.payload.get("reason") == "projection_coverage_lost"
+        for event in events
+    )
 
 
 def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path: Path) -> None:
@@ -264,8 +282,9 @@ def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path:
     need = next(item for item in first.context_need_refs if item["status"] == "unresolved")
     resumed = runtime.record_human_input(
         demand_id=_demand().id, run_id="run-human", context_need_id=str(need["id"]),
-        content="human factual architecture", source_ref="human://architect", provenance={"actor": "architect"},
+        content="human factual architecture", source_ref="human://architect", provenance=_sufficient_human_semantics(),
     )
+    assert resumed.pending_actions[0]["status"] == "open"
     executor.result = _valid_result()
     continued = runtime.advance(
         demand=_demand(), sources=(_source(),), run_id="run-human", executor=executor,
@@ -275,6 +294,7 @@ def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path:
     assert resumed.lifecycle_instance.id == first.lifecycle_instance.id == continued.state.lifecycle_instance.id
     assert continued.state.stage_instances[0].id == first.stage_instances[0].id
     assert continued.state.human_input_refs[0]["source_ref"] == "human://architect"
+    assert continued.state.pending_actions[0]["status"] == "resolved"
     assert len(continued.state.context_view_refs) == 1
     assert executor.calls == 1
 
@@ -293,7 +313,46 @@ def test_blank_human_input_is_re_evaluated_and_does_not_unblock(tmp_path: Path) 
     )
     assert continued.state is not None
     assert continued.state.stage_instances[0].status == "blocked"
+    assert continued.state.pending_actions[0]["status"] == "open"
     assert executor.calls == 0
+
+
+def test_nonempty_insufficient_human_input_keeps_need_and_pending_action_open(tmp_path: Path) -> None:
+    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(tmp_path, architecture=False))
+    assert blocked.state is not None
+    need = next(item for item in blocked.state.context_need_refs if item["status"] == "unresolved")
+    recorded = runtime.record_human_input(
+        demand_id=_demand().id, run_id="insufficient-human", context_need_id=str(need["id"]),
+        content="banana", source_ref="human://architect", provenance={"actor": "architect"},
+    )
+    assert recorded.pending_actions[0]["status"] == "open"
+    continued = runtime.advance(
+        demand=_demand(), sources=(_source(),), run_id="insufficient-human", executor=executor,
+        binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path, architecture=False)[0],
+    )
+    assert continued.state is not None
+    assert continued.state.context_need_refs[0]["status"] == "unresolved"
+    assert continued.state.pending_actions[0]["status"] == "open"
+    assert continued.state.stage_instances[0].status == "blocked"
+    assert executor.calls == 0
+    replayed = DemandRepository(tmp_path, _demand().id).replay()
+    assert replayed.context_need_refs == continued.state.context_need_refs
+    assert replayed.pending_actions == continued.state.pending_actions
+    assert replayed.human_input_refs == continued.state.human_input_refs
+
+
+def test_role_profile_runtime_and_schema_reject_zero_default_budget() -> None:
+    with pytest.raises(ValueError, match="default budget"):
+        RoleProfile(id="role", version=2, purpose="test", context_need_kinds=(), default_budget=0)
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "role-profile.schema.json",
+            {
+                "schema_version": 2, "id": "role", "version": 2, "purpose": "test",
+                "context_need_kinds": [], "default_discovery": "guided", "default_budget": 0,
+            },
+            version=2,
+        )
 
 
 def test_v2_lifecycle_requires_transition_for_every_stage_outcome() -> None:
@@ -595,6 +654,67 @@ def test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neu
     validate_canonical_contract("execution-context-envelope.schema.json", to_canonical_execution_context_envelope(envelope), version=3)
     core = "\n".join((ROOT / "src" / "agentsorch" / path).read_text(encoding="utf-8").lower() for path in ("lifecycle.py", "lifecycle_state.py", "lifecycle_slice01.py", "lifecycle_runtime.py"))
     assert all(term not in core for term in ("new-project-v1", "solution-definition", "solution-architect", "product-breakdown", "high-level-solution", "requirement-gathering"))
+
+
+def test_stage_definition_v2_rejects_v3_context_requirements_and_v3_round_trips() -> None:
+    catalog = _catalog()
+    v3 = catalog.lifecycle.stage(catalog.lifecycle.entry_stage)
+    with pytest.raises(ValueError, match="v3 context requirements"):
+        replace(v3, schema_version=2)
+    mapping = v3.to_mapping()
+    validate_canonical_contract("stage-definition.schema.json", mapping, version=3)
+    assert StageDefinition.from_mapping(mapping).to_mapping() == mapping
+
+    v2 = StageDefinition(
+        id="v2", role_profile_ref="role@1", execution_policy_ref="policy",
+        outputs=("output@1",), output_contracts=(OutputContract("output@1", "singleton"),),
+        completion_gate_refs=("gate",), allowed_outcomes=("completed",),
+        schema_version=2, max_correction_attempts=0,
+    )
+    assert StageDefinition.from_mapping(v2.to_mapping()).to_mapping() == v2.to_mapping()
+
+
+def test_historical_source_checksum_is_accepted_without_rewriting_and_tampering_fails(tmp_path: Path) -> None:
+    historical_payload = {
+        "id": "legacy-source", "type": "requirement-gathering",
+        "content": {"requirements": [{"id": "req-1", "statement": "legacy"}]},
+        "source": "fixture://legacy", "revision": "r1", "provenance": {"origin": "legacy"},
+    }
+    legacy = SourceArtifact.from_mapping({
+        **historical_payload, "checksum": content_checksum(historical_payload),
+    })
+    assert legacy.checksum_version == 1
+    assert legacy.checksum_is_valid()
+    assert legacy.to_mapping()["checksum"] == legacy.checksum
+
+    catalog = _catalog()
+    requirement = replace(catalog.lifecycle.entry_requirements[0], allowed_media_types=())
+    runtime = ConfiguredLifecycleRuntime(
+        tmp_path, replace(catalog, lifecycle=replace(catalog.lifecycle, entry_requirements=(requirement,)))
+    )
+    admission = runtime.admit(demand=_demand(), sources=(legacy,))
+    assert admission.outcome == "PASS"
+    advanced = runtime.advance(
+        demand=_demand(), sources=(legacy,), run_id="legacy-source",
+        executor=DeterministicFakeExecutor(_valid_result()),
+        binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path)[0],
+    )
+    assert advanced.state is not None
+    assert advanced.state.source_artifact_refs[0]["checksum"] == legacy.checksum
+    persisted = (tmp_path / ".agentsorch" / "demands" / _demand().id / "sources" / "legacy-source.json")
+    assert __import__("json").loads(persisted.read_text(encoding="utf-8"))["checksum"] == legacy.checksum
+
+    tampered = SourceArtifact.from_mapping({
+        **historical_payload, "content": {"requirements": [{"id": "req-1", "statement": "changed"}]},
+        "checksum": legacy.checksum,
+    })
+    assert not tampered.checksum_is_valid()
+    assert "source_checksum_mismatch:legacy-source" in runtime.admit(
+        demand=_demand(), sources=(tampered,)
+    ).reason_codes
+    assert _source().checksum_is_valid()
+    assert _source().checksum_version == 2
+    assert not replace(_source(), checksum_version=99).checksum_is_valid()
 
 
 def test_role_preference_without_configured_delta_creates_no_required_need(tmp_path: Path) -> None:

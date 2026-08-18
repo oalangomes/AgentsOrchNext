@@ -78,6 +78,8 @@ class RoleProfile:
     def __post_init__(self) -> None:
         if self.version < 1:
             raise ValueError("RoleProfile version must be positive")
+        if self.default_budget < 1:
+            raise ValueError("RoleProfile default budget must be positive")
         if self.default_discovery not in {"none", "restricted", "guided", "exploratory"}:
             raise ValueError("RoleProfile default discovery is invalid")
 
@@ -596,7 +598,7 @@ class ConfiguredLifecycleRuntime:
                     reasons.append(f"source_identity_or_ref_missing:{source.id}")
                 if not source.checksum:
                     reasons.append(f"source_checksum_missing:{source.id}")
-                elif source.checksum != source.with_checksum().checksum:
+                elif not source.checksum_is_valid():
                     reasons.append(f"source_checksum_mismatch:{source.id}")
                 if not source.provenance:
                     reasons.append(f"source_provenance_missing:{source.id}")
@@ -658,7 +660,19 @@ class ConfiguredLifecycleRuntime:
         role = self.catalog.role(definition.role_profile_ref)
         if stage.status == "blocked":
             active = [item for item in state.pending_actions if item.get("stage_instance_id") == stage.id and item.get("status") != "resolved"]
-            if active:
+            human_by_need = {
+                str(item.get("context_need_id")): item for item in state.human_input_refs
+            }
+            evaluated_need_ids = {
+                str(item.get("id"))
+                for item in state.context_need_refs
+                if any(
+                    str(item.get("id")) == need_id
+                    and str(human.get("id")) in _strings(item.get("evidence_refs", []))
+                    for need_id, human in human_by_need.items()
+                )
+            }
+            if active and all(str(item.get("context_need_id")) in evaluated_need_ids for item in active):
                 return Slice01AdvanceResult(admission=admission, state=state)
             state = repository.append(
                 event_type="stage.ready", payload={"stage_instance_id": stage.id, "reason": "block_resolved"}, run_id=run_id,
@@ -762,9 +776,6 @@ class ConfiguredLifecycleRuntime:
         if not path.exists():
             path.write_text(json.dumps({"id": input_value.id, "content": content, "source_ref": source_ref, "provenance": dict(provenance)}, sort_keys=True), encoding="utf-8")
         state = repository.append(event_type="human.input.recorded", payload={"human_input": input_value.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=str(need["stage_instance_id"]), causation_id=context_need_id)
-        for pending in state.pending_actions:
-            if pending.get("context_need_id") == context_need_id and pending.get("status") != "resolved":
-                state = repository.append(event_type="pending.action.resolved", payload={"pending_action_id": pending["id"], "resolved_by": input_value.id}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=str(need["stage_instance_id"]), causation_id=input_value.id)
         return state
 
     @staticmethod
@@ -775,11 +786,24 @@ class ConfiguredLifecycleRuntime:
             raise ValueError("governed HumanInput content is unavailable")
         stored = json.loads(path.read_text(encoding="utf-8"))
         content = str(stored.get("content", ""))
+        semantics = _mapping(stored.get("provenance", record.get("provenance", {})))
+        knowledge_type = str(semantics.get("knowledge_type", "human-input"))
+        try:
+            score = float(str(semantics.get("relevance_score", 0.0)))
+            alignment = float(str(semantics.get("alignment_score", 0.0)))
+        except ValueError as exc:
+            raise ValueError("HumanInput evidence semantics must use numeric scores") from exc
+        if not 0.0 <= score <= 1.0 or not 0.0 <= alignment <= 1.0:
+            raise ValueError("HumanInput evidence semantics must be between zero and one")
         return EvidenceCandidate(
             id=str(record["id"]), provider="governed-human-input",
             source=str(record["source_ref"]), source_ref=str(record["source_ref"]),
-            knowledge_type=kind if content.strip() else "missing-human-input", content=content, score=1.0,
-            query_alignment_score=1.0, trust_level="trusted",
+            knowledge_type=knowledge_type if content.strip() else "missing-human-input",
+            content=content, score=score, query_alignment_score=alignment,
+            trust_level=str(semantics.get("trust_level", "untrusted")),
+            authority_hints=_strings(semantics.get("authority_hints", [])),
+            source_type="human_input",
+            metadata={"human_input_semantics": "declared"},
         )
 
     def _resolve_context(self, *, repository: DemandRepository, state: CanonicalDemandState, demand: Demand, stage: StageInstance, definition: StageDefinition, role: RoleProfile, sources: tuple[SourceArtifact, ...], run_id: str, context_resolver: ContextResolver) -> tuple[CanonicalDemandState, tuple[ContextNeed, ...], tuple[EvidenceCandidate, ...]]:
@@ -818,6 +842,10 @@ class ConfiguredLifecycleRuntime:
                 new_status = "satisfied" if satisfied else "unresolved"
                 evidence_refs = tuple(item.id for item in resolved)
                 state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=evidence_refs[0])
+                if satisfied:
+                    for pending in state.pending_actions:
+                        if pending.get("context_need_id") == need.id and pending.get("status") != "resolved":
+                            state = repository.append(event_type="pending.action.resolved", payload={"pending_action_id": pending["id"], "resolved_by": resolved[0].id}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=resolved[0].id)
                 needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
                 evidence.extend(resolved)
                 continue
