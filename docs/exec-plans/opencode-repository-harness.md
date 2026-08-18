@@ -2,7 +2,7 @@
 
 status: active
 issue: n/a (repository tooling preparation; related to #33 but does not implement it)
-pr: pending
+pr: #60
 owner: repository development harness
 
 ## Goal
@@ -21,9 +21,8 @@ skills or permissions into AgentsOrch product/runtime semantics.
 - `skills/agentsorch-architecture-guardian/SKILL.md`
 - `skills/agentsorch-architecture-guardian/references/architecture-invariants.md`
 
-OpenCode's official agent/skill/rules/permissions documentation is an
-implementation-compatibility reference for `.opencode/` syntax, not AgentsOrch
-architecture authority.
+OpenCode official source/docs are implementation-compatibility references for
+`.opencode/` syntax, never AgentsOrch architecture authority.
 
 ## Boundary
 
@@ -34,9 +33,10 @@ evidence contract and canonical Architecture Guardian development skill.
 
 ### Ends with
 
-A thin OpenCode-native development harness that discovers the existing
-repository rules, exposes bounded PRECHECK/IMPLEMENT/AUDIT agents, bridges the
-existing Architecture Guardian skill, and is mechanically prevented from
+A thin OpenCode-native development harness that consumes existing repository
+guidance, exposes bounded PRECHECK/IMPLEMENT/AUDIT helpers, bridges the existing
+Architecture Guardian where native skill discovery exists, falls back to the
+canonical skill file on older versions, and is mechanically prevented from
 becoming product/runtime configuration.
 
 ## Non-goals / forbidden expansion
@@ -51,19 +51,24 @@ becoming product/runtime configuration.
 
 ## Frozen decisions
 
-- root `AGENTS.md` remains the shared top-level instruction map and is consumed
-  natively by OpenCode;
-- `CODEX_RULES.md` remains the detailed shared repository workflow despite its
-  historical filename;
+- root `AGENTS.md` remains the shared top-level instruction map;
+- `CODEX_RULES.md` remains the detailed shared workflow despite its historical
+  filename;
+- repository agents use `.opencode/agent/` singular because OpenCode 1.0.190
+  requires that path and current OpenCode still supports it;
 - OpenCode-native agents map to PRECHECK/IMPLEMENT/AUDIT development modes but
   are not AgentsOrch product agents;
 - `.opencode/skills/agentsorch-architecture-guardian/SKILL.md` is only a
-  discovery bridge to the canonical `skills/...` implementation;
+  discovery bridge; agents fall back to reading the canonical `skills/...`
+  file directly when project-skill discovery is unavailable;
 - no OpenCode agent pins provider/model;
-- PRECHECK/AUDIT are read-only; IMPLEMENT permits repository edits while shell
-  and network actions remain bounded/approval-gated;
-- subagent launching and external-directory access are denied by default in the
-  repository OpenCode agents;
+- compatible `tools:` disables are used together with supported permission
+  controls so PRECHECK/AUDIT remain read-only across the chosen baseline;
+- IMPLEMENT permits repository edits while shell/network remain bounded or
+  approval-gated;
+- subagent/task launching and external-directory access are denied by default;
+- web search is disabled in the compatibility profile; web fetch requires
+  approval;
 - ADR 0026 remains authoritative for governed runtime execution and requires the
   future runtime adapter to isolate this repository-owned `.opencode/` config.
 
@@ -72,7 +77,7 @@ becoming product/runtime configuration.
 Development tooling only:
 
 - `.opencode/README.md`;
-- `.opencode/agents/*.md`;
+- `.opencode/agent/*.md`;
 - `.opencode/skills/agentsorch-architecture-guardian/SKILL.md`;
 - root `AGENTS.md`;
 - `CODEX_RULES.md`;
@@ -83,43 +88,44 @@ No canonical schema or `src/agentsorch` product contract changes.
 
 ## Risks and failure modes
 
-- OpenCode instructions fork from Codex/repository guidance and create two
-  architecture sources;
-- a repository agent silently pins a provider/model and makes development
-  environment-specific;
+- OpenCode instructions fork from repository guidance and create two architecture
+  sources;
+- repository agents silently pin provider/model;
 - permissive OpenCode defaults grant edits/shell/network to review agents;
-- the wrapper copies Architecture Guardian invariants and drifts later;
+- compatibility is accidentally broken by moving agents to plural-only path;
+- native skill discovery is assumed on versions where it is unavailable;
+- wrapper copies Architecture Guardian invariants and drifts later;
 - `.opencode/` leaks into runtime defaults or is mistaken for product agents;
-- future issue #33 accidentally inherits this local development configuration,
-  violating ADR 0026 isolation;
-- guardrails only check files exist but do not enforce the development/runtime
-  boundary.
+- future #33 accidentally inherits this local development configuration,
+  violating ADR 0026 isolation.
 
 ## Acceptance evidence
 
-| AC | Behavior to prove | Test(s) | Evidence/file | Status |
+| AC | Behavior to prove | Test/evidence | Evidence/file | Status |
 |---|---|---|---|---|
-| AC-01 | OpenCode reuses root/shared repository guidance instead of creating parallel rules | static review | `AGENTS.md`, `CODEX_RULES.md`, `.opencode/README.md` | implemented |
-| AC-02 | PRECHECK agent is read-only and architecture-aware | static verifier | `.opencode/agents/agentsorch-precheck.md` | implemented |
-| AC-03 | IMPLEMENT agent can edit but keeps shell/network bounded and does not push | static verifier | `.opencode/agents/agentsorch-implement.md` | implemented |
-| AC-04 | AUDIT agent is read-only and can run safe validation | static verifier | `.opencode/agents/agentsorch-audit.md` | implemented |
-| AC-05 | OpenCode discovers one Architecture Guardian bridge without duplicating invariants | static verifier | `.opencode/skills/agentsorch-architecture-guardian/SKILL.md` | implemented |
-| AC-06 | repository OpenCode agents do not pin model/provider | static verifier | `.opencode/agents/*.md` | pending verifier update |
-| AC-07 | development harness cannot be referenced by product Python | static verifier | `scripts/verify_repository_guidance.py` | pending verifier update |
-| AC-08 | `.opencode/` is explicitly development-only and future governed execution must isolate it | static review | `.opencode/README.md`, ADR 0026 | implemented |
-| AC-09 | existing Codex/repository workflow remains the source for PRECHECK/IMPLEMENT/AUDIT semantics | static review | `CODEX_RULES.md`, wrapper skill | implemented |
+| AC-01 | OpenCode reuses shared repository guidance | static review | `AGENTS.md`, `CODEX_RULES.md`, `.opencode/README.md` | implemented |
+| AC-02 | PRECHECK is read-only and architecture-aware | verifier | `.opencode/agent/agentsorch-precheck.md` | implemented |
+| AC-03 | IMPLEMENT can edit but shell/network are bounded and push denied | verifier + review | `.opencode/agent/agentsorch-implement.md` | implemented |
+| AC-04 | AUDIT is read-only and can run safe validation | verifier | `.opencode/agent/agentsorch-audit.md` | implemented |
+| AC-05 | Architecture Guardian bridge does not duplicate invariants | verifier | `.opencode/skills/agentsorch-architecture-guardian/SKILL.md` | implemented |
+| AC-06 | agents do not pin model/provider | verifier | `.opencode/agent/*.md` | implemented |
+| AC-07 | development agent/skill identities cannot leak into product Python | verifier | `scripts/verify_repository_guidance.py` | implemented |
+| AC-08 | `.opencode/` is development-only and future governed execution must isolate it | review | `.opencode/README.md`, ADR 0026 | implemented |
+| AC-09 | PRECHECK/IMPLEMENT/AUDIT semantics remain shared with Codex | review | `CODEX_RULES.md`, canonical guardian | implemented |
+| AC-10 | agent discovery works with 1.0.190 baseline and current OpenCode | source compatibility review + verifier | `.opencode/agent/*.md`, verifier | implemented |
+| AC-11 | older versions without native project-skill discovery still use canonical guardian | static review | agent prompts + canonical skill path | implemented |
 
 ## Negative assertions
 
-- `src/agentsorch/**/*.py` must not reference `.opencode/` or OpenCode
-  development-agent names;
-- no `.opencode` agent contains `model:` or a provider/model identifier;
-- PRECHECK/AUDIT contain `edit: deny`;
-- every repository OpenCode agent contains `external_directory: deny` and
-  `task: deny`;
-- wrapper skill references the canonical Architecture Guardian and does not
-  reproduce the invariant catalogue;
-- no `opencode.json` is required to make the repository harness work.
+- `src/agentsorch/**/*.py` must not reference OpenCode development-agent/skill
+  identities;
+- `.opencode/agents/` plural must not exist in this compatibility baseline;
+- no `.opencode/agent/*.md` contains `model:`;
+- PRECHECK/AUDIT have compatible `tools` edit/write disables and `edit: deny`;
+- every repository agent disables `task` and denies `external_directory`;
+- wrapper references canonical Architecture Guardian and does not reproduce its
+  invariant catalogue;
+- no `opencode.json` is required.
 
 ## Open questions
 
@@ -127,10 +133,9 @@ none
 
 ## Implementation notes
 
-OpenCode currently supports project `AGENTS.md`, project agents under
-`.opencode/agents/`, project skills under `.opencode/skills/`, and per-agent
-`allow`/`ask`/`deny` permissions. Keep this integration thin so changes in
-OpenCode syntax do not become AgentsOrch semantic changes.
+OpenCode CLI syntax evolves independently. Keep `.opencode/` thin and treat
+version-specific discovery/permission details as development-harness
+compatibility, not AgentsOrch semantic architecture.
 
 ## Validation
 
@@ -148,5 +153,5 @@ python scripts/verify_repository_guidance.py
 
 - final status: pending CI/review
 - merged PR: pending
-- residual risks: OpenCode CLI syntax evolves independently and should remain
-  isolated to development-harness compatibility details
+- residual risks: OpenCode syntax evolves independently; compatibility must stay
+  explicit and isolated to development tooling
