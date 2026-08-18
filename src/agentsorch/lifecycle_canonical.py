@@ -153,9 +153,9 @@ def to_canonical_execution_context_envelope(
 ) -> dict[str, object]:
     """Serialize the complete, immutable envelope as native v2 semantics."""
 
-    if envelope.schema_version == 3:
+    if envelope.schema_version in {3, 4}:
         mapping = envelope.to_mapping()
-        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=3)
+        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=envelope.schema_version)
         return mapping
     if envelope.expected_artifact_contract is None:
         raise ValueError("v2 envelope requires its expected artifact contract")
@@ -214,8 +214,8 @@ def read_canonical_execution_context_envelope(
     if version == 2:
         validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=2)
         return dict(mapping)
-    if version == 3:
-        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=3)
+    if version in {3, 4}:
+        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=version)
         return dict(mapping)
     raise ValueError(f"unsupported canonical envelope schema version: {version!r}")
 
@@ -251,6 +251,9 @@ def to_canonical_demand_state(
             "gate_evaluations": [item.to_mapping() for item in state.gate_evaluations],
             "stage_outcomes": [item.to_mapping() for item in state.stage_outcomes],
             "transitions": [item.to_mapping() for item in state.transitions],
+            "legacy_event_refs": list(state.legacy_event_refs),
+            "legacy_receipt_refs": list(state.legacy_receipt_refs),
+            "implementation_units": list(state.implementation_units),
             "context_need_refs": list(state.context_need_refs),
             "pending_actions": list(state.pending_actions),
             "human_input_refs": list(state.human_input_refs),

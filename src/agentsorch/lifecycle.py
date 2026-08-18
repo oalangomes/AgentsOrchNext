@@ -521,13 +521,9 @@ class LifecycleDefinition:
                     (item.from_stage_id, item.outcome) == (stage.id, outcome)
                     for item in self.transitions
                 )
-                if self.schema_version == 1 and matching != 1:
+                if matching != 1:
                     raise ValueError(
                         "lifecycle stage allowed outcome must have exactly one transition"
-                    )
-                if self.schema_version == 2 and stage.id == self.entry_stage and matching != 1:
-                    raise ValueError(
-                        "entry stage allowed outcome must have exactly one transition"
                     )
         if self.schema_version not in {1, 2}:
             raise ValueError("unsupported LifecycleDefinition schema version")
@@ -705,6 +701,7 @@ class ExecutionContextEnvelope:
     role_profile_ref: str = ""
     role_profile_version: int | None = None
     input_artifact_refs: tuple[str, ...] = ()
+    required_input_contract_refs: tuple[str, ...] = ()
     context_view_ref: str = ""
     context_view_checksum: str = ""
     effective_discovery: str = ""
@@ -733,6 +730,7 @@ class ExecutionContextEnvelope:
         role_profile_ref: str = "",
         role_profile_version: int | None = None,
         input_artifact_refs: tuple[str, ...] = (),
+        required_input_contract_refs: tuple[str, ...] = (),
         context_view_ref: str = "",
         context_view_checksum: str = "",
         effective_discovery: str = "",
@@ -749,6 +747,7 @@ class ExecutionContextEnvelope:
         )
         if not contracts:
             raise ValueError("an execution context envelope requires expected artifact contracts")
+        is_v4 = bool(required_input_contract_refs)
         is_v3 = bool(
             len(contracts) != 1
             or role_profile_ref
@@ -777,6 +776,7 @@ class ExecutionContextEnvelope:
             "role_profile_ref": role_profile_ref,
             "role_profile_version": role_profile_version,
             "input_artifact_refs": list(input_artifact_refs),
+            "required_input_contract_refs": list(required_input_contract_refs),
             "context_view_ref": context_view_ref,
             "context_view_checksum": context_view_checksum,
             "effective_discovery": effective_discovery,
@@ -815,10 +815,11 @@ class ExecutionContextEnvelope:
             capability_grants=capability_grants,
             expected_artifact_contract=contracts[0] if not is_v3 else None,
             source_artifact_refs=source_artifact_refs,
-            schema_version=3 if is_v3 else 2,
+            schema_version=4 if is_v4 else (3 if is_v3 else 2),
             role_profile_ref=role_profile_ref,
             role_profile_version=role_profile_version,
             input_artifact_refs=input_artifact_refs,
+            required_input_contract_refs=required_input_contract_refs,
             context_view_ref=context_view_ref,
             context_view_checksum=context_view_checksum,
             effective_discovery=effective_discovery,
@@ -861,6 +862,7 @@ class ExecutionContextEnvelope:
                 else None
             ),
             input_artifact_refs=_string_tuple(data.get("input_artifact_refs", [])),
+            required_input_contract_refs=_string_tuple(data.get("required_input_contract_refs", [])),
             context_view_ref=str(data.get("context_view_ref", "")),
             context_view_checksum=str(data.get("context_view_checksum", "")),
             effective_discovery=str(data.get("effective_discovery", "")),
@@ -894,7 +896,7 @@ class ExecutionContextEnvelope:
             return mapping
         mapping.update(
             {
-                "schema_version": 3,
+                "schema_version": self.schema_version,
                 "role_profile_ref": self.role_profile_ref,
                 "role_profile_version": self.role_profile_version,
                 "input_artifact_refs": list(self.input_artifact_refs),
@@ -910,6 +912,8 @@ class ExecutionContextEnvelope:
                 "provenance": self.provenance,
             }
         )
+        if self.schema_version == 4:
+            mapping["required_input_contract_refs"] = list(self.required_input_contract_refs)
         return mapping
 
 
@@ -1073,8 +1077,8 @@ class GateEvaluation:
     gate_id: str
     stage_instance_id: str
     outcome: str
-    artifact_id: str = ""
-    validation_report_id: str = ""
+    artifact_id: str | None = None
+    validation_report_id: str | None = None
     reasons: tuple[str, ...] = ()
     child_evaluation_ids: tuple[str, ...] = ()
     evaluated_input_refs: tuple[str, ...] = ()
@@ -1088,7 +1092,7 @@ class GateEvaluation:
         *,
         gate: GateDefinition,
         stage_instance_id: str,
-        artifact_id: str = "",
+        artifact_id: str | None = None,
         validation: ValidationReport | None = None,
         outcome: str,
         reasons: tuple[str, ...] = (),
@@ -1098,32 +1102,34 @@ class GateEvaluation:
     ) -> GateEvaluation:
         if outcome not in GATE_OUTCOMES:
             raise ValueError(f"invalid gate outcome: {outcome}")
-        is_v2 = bool(child_evaluation_ids or evaluated_input_refs or diagnostics or not artifact_id)
+        is_v2 = bool(child_evaluation_ids or evaluated_input_refs or diagnostics or artifact_id is None)
         if not is_v2 and validation is None:
             raise ValueError("a v1 gate evaluation requires a validation report")
         canonical = {
             "gate_id": gate.id,
             "stage_instance_id": stage_instance_id,
-            "artifact_id": artifact_id,
-            "validation_report_id": validation.id if validation is not None else "",
             "outcome": outcome,
             "reasons": list(reasons),
             "child_evaluation_ids": list(child_evaluation_ids),
             "evaluated_input_refs": list(evaluated_input_refs),
             "diagnostics": [_mapping(item) for item in diagnostics],
         }
+        if artifact_id is not None:
+            canonical["artifact_id"] = artifact_id
+        if validation is not None:
+            canonical["validation_report_id"] = validation.id
         return cls(
             id=stable_id("gate-evaluation", canonical),
             gate_id=gate.id,
             stage_instance_id=stage_instance_id,
             outcome=outcome,
             artifact_id=artifact_id,
-            validation_report_id=validation.id if validation is not None else "",
+            validation_report_id=validation.id if validation is not None else None,
             reasons=reasons,
             child_evaluation_ids=child_evaluation_ids,
             evaluated_input_refs=evaluated_input_refs,
             diagnostics=tuple(_mapping(item) for item in diagnostics),
-            schema_version=2 if is_v2 else 1,
+            schema_version=3 if is_v2 and artifact_id is None else (2 if is_v2 else 1),
             checksum=content_checksum(canonical),
         )
 
@@ -1134,8 +1140,8 @@ class GateEvaluation:
             gate_id=str(data["gate_id"]),
             stage_instance_id=str(data["stage_instance_id"]),
             outcome=str(data["outcome"]),
-            artifact_id=str(data["artifact_id"]),
-            validation_report_id=str(data["validation_report_id"]),
+            artifact_id=str(data["artifact_id"]) if data.get("artifact_id") is not None else None,
+            validation_report_id=str(data["validation_report_id"]) if data.get("validation_report_id") is not None else None,
             reasons=_string_tuple(data.get("reasons", [])),
             child_evaluation_ids=_string_tuple(data.get("child_evaluation_ids", [])),
             evaluated_input_refs=_string_tuple(data.get("evaluated_input_refs", [])),
@@ -1149,16 +1155,28 @@ class GateEvaluation:
             "id": self.id,
             "gate_id": self.gate_id,
             "stage_instance_id": self.stage_instance_id,
-            "artifact_id": self.artifact_id,
-            "validation_report_id": self.validation_report_id,
             "outcome": self.outcome,
             "reasons": list(self.reasons),
             "checksum": self.checksum,
         }
-        if self.schema_version == 2:
+        if self.schema_version == 1:
+            mapping["artifact_id"] = self.artifact_id
+            mapping["validation_report_id"] = self.validation_report_id
+        elif self.schema_version == 2:
+            mapping["artifact_id"] = self.artifact_id
+            mapping["validation_report_id"] = self.validation_report_id
             mapping.update(
                 {
                     "schema_version": 2,
+                    "child_evaluation_ids": list(self.child_evaluation_ids),
+                    "evaluated_input_refs": list(self.evaluated_input_refs),
+                    "diagnostics": list(self.diagnostics),
+                }
+            )
+        elif self.schema_version == 3:
+            mapping.update(
+                {
+                    "schema_version": 3,
                     "child_evaluation_ids": list(self.child_evaluation_ids),
                     "evaluated_input_refs": list(self.evaluated_input_refs),
                     "diagnostics": list(self.diagnostics),

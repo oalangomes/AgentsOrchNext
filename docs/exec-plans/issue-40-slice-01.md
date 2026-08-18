@@ -2,7 +2,7 @@
 
 status: complete
 issue: #40
-pr: pending
+pr: #52 — remediation in progress
 owner: Codex
 
 ## Goal
@@ -153,18 +153,94 @@ TransitionResolver release of the next configured stage.
 - Replay: no executor/provider/validator-with-effects/human-input effect,
   event, gate evaluation, artifact, correction or mutation.
 
-## Open questions
+## Resolved decisions
 
-- The canonical documents permit `addresses`/`constrains` as configured typed
-  relations, while the older illustrative ArtifactContract relation vocabulary
-  does not list them. Treat the reference pack as the configuration authority
-  for relation IDs only if the generic relation contract validates them without
-  a core enum; otherwise record and evolve the generic relation representation
-  rather than special-casing the names.
+- Artifact traceability remains data-driven: every configured relation rule
+  must name both an allowed relation type and a well-formed target reference;
+  the target must resolve to a governed applicable input/source/artifact. No
+  relation vocabulary is special-cased in the runtime.
 - The issue calls out a historical `solution-definition-default` versus
   `solution-architect-default` discrepancy. ADR 0019 / the current pack use
   `solution-architect-default`; retain that configured ID and do not rename or
   hardcode it in runtime.
+
+## PR #52 review remediation (2026-08-18)
+
+The prior completion verdict is superseded. The following review findings are
+blocking until the listed regression evidence passes; the PR must not close
+Issue #40 while this section remains in progress.
+
+| Finding | Required correction | Regression proof |
+|---|---|---|
+| F-01 | Replace Slice-01 local ContextNeed resolver/evidence model with the existing resolver and projector contracts. | Existing resolver/provider path is invoked; replay has no effect. |
+| F-02 | Derive Needs only from a typed knowledge delta, never merely from role preferences. | Sufficient governed input creates no artificial required Need. |
+| F-03 | Persist factual HumanInput evidence and re-evaluate it through the same requirement path on resume. | Valid/invalid human input produces the corresponding status without fabricated content. |
+| F-04 | Make v4 canonical state a strict, lossless v3 superset. | Historical and v4 nested semantic round trips retain every field. |
+| F-05 | Restrict Slice 01 execution to its configured entry stage boundary. | A second advance after release makes no executor/state side effect. |
+| F-06 | Validate traceability relation target format, version and governed applicability from contract data. | Bad target/reference/version fails before approval. |
+| F-07 | Restore the lifecycle transition invariant for every configured stage/outcome. | Invalid later-stage lifecycle configuration is rejected. |
+| F-08 | Model context/composite gates without fabricated artifact/report identifiers. | Their canonical payloads omit irrelevant fields. |
+| F-09 | Reject unknown/wrong outputs diagnostically without materializing ArtifactCandidate state. | No artifact proposal/ref is persisted for rejected output. |
+| F-10 | Scope child gate diagnostics to their declared contract/input. | An invalid contract cannot poison unrelated child gates. |
+| F-11 | Correct event causation to actual predecessor facts and preserve it on replay. | Causation-chain regression asserts no self-causation. |
+| F-12 | Carry concrete governed input instance refs separately from expected contract refs. | Envelope identifies source/artifact instances and its v4 reader preserves both. |
+| F-13 | Keep reference pack lifecycle transitions structurally complete without executing future stages. | Pack validates and only Slice-01 entry may execute. |
+
+### Remediation PRECHECK (2026-08-18)
+
+**Affected path:** configuration -> admission -> existing context resolver ->
+projector -> envelope -> executor result -> proposal/gates -> reducer/replay.
+
+**Invariants at risk:** AG-01, AG-03–AG-05, AG-10–AG-11, AG-13, AG-17 and
+AG-20. The corrections must retain the Slice-01 boundary, preserve historical
+readers, keep the reference pack declarative and introduce no executor/provider
+or future-stage policy.
+
+**Minimum proof:** focused regressions for F-01 through F-13, strict JSON
+schema validation of every persisted canonical version, replay equivalence with
+zero effects, and the repository validation suite. A new Architecture Guardian
+REVIEW is required after the final diff.
+
+### Architecture Guardian REVIEW (2026-08-18)
+
+#### Verdict
+
+`PASS`
+
+#### Scope reviewed
+
+PR #52 remediation: typed configuration/lifecycle invariants, entry-stage
+execution boundary, ContextNeed evidence normalization and projection,
+HumanInput provenance, envelope/gate/state contract evolution, proposal/gate
+causation, reference-pack structural validation and replay.
+
+#### Invariants checked
+
+AG-01, AG-03–AG-05, AG-08, AG-10–AG-11, AG-13, AG-17 and AG-20.
+
+#### Findings
+
+No remaining blocking or major finding. The runtime uses shared
+`EvidenceCandidate` and `evaluate_requirement_satisfaction` semantics, keeps
+HumanInput content only in its governed content record, carries source/artifact
+instance identities separately from expected input contracts, and limits
+execution to the lifecycle's configured entry StageInstance. Rejected executor
+outputs are auditable events, never artifact state. Gate and transition facts
+now cite predecessor facts rather than themselves.
+
+#### Regression evidence
+
+- `tests/test_lifecycle_slice01.py`: 36 passed, including blank HumanInput,
+  no-effect second advance, rejected unknown output, causation and v4 envelope
+  regressions.
+- Full suite: `389 passed, 1 skipped`; coverage `85.09%`.
+- `ruff`, `mypy`, package build, repository-guidance verification and
+  `git diff --check` passed.
+
+#### Scope drift
+
+None. No future-stage execution, provider-specific policy, lifecycle-specific
+runtime branch, or development tooling dependency was introduced.
 
 ## Implementation notes
 

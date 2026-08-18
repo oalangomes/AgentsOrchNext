@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 
 from agentsorch.contracts import Demand, ExecutionResult
+from agentsorch.context_resolution import EvidenceCandidate
 from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     GateDefinition,
+    GateEvaluation,
     SourceArtifact,
 )
 from agentsorch.lifecycle_canonical import (
@@ -25,10 +27,9 @@ from agentsorch.lifecycle_runtime import DeterministicFakeExecutor
 from agentsorch.lifecycle_slice01 import (
     ConfiguredLifecycleRuntime,
     ContextNeed,
-    DeterministicContextNeedResolver,
+    DeterministicContextEvidenceProvider,
     ExecutionPolicy,
     LifecycleConfigurationCatalog,
-    ResolutionEvidence,
     ResolvedContextView,
     _aggregate_all,
 )
@@ -86,14 +87,14 @@ def _valid_result() -> ExecutionResult:
     )
 
 
-def _resolver(*, architecture: bool = True) -> DeterministicContextNeedResolver:
+def _resolver(*, architecture: bool = True) -> DeterministicContextEvidenceProvider:
     evidence = (
-        ResolutionEvidence(id="evidence-architecture", kind="architecture", content="authoritative architecture", source_ref="fixture://architecture"),
+        EvidenceCandidate(id="evidence-architecture", provider="fixture", source="fixture://architecture", source_ref="fixture://architecture", knowledge_type="architecture", content="authoritative architecture", score=1.0, query_alignment_score=1.0, trust_level="trusted"),
     ) if architecture else ()
-    return DeterministicContextNeedResolver({"architecture": evidence})
+    return DeterministicContextEvidenceProvider({"architecture": evidence})
 
 
-def _advance(tmp_path: Path, *, result: ExecutionResult | None = None, availability: dict[str, bool] | None = None, resolver: DeterministicContextNeedResolver | None = None, source: SourceArtifact | None = None, runtime: ConfiguredLifecycleRuntime | None = None, executor: DeterministicFakeExecutor | None = None):
+def _advance(tmp_path: Path, *, result: ExecutionResult | None = None, availability: dict[str, bool] | None = None, resolver: DeterministicContextEvidenceProvider | None = None, source: SourceArtifact | None = None, runtime: ConfiguredLifecycleRuntime | None = None, executor: DeterministicFakeExecutor | None = None):
     actual_runtime = runtime or ConfiguredLifecycleRuntime(tmp_path, _catalog())
     actual_executor = executor or DeterministicFakeExecutor(result or _valid_result())
     actual_resolver = resolver or _resolver()
@@ -168,7 +169,7 @@ def test_context_reuses_governed_source_knowledge_before_resolution(tmp_path: Pa
     assert advanced.state is not None
     assert executor.calls == 1
     assert resolver.calls == 0
-    assert {item["status"] for item in advanced.state.context_need_refs} == {"satisfied"}
+    assert advanced.state.context_need_refs == ()
 
 
 def test_reference_pack_solution_definition_uses_source_as_input_only() -> None:
@@ -226,6 +227,43 @@ def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path:
     assert continued.state.human_input_refs[0]["source_ref"] == "human://architect"
     assert len(continued.state.context_view_refs) == 1
     assert executor.calls == 1
+
+
+def test_blank_human_input_is_re_evaluated_and_does_not_unblock(tmp_path: Path) -> None:
+    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(architecture=False))
+    assert blocked.state is not None
+    need = next(item for item in blocked.state.context_need_refs if item["status"] == "unresolved")
+    runtime.record_human_input(
+        demand_id=_demand().id, run_id="blank-human", context_need_id=str(need["id"]),
+        content="", source_ref="human://architect", provenance={"actor": "architect"},
+    )
+    continued = runtime.advance(
+        demand=_demand(), sources=(_source(),), run_id="blank-human", executor=executor,
+        binding_availability={"fake-design": True}, resolver=_resolver(architecture=False),
+    )
+    assert continued.state is not None
+    assert continued.state.stage_instances[0].status == "blocked"
+    assert executor.calls == 0
+
+
+def test_v2_lifecycle_requires_transition_for_every_stage_outcome() -> None:
+    catalog = _catalog()
+    missing = tuple(
+        item for item in catalog.lifecycle.transitions
+        if not (item.from_stage_id == "delivery-readiness" and item.outcome == "blocked")
+    )
+    with pytest.raises(ValueError, match="exactly one transition"):
+        replace(catalog.lifecycle, transitions=missing)
+
+
+def test_non_artifact_gate_v3_omits_irrelevant_identifiers() -> None:
+    gate = GateDefinition(id="context", kind="context", input_refs=("required",))
+    value = GateEvaluation.create(
+        gate=gate, stage_instance_id="stage", outcome="PASS", evaluated_input_refs=("required",)
+    )
+    assert value.schema_version == 3
+    assert "artifact_id" not in value.to_mapping()
+    assert "validation_report_id" not in value.to_mapping()
 
 
 def test_execution_policy_prefers_then_explicitly_falls_back_and_required_unavailable_blocks(tmp_path: Path) -> None:
@@ -385,6 +423,54 @@ def test_replay_is_effect_free_and_v4_state_round_trips(tmp_path: Path) -> None:
     assert repository.events.read_all() == events_before
 
 
+def test_slice_boundary_second_advance_has_no_effect_after_entry_release(tmp_path: Path) -> None:
+    runtime, executor, _, first = _advance(tmp_path)
+    assert first.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    events_before = repository.events.read_all()
+
+    second = runtime.advance(
+        demand=_demand(), sources=(_source(),), run_id="after-entry",
+        executor=executor, binding_availability={"fake-design": True}, resolver=_resolver(),
+    )
+
+    assert second.state is not None
+    assert executor.calls == 1
+    assert repository.events.read_all() == events_before
+
+
+def test_rejected_unknown_output_is_diagnostic_not_canonical_artifact(tmp_path: Path) -> None:
+    result = _valid_result()
+    artifacts = result.outputs["artifacts"]
+    assert isinstance(artifacts, list)
+    artifacts.append({"contract_id": "unknown-output", "contract_version": 1, "payload": {}})
+    _, _, _, advanced = _advance(tmp_path, result=result)
+
+    assert advanced.state is not None
+    assert {item["contract_id"] for item in advanced.state.artifact_refs} == {
+        "product-breakdown", "high-level-solution"
+    }
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert any(event.type == "execution.output.rejected" for event in events)
+    assert not advanced.state.approved_artifact_ids
+
+
+def test_slice_events_use_predecessor_causation_and_v4_envelope_inputs(tmp_path: Path) -> None:
+    _, _, _, advanced = _advance(tmp_path)
+    assert advanced.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    events = repository.events.read_all()
+    assert all(event.causation_id != event.id for event in events if event.causation_id)
+    execution = advanced.state.execution_refs[0]
+    envelope = __import__("json").loads(
+        next((repository.directory / "runs" / "run-slice01" / "executions").glob("*.json")).read_text(encoding="utf-8")
+    )
+    assert envelope["schema_version"] == 4
+    assert envelope["required_input_contract_refs"] == ["requirement-gathering@1"]
+    assert envelope["input_artifact_refs"] == ["source-requirements"]
+    assert execution["envelope_id"] == envelope["id"]
+
+
 def test_alternate_configuration_uses_the_same_generic_runtime_path(tmp_path: Path) -> None:
     catalog = _catalog()
     entry = catalog.lifecycle.stage(catalog.lifecycle.entry_stage)
@@ -396,9 +482,11 @@ def test_alternate_configuration_uses_the_same_generic_runtime_path(tmp_path: Pa
         entry_stage=alternate_id,
         stages=(alternate_entry, *catalog.lifecycle.stages[1:]),
         transitions=tuple(
-            replace(transition, from_stage_id=alternate_id)
-            if transition.from_stage_id == entry.id
-            else transition
+                replace(
+                    transition,
+                    from_stage_id=alternate_id if transition.from_stage_id == entry.id else transition.from_stage_id,
+                    target_stage_id=alternate_id if transition.target_stage_id == entry.id else transition.target_stage_id,
+                )
             for transition in catalog.lifecycle.transitions
         ),
     )

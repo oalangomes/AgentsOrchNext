@@ -6,3 +6,4 @@ provenance_required: true
 relation_kinds: [addresses, constrains]
 traceability:
   relation_kinds: [addresses, constrains]
+  relation_target_contract_refs: [product-breakdown@1]

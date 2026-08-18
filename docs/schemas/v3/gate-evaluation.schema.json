@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v3/gate-evaluation.schema.json", "title": "GateEvaluation v3", "type": "object",
+  "required": ["schema_version", "id", "gate_id", "stage_instance_id", "outcome", "reasons", "child_evaluation_ids", "evaluated_input_refs", "diagnostics", "checksum"],
+  "properties": {"schema_version": {"const": 3}, "id": {"type": "string"}, "gate_id": {"type": "string"}, "stage_instance_id": {"type": "string"}, "outcome": {"enum": ["PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"]}, "reasons": {"type": "array", "items": {"type": "string"}}, "child_evaluation_ids": {"type": "array", "items": {"type": "string"}}, "evaluated_input_refs": {"type": "array", "items": {"type": "string"}}, "diagnostics": {"type": "array", "items": {"type": "object"}}, "checksum": {"type": "string", "minLength": 8}}, "additionalProperties": false
+}

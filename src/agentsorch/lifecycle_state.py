@@ -37,6 +37,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "stage.ready",
         "execution.recorded",
         "artifact.proposed",
+        "execution.output.rejected",
         "artifact.validated",
         "artifact.approved",
         "gate.evaluated",
@@ -228,6 +229,7 @@ class CanonicalDemandState:
     human_input_refs: tuple[dict[str, object], ...] = ()
     context_view_refs: tuple[dict[str, object], ...] = ()
     correction_attempts: tuple[dict[str, object], ...] = ()
+    implementation_units: tuple[dict[str, object], ...] = ()
     updated_at: str = ""
     checksum: str = ""
 
@@ -287,6 +289,7 @@ class CanonicalDemandState:
             human_input_refs=_mapping_tuple(data.get("human_input_refs", [])),
             context_view_refs=_mapping_tuple(data.get("context_view_refs", [])),
             correction_attempts=_mapping_tuple(data.get("correction_attempts", [])),
+            implementation_units=_mapping_tuple(data.get("implementation_units", [])),
             updated_at=str(data.get("updated_at", "")),
             checksum=str(data.get("checksum", "")),
         )
@@ -311,6 +314,7 @@ class CanonicalDemandState:
             "transitions": [item.to_mapping() for item in self.transitions],
             "legacy_event_refs": list(self.legacy_event_refs),
             "legacy_receipt_refs": list(self.legacy_receipt_refs),
+            "implementation_units": list(self.implementation_units),
             "updated_at": self.updated_at,
         }
         if include_checksum:
@@ -366,6 +370,9 @@ class CanonicalDemandState:
                     "human_input_refs": list(self.human_input_refs),
                     "context_view_refs": list(self.context_view_refs),
                     "correction_attempts": list(self.correction_attempts),
+                    "legacy_event_refs": list(self.legacy_event_refs),
+                    "legacy_receipt_refs": list(self.legacy_receipt_refs),
+                    "implementation_units": list(self.implementation_units),
                 }
             )
         return content_checksum(semantic)
@@ -582,6 +589,7 @@ class DemandStateReducer:
             human_input_refs=human_inputs,
             context_view_refs=context_views,
             correction_attempts=correction_attempts,
+            implementation_units=state.implementation_units,
         ).with_checksum()
 
     def replay(
