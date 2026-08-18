@@ -22,7 +22,6 @@ from agentsorch.lifecycle import (
     ValidationReport,
 )
 from agentsorch.lifecycle_state import CanonicalDemandState, DemandRepository
-from agentsorch.state import StateConflictError
 
 
 class LifecycleExecutor(Protocol):
@@ -136,13 +135,7 @@ class GovernedLifecycleRuntime:
             raise ValueError(
                 "resolved capability binding does not satisfy the stage requirement"
             )
-        state = repository.append(
-            event_type="stage.started",
-            payload={"stage_instance_id": stage.id},
-            run_id=run_id,
-            lifecycle_instance_id=state.lifecycle_instance.id,
-            stage_instance_id=stage.id,
-        )
+        state = self._claim_stage(repository, state, stage, run_id=run_id)
         stage = state.stage(stage.id)
         execution = self._allocate_execution(
             demand_id=demand.id,
@@ -180,9 +173,8 @@ class GovernedLifecycleRuntime:
             execution=execution,
             result=result.to_mapping(),
         )
-        if repository.current().semantic_checksum != envelope.base_state_checksum:
-            raise StateConflictError("execution result is stale against the current semantic demand state")
-        state = repository.append(
+        state = repository.append_if_semantic_checksum(
+            expected_semantic_checksum=envelope.base_state_checksum,
             event_type="execution.recorded",
             payload={"execution": execution},
             run_id=run_id,
@@ -327,6 +319,24 @@ class GovernedLifecycleRuntime:
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=next_stage.id,
             causation_id=transition.id,
+        )
+
+    @staticmethod
+    def _claim_stage(
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        *,
+        run_id: str,
+    ) -> CanonicalDemandState:
+        return repository.append(
+            event_type="stage.started",
+            payload={"stage_instance_id": stage.id},
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
         )
 
     @staticmethod

@@ -305,6 +305,9 @@ class StageResolutionRegistry:
     """Explicit Harness/runtime configuration for resolving canonical stages."""
 
     def __init__(self, resolutions: tuple[ResolvedStageExecutionContract, ...]) -> None:
+        stage_refs = [item.stage_ref for item in resolutions]
+        if len(stage_refs) != len(set(stage_refs)):
+            raise ValueError("stage resolutions must have unique stage_ref values")
         self._resolutions = {item.stage_ref: item for item in resolutions}
 
     def resolve(self, stage: StageDefinition) -> ResolvedStageExecutionContract:
@@ -316,6 +319,11 @@ class StageResolutionRegistry:
             raise ValueError("resolved outcome is not allowed by canonical StageDefinition")
         if resolved.gate.id not in stage.completion_gate_refs:
             raise ValueError("resolved gate is not declared by canonical StageDefinition")
+        artifact_ref = f"{resolved.artifact_contract.id}@{resolved.artifact_contract.version}"
+        if artifact_ref not in stage.outputs:
+            raise ValueError(
+                "resolved ArtifactContract is not declared by canonical StageDefinition.outputs"
+            )
         return resolved
 
 
@@ -365,7 +373,7 @@ class LifecycleDefinition:
     version: int
     stages: tuple[StageDefinition, ...]
     transitions: tuple[TransitionDefinition, ...]
-    entry_stage: str | None = None
+    entry_stage: str
 
     def __post_init__(self) -> None:
         if not self.stages:
@@ -374,9 +382,9 @@ class LifecycleDefinition:
         if len(stage_ids) != len(set(stage_ids)):
             raise ValueError("lifecycle stage ids must be unique")
         known = set(stage_ids)
-        if self.entry_stage is None:
-            object.__setattr__(self, "entry_stage", stage_ids[0])
-        elif self.entry_stage not in known:
+        if not self.entry_stage:
+            raise ValueError("lifecycle entry_stage is required")
+        if self.entry_stage not in known:
             raise ValueError(f"unknown lifecycle entry stage: {self.entry_stage}")
         transition_keys = [(item.from_stage_id, item.outcome) for item in self.transitions]
         if len(transition_keys) != len(set(transition_keys)):
@@ -404,6 +412,9 @@ class LifecycleDefinition:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:
+        entry_stage = data.get("entry_stage")
+        if not isinstance(entry_stage, str) or not entry_stage:
+            raise ValueError("lifecycle entry_stage is required")
         return cls(
             id=str(data["id"]),
             version=int(str(data["version"])),
@@ -415,7 +426,7 @@ class LifecycleDefinition:
                 TransitionDefinition.from_mapping(item)
                 for item in _mapping_tuple(data.get("transitions", []))
             ),
-            entry_stage=str(data.get("entry_stage")) if data.get("entry_stage") is not None else None,
+            entry_stage=entry_stage,
         )
 
     def to_mapping(self) -> dict[str, object]:

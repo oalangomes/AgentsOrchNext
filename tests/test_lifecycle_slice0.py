@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import multiprocessing
-from dataclasses import dataclass
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace as dataclass_replace
 from multiprocessing.queues import Queue
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     LifecycleDefinition,
     SourceArtifact,
+    StageInstance,
+    StageResolutionRegistry,
     TransitionDefinition,
     ValidationReport,
 )
@@ -304,6 +308,141 @@ def test_malicious_executor_cannot_approve_an_invalid_artifact(tmp_path: Path) -
     assert "artifact.approved" not in {event.type for event in repository.events.read_all()}
 
 
+def test_stage_resolution_must_match_declared_outputs_before_executor(tmp_path: Path) -> None:
+    lifecycle = synthetic_lifecycle()
+    mismatched_stage = dataclass_replace(lifecycle.stages[0], outputs=("other-artifact@1",))
+    lifecycle = dataclass_replace(lifecycle, stages=(mismatched_stage,))
+    executor = DeterministicFakeExecutor(execution_result())
+
+    with pytest.raises(ValueError, match="StageDefinition.outputs"):
+        GovernedLifecycleRuntime(
+            tmp_path, resolution_registry=synthetic_resolution_registry()
+        ).advance(
+            demand=synthetic_demand(),
+            lifecycle=lifecycle,
+            source_artifact=source_artifact(),
+            run_id="run-output-mismatch",
+            binding=synthetic_binding(),
+            executor=executor,
+        )
+
+    assert executor.calls == 0
+    event_types = {event.type for event in DemandRepository(tmp_path, synthetic_demand().id).events.read_all()}
+    assert "stage.started" not in event_types
+    assert "execution.recorded" not in event_types
+    assert "artifact.proposed" not in event_types
+    assert "artifact.validated" not in event_types
+    assert "gate.evaluated" not in event_types
+    assert "stage.outcome.recorded" not in event_types
+    assert "transition.applied" not in event_types
+
+
+def test_duplicate_stage_resolutions_are_configuration_errors() -> None:
+    resolved = synthetic_resolution_registry().resolve(synthetic_lifecycle().stages[0])
+
+    with pytest.raises(ValueError, match="unique stage_ref"):
+        StageResolutionRegistry((resolved, resolved))
+
+
+def test_concurrent_ready_stage_claim_runs_one_executor_and_replays(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    lifecycle = synthetic_lifecycle()
+    repository = DemandRepository(tmp_path, demand.id)
+    state = repository.ensure(demand=demand, lifecycle=lifecycle, run_id="run-concurrent")
+    state = repository.record_source(source_artifact(), run_id="run-concurrent")
+    stage = StageInstance.create(state.lifecycle_instance, lifecycle.entry_stage, visit=1)
+    repository.append(
+        event_type="stage.created",
+        payload={"stage_instance": stage.to_mapping()},
+        run_id="run-concurrent",
+        stage_instance_id=stage.id,
+    )
+
+    barrier = threading.Barrier(2)
+
+    class BarrierClaimRuntime(GovernedLifecycleRuntime):
+        def _claim_stage(
+            self,
+            repository: DemandRepository,
+            state: CanonicalDemandState,
+            stage: StageInstance,
+            *,
+            run_id: str,
+        ) -> CanonicalDemandState:
+            barrier.wait(timeout=10)
+            return super()._claim_stage(repository, state, stage, run_id=run_id)
+
+    def invoke(executor: DeterministicFakeExecutor):
+        try:
+            result = BarrierClaimRuntime(
+                tmp_path, resolution_registry=synthetic_resolution_registry()
+            ).advance(
+                demand=demand,
+                lifecycle=lifecycle,
+                source_artifact=source_artifact(),
+                run_id="run-concurrent",
+                binding=synthetic_binding(),
+                executor=executor,
+            )
+        except StateConflictError as error:
+            return error
+        return result
+
+    executors = [DeterministicFakeExecutor(execution_result()) for _ in range(2)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(invoke, executors))
+
+    assert sum(isinstance(result, StateConflictError) for result in results) == 1
+    assert [executor.calls for executor in executors].count(1) == 1
+    events = repository.events.read_all()
+    assert sum(event.type == "stage.started" for event in events) == 1
+    assert sum(event.type == "execution.recorded" for event in events) == 1
+    assert repository.replay() == repository.current()
+
+
+def test_explicit_entry_stage_b_is_the_first_stage_instance(tmp_path: Path) -> None:
+    base = synthetic_lifecycle().stages[0]
+    stage_a = dataclass_replace(base, id="stage-a")
+    stage_b = dataclass_replace(base, id="stage-b")
+    lifecycle = LifecycleDefinition(
+        id="two-stage-lifecycle",
+        version=1,
+        stages=(stage_a, stage_b),
+        transitions=(
+            TransitionDefinition(from_stage_id="stage-a", outcome="completed", terminal_status="completed"),
+            TransitionDefinition(from_stage_id="stage-b", outcome="completed", terminal_status="completed"),
+        ),
+        entry_stage="stage-b",
+    )
+    resolved = synthetic_resolution_registry().resolve(base)
+    registry = StageResolutionRegistry(
+        (
+            dataclass_replace(resolved, stage_ref="stage-a"),
+            dataclass_replace(resolved, stage_ref="stage-b"),
+        )
+    )
+
+    state = GovernedLifecycleRuntime(tmp_path, resolution_registry=registry).advance(
+        demand=synthetic_demand(),
+        lifecycle=lifecycle,
+        source_artifact=source_artifact(),
+        run_id="run-entry-b",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+
+    assert state.stage_instances[0].stage_id == "stage-b"
+
+
+def test_missing_entry_stage_is_invalid() -> None:
+    lifecycle = synthetic_lifecycle()
+    mapping = lifecycle.to_mapping()
+    mapping.pop("entry_stage")
+
+    with pytest.raises(ValueError, match="entry_stage is required"):
+        LifecycleDefinition.from_mapping(mapping)
+
+
 def test_slice0_artifact_state_uses_approved_without_parallel_accepted_vocabulary() -> None:
     root = Path(__file__).parents[1]
     runtime_text = "\n".join(
@@ -517,6 +656,7 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
                     terminal_status="failed",
                 ),
             ),
+            entry_stage=lifecycle.entry_stage,
         )
     with pytest.raises(ValueError, match="allowed outcome"):
         LifecycleDefinition(
@@ -524,6 +664,7 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
             version=lifecycle.version,
             stages=lifecycle.stages,
             transitions=(),
+            entry_stage=lifecycle.entry_stage,
         )
 
     assert lifecycle.transition_for(stage.id, stage.allowed_outcomes[0]) == lifecycle.transitions[0]

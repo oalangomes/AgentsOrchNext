@@ -402,9 +402,18 @@ class DemandStateReducer:
             stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
             stages = _append_stage(stages, stage)
         elif event.type == "stage.started":
-            stages = _replace_stage_status(
-                stages, str(event.payload["stage_instance_id"]), "running"
+            stage_id = str(event.payload["stage_instance_id"])
+            current_stage = next(
+                (item for item in stages if item.id == stage_id),
+                None,
             )
+            if current_stage is None:
+                raise ValueError(f"unknown stage instance: {stage_id}")
+            if current_stage.status != "ready":
+                raise StateConflictError(
+                    f"stage claim requires READY stage, got {current_stage.status}"
+                )
+            stages = _replace_stage_status(stages, stage_id, "running")
         elif event.type == "stage.ready":
             stages = _replace_stage_status(stages, str(event.payload["stage_instance_id"]), "ready")
         elif event.type == "execution.recorded":
@@ -802,6 +811,40 @@ class DemandRepository:
                 correlation_id=correlation_id,
                 expected_state_version=expected_state_version,
                 expected_event_sequence=expected_event_sequence,
+            )
+
+    def append_if_semantic_checksum(
+        self,
+        *,
+        expected_semantic_checksum: str,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+    ) -> CanonicalDemandState:
+        """Atomically accept a governed event if semantic state is unchanged."""
+
+        with self._lock:
+            state = self._current_locked()
+            if state.semantic_checksum != expected_semantic_checksum:
+                raise StateConflictError(
+                    "execution result is stale against the current semantic demand state"
+                )
+            return self._append_locked(
+                event_type=event_type,
+                payload=payload,
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=execution_id,
+                causation_id=causation_id,
+                correlation_id=correlation_id,
+                expected_state_version=state.state_version,
+                expected_event_sequence=state.event_sequence,
             )
 
     def _append_locked(

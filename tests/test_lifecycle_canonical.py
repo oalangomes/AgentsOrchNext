@@ -537,9 +537,16 @@ def test_same_demand_semantic_change_stales_execution(tmp_path: Path) -> None:
             executor=executor,
         )
     assert repository.current().semantic_checksum != executor.semantic_before
-    assert "source.artifact.recorded" in {
-        event.type for event in repository.events.read_all()
-    }
+    events = repository.events.read_all()
+    assert "source.artifact.recorded" in {event.type for event in events}
+    assert "execution.recorded" not in {event.type for event in events}
+    state = repository.current()
+    assert not state.execution_refs
+    assert not state.artifact_refs
+    assert not state.validation_refs
+    assert not state.gate_evaluations
+    assert not state.stage_outcomes
+    assert not state.transitions
 
 
 @pytest.mark.parametrize("terminal_status", ["completed", "failed", "cancelled"])
