@@ -1,70 +1,161 @@
-# CODEX_RULES.md - Guia de Conduta para Agentes de IA
+# CODEX_RULES.md - Detailed repository development rules
 
-Este guia detalha as regras operacionais para agentes de desenvolvimento
-neste repositorio com AgentsOrch.
+This guide expands the root `AGENTS.md` for Codex and other coding agents developing AgentsOrchNext.
 
-## Como navegar
-- `AGENTS.md`: checklist rapido e fluxo entre agentes.
-- `CODEX_RULES.md`: regra detalhada, excecoes e criterios de entrega.
-- `.agentsorch/config.yaml`: configuracao corrente do produto.
-- `pyproject.toml`: comandos e configuracao dos quality gates Python.
+## Navigation
 
-## Bootstrap automatico
-- Antes de comandos do produto, verifique se `.agentsorch/config.yaml` existe.
-- Se faltar, execute `agentsorch init`. Nao use flags ou agentes auxiliares que nao existam na CLI instalada.
+- `AGENTS.md`: short repository map and frozen distinctions.
+- closest subtree `AGENTS.md`: local rules for `src/agentsorch/`, `tests/` or `docs/`.
+- `docs/document-authority.md`: mandatory architecture authority order.
+- `docs/exec-plans/`: stable task handoff for material work.
+- `skills/agentsorch-architecture-guardian/`: development-only architecture reviewer.
+- `.github/PULL_REQUEST_TEMPLATE.md`: completion/evidence contract.
+- `.agentsorch/config.yaml`: current product configuration, unrelated to this development harness.
 
-## Requisitos de testes e qualidade
-- Build padrao detectado: `python3 -m build`.
-- Teste padrao detectado: `pytest -q`.
-- Lint padrao detectado: `ruff check .`.
-- Cobertura padrao detectada: `pytest --cov -q`.
-- Typecheck padrao detectado: `mypy .`.
-- Mantenha os quality gates configurados em `pyproject.toml` e na branch sempre verdes no PR.
-- Sempre adicionar/ajustar testes para comportamento alterado.
-- Evite PR com somente ruido de geracao automatica de cobertura/badges.
+## Three development modes
 
-## 1) Testes e cobertura
-- Nenhuma entrega vai para merge sem validacao automatizada da mudanca.
-- Cobertura deve ser monitorada e nao pode regredir sem justificativa tecnica.
+Use these as modes of work, not product agents.
 
-## 2) Seguranca de dados
-- Nunca persistir entrada de usuario sem validacao/sanitizacao.
-- Nunca expor tokens, secrets ou chaves em logs, codigo ou PR.
+### PRECHECK
 
-## 3) Arquitetura e padroes
-- Respeitar convencoes de pasta e separacao por camadas/modulos do projeto.
-- Evitar acoplamento desnecessario e side effects fora do escopo.
+Before material architecture/runtime work:
 
-## 4) Qualidade de codigo
-- Corrigir erros de lint/typecheck antes de abrir PR.
-- Evitar duplicacao e seguir principio de mudancas pequenas e reversiveis.
+1. read the issue and exact ACs;
+2. identify affected canonical contracts/ADRs;
+3. read the active exec plan when present;
+4. run/use `$agentsorch-architecture-guardian` PRECHECK for architecture-affecting work;
+5. list invariants at risk, negative failure modes and explicit non-goals;
+6. resolve documented conflicts before coding when possible.
 
-## 5) Estrutura de pastas
-- Novos arquivos devem seguir o padrao existente de organizacao.
-- Scripts de automacao devem ficar em locais previstos (`scripts/`, `src/utils/`, etc).
+PRECHECK must not silently invent a missing architectural decision.
 
-## 6) Clareza de requisito
-- Se o requisito estiver ambiguo, pare e confirme antes de implementar.
+### IMPLEMENT
 
-## 7) Planejamento previo
-- Antes de mudancas grandes, publicar plano curto: escopo, riscos, testes e rollback.
+During implementation:
 
-## 8) Leitura de documentacao
-- Ler docs locais e contratos existentes antes de alterar interface publica.
+- implement only the active issue/slice;
+- prefer the smallest change satisfying the canonical contract;
+- never let executor/provider output become governance authority;
+- never introduce a lossy adapter for convenience;
+- use clearly named internal/resolved helpers instead of redefining canonical primitives;
+- preserve replay, provenance, concurrency and compatibility invariants;
+- keep the AC evidence matrix current as tests are added.
 
-## 9) Atualizacao de documentacao
-- Mudou endpoint/comportamento/cobertura: atualize docs relevantes no mesmo PR.
+For material work, update the active exec plan with task-specific discoveries. Do not copy or redefine normative architecture there.
 
-## 10) Commits e Pull Requests
-- Seguir convencao de commits do repositorio.
-- Seguir template/checklist de PR definido em `.github/PULL_REQUEST_TEMPLATE.md`.
-- PR deve referenciar issue quando aplicavel (`Closes #<numero>`).
+### AUDIT
 
-## Regra de CI/CD
-- Verifique sincronismo com `origin/main`, rode os gates locais, revise o diff e confirme os checks do GitHub.
-- Nomes como `sync-with-main`, `finalize-and-pr`, `ci-check`, `merge-pr` e `discussion-resolver` documentam automacoes legadas; so os use se estiverem efetivamente instalados no ambiente.
+Before declaring the PR complete, assume the implementation is incomplete and try to break it.
 
-## Estado governado
-- Nao altere planos persistidos in-place; gere uma nova versao.
-- Nao grave estado de runtime em memory externa automaticamente.
-- Novos eventos semanticos devem possuir reducer deterministico e teste de replay.
+Use `$agentsorch-architecture-guardian` REVIEW/AUDIT when architecture is affected and explicitly inspect:
+
+- hidden authority in executor/provider/helper code;
+- check-then-act/TOCTOU around governed mutations;
+- lossy canonicalization or invented adapter fields;
+- implicit defaults where contracts require explicit configuration;
+- future-slice scope drift;
+- replay side effects;
+- missing negative assertions;
+- benchmark/reference-pack-specific hardcode;
+- development tooling leaking into runtime.
+
+A green suite is input to AUDIT, not its conclusion.
+
+## Acceptance evidence
+
+For every material acceptance criterion use:
+
+`AC -> test(s) -> evidence/file`
+
+Do not group multiple ACs into a generic statement such as `AC-02..AC-10 covered by suite`.
+
+The PR body must contain one row per applicable AC.
+
+## Negative assertions
+
+For failure/blocking/concurrency scenarios, assert forbidden effects did not occur where applicable:
+
+- no executor/provider call;
+- no Artifact approval;
+- no StageOutcome;
+- no Transition;
+- no terminal completion;
+- no orphan/duplicate domain mutation;
+- no replay side effect.
+
+`assert raises(...)` is insufficient when the system could have mutated state before raising.
+
+## Contract and schema evolution
+
+Before changing persisted/public semantics:
+
+1. identify the authoritative contract;
+2. determine whether the existing schema represents the semantics losslessly;
+3. if not, use the repository's next explicit contract version rather than a lossy adapter;
+4. preserve previous readers/upcasters where compatibility is promised;
+5. add semantic round-trip/compatibility proof;
+6. document the evolution in the PR.
+
+Never call an adapter lossless merely because its output passes JSON Schema validation.
+
+## Architecture Guardian
+
+`agentsorch-architecture-guardian` is a reviewer for development of this repository. It is not an AgentsOrch runtime `AgentDefinition`, RoleProfile, ContextProfile, executor, provider, skill registry entry or builtin.
+
+Use it to challenge architecture before/after material changes. Do not modify `src/agentsorch` to make the development skill executable by the product.
+
+## Exec plans
+
+Use `docs/exec-plans/TEMPLATE.md` for architectural/multi-step work likely to span sessions or reviews.
+
+Exec plans capture:
+
+- scope/start/end boundary;
+- authoritative sources;
+- frozen task-specific decisions;
+- explicit non-goals;
+- failure modes;
+- AC evidence;
+- unresolved questions.
+
+They are development handoffs, not normative product documents.
+
+## Quality gates
+
+At minimum:
+
+```bash
+git diff --check
+ruff check src tests
+mypy src/agentsorch
+pytest -q
+pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+python -m build
+python scripts/verify_repository_guidance.py
+```
+
+Also respect repository-required GitHub Actions.
+
+Coverage may not regress without explicit technical justification, but coverage percentage is not a substitute for behavioral evidence.
+
+## Security
+
+- Never expose tokens, secrets or credentials in code, logs, events, snapshots or PR text.
+- Persist secret handles/refs instead of plaintext when runtime contracts require credentials.
+- Treat network/cross-repository access as governed behavior.
+
+## Branch / PR discipline
+
+- Verify the branch is based on the intended `main` state before material work.
+- Prefer small, reviewable commits/changes.
+- Follow `.github/PULL_REQUEST_TEMPLATE.md`.
+- Use `Closes #<number>` only if the issue is fully satisfied.
+- If an AC remains partial, keep the issue open and document the exact gap.
+
+## Product command bootstrap
+
+If product commands are needed and `.agentsorch/config.yaml` is absent, use the currently supported `agentsorch init` behavior. Legacy `run-agent`, `run-pipeline`, policy/config directories or auxiliary agents are not prerequisites unless they actually exist in the current product/runtime.
+
+## Final rule
+
+When authoritative documentation does not answer a material question, prefer an explicit open question/decision over a hidden implementation default.
