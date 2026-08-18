@@ -242,7 +242,7 @@ def _run_process(
     pending_input: str | None = invocation.stdin
     while True:
         if invocation.cancel_file and invocation.cancel_file.exists():
-            os.killpg(process.pid, signal.SIGTERM)
+            os.killpg(process.pid, signal.SIGTERM)  # type: ignore[attr-defined,unused-ignore]
             stdout, stderr = process.communicate(timeout=5)
             return CoderResult(
                 status="cancelled",
@@ -253,7 +253,7 @@ def _run_process(
             )
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            os.killpg(process.pid, signal.SIGKILL)
+            os.killpg(process.pid, signal.SIGKILL)  # type: ignore[attr-defined,unused-ignore]
             stdout, stderr = process.communicate()
             return CoderResult(
                 status="failed",
