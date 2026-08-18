@@ -123,7 +123,7 @@ class GovernedLifecycleRuntime:
             stage = state.stage(stage.id)
 
         definition = lifecycle.stage(stage.stage_id)
-        if binding.capability != definition.required_capability:
+        if not binding.supports(definition.required_capability):
             raise ValueError(
                 "resolved capability binding does not satisfy the stage requirement"
             )
@@ -135,7 +135,17 @@ class GovernedLifecycleRuntime:
             stage_instance_id=stage.id,
         )
         stage = state.stage(stage.id)
+        execution = self._allocate_execution(
+            demand_id=demand.id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            run_id=run_id,
+            base_state_version=state.state_version,
+            base_state_checksum=state.checksum,
+            binding=binding,
+        )
         envelope = ExecutionContextEnvelope.create(
+            execution_id=str(execution["id"]),
             demand_id=demand.id,
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id,
@@ -147,9 +157,15 @@ class GovernedLifecycleRuntime:
             expected_artifact_contract=definition.artifact_contract,
             source_artifact_refs=tuple(str(item["id"]) for item in state.source_artifact_refs),
         )
+        execution = {**execution, "envelope_id": envelope.id, "envelope_checksum": envelope.checksum}
+        repository.write_execution_envelope_audit(
+            run_id=run_id,
+            envelope=envelope.to_mapping(),
+            execution=execution,
+        )
         result = executor.execute(envelope)
-        execution = self._execution_record(envelope, result, binding)
-        repository.write_execution_audit(
+        execution = self._record_execution_result(execution, result)
+        repository.write_execution_result_audit(
             run_id=run_id,
             envelope=envelope.to_mapping(),
             execution=execution,
@@ -309,24 +325,38 @@ class GovernedLifecycleRuntime:
         return next((item for item in state.stage_instances if item.status == "ready"), None)
 
     @staticmethod
-    def _execution_record(
-        envelope: ExecutionContextEnvelope,
-        result: ExecutionResult,
+    def _allocate_execution(
+        *,
+        demand_id: str,
+        lifecycle_instance_id: str,
+        stage_instance_id: str,
+        run_id: str,
+        base_state_version: int,
+        base_state_checksum: str,
         binding: CapabilityBinding,
     ) -> dict[str, object]:
-        result_mapping = result.to_mapping()
         canonical = {
-            "envelope_id": envelope.id,
-            "envelope_checksum": envelope.checksum,
-            "result_checksum": content_checksum(result_mapping),
-            "run_id": envelope.run_id,
-            "lifecycle_instance_id": envelope.lifecycle_instance_id,
-            "stage_instance_id": envelope.stage_instance_id,
-            "status": result.status,
+            "demand_id": demand_id,
+            "run_id": run_id,
+            "lifecycle_instance_id": lifecycle_instance_id,
+            "stage_instance_id": stage_instance_id,
+            "base_state_version": base_state_version,
+            "base_state_checksum": base_state_checksum,
             "binding_id": binding.id,
-            "binding_capability": binding.capability,
+            "binding_capabilities": list(binding.capabilities),
+            "binding_implementation_kind": binding.implementation_kind,
         }
         return {"id": stable_id("execution", canonical), **canonical}
+
+    @staticmethod
+    def _record_execution_result(
+        execution: dict[str, object], result: ExecutionResult
+    ) -> dict[str, object]:
+        return {
+            **execution,
+            "status": result.status,
+            "result_checksum": content_checksum(result.to_mapping()),
+        }
 
 def _artifact_payload(result: ExecutionResult) -> dict[str, object]:
     raw = result.outputs.get("artifact", {})

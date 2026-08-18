@@ -49,7 +49,13 @@ def synthetic_demand() -> Demand:
 
 
 def synthetic_binding(binding_id: str = "synthetic-binding") -> CapabilityBinding:
-    return CapabilityBinding(id=binding_id, capability="produce-test-artifact")
+    return CapabilityBinding(
+        id=binding_id,
+        capabilities=("produce-test-artifact",),
+        implementation_kind="fake_executor",
+        availability_probe="harness:deterministic-fake-executor",
+        allowed_scopes=("slice0",),
+    )
 
 
 def synthetic_lifecycle(
@@ -67,9 +73,18 @@ def synthetic_lifecycle(
                 purpose="Produce a synthetic test artifact.",
                 required_capability="produce-test-artifact",
                 artifact_contract=ArtifactContract(
-                    id="test-artifact", version=1, required_fields=required_fields
+                    id="test-artifact",
+                    version=1,
+                    required_fields=required_fields,
+                    payload_schema="docs/schemas/slice0/synthetic-test-artifact-payload.schema.json",
+                    provenance_required=True,
                 ),
-                gate=GateDefinition(id="synthetic-gate"),
+                gate=GateDefinition(
+                    id="synthetic-gate",
+                    kind="validation",
+                    aggregation="all",
+                    input_refs=("artifact", "validation-report"),
+                ),
                 successful_outcome=successful_outcome,
             ),
         ),
@@ -89,6 +104,8 @@ def source_artifact() -> SourceArtifact:
         type="synthetic-source",
         content={"requirement": "produce a valid test artifact"},
         source="fixture",
+        revision="fixture-r1",
+        provenance={"origin": "harness"},
     )
 
 

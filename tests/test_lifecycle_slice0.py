@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+from dataclasses import dataclass
 from multiprocessing.queues import Queue
 from pathlib import Path
 
@@ -82,6 +83,36 @@ def _advance(
     return DemandRepository(tmp_path, demand.id), state
 
 
+@dataclass
+class AuditObservingExecutor:
+    """Harness executor that proves the envelope was persisted before invocation."""
+
+    workspace: Path
+    demand_id: str
+    run_id: str
+    result: ExecutionResult
+    observed: ExecutionContextEnvelope | None = None
+
+    def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        execution_path = (
+            self.workspace
+            / ".agentsorch"
+            / "demands"
+            / self.demand_id
+            / "runs"
+            / self.run_id
+            / "executions"
+            / f"{envelope.execution_id}.json"
+        )
+        assert execution_path.is_file()
+        persisted = json.loads(execution_path.read_text(encoding="utf-8"))
+        assert persisted["execution_id"] == envelope.execution_id
+        receipt_path = execution_path.parents[1] / "receipts" / f"{envelope.execution_id}.json"
+        assert not receipt_path.exists()
+        self.observed = envelope
+        return self.result
+
+
 def test_happy_path_persists_a_demand_scoped_lifecycle_and_replays(tmp_path: Path) -> None:
     executor = DeterministicFakeExecutor(execution_result())
 
@@ -108,7 +139,8 @@ def test_happy_path_persists_a_demand_scoped_lifecycle_and_replays(tmp_path: Pat
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     assert receipt["binding"] == {
         "id": "synthetic-binding",
-        "capability": "produce-test-artifact",
+        "capabilities": ["produce-test-artifact"],
+        "implementation_kind": "fake_executor",
     }
     assert receipt["provenance"]["demand_id"] == synthetic_demand().id
 
@@ -158,6 +190,23 @@ def test_injected_gate_evaluator_controls_the_same_execution_result(tmp_path: Pa
     assert not blocked.approved_artifact_ids
     assert not blocked.stage_outcomes
     assert not blocked.transitions
+
+
+def test_gate_fail_remains_fail_while_slice0_safely_blocks_the_stage(tmp_path: Path) -> None:
+    repository, state = _advance(
+        tmp_path,
+        run_id="run-fail",
+        executor=DeterministicFakeExecutor(execution_result()),
+        gate_evaluator=DeterministicFakeGateEvaluator({"synthetic-gate": "FAIL"}),
+    )
+
+    assert state.gate_evaluations[0].outcome == "FAIL"
+    assert state.stage_instances[0].status == "blocked"
+    assert not state.approved_artifact_ids
+    assert not state.stage_outcomes
+    assert not state.transitions
+    blocked = next(event for event in repository.events.read_all() if event.type == "stage.blocked")
+    assert blocked.payload["reason"] == "gate_fail"
 
 
 def test_needs_revision_and_blocked_remain_distinct_replayable_histories(tmp_path: Path) -> None:
@@ -493,8 +542,14 @@ def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence()
 def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(
     tmp_path: Path,
 ) -> None:
-    contract = ArtifactContract(id="test-artifact", version=1, required_fields=("value",))
+    contract = ArtifactContract(
+        id="test-artifact",
+        version=1,
+        required_fields=("value",),
+        payload_schema="docs/schemas/slice0/synthetic-test-artifact-payload.schema.json",
+    )
     envelope_a = ExecutionContextEnvelope.create(
+        execution_id="execution-a",
         demand_id="demand",
         lifecycle_instance_id="lifecycle",
         stage_instance_id="stage",
@@ -506,6 +561,7 @@ def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(
         expected_artifact_contract=contract,
     )
     envelope_b = ExecutionContextEnvelope.create(
+        execution_id="execution-b",
         demand_id="demand",
         lifecycle_instance_id="lifecycle",
         stage_instance_id="stage",
@@ -518,6 +574,7 @@ def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(
     )
 
     changed_input = ExecutionContextEnvelope.create(
+        execution_id="execution-c",
         demand_id="demand",
         lifecycle_instance_id="lifecycle",
         stage_instance_id="stage",
@@ -564,6 +621,80 @@ def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(
     )
     assert receipt_a["binding"]["id"] == "binding-a"
     assert receipt_b["binding"]["id"] == "binding-b"
+
+
+def test_execution_identity_exists_before_invocation_and_never_depends_on_result(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    observer = AuditObservingExecutor(
+        workspace=tmp_path,
+        demand_id=demand.id,
+        run_id="run-observed",
+        result=execution_result(artifact={"value": "first result"}),
+    )
+    repository, state = _advance(
+        tmp_path,
+        run_id="run-observed",
+        executor=observer,
+    )
+    execution = state.execution_refs[0]
+    receipt = json.loads(
+        (repository.directory / "runs" / "run-observed" / "receipts" / f"{execution['id']}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert observer.observed is not None
+    assert observer.observed.execution_id == execution["id"]
+    assert receipt["execution_id"] == execution["id"]
+    assert receipt["result_checksum"] == execution["result_checksum"]
+    assert next(
+        event for event in repository.events.read_all() if event.type == "execution.recorded"
+    ).execution_id == execution["id"]
+
+    allocated = GovernedLifecycleRuntime._allocate_execution(
+        demand_id="demand",
+        lifecycle_instance_id="lifecycle",
+        stage_instance_id="stage",
+        run_id="run",
+        base_state_version=5,
+        base_state_checksum="state",
+        binding=synthetic_binding(),
+    )
+    first = GovernedLifecycleRuntime._record_execution_result(
+        allocated, execution_result(artifact={"value": "first"})
+    )
+    second = GovernedLifecycleRuntime._record_execution_result(
+        allocated, execution_result(artifact={"value": "second"})
+    )
+    assert first["id"] == second["id"] == allocated["id"]
+    assert first["result_checksum"] != second["result_checksum"]
+
+
+def test_source_content_is_stored_once_and_never_embedded_in_events_or_state(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    repository = DemandRepository(tmp_path, demand.id)
+    repository.ensure(demand=demand, lifecycle=synthetic_lifecycle(), run_id="run-source")
+    sentinel = "SOURCE-CONTENT-MUST-NOT-ENTER-DEMAND-EVENTS"
+    source = SourceArtifact(
+        id="source-sentinel",
+        type="synthetic-source",
+        content={"secret": sentinel},
+        source="fixture",
+        revision="r7",
+        provenance={"origin": "source-harness"},
+    )
+    state = repository.record_source(source, run_id="run-source")
+    source_path = repository.directory / "sources" / "source-sentinel.json"
+
+    assert sentinel in source_path.read_text(encoding="utf-8")
+    assert sentinel not in (repository.directory / "events.jsonl").read_text(encoding="utf-8")
+    assert sentinel not in json.dumps(state.to_mapping())
+    refs_before = state.source_artifact_refs
+    source_path.unlink()
+    replayed = repository.replay()
+    assert replayed.source_artifact_refs == refs_before
 
 
 def test_definition_checksum_is_pinned_and_rejects_same_version_drift(tmp_path: Path) -> None:
@@ -616,6 +747,8 @@ def test_source_artifact_id_is_immutable_and_idempotent(tmp_path: Path) -> None:
         repository.current().source_artifact_refs[0]["checksum"]
         == original.with_checksum().checksum
     )
+    assert repository.current().source_artifact_refs[0]["revision"] == "fixture-r1"
+    assert repository.current().source_artifact_refs[0]["provenance"] == {"origin": "harness"}
     assert repository.replay().checksum == repository.current().checksum
 
 

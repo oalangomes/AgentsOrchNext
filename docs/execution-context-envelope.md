@@ -350,6 +350,15 @@ Receipt
 
 This allows audit of what was authorized versus what actually happened.
 
+The concrete `Execution` identity is allocated before Envelope creation. The
+immutable Envelope is bound to that identity and persisted before executor
+invocation; the post-execution Receipt and ExecutionResult references use the
+same identity. Result content never retroactively determines the identity.
+
+Slice 0 serializes only the Envelope semantics it actually materializes. It
+does not claim a RoleProfile, ContextView or execution policy exists when those
+foundations have not been implemented.
+
 ## Persistence boundary
 
 The complete envelope does not need to be embedded inside every CanonicalDemandState snapshot. State may hold operational references while envelope/receipt records remain separately addressable.

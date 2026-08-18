@@ -196,8 +196,8 @@ class CanonicalDemandState:
     demand_id: str
     lifecycle_instance: LifecycleInstance
     state_version: int
-    demand_status: str = "planned"
-    state_schema_version: int = 2
+    demand_status: str = "active"
+    state_schema_version: int = 3
     run_ids: tuple[str, ...] = ()
     source_artifact_refs: tuple[dict[str, object], ...] = ()
     stage_instances: tuple[StageInstance, ...] = ()
@@ -232,8 +232,8 @@ class CanonicalDemandState:
                 _mapping(data.get("lifecycle_instance", {}))
             ),
             state_version=int(str(data["state_version"])),
-            demand_status=str(data.get("demand_status", "planned")),
-            state_schema_version=int(str(data.get("state_schema_version", 2))),
+            demand_status=str(data.get("demand_status", "active")),
+            state_schema_version=int(str(data.get("state_schema_version", 3))),
             run_ids=_string_tuple(data.get("run_ids", [])),
             source_artifact_refs=_mapping_tuple(data.get("source_artifact_refs", [])),
             stage_instances=tuple(
@@ -332,15 +332,27 @@ class DemandStateReducer:
         elif event.type in {"run.started", "run.resumed"}:
             run_ids = _append_unique_strings(run_ids, event.run_id)
         elif event.type == "source.artifact.recorded":
-            source = SourceArtifact.from_mapping(_mapping(event.payload.get("source_artifact", {})))
-            source_refs = _append_unique_mapping(
-                source_refs,
-                {
+            source_ref = _mapping(event.payload.get("source_ref", {}))
+            if not source_ref and event.payload.get("source_artifact") is not None:
+                # Historical events may contain the legacy inline source. New writers
+                # never emit it; reducing it only derives the governed reference.
+                source = SourceArtifact.from_mapping(
+                    _mapping(event.payload.get("source_artifact", {}))
+                )
+                source_ref = {
                     "id": source.id,
                     "type": source.type,
                     "source": source.source,
+                    "revision": source.revision,
+                    "provenance": source.provenance,
                     "checksum": source.checksum,
-                },
+                    "store_ref": f"sources/{source.id}.json",
+                }
+            if "content" in source_ref or not source_ref.get("id"):
+                raise ValueError("source artifact event must contain a governed source reference")
+            source_refs = _append_unique_mapping(
+                source_refs,
+                source_ref,
                 key="id",
             )
         elif event.type == "stage.created":
@@ -775,14 +787,48 @@ class DemandRepository:
             _write_json(source_path, checked.to_mapping())
         if any(item.get("id") == checked.id for item in state.source_artifact_refs):
             return state
+        source_ref = {
+            "id": checked.id,
+            "type": checked.type,
+            "source": checked.source,
+            "revision": checked.revision,
+            "provenance": checked.provenance,
+            "checksum": checked.checksum,
+            "store_ref": f"sources/{checked.id}.json",
+        }
         return self._append_locked(
             event_type="source.artifact.recorded",
-            payload={"source_artifact": checked.to_mapping()},
+            payload={"source_ref": source_ref},
             run_id=run_id,
             causation_id=checked.id,
         )
 
-    def write_execution_audit(
+    def write_execution_envelope_audit(
+        self,
+        *,
+        run_id: str,
+        envelope: Mapping[str, object],
+        execution: Mapping[str, object],
+    ) -> None:
+        with self._lock:
+            self._write_execution_envelope_audit_locked(
+                run_id=run_id,
+                envelope=envelope,
+                execution=execution,
+            )
+
+    def _write_execution_envelope_audit_locked(
+        self,
+        *,
+        run_id: str,
+        envelope: Mapping[str, object],
+        execution: Mapping[str, object],
+    ) -> None:
+        execution_id = str(execution["id"])
+        run_directory = self.directory / "runs" / run_id
+        _write_json(run_directory / "executions" / f"{execution_id}.json", dict(envelope))
+
+    def write_execution_result_audit(
         self,
         *,
         run_id: str,
@@ -791,14 +837,14 @@ class DemandRepository:
         result: Mapping[str, object],
     ) -> None:
         with self._lock:
-            self._write_execution_audit_locked(
+            self._write_execution_result_audit_locked(
                 run_id=run_id,
                 envelope=envelope,
                 execution=execution,
                 result=result,
             )
 
-    def _write_execution_audit_locked(
+    def _write_execution_result_audit_locked(
         self,
         *,
         run_id: str,
@@ -808,7 +854,6 @@ class DemandRepository:
     ) -> None:
         execution_id = str(execution["id"])
         run_directory = self.directory / "runs" / run_id
-        _write_json(run_directory / "executions" / f"{execution_id}.json", dict(envelope))
         _write_json(run_directory / "results" / f"{execution_id}.json", dict(result))
         _write_json(
             run_directory / "receipts" / f"{execution_id}.json",
@@ -819,7 +864,8 @@ class DemandRepository:
                 "result_checksum": content_checksum(result),
                 "binding": {
                     "id": execution["binding_id"],
-                    "capability": execution["binding_capability"],
+                    "capabilities": execution["binding_capabilities"],
+                    "implementation_kind": execution["binding_implementation_kind"],
                 },
                 "provenance": {
                     "demand_id": self.demand_id,

@@ -1,10 +1,10 @@
 # CanonicalDemandState v2
 
-Version 2 preserves the v1 projection shape while adding the runtime statuses
-that v1 could not represent losslessly: Demand `failed` and Stage `running`
-(with `failed` retained for the canonical Stage vocabulary). Version 1 remains
-frozen and is read through `upcast_canonical_demand_state_v1()` before a v2
-consumer uses it.
+Version 2 is frozen as the first published successor of the v1 projection. Its
+status enums and compact shape are historical interoperability data, not the
+current canonical status contract: it cannot retain the full Slice 0 state
+without loss and it admits meanings that the canonical state does not use.
 
-No Slice 01+ lifecycle capability is introduced by this version: it only keeps
-the existing Slice 0 state semantics explicit during serialization.
+Readers validate v2 and preserve its original projection verbatim. Native
+lossless Slice 0 state is [v3](../v3/README.md); no v2 meaning is silently
+rewritten during reading or upcasting.

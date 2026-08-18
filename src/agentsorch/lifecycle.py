@@ -7,8 +7,10 @@ ExecutionResult into validated artifact, gate, outcome and transition facts.
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field, replace
 from collections.abc import Mapping
+from pathlib import Path
 
 from agentsorch.contracts import Demand, content_checksum, stable_id, utc_now
 
@@ -35,6 +37,23 @@ def _mapping_tuple(value: object) -> tuple[dict[str, object], ...]:
     return tuple(_mapping(item) for item in value)
 
 
+def _schema_required_fields(payload_schema: str) -> tuple[str, ...]:
+    """Read the local declared payload schema when rehydrating a canonical contract."""
+
+    if not payload_schema:
+        return ()
+    path = (Path(__file__).resolve().parents[2] / payload_schema).resolve()
+    if not path.is_file():
+        return ()
+    try:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return ()
+    if not isinstance(schema, Mapping):
+        return ()
+    return _string_tuple(schema.get("required", []))
+
+
 @dataclass(frozen=True)
 class SourceArtifact:
     """An authoritative input preserved separately from derived artifacts."""
@@ -43,6 +62,8 @@ class SourceArtifact:
     type: str
     content: dict[str, object]
     source: str
+    revision: str = ""
+    provenance: dict[str, object] = field(default_factory=dict)
     checksum: str = ""
 
     def with_checksum(self) -> SourceArtifact:
@@ -54,6 +75,8 @@ class SourceArtifact:
                     "type": self.type,
                     "content": self.content,
                     "source": self.source,
+                    "revision": self.revision,
+                    "provenance": self.provenance,
                 }
             ),
         )
@@ -65,6 +88,8 @@ class SourceArtifact:
             type=str(data["type"]),
             content=_mapping(data.get("content", {})),
             source=str(data.get("source", "")),
+            revision=str(data.get("revision", "")),
+            provenance=_mapping(data.get("provenance", {})),
             checksum=str(data.get("checksum", "")),
         )
         return artifact.with_checksum() if not artifact.checksum else artifact
@@ -75,18 +100,26 @@ class SourceArtifact:
 
 @dataclass(frozen=True)
 class ArtifactContract:
-    """A small deterministic contract used by the Slice 0 artifact validator."""
+    """A declarative Slice 0 contract with a resolvable payload schema."""
 
     id: str
     version: int
     required_fields: tuple[str, ...] = ()
+    payload_schema: str = ""
+    provenance_required: bool = True
+    relation_kinds: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ArtifactContract:
+        payload_schema = str(data.get("payload_schema", ""))
+        required_fields = _string_tuple(data.get("required_fields", []))
         return cls(
             id=str(data["id"]),
             version=int(str(data["version"])),
-            required_fields=_string_tuple(data.get("required_fields", [])),
+            required_fields=required_fields or _schema_required_fields(payload_schema),
+            payload_schema=payload_schema,
+            provenance_required=bool(data.get("provenance_required", True)),
+            relation_kinds=_string_tuple(data.get("relation_kinds", [])),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -98,11 +131,44 @@ class CapabilityBinding:
     """Resolution of a semantic capability without coupling it to an executor."""
 
     id: str
-    capability: str
+    capabilities: tuple[str, ...]
+    implementation_kind: str
+    availability_probe: str
+    allowed_scopes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.capabilities:
+            raise ValueError("a capability binding must declare at least one capability")
+        if self.implementation_kind not in {
+            "fake_executor",
+            "executor",
+            "script",
+            "skill",
+            "agent",
+            "service",
+        }:
+            raise ValueError("capability binding implementation kind is invalid")
+        if not self.availability_probe:
+            raise ValueError("a capability binding must declare an availability probe")
+
+    def supports(self, capability: str) -> bool:
+        return capability in self.capabilities
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> CapabilityBinding:
-        return cls(id=str(data["id"]), capability=str(data["capability"]))
+        legacy_capability = data.get("capability")
+        capabilities = _string_tuple(data.get("capabilities", []))
+        if not capabilities and legacy_capability is not None:
+            capabilities = (str(legacy_capability),)
+        return cls(
+            id=str(data["id"]),
+            capabilities=capabilities,
+            implementation_kind=str(data.get("implementation_kind", "fake_executor")),
+            availability_probe=str(
+                data.get("availability_probe", "slice0-deterministic-fake-executor")
+            ),
+            allowed_scopes=_string_tuple(data.get("allowed_scopes", [])),
+        )
 
     def to_mapping(self) -> dict[str, object]:
         return asdict(self)
@@ -113,13 +179,53 @@ class GateDefinition:
     """Declarative gate configuration; evaluations are represented separately."""
 
     id: str
+    kind: str = "validation"
+    aggregation: str = "all"
+    input_refs: tuple[str, ...] = ("artifact", "validation-report")
+    threshold: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in {
+            "artifact",
+            "context",
+            "validation",
+            "approval",
+            "publication",
+            "composite",
+        }:
+            raise ValueError("gate kind is invalid")
+        if self.aggregation not in {"all", "any", "at_least"}:
+            raise ValueError("gate aggregation is invalid")
+        if not self.input_refs:
+            raise ValueError("a gate must declare its governed input refs")
+        if self.aggregation == "at_least" and (
+            self.threshold is None or self.threshold < 1
+        ):
+            raise ValueError("an at_least gate requires a positive threshold")
+        if self.aggregation != "at_least" and self.threshold is not None:
+            raise ValueError("only an at_least gate may declare a threshold")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
-        return cls(id=str(data["id"]))
+        threshold = data.get("threshold")
+        return cls(
+            id=str(data["id"]),
+            kind=str(data.get("kind", "validation")),
+            aggregation=str(data.get("aggregation", "all")),
+            input_refs=_string_tuple(data.get("input_refs", ["artifact", "validation-report"])),
+            threshold=int(str(threshold)) if threshold is not None else None,
+        )
 
     def to_mapping(self) -> dict[str, object]:
-        return {"id": self.id}
+        mapping: dict[str, object] = {
+            "id": self.id,
+            "kind": self.kind,
+            "aggregation": self.aggregation,
+            "input_refs": list(self.input_refs),
+        }
+        if self.threshold is not None:
+            mapping["threshold"] = self.threshold
+        return mapping
 
 
 @dataclass(frozen=True)
@@ -366,6 +472,7 @@ class ExecutionContextEnvelope:
     """Immutable executor-independent contract for exactly one execution."""
 
     id: str
+    execution_id: str
     demand_id: str
     lifecycle_instance_id: str
     stage_instance_id: str
@@ -382,6 +489,7 @@ class ExecutionContextEnvelope:
     def create(
         cls,
         *,
+        execution_id: str,
         demand_id: str,
         lifecycle_instance_id: str,
         stage_instance_id: str,
@@ -393,6 +501,8 @@ class ExecutionContextEnvelope:
         expected_artifact_contract: ArtifactContract,
         source_artifact_refs: tuple[str, ...] = (),
     ) -> ExecutionContextEnvelope:
+        if not execution_id:
+            raise ValueError("an execution context envelope requires an execution id")
         semantic_content = {
             "demand_id": demand_id,
             "lifecycle_instance_id": lifecycle_instance_id,
@@ -404,9 +514,14 @@ class ExecutionContextEnvelope:
             "expected_artifact_contract": expected_artifact_contract.to_mapping(),
             "source_artifact_refs": list(source_artifact_refs),
         }
-        operational_identity = {**semantic_content, "run_id": run_id}
+        operational_identity = {
+            **semantic_content,
+            "execution_id": execution_id,
+            "run_id": run_id,
+        }
         return cls(
             id=stable_id("envelope", operational_identity),
+            execution_id=execution_id,
             demand_id=demand_id,
             lifecycle_instance_id=lifecycle_instance_id,
             stage_instance_id=stage_instance_id,
@@ -424,6 +539,7 @@ class ExecutionContextEnvelope:
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionContextEnvelope:
         return cls(
             id=str(data["id"]),
+            execution_id=str(data["execution_id"]),
             demand_id=str(data["demand_id"]),
             lifecycle_instance_id=str(data["lifecycle_instance_id"]),
             stage_instance_id=str(data["stage_instance_id"]),
@@ -442,6 +558,7 @@ class ExecutionContextEnvelope:
     def to_mapping(self) -> dict[str, object]:
         return {
             "id": self.id,
+            "execution_id": self.execution_id,
             "demand_id": self.demand_id,
             "lifecycle_instance_id": self.lifecycle_instance_id,
             "stage_instance_id": self.stage_instance_id,
