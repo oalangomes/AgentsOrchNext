@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed.
+Accepted.
 
 ## Context
 
@@ -34,11 +34,11 @@ Executor output is operational evidence/proposal and never owns artifact
 approval, gate outcome, stage outcome, transition or CanonicalDemandState.
 
 OpenCode is a useful additional executor because it is an external coding CLI
-with non-interactive execution, structured JSON output, provider/model
-selection and a configurable permission system. It can in turn use different
-model providers, including local or remote providers. That makes it a strong
-proof that AgentsOrch lifecycle semantics can remain independent from both the
-coder implementation and the underlying model provider.
+with non-interactive execution, structured machine-readable output,
+provider/model selection and a configurable permission system. It can in turn
+use different model providers, including local or remote providers. That makes
+it a strong proof that AgentsOrch lifecycle semantics can remain independent
+from both the coder implementation and the underlying model provider.
 
 However, OpenCode also has its own configuration discovery, project rules,
 agents, skills, plugins, MCP configuration, permissions, sessions and other
@@ -51,11 +51,22 @@ being treated as another command-line string in the legacy adapter registry.
 
 ## Decision
 
-AgentsOrch adopts OpenCode as a **replaceable governed executor binding** behind
-the canonical lifecycle execution boundary.
+AgentsOrch adopts OpenCode as a **replaceable governed executor implementation**
+reachable through organization-owned `CapabilityBinding`s behind the canonical
+lifecycle execution boundary.
 
-OpenCode is not a lifecycle primitive, ContextProvider, model provider or source
-of governance authority.
+The following distinction is normative:
+
+```text
+CapabilityBinding != Executor != Adapter
+```
+
+A `CapabilityBinding` selects/configures an eligible executor implementation;
+OpenCode is the executor implementation; the adapter translates the governed
+execution contract into the OpenCode CLI surface.
+
+OpenCode is not a lifecycle primitive, `CapabilityBinding`, ContextProvider,
+model provider or source of governance authority.
 
 The normative relationship is:
 
@@ -164,7 +175,7 @@ features it relies on, including at least:
 - non-interactive `run` execution;
 - structured machine-readable output;
 - configured workspace binding;
-- safe prompt transport supported by the certified version;
+- non-argv prompt transport;
 - configuration-source isolation required by this ADR;
 - effective permission injection;
 - model pass-through when requested;
@@ -185,23 +196,36 @@ Doctor may inspect the executable/version and locally detectable CLI features.
 It must not require model inference, provider authentication, model downloads or
 network calls merely to report adapter compatibility.
 
+A version may therefore be installed and usable interactively while still being
+rejected for governed AgentsOrch execution.
+
 ## Prompt and context transport
 
 The execution prompt is a projection of the immutable governed execution
 contract; it is not a second policy source.
 
-The adapter must prefer a transport that does not expose the full prompt/context
-in process listings, invocation previews, telemetry or shell history. When the
-certified OpenCode version supports stdin or another non-argv mechanism, that
-mechanism is preferred.
+Governed OpenCode execution **must use a non-argv prompt transport**, such as
+stdin or another certified mechanism that does not expose the full prompt in
+process listings, invocation previews, shell history or equivalent operating
+system metadata.
 
-If a supported OpenCode version requires message content in argv, the limitation
-must be explicit and the adapter must still ensure that AgentsOrch preview,
-receipt and audit persistence do not copy sensitive raw prompt material without
-policy authorization.
+If the installed OpenCode version requires the execution message/context in
+argv, the adapter must report:
 
-Regardless of transport, the adapter must not serialize hidden reasoning or
-secrets merely to make the CLI invocation reproducible.
+```text
+installed/available = true
+governed_execution_supported = false
+reason = safe_prompt_transport_unavailable
+```
+
+The adapter must not downgrade this requirement merely because raw prompt
+material can be omitted from AgentsOrch receipts. The process invocation itself
+is part of the execution boundary.
+
+Regardless of transport, AgentsOrch preview, receipt and audit persistence must
+not copy sensitive raw prompt material without explicit policy authorization,
+and the adapter must not serialize hidden reasoning or secrets merely to make
+the CLI invocation reproducible.
 
 ## Permissions and sandbox semantics
 
@@ -445,6 +469,8 @@ OpenCode-specific implementation cannot weaken those decisions.
   policy in a governed execution;
 - adapter compatibility becomes an explicit environment property rather than an
   assumption based only on the executable existing;
+- safe non-argv prompt transport becomes part of compatibility rather than a
+  best-effort privacy preference;
 - OpenCode permissions can strengthen enforcement while remaining subordinate to
   AgentsOrch effective permissions and sandboxing;
 - filesystem write, shell, network and subagent capabilities remain separable;
@@ -454,8 +480,9 @@ OpenCode-specific implementation cannot weaken those decisions.
   without becoming lifecycle authority.
 
 The cost is additional adapter complexity: configuration-source isolation,
-compatibility detection, permission projection and negative integration tests are
-required before OpenCode can be advertised as a governed executor.
+compatibility detection, safe prompt transport, permission projection and
+negative integration tests are required before OpenCode can be advertised as a
+governed executor.
 
 ## Non-goals
 
@@ -483,30 +510,34 @@ An implementation derived from this ADR must prove at least:
 
 1. OpenCode is selected through the existing execution-policy/binding path and
    the lifecycle remains OpenCode-neutral;
-2. `ExecutionContextEnvelope` reaches the executor without conversion to a
+2. `CapabilityBinding`, OpenCode executor implementation and adapter remain
+   distinct implementation/contracts;
+3. `ExecutionContextEnvelope` reaches the executor without conversion to a
    `PlanStep` as the canonical semantic source;
-3. OpenCode returns a normalized `ExecutionResult` and cannot directly mutate
+4. OpenCode returns a normalized `ExecutionResult` and cannot directly mutate
    governed lifecycle state;
-4. provider/model identifiers are pass-through configuration only when
+5. provider/model identifiers are pass-through configuration only when
    explicitly selected, with no silent default invented by AgentsOrch;
-5. binary availability is distinguishable from governed compatibility;
-6. unsupported configuration-isolation environments fail closed before model
+6. binary availability is distinguishable from governed compatibility;
+7. unsupported configuration-isolation environments fail closed before model
    execution;
-7. repository/user OpenCode configuration cannot widen effective permissions or
+8. repository/user OpenCode configuration cannot widen effective permissions or
    inject hidden agents/plugins/MCP/tools into a governed execution;
-8. read-only execution cannot edit files or execute shell commands;
-9. filesystem workspace-write does not implicitly grant shell execution;
-10. external-directory access remains denied without an explicit grant;
-11. direct web/search tools remain denied without an explicit grant;
-12. subagent/task/skill/plugin behavior is unavailable by default;
-13. headless execution contains no unresolved interactive `ask` permission path;
-14. prompt/context transport does not leak raw content through AgentsOrch
-    preview/receipt/audit persistence;
-15. structured success, failure and unknown-event cases normalize safely;
-16. hidden reasoning/thinking is not required or persisted as `ExecutionResult`;
-17. timeout and cancellation preserve the shared runner semantics;
-18. execution is stateless by default and does not reuse user sessions;
-19. provider/model transport remains distinguishable from direct web tool access;
-20. replay performs no OpenCode/provider side effects;
-21. Codex, GitHub Copilot and other existing executor paths do not regress merely
+9. a CLI version without non-argv prompt transport is available but not
+   `governed_execution_supported`;
+10. read-only execution cannot edit files or execute shell commands;
+11. filesystem workspace-write does not implicitly grant shell execution;
+12. external-directory access remains denied without an explicit grant;
+13. direct web/search tools remain denied without an explicit grant;
+14. subagent/task/skill/plugin behavior is unavailable by default;
+15. headless execution contains no unresolved interactive `ask` permission path;
+16. prompt/context transport does not leak raw content through process argv,
+    AgentsOrch preview, receipt or audit persistence;
+17. structured success, failure and unknown-event cases normalize safely;
+18. hidden reasoning/thinking is not required or persisted as `ExecutionResult`;
+19. timeout and cancellation preserve the shared runner semantics;
+20. execution is stateless by default and does not reuse user sessions;
+21. provider/model transport remains distinguishable from direct web tool access;
+22. replay performs no OpenCode/provider side effects;
+23. Codex, GitHub Copilot and other existing executor paths do not regress merely
     because OpenCode is added.
