@@ -118,12 +118,12 @@ TransitionResolver release of the next configured stage.
 | AC | Behavior to prove | Test(s) | Evidence/file | Status |
 |---|---|---|---|---|
 | AC-01 | Configured entry admission precedes lifecycle/stage creation and failure has zero execution effects. | `test_entry_admission_is_configured_and_failure_creates_no_lifecycle_effects`; `test_entry_rejects_checksum_provenance_and_media_policy_without_execution` | `tests/test_lifecycle_slice01.py`; `AdmissionStore` | verified |
-| AC-02 | Schema evolution is lossless with prior readers/upcasts preserved. | `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral`; existing Slice 0 canonical tests | `docs/schemas/v2`–`v4`; canonical readers | verified |
+| AC-02 | Schema evolution is lossless with prior readers/upcasts preserved. | `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral`; `test_v4_state_rejects_malformed_nested_canonical_records`; existing Slice 0 canonical tests | `docs/schemas/v2`–`v4`; canonical readers | verified |
 | AC-03 | Source requirement is input-only; stage no longer emits a source copy. | `test_reference_pack_solution_definition_uses_source_as_input_only` | reference lifecycle/stage configuration | verified |
-| AC-04 | Derived required ContextNeed uses the existing resolution/projector path and blocks pre-envelope. | `test_context_reuses_governed_source_knowledge_before_resolution`; `test_unresolved_context_blocks_before_envelope_or_execution` | `ConfiguredLifecycleRuntime._resolve_context` | verified |
+| AC-04 | Derived required ContextNeed uses the existing resolution/projector path and blocks pre-envelope. | `test_context_reuses_governed_source_knowledge_before_resolution`; `test_role_preference_without_configured_delta_creates_no_required_need`; `test_unresolved_context_blocks_before_envelope_or_execution` | `ConfiguredLifecycleRuntime._resolve_context`; `ContextResolver` | verified |
 | AC-05 | All canonical ContextNeed statuses round-trip without mapping waived to satisfied. | `test_context_need_statuses_are_lossless` | `ContextNeed v2` | verified |
 | AC-06 | Exact RoleProfile version and configured discovery behavior are auditably materialized. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral` | `ExecutionContextEnvelope v3`, execution audit | verified |
-| AC-07 | Projection coverage loss prevents envelope/execution. | `test_projection_coverage_loss_blocks_before_execution` | `ContextProjector` integration | verified |
+| AC-07 | Projection coverage loss prevents envelope/execution. | `test_projection_coverage_loss_blocks_before_execution`; `test_real_projection_budget_loss_blocks_before_execution` | `ContextProjector` integration | verified |
 | AC-08 | HumanInput resolves the same lifecycle/stage with a new context/envelope. | `test_human_input_resumes_same_lifecycle_and_stage_with_new_context` | state events/audit | verified |
 | AC-09 | Policy selects preferred, permitted fallback, and blocks unavailable required binding without call. | `test_execution_policy_prefers_then_explicitly_falls_back_and_required_unavailable_blocks` | `LifecycleConfigurationCatalog.select_binding` | verified |
 | AC-10 | Configured multi-output candidates validate against real reference schemas. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_multi_artifact_contract_failures_remain_proposals_without_approval_or_transition`; `test_invalid_configured_artifact_payload_remains_unapproved` | `ValidationReport` and pack schemas | verified |
@@ -241,6 +241,42 @@ now cite predecessor facts rather than themselves.
 
 None. No future-stage execution, provider-specific policy, lifecycle-specific
 runtime branch, or development tooling dependency was introduced.
+
+## PR #52 architectural remediation — round 2 (2026-08-18)
+
+Status: **resolved**. The prior completion declaration was superseded while
+these architectural findings were remediated. The PR may close #40 because the
+evidence below and the full validation suite are complete.
+
+| Finding | Status | Required evidence |
+|---|---|---|
+| F-01 canonical ContextResolver integration | resolved | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_context_reuses_governed_source_knowledge_before_resolution`; provider-bound fake and replay-negative proof. |
+| F-02 governed knowledge-delta derivation | resolved | `test_role_preference_without_configured_delta_creates_no_required_need`; configured `context_need_kinds` delta in the happy/unresolved paths. |
+| F-03 strict canonical state v4 | resolved | `test_v4_state_rejects_malformed_nested_canonical_records`; v4 nested v3 defs plus Slice-01 defs and semantic round trip. |
+| F-04 semantic future-stage outcomes | resolved | `test_future_stage_outcomes_exclude_operational_gate_states`; normative stage and transition pack. |
+| F-05 canonical GateEvaluation v3 | resolved | `test_gate_evaluation_v3_canonical_round_trips_without_placeholder_ids`. |
+| F-06 real projection coverage | resolved | `test_real_projection_budget_loss_blocks_before_execution`. |
+| F-07 traceability target regression | resolved | `test_configured_traceability_relation_requires_governed_exact_target`. |
+| F-08 replay isolation | resolved | `test_replay_is_effect_free_and_v4_state_round_trips` snapshots all governed refs/counters and provider/executor calls. |
+
+### Architecture Guardian REVIEW — remediation round 2 (2026-08-18)
+
+#### Verdict
+
+`PASS`
+
+#### Evidence
+
+The final diff retains the Slice-01 boundary and uses the existing
+ContextResolver/ContextProjector pipeline. Stage knowledge requirements are
+typed configuration rather than RoleProfile mandates; v4 preserves strict v3
+record shapes plus explicit Slice-01 records; GateEvaluation v3 remains
+lossless without fabricated identifiers; future-stage pack outcomes do not
+model operational gate states. No reference-pack vocabulary branch, provider
+policy, future-stage execution, or replay side effect was introduced.
+
+Validation: `397 passed, 1 skipped`; coverage `85.12%`; Ruff, mypy, build,
+repository guidance and `git diff --check` passed.
 
 ## Implementation notes
 

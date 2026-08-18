@@ -330,6 +330,7 @@ class StageDefinition:
     schema_version: int = 1
     output_contracts: tuple[OutputContract, ...] = ()
     max_correction_attempts: int | None = None
+    context_need_kinds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.role_profile_ref or not self.execution_policy_ref:
@@ -340,9 +341,9 @@ class StageDefinition:
             raise ValueError("canonical StageDefinition requires at least one completion gate")
         if not self.allowed_outcomes:
             raise ValueError("canonical StageDefinition requires at least one allowed outcome")
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported StageDefinition schema version")
-        if self.schema_version == 2:
+        if self.schema_version in {2, 3}:
             refs = tuple(item.contract_ref for item in self.output_contracts)
             if refs != self.outputs:
                 raise ValueError("v2 stage output contracts must exactly describe outputs")
@@ -350,7 +351,7 @@ class StageDefinition:
                 raise ValueError("v2 stage output contracts must be unique")
             if self.max_correction_attempts is None or self.max_correction_attempts < 0:
                 raise ValueError("v2 stage requires a non-negative correction limit")
-        elif self.output_contracts or self.max_correction_attempts is not None:
+        elif self.output_contracts or self.max_correction_attempts is not None or self.context_need_kinds:
             raise ValueError("v1 stage cannot carry v2 output cardinality or correction policy")
 
     @classmethod
@@ -375,6 +376,7 @@ class StageDefinition:
                 if data.get("max_correction_attempts") is not None
                 else None
             ),
+            context_need_kinds=_string_tuple(data.get("context_need_kinds", [])),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -388,14 +390,16 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
-        if self.schema_version == 2:
-            mapping["schema_version"] = 2
+        if self.schema_version in {2, 3}:
+            mapping["schema_version"] = self.schema_version
             mapping["output_contracts"] = [item.to_mapping() for item in self.output_contracts]
             mapping["max_correction_attempts"] = self.max_correction_attempts
+        if self.schema_version == 3:
+            mapping["context_need_kinds"] = list(self.context_need_kinds)
         return mapping
 
     def output_contract(self, contract_ref: str) -> OutputContract:
-        if self.schema_version != 2:
+        if self.schema_version not in {2, 3}:
             raise ValueError("output cardinality is not expressed by a v1 StageDefinition")
         for output in self.output_contracts:
             if output.contract_ref == contract_ref:

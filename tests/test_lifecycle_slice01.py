@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from jsonschema.exceptions import ValidationError
 
 from agentsorch.contracts import Demand, ExecutionResult
 from agentsorch.context_resolution import EvidenceCandidate
+from agentsorch.configuration import load_config
+from agentsorch.context_resolution import (
+    ContextProviderDefinition,
+    ContextProviderResult,
+    ContextResolutionRequest,
+    ContextResolver,
+    register_context_provider_adapter,
+)
 from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     GateDefinition,
@@ -16,9 +26,12 @@ from agentsorch.lifecycle import (
     SourceArtifact,
 )
 from agentsorch.lifecycle_canonical import (
+    from_canonical_demand_state,
+    from_canonical_gate_evaluation,
     to_canonical_artifact_contract,
     to_canonical_demand_state,
     to_canonical_execution_context_envelope,
+    to_canonical_gate_evaluation,
     to_canonical_lifecycle_definition,
     to_canonical_stage_definition,
     validate_canonical_contract,
@@ -27,7 +40,6 @@ from agentsorch.lifecycle_runtime import DeterministicFakeExecutor
 from agentsorch.lifecycle_slice01 import (
     ConfiguredLifecycleRuntime,
     ContextNeed,
-    DeterministicContextEvidenceProvider,
     ExecutionPolicy,
     LifecycleConfigurationCatalog,
     ResolvedContextView,
@@ -87,26 +99,48 @@ def _valid_result() -> ExecutionResult:
     )
 
 
-def _resolver(*, architecture: bool = True) -> DeterministicContextEvidenceProvider:
-    evidence = (
-        EvidenceCandidate(id="evidence-architecture", provider="fixture", source="fixture://architecture", source_ref="fixture://architecture", knowledge_type="architecture", content="authoritative architecture", score=1.0, query_alignment_score=1.0, trust_level="trusted"),
-    ) if architecture else ()
-    return DeterministicContextEvidenceProvider({"architecture": evidence})
+class FixtureContextProvider:
+    adapter_id = "slice01-context-fixture"
+
+    def __init__(self, *, architecture: bool) -> None:
+        self.architecture = architecture
+        self.calls = 0
+
+    def resolve(
+        self, definition: ContextProviderDefinition, request: ContextResolutionRequest
+    ) -> ContextProviderResult:
+        del request
+        self.calls += 1
+        candidates = (
+            EvidenceCandidate(id="evidence-architecture", provider=definition.id, source="fixture://architecture", source_ref="fixture://architecture", knowledge_type="architecture", content="authoritative architecture", score=1.0, query_alignment_score=1.0, trust_level="trusted"),
+        ) if self.architecture else ()
+        return ContextProviderResult(provider=definition.id, status="success", candidates=candidates)
 
 
-def _advance(tmp_path: Path, *, result: ExecutionResult | None = None, availability: dict[str, bool] | None = None, resolver: DeterministicContextEvidenceProvider | None = None, source: SourceArtifact | None = None, runtime: ConfiguredLifecycleRuntime | None = None, executor: DeterministicFakeExecutor | None = None):
+def _resolver(tmp_path: Path, *, architecture: bool = True) -> tuple[ContextResolver, FixtureContextProvider]:
+    provider = FixtureContextProvider(architecture=architecture)
+    register_context_provider_adapter(provider, replace=True)
+    config = load_config(tmp_path, include_global=False)
+    resolver = ContextResolver(
+        providers={"slice01": ContextProviderDefinition(id="slice01", adapter=provider.adapter_id, capabilities=("discovery",))},
+        policy=replace(config.context_resolution, providers=("slice01",), max_evidence=8),
+    )
+    return resolver, provider
+
+
+def _advance(tmp_path: Path, *, result: ExecutionResult | None = None, availability: dict[str, bool] | None = None, resolver: tuple[ContextResolver, FixtureContextProvider] | None = None, source: SourceArtifact | None = None, runtime: ConfiguredLifecycleRuntime | None = None, executor: DeterministicFakeExecutor | None = None):
     actual_runtime = runtime or ConfiguredLifecycleRuntime(tmp_path, _catalog())
     actual_executor = executor or DeterministicFakeExecutor(result or _valid_result())
-    actual_resolver = resolver or _resolver()
+    actual_resolver, provider = resolver or _resolver(tmp_path)
     advanced = actual_runtime.advance(
         demand=_demand(),
         sources=(source or _source(),),
         run_id="run-slice01",
         executor=actual_executor,
         binding_availability=availability or {"fake-design": True, "governed-agent": False},
-        resolver=actual_resolver,
+        context_resolver=actual_resolver,
     )
-    return actual_runtime, actual_executor, actual_resolver, advanced
+    return actual_runtime, actual_executor, provider, advanced
 
 
 def test_entry_admission_is_configured_and_failure_creates_no_lifecycle_effects(tmp_path: Path) -> None:
@@ -114,7 +148,7 @@ def test_entry_admission_is_configured_and_failure_creates_no_lifecycle_effects(
     executor = DeterministicFakeExecutor(_valid_result())
     result = runtime.advance(
         demand=_demand(), sources=(), run_id="run-entry", executor=executor,
-        binding_availability={"fake-design": True}, resolver=_resolver(),
+        binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path)[0],
     )
 
     directory = tmp_path / ".agentsorch" / "demands" / _demand().id
@@ -164,7 +198,7 @@ def test_context_reuses_governed_source_knowledge_before_resolution(tmp_path: Pa
     _, executor, resolver, advanced = _advance(
         tmp_path,
         source=_source(knowledge_types=("requirements", "architecture")),
-        resolver=_resolver(architecture=False),
+        resolver=_resolver(tmp_path, architecture=False),
     )
     assert advanced.state is not None
     assert executor.calls == 1
@@ -182,7 +216,7 @@ def test_reference_pack_solution_definition_uses_source_as_input_only() -> None:
 
 
 def test_unresolved_context_blocks_before_envelope_or_execution(tmp_path: Path) -> None:
-    _, executor, _, advanced = _advance(tmp_path, resolver=_resolver(architecture=False))
+    _, executor, _, advanced = _advance(tmp_path, resolver=_resolver(tmp_path, architecture=False))
     assert advanced.state is not None
     state = advanced.state
     assert executor.calls == 0
@@ -207,8 +241,24 @@ def test_projection_coverage_loss_blocks_before_execution(tmp_path: Path, monkey
     assert not advanced.state.execution_refs
 
 
+def test_real_projection_budget_loss_blocks_before_execution(tmp_path: Path) -> None:
+    catalog = _catalog()
+    role = catalog.role("solution-architect@2")
+    runtime = ConfiguredLifecycleRuntime(
+        tmp_path,
+        replace(catalog, roles=(replace(role, default_budget=0), *catalog.roles[1:])),
+    )
+
+    _, executor, _, advanced = _advance(tmp_path, runtime=runtime)
+
+    assert advanced.state is not None
+    assert advanced.state.stage_instances[0].status == "blocked"
+    assert not advanced.state.context_view_refs
+    assert executor.calls == 0
+
+
 def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path: Path) -> None:
-    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(architecture=False))
+    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(tmp_path, architecture=False))
     assert blocked.state is not None
     first = blocked.state
     need = next(item for item in first.context_need_refs if item["status"] == "unresolved")
@@ -219,7 +269,7 @@ def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path:
     executor.result = _valid_result()
     continued = runtime.advance(
         demand=_demand(), sources=(_source(),), run_id="run-human", executor=executor,
-        binding_availability={"fake-design": True}, resolver=_resolver(architecture=False),
+        binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path, architecture=False)[0],
     )
     assert continued.state is not None
     assert resumed.lifecycle_instance.id == first.lifecycle_instance.id == continued.state.lifecycle_instance.id
@@ -230,7 +280,7 @@ def test_human_input_resumes_same_lifecycle_and_stage_with_new_context(tmp_path:
 
 
 def test_blank_human_input_is_re_evaluated_and_does_not_unblock(tmp_path: Path) -> None:
-    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(architecture=False))
+    runtime, executor, _, blocked = _advance(tmp_path, resolver=_resolver(tmp_path, architecture=False))
     assert blocked.state is not None
     need = next(item for item in blocked.state.context_need_refs if item["status"] == "unresolved")
     runtime.record_human_input(
@@ -239,7 +289,7 @@ def test_blank_human_input_is_re_evaluated_and_does_not_unblock(tmp_path: Path) 
     )
     continued = runtime.advance(
         demand=_demand(), sources=(_source(),), run_id="blank-human", executor=executor,
-        binding_availability={"fake-design": True}, resolver=_resolver(architecture=False),
+        binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path, architecture=False)[0],
     )
     assert continued.state is not None
     assert continued.state.stage_instances[0].status == "blocked"
@@ -250,7 +300,7 @@ def test_v2_lifecycle_requires_transition_for_every_stage_outcome() -> None:
     catalog = _catalog()
     missing = tuple(
         item for item in catalog.lifecycle.transitions
-        if not (item.from_stage_id == "delivery-readiness" and item.outcome == "blocked")
+        if not (item.from_stage_id == "delivery-readiness" and item.outcome == "completed")
     )
     with pytest.raises(ValueError, match="exactly one transition"):
         replace(catalog.lifecycle, transitions=missing)
@@ -279,7 +329,7 @@ def test_execution_policy_prefers_then_explicitly_falls_back_and_required_unavai
     required_catalog = replace(runtime.catalog, policies=(required_policy, *runtime.catalog.policies[1:]), lifecycle=replace(runtime.catalog.lifecycle, stages=(replace(stage, execution_policy_ref="required-policy"), *runtime.catalog.lifecycle.stages[1:])))
     unavailable = ConfiguredLifecycleRuntime(tmp_path / "required", required_catalog)
     executor = DeterministicFakeExecutor(_valid_result())
-    result = unavailable.advance(demand=_demand(), sources=(_source(),), run_id="required", executor=executor, binding_availability={"governed-agent": False}, resolver=_resolver())
+    result = unavailable.advance(demand=_demand(), sources=(_source(),), run_id="required", executor=executor, binding_availability={"governed-agent": False}, context_resolver=_resolver(tmp_path / "required")[0])
     assert result.state is not None
     assert result.state.stage_instances[0].status == "blocked"
     assert executor.calls == 0
@@ -381,8 +431,8 @@ def test_correction_limit_is_stage_scoped_across_runs(tmp_path: Path) -> None:
     runtime = ConfiguredLifecycleRuntime(tmp_path, _catalog())
     executor = DeterministicFakeExecutor(invalid)
     for run_id in ("initial", "correction-1", "correction-2"):
-        runtime.advance(demand=_demand(), sources=(_source(),), run_id=run_id, executor=executor, binding_availability={"fake-design": True}, resolver=_resolver())
-    blocked = runtime.advance(demand=_demand(), sources=(_source(),), run_id="correction-3", executor=executor, binding_availability={"fake-design": True}, resolver=_resolver())
+        runtime.advance(demand=_demand(), sources=(_source(),), run_id=run_id, executor=executor, binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path)[0])
+    blocked = runtime.advance(demand=_demand(), sources=(_source(),), run_id="correction-3", executor=executor, binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path)[0])
     assert blocked.state is not None
     assert executor.calls == 3
     assert blocked.state.correction_attempts == ({"stage_instance_id": blocked.state.stage_instances[0].id, "count": 2},)
@@ -411,16 +461,41 @@ def test_context_need_statuses_are_lossless(status: str) -> None:
 
 
 def test_replay_is_effect_free_and_v4_state_round_trips(tmp_path: Path) -> None:
-    _, executor, _, advanced = _advance(tmp_path)
+    _, executor, provider, advanced = _advance(tmp_path)
     assert advanced.state is not None
     repository = DemandRepository(tmp_path, _demand().id)
     events_before = repository.events.read_all()
+    governed_before = {
+        "context_need_refs": advanced.state.context_need_refs,
+        "context_view_refs": advanced.state.context_view_refs,
+        "human_input_refs": advanced.state.human_input_refs,
+        "artifact_refs": advanced.state.artifact_refs,
+        "approved_artifact_ids": advanced.state.approved_artifact_ids,
+        "gate_evaluations": advanced.state.gate_evaluations,
+        "stage_outcomes": advanced.state.stage_outcomes,
+        "transitions": advanced.state.transitions,
+        "correction_attempts": advanced.state.correction_attempts,
+        "event_count": len(events_before),
+    }
     replayed = repository.replay()
     canonical = to_canonical_demand_state(advanced.state, last_event_sequence=advanced.state.event_sequence)
     validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=4)
     assert replayed.semantic_checksum == advanced.state.semantic_checksum
     assert executor.calls == 1
+    assert provider.calls == 1
     assert repository.events.read_all() == events_before
+    assert {
+        "context_need_refs": replayed.context_need_refs,
+        "context_view_refs": replayed.context_view_refs,
+        "human_input_refs": replayed.human_input_refs,
+        "artifact_refs": replayed.artifact_refs,
+        "approved_artifact_ids": replayed.approved_artifact_ids,
+        "gate_evaluations": replayed.gate_evaluations,
+        "stage_outcomes": replayed.stage_outcomes,
+        "transitions": replayed.transitions,
+        "correction_attempts": replayed.correction_attempts,
+        "event_count": len(repository.events.read_all()),
+    } == governed_before
 
 
 def test_slice_boundary_second_advance_has_no_effect_after_entry_release(tmp_path: Path) -> None:
@@ -431,7 +506,7 @@ def test_slice_boundary_second_advance_has_no_effect_after_entry_release(tmp_pat
 
     second = runtime.advance(
         demand=_demand(), sources=(_source(),), run_id="after-entry",
-        executor=executor, binding_availability={"fake-design": True}, resolver=_resolver(),
+        executor=executor, binding_availability={"fake-design": True}, context_resolver=_resolver(tmp_path)[0],
     )
 
     assert second.state is not None
@@ -508,7 +583,7 @@ def test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neu
     lifecycle = catalog.lifecycle
     stage = lifecycle.stage(lifecycle.entry_stage)
     validate_canonical_contract("lifecycle-definition.schema.json", to_canonical_lifecycle_definition(lifecycle), version=2)
-    validate_canonical_contract("stage-definition.schema.json", to_canonical_stage_definition(stage), version=2)
+    validate_canonical_contract("stage-definition.schema.json", to_canonical_stage_definition(stage), version=3)
     role = catalog.role(stage.role_profile_ref)
     validate_canonical_contract("role-profile.schema.json", role.to_mapping(), version=2)
     need = ContextNeed(id="need", demand_id="d", lifecycle_instance_id="l", stage_instance_id="s", kind="knowledge", requirement="required", status="partially_satisfied")
@@ -520,3 +595,105 @@ def test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neu
     validate_canonical_contract("execution-context-envelope.schema.json", to_canonical_execution_context_envelope(envelope), version=3)
     core = "\n".join((ROOT / "src" / "agentsorch" / path).read_text(encoding="utf-8").lower() for path in ("lifecycle.py", "lifecycle_state.py", "lifecycle_slice01.py", "lifecycle_runtime.py"))
     assert all(term not in core for term in ("new-project-v1", "solution-definition", "solution-architect", "product-breakdown", "high-level-solution", "requirement-gathering"))
+
+
+def test_role_preference_without_configured_delta_creates_no_required_need(tmp_path: Path) -> None:
+    catalog = _catalog()
+    entry = catalog.lifecycle.stage(catalog.lifecycle.entry_stage)
+    runtime = ConfiguredLifecycleRuntime(tmp_path, replace(catalog, lifecycle=replace(catalog.lifecycle, stages=(replace(entry, context_need_kinds=()), *catalog.lifecycle.stages[1:]))))
+    _, executor, provider, advanced = _advance(tmp_path, runtime=runtime)
+    assert advanced.state is not None
+    assert advanced.state.context_need_refs == ()
+    assert provider.calls == 0
+    assert executor.calls == 1
+
+
+def test_future_stage_outcomes_exclude_operational_gate_states() -> None:
+    catalog = _catalog()
+    configured_outcomes = {
+        stage.id: stage.allowed_outcomes for stage in catalog.lifecycle.stages
+    }
+    assert all(
+        "needs_revision" not in outcomes and "blocked" not in outcomes
+        for outcomes in configured_outcomes.values()
+    )
+    assert all(
+        transition.outcome not in {"needs_revision", "blocked"}
+        for transition in catalog.lifecycle.transitions
+    )
+
+
+@pytest.mark.parametrize("target", ("nonexistent@1", "not-a-contract", "product-breakdown@99"))
+def test_configured_traceability_relation_requires_governed_exact_target(tmp_path: Path, target: str) -> None:
+    result = _valid_result()
+    artifacts = result.outputs["artifacts"]
+    assert isinstance(artifacts, list)
+    artifacts[1]["relations"] = [{"type": "addresses", "target_ref": target}]
+    _, _, _, advanced = _advance(tmp_path, result=result)
+    assert advanced.state is not None
+    assert not advanced.state.approved_artifact_ids
+    assert not advanced.state.stage_outcomes
+    assert not advanced.state.transitions
+
+
+def test_gate_evaluation_v3_canonical_round_trips_without_placeholder_ids() -> None:
+    gate = GateDefinition(id="composite", kind="composite", input_refs=("a", "b"))
+    value = GateEvaluation.create(gate=gate, stage_instance_id="stage", outcome="NEEDS_REVISION", reasons=("invalid",), child_evaluation_ids=("child-a", "child-b"), evaluated_input_refs=("a", "b"), diagnostics=({"child_id": "child-a", "outcome": "NEEDS_REVISION"},))
+    canonical = to_canonical_gate_evaluation(value, demand_id="demand", state_version=1)
+    validate_canonical_contract("gate-evaluation.schema.json", canonical, version=3)
+    assert from_canonical_gate_evaluation(canonical).to_mapping() == canonical
+    assert "artifact_id" not in canonical and "validation_report_id" not in canonical
+
+
+def test_v4_state_rejects_malformed_nested_canonical_records(tmp_path: Path) -> None:
+    _, _, _, advanced = _advance(tmp_path)
+    assert advanced.state is not None
+    canonical = to_canonical_demand_state(
+        advanced.state, last_event_sequence=advanced.state.event_sequence
+    )
+    canonical["context_need_refs"] = [{
+        "schema_version": 2, "id": "need", "demand_id": _demand().id,
+        "lifecycle_instance_id": advanced.state.lifecycle_instance.id,
+        "stage_instance_id": advanced.state.stage_instances[0].id,
+        "kind": "architecture", "requirement": "required", "status": "unresolved",
+        "evidence_refs": [], "derivation": {}, "provenance": {},
+    }]
+    canonical["pending_actions"] = [{
+        "id": "pending", "type": "human_input", "status": "open", "context_need_id": "need",
+        "stage_instance_id": advanced.state.stage_instances[0].id,
+    }]
+    canonical["human_input_refs"] = [{
+        "id": "human", "context_need_id": "need", "source_ref": "human://architect",
+        "checksum": "sha256:human", "provenance": {"actor": "architect"},
+        "content_ref": "human-inputs/human.json",
+    }]
+    canonical["correction_attempts"] = [{
+        "stage_instance_id": advanced.state.stage_instances[0].id, "count": 0,
+    }]
+    validate_canonical_contract("canonical-demand-state.schema.json", canonical, version=4)
+    restored = from_canonical_demand_state(canonical)
+    round_trip = to_canonical_demand_state(restored, last_event_sequence=restored.event_sequence)
+    assert {
+        key: value for key, value in round_trip.items()
+        if key not in {"checksum", "semantic_checksum"}
+    } == {
+        key: value for key, value in canonical.items()
+        if key not in {"checksum", "semantic_checksum"}
+    }
+
+    malformed = (
+        ("lifecycle", lambda value: value["lifecycle_instance"].pop("id")),
+        ("stage", lambda value: value["stage_instances"][0].pop("id")),
+        ("artifact", lambda value: value["artifact_refs"][0].pop("id")),
+        ("gate", lambda value: value["gate_evaluations"][0].pop("gate_id")),
+        ("outcome", lambda value: value["stage_outcomes"][0].pop("outcome")),
+        ("need", lambda value: value["context_need_refs"][0].pop("kind")),
+        ("pending", lambda value: value["pending_actions"][0].pop("type")),
+        ("human", lambda value: value["human_input_refs"][0].pop("source_ref")),
+        ("correction", lambda value: value["correction_attempts"][0].pop("count")),
+    )
+    for _, mutate in malformed:
+        invalid = deepcopy(canonical)
+        mutate(invalid)
+        with pytest.raises(ValidationError):
+            validate_canonical_contract("canonical-demand-state.schema.json", invalid, version=4)

@@ -125,9 +125,11 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
         "completion_gate_refs": list(stage.completion_gate_refs),
         "allowed_outcomes": list(stage.allowed_outcomes),
     }
-    if stage.schema_version == 2:
+    if stage.schema_version in {2, 3}:
         mapping["output_contracts"] = [item.to_mapping() for item in stage.output_contracts]
         mapping["max_correction_attempts"] = stage.max_correction_attempts
+    if stage.schema_version == 3:
+        mapping["context_need_kinds"] = list(stage.context_need_kinds)
     validate_canonical_contract("stage-definition.schema.json", mapping, version=stage.schema_version)
     return mapping
 
@@ -142,7 +144,7 @@ def read_canonical_stage_definition(mapping: Mapping[str, object]) -> dict[str, 
     """Read the frozen v1 stage contract without guessing unresolved semantics."""
 
     version = mapping.get("schema_version")
-    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2}:
+    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3}:
         validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
         return dict(mapping)
     raise ValueError(f"unsupported canonical stage definition schema version: {version!r}")
@@ -381,9 +383,9 @@ def to_canonical_gate_evaluation(
 
     if state_version < 0:
         raise ValueError("gate evaluation state version cannot be negative")
-    if gate.schema_version == 2:
+    if gate.schema_version in {2, 3}:
         mapping = gate.to_mapping()
-        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=2)
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=gate.schema_version)
         return mapping
     return {
         "schema_version": 1,
@@ -395,6 +397,22 @@ def to_canonical_gate_evaluation(
         "evaluated_input_refs": [gate.artifact_id, gate.validation_report_id],
         "reason_codes": list(gate.reasons),
     }
+
+
+def from_canonical_gate_evaluation(mapping: Mapping[str, object]) -> GateEvaluation:
+    version = int(str(mapping.get("schema_version", 1)))
+    if version in {2, 3}:
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=version)
+        return GateEvaluation.from_mapping(mapping)
+    raise ValueError("v1 GateEvaluation is a historical projection, not a native runtime value")
+
+
+def read_canonical_gate_evaluation(mapping: Mapping[str, object]) -> dict[str, object]:
+    version = mapping.get("schema_version")
+    if version in {1, 2, 3}:
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=int(version))
+        return dict(mapping)
+    raise ValueError(f"unsupported canonical gate evaluation schema version: {version!r}")
 
 
 def _artifact_contract_mapping(contract: ArtifactContract) -> dict[str, object]:

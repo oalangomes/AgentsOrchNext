@@ -12,14 +12,12 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Protocol
 
 import yaml
 
 from agentsorch.context import ContextItem, ContextProjector
-from agentsorch.context_ranking import CandidateEvaluation
-from agentsorch.context_resolution import EvidenceCandidate, evaluate_requirement_satisfaction
-from agentsorch.contracts import Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.context_resolution import ContextResolutionReport, ContextResolver, EvidenceCandidate
+from agentsorch.contracts import CanonicalContextState, Demand, ExecutionResult, content_checksum, stable_id
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ArtifactContract,
@@ -39,7 +37,7 @@ from agentsorch.lifecycle import (
 )
 from agentsorch.lifecycle_runtime import LifecycleExecutor
 from agentsorch.lifecycle_state import CanonicalDemandState, DemandMutationLock, DemandRepository
-from agentsorch.models import ContextProfileDefinition, EvidenceRequirement
+from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, ExecutionPlan, PlanStep
 
 
 CONTEXT_NEED_STATUSES = frozenset(
@@ -348,25 +346,6 @@ class AdmissionStore:
 
 
 @dataclass(frozen=True)
-class ContextEvidenceProvider(Protocol):
-    """Provides normalized EvidenceCandidates; satisfaction stays in context_resolution."""
-
-    def resolve(self, need: ContextNeed) -> tuple[EvidenceCandidate, ...]: ...
-
-
-@dataclass
-class DeterministicContextEvidenceProvider:
-    """Test-only evidence provider; it is not a lifecycle-local resolver."""
-
-    evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]]
-    calls: int = 0
-
-    def resolve(self, need: ContextNeed) -> tuple[EvidenceCandidate, ...]:
-        self.calls += 1
-        return self.evidence_by_kind.get(need.kind, ())
-
-
-@dataclass(frozen=True)
 class ResolvedContextView:
     """Internal persisted projection record, deliberately distinct from ContextNeed."""
 
@@ -638,7 +617,7 @@ class ConfiguredLifecycleRuntime:
         run_id: str,
         executor: LifecycleExecutor,
         binding_availability: Mapping[str, bool],
-        resolver: ContextEvidenceProvider,
+        context_resolver: ContextResolver,
     ) -> Slice01AdvanceResult:
         admission = self.admit(demand=demand, sources=sources)
         if admission.outcome != "PASS":
@@ -687,7 +666,7 @@ class ConfiguredLifecycleRuntime:
             )
             stage = state.stage(stage.id)
         state, needs, evidence = self._resolve_context(
-            repository=repository, state=state, stage=stage, role=role, sources=sources, run_id=run_id, resolver=resolver
+            repository=repository, state=state, demand=demand, stage=stage, definition=definition, role=role, sources=sources, run_id=run_id, context_resolver=context_resolver
         )
         required_unresolved = tuple(item for item in needs if item.requirement == "required" and item.status not in {"satisfied", "waived"})
         if required_unresolved:
@@ -799,14 +778,14 @@ class ConfiguredLifecycleRuntime:
         return EvidenceCandidate(
             id=str(record["id"]), provider="governed-human-input",
             source=str(record["source_ref"]), source_ref=str(record["source_ref"]),
-            knowledge_type=kind, content=content, score=1.0,
+            knowledge_type=kind if content.strip() else "missing-human-input", content=content, score=1.0,
             query_alignment_score=1.0, trust_level="trusted",
         )
 
-    def _resolve_context(self, *, repository: DemandRepository, state: CanonicalDemandState, stage: StageInstance, role: RoleProfile, sources: tuple[SourceArtifact, ...], run_id: str, resolver: ContextEvidenceProvider) -> tuple[CanonicalDemandState, tuple[ContextNeed, ...], tuple[EvidenceCandidate, ...]]:
+    def _resolve_context(self, *, repository: DemandRepository, state: CanonicalDemandState, demand: Demand, stage: StageInstance, definition: StageDefinition, role: RoleProfile, sources: tuple[SourceArtifact, ...], run_id: str, context_resolver: ContextResolver) -> tuple[CanonicalDemandState, tuple[ContextNeed, ...], tuple[EvidenceCandidate, ...]]:
         need_records = [item for item in state.context_need_refs if item.get("stage_instance_id") == stage.id]
         source_evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]] = {}
-        for kind in role.context_need_kinds:
+        for kind in definition.context_need_kinds:
             source_evidence_by_kind[kind] = tuple(
                 EvidenceCandidate(
                     id=stable_id("source-evidence", {"source_id": source.id, "kind": kind}),
@@ -823,7 +802,7 @@ class ConfiguredLifecycleRuntime:
                 for item in state.artifact_refs
             )
             if not governed_delta_exists and not any(item.get("kind") == kind for item in need_records):
-                need = ContextNeed(id=stable_id("context-need", {"stage": stage.id, "kind": kind}), demand_id=state.demand_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, kind=kind, requirement="required", derivation={"role_profile_ref": role.ref}, provenance={"derived_from": "configured-role-profile"})
+                need = ContextNeed(id=stable_id("context-need", {"stage": stage.id, "kind": kind}), demand_id=state.demand_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, kind=kind, requirement="required", derivation={"stage_definition": definition.id, "role_profile_ref": role.ref, "configured_context_requirement": kind}, provenance={"derived_from": "configured-stage-knowledge-delta"})
                 state = repository.append(event_type="context.need.recorded", payload={"context_need": need.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=stage.id)
                 need_records.append(need.to_mapping())
         evidence: list[EvidenceCandidate] = []
@@ -835,7 +814,7 @@ class ConfiguredLifecycleRuntime:
                 resolved: tuple[EvidenceCandidate, ...] = (
                     self._human_evidence(repository, human_by_need[need.id], need.kind),
                 )
-                satisfied = self._satisfies(need, resolved)
+                satisfied = self._satisfies(context_resolver, need, resolved)
                 new_status = "satisfied" if satisfied else "unresolved"
                 evidence_refs = tuple(item.id for item in resolved)
                 state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=evidence_refs[0])
@@ -847,8 +826,24 @@ class ConfiguredLifecycleRuntime:
                     evidence.extend(source_evidence_by_kind.get(need.kind, ()))
                 needs.append(need)
                 continue
-            resolved = source_evidence_by_kind.get(need.kind, ()) or resolver.resolve(need)
-            satisfied = self._satisfies(need, resolved)
+            resolved = source_evidence_by_kind.get(need.kind, ())
+            if resolved:
+                satisfied = self._satisfies(context_resolver, need, resolved)
+            else:
+                report = self._resolve_need_with_context_resolver(
+                    context_resolver=context_resolver,
+                    demand=demand,
+                    stage=stage,
+                    role=role,
+                    run_id=run_id,
+                    need=need,
+                )
+                resolved = report.selected
+                coverage = next(
+                    (item for item in report.coverage.requirements if item.requirement_id == need.id),
+                    None,
+                )
+                satisfied = coverage is not None and coverage.missing == 0
             new_status = "satisfied" if satisfied else "unresolved"
             evidence_refs = tuple(item.id for item in resolved)
             causation = evidence_refs[0] if evidence_refs else stage.id
@@ -858,13 +853,45 @@ class ConfiguredLifecycleRuntime:
         return state, tuple(needs), tuple(evidence)
 
     @staticmethod
-    def _satisfies(need: ContextNeed, evidence: tuple[EvidenceCandidate, ...]) -> bool:
-        requirement = need.evidence_requirement()
-        for item in evidence:
-            evaluation = CandidateEvaluation(candidate_id=item.id, source_ref=item.source_identity, relevance=1.0, relevance_eligible=bool(item.content.strip()), reference_priority=0, authority=1.0, trust=3, relationship_priority=0, knowledge_type=item.knowledge_type)
-            if evaluate_requirement_satisfaction(item, evaluation, requirement).satisfied:
-                return True
-        return False
+    def _satisfies(
+        context_resolver: ContextResolver,
+        need: ContextNeed,
+        evidence: tuple[EvidenceCandidate, ...],
+    ) -> bool:
+        satisfactions = context_resolver.evaluate_existing_evidence(
+            candidates=evidence, requirements=(need.evidence_requirement(),)
+        )
+        return any(item.satisfied for item in satisfactions.values())
+
+    def _resolve_need_with_context_resolver(
+        self,
+        *,
+        context_resolver: ContextResolver,
+        demand: Demand,
+        stage: StageInstance,
+        role: RoleProfile,
+        run_id: str,
+        need: ContextNeed,
+    ) -> ContextResolutionReport:
+        """Losslessly adapt a ContextNeed to the established resolver request."""
+
+        step = PlanStep(
+            id=f"context-{stage.id}", objective=f"Resolve governed knowledge: {need.kind}",
+            profile=role.ref, executor="context-resolution", max_context_tokens=role.default_budget,
+            sandbox="read-only", timeout_seconds=30,
+        )
+        plan = ExecutionPlan(id=stable_id("context-plan", {"demand": demand.id, "stage": stage.id}), demand_id=demand.id, steps=(step,))
+        state = CanonicalContextState.initial(run_id=run_id, demand=demand, plan=plan)
+        profile = ContextProfileDefinition(
+            id=f"projection-{role.ref}", providers=tuple(context_resolver.providers),
+            knowledge_types=(need.kind,), max_items=100,
+            max_input_tokens=role.default_budget,
+            evidence_requirements=(need.evidence_requirement(),), priorities={need.kind: 100},
+        )
+        return context_resolver.resolve(
+            demand=demand, step=step, state=state, profile=profile,
+            workspace=self.workspace, revision=None,
+        )
 
     def _project_context(self, *, stage: StageInstance, role: RoleProfile, needs: tuple[ContextNeed, ...], evidence: tuple[EvidenceCandidate, ...]) -> ResolvedContextView:
         requirements = tuple(need.evidence_requirement() for need in needs if need.status == "satisfied")
