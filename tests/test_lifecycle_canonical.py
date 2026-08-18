@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema import ValidationError
 
-from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact
+from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact, StageDefinition
 from agentsorch.lifecycle_canonical import (
     from_canonical_artifact_contract,
     from_canonical_capability_binding,
@@ -131,6 +131,41 @@ def test_stage_definition_v1_is_collection_shaped_and_contract_checked() -> None
     canonical.pop("outputs")
     with pytest.raises(ValidationError):
         validate_canonical_contract("stage-definition.schema.json", canonical)
+
+
+def test_stage_definition_keeps_slice0_resolution_out_of_canonical_contract() -> None:
+    stage = synthetic_lifecycle().stages[0]
+    canonical = to_canonical_stage_definition(stage)
+
+    assert set(canonical) == {
+        "schema_version",
+        "id",
+        "role_profile_ref",
+        "execution_policy_ref",
+        "required_inputs",
+        "optional_inputs",
+        "outputs",
+        "completion_gate_refs",
+        "allowed_outcomes",
+    }
+    assert not {
+        "purpose",
+        "required_capability",
+        "artifact_contract",
+        "gate",
+        "successful_outcome",
+    } & canonical.keys()
+    assert synthetic_resolution_registry().resolve(stage).stage_ref == stage.id
+
+
+def test_stage_definition_requires_explicit_foundation_references() -> None:
+    with pytest.raises(ValueError, match="requires role and policy refs"):
+        StageDefinition(
+            id="stage-without-foundations",
+            outputs=("artifact@1",),
+            completion_gate_refs=("gate",),
+            allowed_outcomes=("completed",),
+        )
 
 
 def test_frozen_v1_stage_is_read_without_fabricating_later_foundations() -> None:
