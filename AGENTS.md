@@ -1,61 +1,105 @@
-# AGENTS.md - Normas para Agentes de Desenvolvimento
+# AGENTS.md - Repository engineering map
 
-Este arquivo define as regras operacionais para agentes (Codex/Copilot/Jules)
-neste repositorio usando AgentsOrch.
+This file is the short operating map for Codex/Copilot/Jules and other coding agents working on **AgentsOrchNext itself**.
+Detailed rules live in `CODEX_RULES.md`; architecture authority lives in `docs/`.
 
-## Pre-requisito obrigatorio
-- Se `.agentsorch/config.yaml` nao existir, rode `agentsorch init` antes de comandos do produto.
-- Antes de desenvolver, atualize as referencias remotas e confirme que a branch nao esta atras de `origin/main` (`git fetch origin` e `git rev-list --left-right --count origin/main...HEAD`).
-- Se houver conflito com `main`, resolva-o explicitamente antes de continuar. Nao presuma que agentes auxiliares legados estejam instalados.
+## Before coding
 
-## 10 mandamentos para agentes de dev
-Detalhamento operacional em `CODEX_RULES.md`.
-1. Respeitar quality gates (teste, lint, typecheck e cobertura) configurados no repositorio.
-2. Nunca inserir dados de usuario sem validacao/sanitizacao.
-3. Seguir arquitetura, convencoes e padroes de pasta ja existentes.
-4. Evitar debito tecnico e alteracoes fora do escopo da demanda.
-5. Preferir mudancas pequenas, testaveis e com rollback simples.
-6. Se o requisito estiver ambiguo, perguntar antes de implementar.
-7. Declarar um plano curto antes de execucoes grandes ou de risco.
-8. Ler a documentacao e configuracoes do projeto antes de atuar.
-9. Atualizar docs/artefatos quando endpoint, comportamento ou cobertura mudarem.
-10. Seguir padrao de commit e PR (template + checklist) definido no repositorio.
+1. Read the issue and identify the exact acceptance criteria.
+2. Read `docs/document-authority.md`.
+3. Read only the ADRs/canonical contracts referenced by the issue or affected primitive.
+4. Read the closest subtree `AGENTS.md` for files you will change.
+5. For architectural work, run/use `$agentsorch-architecture-guardian` in PRECHECK before implementation and REVIEW/AUDIT after the diff.
+6. If an active exec plan exists under `docs/exec-plans/`, treat it as the task handoff, never as higher authority than canonical docs.
+7. Verify branch synchronization with `origin/main` before material implementation work.
 
-## Fluxo recomendado
-1. Verificar sincronismo com `origin/main` por Git.
-2. Implementar a tarefa em mudancas pequenas.
-3. Executar os quality gates declarados em `pyproject.toml` e na protecao da branch.
-4. Revisar diff, documentacao e checklist do PR.
-5. Publicar/mesclar somente quando explicitamente autorizado e com checks verdes.
+If sources conflict, surface the conflict. Do not pick the newest or easiest interpretation silently.
 
-## Issue -> PR
-- O PR deve referenciar a issue (`Closes #<numero>`).
+## Product thesis
 
-## Modo de execucao
-- Default: nao interativo.
-- Interativo quando necessario: `AGENTSORCH_INTERACTIVE=true`.
+AgentsOrch is a governed runtime for configurable engineering lifecycles.
+The central asset is governed Demand/state/context and evidence, not an agent prompt or agent catalog.
 
-## Stack detectada pelo init
-- Stack principal: `python`
-- Build: `python3 -m build`
-- Test: `pytest -q`
-- Lint: `ruff check .`
-- Coverage: `pytest --cov -q`
-- Typecheck: `mypy .`
+Development skills and these repository instructions are **development-only**. They are not product agents, profiles, executors, providers or registry entries.
 
-## Personalizacao por projeto
-- Configuracao corrente do produto fica em `.agentsorch/config.yaml`.
-- Quality gates Python ficam em `pyproject.toml`; regras remotas ficam na protecao de branch do GitHub.
-- Arquivos `config/*.yaml`, `pipelines/*.yaml`, `policies/*.rego` e comandos `run-agent`/`run-pipeline` pertencem ao modelo legado e nao sao pre-requisitos do nucleo atual.
+## Authority and frozen distinctions
 
-## Contratos do novo nucleo
-- Configuracao de runtime do produto fica em `.agentsorch/`.
-- Preserve Demand, planos versionados, eventos, snapshots e receipts auditaveis.
-- Context packs continuam tipados por perfil e devem respeitar budgets e evidence refs.
+Follow the authority order in `docs/document-authority.md`.
+Never collapse:
 
-## Architecture Guardian - somente desenvolvimento
-- Para precheck ou review arquitetural do proprio AgentsOrch, use explicitamente `$agentsorch-architecture-guardian`.
-- A skill fica em `skills/agentsorch-architecture-guardian/` e revisa mudancas contra os invariantes context-first do projeto.
-- Ela e ferramenta de desenvolvimento para Codex/OpenAI; nao e agente builtin do produto, `AgentDefinition`, ContextProfile, provider, executor ou entrada de registry.
-- Nunca integre essa skill em `src/agentsorch`, defaults de runtime, instalacao do produto ou catalogo de agentes para torna-la executavel pelo AgentsOrch.
-- Por padrao o Guardian revisa e desafia; implementacao continua responsabilidade do coder, salvo pedido explicito posterior.
+- `Demand != Run != Execution`;
+- `LifecycleDefinition != LifecycleInstance`;
+- `StageDefinition != StageInstance`;
+- `StageDefinition != RoleProfile != Agent != Executor`;
+- `ContextNeed != ContextView != ExecutionContextEnvelope`;
+- `ExecutionResult != Artifact`;
+- `GateDefinition != GateEvaluation`;
+- `GateEvaluation != StageOutcome`;
+- `StageOutcome != Transition`;
+- `validated != approved`;
+- `NEEDS_REVISION != BLOCKED`.
+
+Executor output is proposal/operational evidence, never governance authority.
+
+## Contract evolution
+
+Never introduce a lossy adapter to make a simplified runtime object look canonical.
+If semantics cannot fit an existing persisted/public schema losslessly:
+
+1. evolve the contract explicitly;
+2. preserve the prior reader/upcast/compatibility path when promised;
+3. add semantic round-trip/regression tests;
+4. document the reason for the version change.
+
+Internal/resolved helpers must use names that clearly distinguish them from canonical primitives.
+
+## Scope rule
+
+Implement only the active issue/slice.
+Do not implement future slices, benchmark-specific shortcuts, provider/vendor policy or organization-specific semantics to make the current task easier.
+
+If the architecture is genuinely underspecified after reading authoritative sources, record the open question instead of inventing a default in code.
+
+## Engineering Harness
+
+Tests must prove architecture, not only produce a green suite.
+For every material criterion maintain:
+
+`AC -> test(s) -> evidence/file`
+
+Where applicable, negative tests must prove forbidden side effects did not occur: no extra executor/provider call, no approval, no StageOutcome/Transition, no orphan event, no duplicate persisted state, no replay side effect.
+
+Use `docs/exec-plans/TEMPLATE.md` for material multi-step/architectural work.
+
+## Required validation
+
+At minimum before declaring work complete:
+
+```bash
+git diff --check
+ruff check src tests
+mypy src/agentsorch
+pytest -q
+pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+python -m build
+python scripts/verify_repository_guidance.py
+```
+
+Also respect required GitHub Actions checks.
+
+## PR completion
+
+- Follow `.github/PULL_REQUEST_TEMPLATE.md`.
+- Reference the issue with `Closes #<number>` only when every applicable AC is fully proven.
+- Update `docs/current-status.md` only for behavior actually implemented and tested.
+- Do not use test count or coverage percentage as a substitute for the AC evidence matrix.
+
+## AgentsOrch product bootstrap
+
+For commands of the product itself, `.agentsorch/config.yaml` remains the current repository configuration. If it is absent and product commands are required, use the supported `agentsorch init` flow rather than legacy agent/pipeline commands.
+
+## Architecture Guardian
+
+`skills/agentsorch-architecture-guardian/` is the existing architecture reviewer for development of this repository. Use it to challenge plans/diffs against repository invariants.
+
+It must never be imported into `src/agentsorch`, runtime defaults or any product agent/executor registry merely to make the development skill callable by AgentsOrch.
