@@ -1,6 +1,6 @@
 # AGENTS.md - Repository engineering map
 
-This file is the short operating map for Codex/Copilot/Jules and other coding agents working on **AgentsOrchNext itself**.
+This file is the short operating map for Codex/Copilot/Jules/OpenCode and other coding agents working on **AgentsOrchNext itself**.
 Detailed rules live in `CODEX_RULES.md`; architecture authority lives in `docs/`.
 
 ## Before coding
@@ -93,6 +93,33 @@ Also respect required GitHub Actions checks.
 - Reference the issue with `Closes #<number>` only when every applicable AC is fully proven.
 - Update `docs/current-status.md` only for behavior actually implemented and tested.
 - Do not use test count or coverage percentage as a substitute for the AC evidence matrix.
+
+## OpenCode development harness
+
+OpenCode reads this `AGENTS.md` natively. Repository-specific OpenCode tooling
+lives under `.opencode/` and maps the same shared PRECHECK/IMPLEMENT/AUDIT
+workflow onto OpenCode-native development helpers.
+
+The compatibility baseline uses the singular agent directory so it works with
+OpenCode 1.0.190 and current releases:
+
+- `.opencode/agent/agentsorch-precheck.md`: read-only PRECHECK;
+- `.opencode/agent/agentsorch-implement.md`: bounded implementation mode;
+- `.opencode/agent/agentsorch-audit.md`: read-only REVIEW/AUDIT;
+- `.opencode/skills/agentsorch-architecture-guardian/SKILL.md`: discovery bridge
+  for versions with project-skill discovery.
+
+When the installed OpenCode does not expose the project skill, the agents read
+`skills/agentsorch-architecture-guardian/SKILL.md` directly. The canonical skill
+under `skills/` always owns the review semantics.
+
+These files are development-only. They must never be imported into
+`src/agentsorch`, registered as product agents/skills/executors, or treated as
+`CapabilityBinding`s. They intentionally do not pin an OpenCode model/provider.
+
+ADR 0026 governs the separate AgentsOrch **runtime** OpenCode integration. A
+governed OpenCode execution must isolate repository/user OpenCode configuration,
+including this `.opencode/` development harness, rather than inheriting it.
 
 ## AgentsOrch product bootstrap
 
