@@ -1,6 +1,10 @@
-schema_version: 1
+schema_version: 2
 id: functional-specification
 version: 1
 payload_schema: ../artifacts/functional-specification.schema.json
 provenance_required: true
 relation_kinds: [specifies, traces-to]
+traceability:
+  source_contract_ref: product-breakdown@1
+  source_identifier_path: "items[].id"
+  payload_reference_paths: ["rules[].requirement_refs"]

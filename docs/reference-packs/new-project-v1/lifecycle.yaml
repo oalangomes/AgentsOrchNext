@@ -1,7 +1,8 @@
-schema_version: 2
+schema_version: 3
 id: new-project-v1
 version: 1
 entry_stage: solution-definition
+executable_stage_refs: [solution-definition, functional-design]
 entry:
   required_source_artifacts:
     - contract_ref: requirement-gathering@1
@@ -12,7 +13,7 @@ terminal_outcomes: [completed, cancelled]
 transitions:
   - {from: solution-definition, outcome: completed, to: functional-design}
   - {from: functional-design, outcome: completed, to: technical-discovery}
-  - {from: functional-design, outcome: architecture_gap, to: solution-definition}
+  - {schema_version: 2, from: functional-design, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
   - {from: technical-discovery, outcome: completed, to: implementation-design}
   - {from: technical-discovery, outcome: functional_gap, to: functional-design}
   - {from: technical-discovery, outcome: architecture_gap, to: solution-definition}

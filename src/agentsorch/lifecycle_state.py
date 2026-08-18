@@ -40,10 +40,14 @@ DEMAND_EVENT_TYPES = frozenset(
         "execution.output.rejected",
         "artifact.validated",
         "artifact.approved",
+        "artifact.superseded",
+        "gap.recorded",
+        "gap.resolved",
         "gate.evaluated",
         "stage.blocked",
         "stage.outcome.recorded",
         "transition.applied",
+        "transition.use.recorded",
         "lifecycle.terminated",
         "lifecycle.completed",
         "context.need.recorded",
@@ -229,6 +233,8 @@ class CanonicalDemandState:
     human_input_refs: tuple[dict[str, object], ...] = ()
     context_view_refs: tuple[dict[str, object], ...] = ()
     correction_attempts: tuple[dict[str, object], ...] = ()
+    gap_refs: tuple[dict[str, object], ...] = ()
+    transition_uses: tuple[dict[str, object], ...] = ()
     implementation_units: tuple[dict[str, object], ...] = ()
     updated_at: str = ""
     checksum: str = ""
@@ -289,6 +295,8 @@ class CanonicalDemandState:
             human_input_refs=_mapping_tuple(data.get("human_input_refs", [])),
             context_view_refs=_mapping_tuple(data.get("context_view_refs", [])),
             correction_attempts=_mapping_tuple(data.get("correction_attempts", [])),
+            gap_refs=_mapping_tuple(data.get("gap_refs", [])),
+            transition_uses=_mapping_tuple(data.get("transition_uses", [])),
             implementation_units=_mapping_tuple(data.get("implementation_units", [])),
             updated_at=str(data.get("updated_at", "")),
             checksum=str(data.get("checksum", "")),
@@ -329,7 +337,12 @@ class CanonicalDemandState:
                     "correction_attempts": list(self.correction_attempts),
                 }
             )
-        return data
+        if self.state_schema_version >= 5:
+            data.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses)})
+            return data
+        if self.state_schema_version >= 4:
+            return data
+        return {key: value for key, value in data.items() if key not in {"context_need_refs", "pending_actions", "human_input_refs", "context_view_refs", "correction_attempts"}}
 
     def with_checksum(self) -> CanonicalDemandState:
         return replace(self, checksum=content_checksum(self.to_mapping(include_checksum=False)))
@@ -346,13 +359,7 @@ class CanonicalDemandState:
             "lifecycle_instance": lifecycle,
             "source_artifact_refs": list(self.source_artifact_refs),
             "stage_instances": [
-                {
-                    "id": item.id,
-                    "lifecycle_instance_id": item.lifecycle_instance_id,
-                    "stage_id": item.stage_id,
-                    "visit": item.visit,
-                    "status": item.status,
-                }
+                {key: value for key, value in item.to_mapping().items() if key != "created_at"}
                 for item in self.stage_instances
             ],
             "artifact_refs": list(self.artifact_refs),
@@ -375,7 +382,27 @@ class CanonicalDemandState:
                     "implementation_units": list(self.implementation_units),
                 }
             )
+        if self.state_schema_version >= 5:
+            semantic.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses)})
         return content_checksum(semantic)
+
+    def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
+        candidates = tuple(item for item in self.stage_instances if item.stage_id == stage_ref and item.scope_ref == scope_ref)
+        superseded = {item.supersedes_stage_instance_ref for item in candidates if item.supersedes_stage_instance_ref}
+        current = tuple(item for item in candidates if item.id not in superseded)
+        if len(current) != 1:
+            raise ValueError(f"current applicability is not unique for {stage_ref!r}/{scope_ref!r}")
+        return current[0]
+
+    def current_applicable_artifact_refs(self, stage_instance_id: str, contract_ref: str) -> tuple[dict[str, object], ...]:
+        contract_id, contract_version = contract_ref.rsplit("@", 1)
+        return tuple(
+            item for item in self.artifact_refs
+            if item.get("stage_instance_id") == stage_instance_id
+            and item.get("contract_id") == contract_id
+            and str(item.get("contract_version")) == contract_version
+            and item.get("status") != "superseded"
+        )
 
     def stage(self, stage_id: str) -> StageInstance:
         for stage in self.stage_instances:
@@ -422,6 +449,8 @@ class DemandStateReducer:
         human_inputs = state.human_input_refs
         context_views = state.context_view_refs
         correction_attempts = state.correction_attempts
+        gaps = state.gap_refs
+        transition_uses = state.transition_uses
 
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
@@ -481,18 +510,23 @@ class DemandStateReducer:
             )
         elif event.type == "artifact.proposed":
             artifact = ArtifactCandidate.from_mapping(_mapping(event.payload.get("artifact", {})))
-            artifacts = _append_unique_mapping(
-                artifacts,
-                {
-                    "id": artifact.id,
-                    "execution_id": artifact.execution_id,
-                    "contract_id": artifact.contract_id,
-                    "contract_version": artifact.contract_version,
-                    "checksum": artifact.checksum,
-                    "status": "proposed",
-                },
-                key="id",
-            )
+            artifact_ref: dict[str, object] = {
+                "id": artifact.id,
+                "execution_id": artifact.execution_id,
+                "contract_id": artifact.contract_id,
+                "contract_version": artifact.contract_version,
+                "checksum": artifact.checksum,
+                "status": "proposed",
+            }
+            if artifact.stage_instance_id or artifact.artifact_revision != 1 or artifact.supersedes_artifact_ref:
+                artifact_ref.update(
+                    {
+                        "stage_instance_id": artifact.stage_instance_id,
+                        "artifact_revision": artifact.artifact_revision,
+                        "supersedes_artifact_ref": artifact.supersedes_artifact_ref,
+                    }
+                )
+            artifacts = _append_unique_mapping(artifacts, artifact_ref, key="id")
         elif event.type == "artifact.validated":
             validation = _mapping(event.payload.get("validation", {}))
             validations = _append_unique_mapping(validations, validation, key="id")
@@ -504,6 +538,17 @@ class DemandStateReducer:
             artifact_id = str(event.payload["artifact_id"])
             approved = _append_unique_strings(approved, artifact_id)
             artifacts = _replace_artifact_status(artifacts, artifact_id, "approved")
+        elif event.type == "artifact.superseded":
+            artifact_id = str(event.payload["artifact_id"])
+            artifacts = _replace_artifact_status(artifacts, artifact_id, "superseded")
+            approved = tuple(item for item in approved if item != artifact_id)
+        elif event.type == "gap.recorded":
+            gap = _mapping(event.payload.get("gap", {}))
+            if not gap.get("id") or gap.get("status") != "open":
+                raise ValueError("gap.recorded requires a canonical open Gap")
+            gaps = _append_unique_mapping(gaps, gap, key="id")
+        elif event.type == "gap.resolved":
+            gaps = _replace_mapping_by_id(gaps, str(event.payload["gap_id"]), {"status": "resolved"})
         elif event.type == "gate.evaluated":
             gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
             gates = _append_gate(gates, gate)
@@ -518,6 +563,12 @@ class DemandStateReducer:
         elif event.type == "transition.applied":
             transition = Transition.from_mapping(_mapping(event.payload.get("transition", {})))
             transitions = _append_transition(transitions, transition)
+        elif event.type == "transition.use.recorded":
+            transition_uses = _replace_or_append_mapping_by_id(
+                transition_uses,
+                _mapping(event.payload.get("transition_use", {})),
+                key="transition_definition_id",
+            )
         elif event.type == "context.need.recorded":
             context_needs = _append_unique_mapping(
                 context_needs, _mapping(event.payload.get("context_need", {})), key="id"
@@ -589,6 +640,8 @@ class DemandStateReducer:
             human_input_refs=human_inputs,
             context_view_refs=context_views,
             correction_attempts=correction_attempts,
+            gap_refs=gaps,
+            transition_uses=transition_uses,
             implementation_units=state.implementation_units,
         ).with_checksum()
 
@@ -1179,7 +1232,7 @@ class DemandRepository:
         initial = CanonicalDemandState.initial(
             demand=demand,
             lifecycle_instance=instance,
-            state_schema_version=4 if lifecycle.schema_version >= 2 else 3,
+            state_schema_version=5 if lifecycle.schema_version >= 3 else (4 if lifecycle.schema_version >= 2 else 3),
         )
         return self.reducer.replay(initial, self.events.read_all())
 
