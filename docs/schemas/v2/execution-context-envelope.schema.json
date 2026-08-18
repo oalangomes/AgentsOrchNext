@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v2/execution-context-envelope.schema.json",
+  "title": "ExecutionContextEnvelope v2",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["schema_version", "id", "execution_id", "demand_id", "lifecycle_instance_id", "stage_instance_id", "run_id", "base_state_version", "base_state_checksum", "objective", "capability_grants", "expected_artifact_contract", "source_artifact_refs", "checksum"],
+      "properties": {
+        "schema_version": {"const": 2}, "id": {"type": "string"}, "execution_id": {"type": "string"}, "demand_id": {"type": "string"}, "lifecycle_instance_id": {"type": "string"}, "stage_instance_id": {"type": "string"}, "run_id": {"type": "string"}, "base_state_version": {"type": "integer", "minimum": 0}, "base_state_checksum": {"type": "string"}, "objective": {"type": "string"}, "capability_grants": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "expected_artifact_contract": {"$ref": "#/$defs/artifact_contract"}, "source_artifact_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "checksum": {"type": "string", "minLength": 8}
+      },
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "required": ["schema_version", "compatibility_origin", "legacy_v1"],
+      "properties": {"schema_version": {"const": 2}, "compatibility_origin": {"const": "v1"}, "legacy_v1": {"type": "object"}},
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "artifact_contract": {
+      "type": "object",
+      "required": ["id", "version", "payload_schema", "provenance_required", "relation_kinds"],
+      "properties": {"id": {"type": "string"}, "version": {"type": "integer", "minimum": 1}, "payload_schema": {"type": "string", "minLength": 1}, "provenance_required": {"const": true}, "relation_kinds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}},
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "demand_id": "DEM-FROZEN-V1",
+  "lifecycle_ref": "lifecycle-instance://life-frozen/definition/lifecycle-frozen/v1/checksum-frozen",
+  "state_version": 7,
+  "status": "completed",
+  "stage_instances": [
+    {
+      "id": "stage-instance-frozen",
+      "stage_ref": "lifecycle-stage://lifecycle-frozen/v1/stage-a",
+      "status": "completed"
+    }
+  ],
+  "artifact_refs": ["artifact-frozen@1"],
+  "implementation_units": [
+    {
+      "id": "unit-frozen",
+      "depends_on": []
+    }
+  ],
+  "last_event_sequence": 7
+}

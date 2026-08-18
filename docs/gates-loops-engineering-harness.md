@@ -62,6 +62,11 @@ GateEvaluation uses four normalized outcomes:
 
 A missing human approval is normally `BLOCKED`, not `FAIL`.
 
+Slice 0 preserves `FAIL` as the GateEvaluation outcome. In the absence of a
+configured failure policy, it places the StageInstance in operational
+`blocked` as a safe fallback; it does not turn `FAIL` into `BLOCKED`, approve
+the Artifact, create a StageOutcome or create a Transition.
+
 ## Local correction loop
 
 `NEEDS_REVISION` may schedule a correction Execution inside the same StageInstance.

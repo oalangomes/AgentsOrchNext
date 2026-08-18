@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/slice0/synthetic-test-artifact-payload.schema.json",
+  "title": "Synthetic Slice 0 test Artifact payload",
+  "type": "object",
+  "required": ["value"],
+  "properties": {
+    "value": {"type": "string", "enum": ["valid"]}
+  },
+  "additionalProperties": true
+}

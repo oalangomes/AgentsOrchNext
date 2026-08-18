@@ -282,7 +282,10 @@ A SourceArtifact originates outside AgentsOrch and is used as governed input.
 
 Examples include an RG document imported from DOCX/PDF.
 
-The original source is preserved with source, revision and checksum metadata.
+The original source is preserved with source, revision, checksum and structured
+provenance metadata. Canonical Demand state and source-record events keep only
+the governed reference/store locator; the source content remains in the
+separately addressable source store.
 
 If AgentsOrch produces a structured extraction from a SourceArtifact, the extraction is a derived Artifact and must reference the original. The extraction never silently replaces the authoritative source.
 

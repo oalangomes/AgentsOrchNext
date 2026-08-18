@@ -12,6 +12,8 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).parents[1]
 SCHEMAS = ROOT / "docs" / "schemas" / "v1"
+SCHEMAS_V2 = ROOT / "docs" / "schemas" / "v2"
+SCHEMAS_V3 = ROOT / "docs" / "schemas" / "v3"
 PACK = ROOT / "docs" / "reference-packs" / "new-project-v1"
 
 
@@ -34,6 +36,36 @@ def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
         schema = load_json(path)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         Draft202012Validator.check_schema(schema)
+
+
+def test_versioned_successor_schemas_are_valid_draft_2020_12() -> None:
+    for path in sorted(SCHEMAS_V2.glob("*.schema.json")) + sorted(
+        SCHEMAS_V3.glob("*.schema.json")
+    ):
+        schema = load_json(path)
+        assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+        Draft202012Validator.check_schema(schema)
+
+
+def test_canonical_demand_state_v3_has_the_normative_statuses() -> None:
+    schema = load_json(SCHEMAS_V3 / "canonical-demand-state.schema.json")
+    native = schema["oneOf"][0]
+
+    assert native["properties"]["status"]["enum"] == [
+        "active",
+        "completed",
+        "failed",
+        "cancelled",
+    ]
+    assert schema["$defs"]["stage_instance"]["properties"]["status"]["enum"] == [
+        "pending",
+        "ready",
+        "running",
+        "blocked",
+        "completed",
+        "failed",
+        "cancelled",
+    ]
 
 
 def test_reference_pack_validates_and_all_references_resolve() -> None:

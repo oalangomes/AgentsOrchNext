@@ -8,7 +8,11 @@ on:
 
 jobs:
   core:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -21,7 +25,11 @@ jobs:
       - name: Mypy core
         run: mypy src/agentsorch
       - name: Tests and coverage
+        if: matrix.os == 'ubuntu-latest'
         run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+      - name: Windows core contract tests
+        if: matrix.os == 'windows-latest'
+        run: pytest -q tests/test_lifecycle_canonical.py tests/test_lifecycle_slice0.py tests/test_architecture_contracts.py tests/test_completed_adrs.py
       - name: Build package
         run: python -m build
       - name: Verify packaged defaults

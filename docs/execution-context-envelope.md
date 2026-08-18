@@ -350,6 +350,15 @@ Receipt
 
 This allows audit of what was authorized versus what actually happened.
 
+The concrete `Execution` identity is allocated before Envelope creation. The
+immutable Envelope is bound to that identity and persisted before executor
+invocation; the post-execution Receipt and ExecutionResult references use the
+same identity. Result content never retroactively determines the identity.
+
+Slice 0 serializes only the Envelope semantics it actually materializes. It
+does not claim a RoleProfile, ContextView or execution policy exists when those
+foundations have not been implemented.
+
 ## Persistence boundary
 
 The complete envelope does not need to be embedded inside every CanonicalDemandState snapshot. State may hold operational references while envelope/receipt records remain separately addressable.
@@ -359,6 +368,16 @@ The complete envelope does not need to be embedded inside every CanonicalDemandS
 Given the same governed semantic inputs, the canonical envelope payload should be reproducible.
 
 Checksum computation should exclude non-semantic volatile metadata such as generation timestamps or random identifiers when those would prevent meaningful comparison. Identity metadata and canonical payload can therefore be separated for hashing/audit purposes.
+
+`run_id` is correlation/audit metadata. A different Run may have a different
+operational envelope identity, but it must not alone change the semantic
+checksum when the governed work inputs are unchanged.
+
+In the Slice 0 aggregate, `base_state_version` is the governed semantic state
+version. The append-only event stream has an independent `event_sequence`; a
+`run.started` or `run.resumed` event advances that sequence and audit refs but
+does not make an unchanged Envelope stale. Stale detection compares the
+current semantic checksum with `base_state_checksum`.
 
 ## Migration from current ContextView
 
