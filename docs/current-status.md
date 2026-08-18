@@ -61,10 +61,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - ContextNeed canonico com estados lossless, reutilizacao de evidencia,
   resolucao/projecao obrigatoria, PendingAction/HumanInput e retomada da mesma
   etapa sem incorporar conteudo humano ou de fonte ao estado;
-- Envelope v3 imutavel e independente do executor para RoleProfile exato,
-  ContextView projetada e multiplos contratos de saida; ArtifactContract v2,
-  GateEvaluation composto e CanonicalDemandState v4 preservam rastreabilidade,
-  correcoes e replay sem efeitos;
+- Envelope v4 imutavel e independente do executor para RoleProfile exato,
+  ContextView projetada, referencias separadas de contratos/instancias de input
+  e multiplos contratos de saida; v3 permanece como predecessor legivel;
+  ArtifactContract v2, GateEvaluation composto e CanonicalDemandState v4
+  preservam rastreabilidade, correcoes e replay sem efeitos;
 - o primeiro estagio configurado de `new-project-v1` produz somente os dois
   artefatos configurados, valida propostas, executa gates-filhos e composite,
   aprova apenas sob PASS governado e libera `functional-design` pelo
