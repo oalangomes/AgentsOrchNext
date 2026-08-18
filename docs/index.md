@@ -72,7 +72,8 @@ Current lifecycle decisions:
 - [ADR 0024: Demand persistent aggregate](adr/0024-demand-persistent-lifecycle-aggregate.md)
 - [ADR 0025: Governed context access and retrieval cache](adr/0025-governed-context-access-and-retrieval-cache.md)
 
-Executor-specific decisions:
+Executor-specific decisions are normative for their executor integration but do
+not belong to the mandatory core-architecture reading chain:
 
 - [ADR 0026: OpenCode as a governed executor adapter](adr/0026-opencode-governed-executor-adapter.md)
 
