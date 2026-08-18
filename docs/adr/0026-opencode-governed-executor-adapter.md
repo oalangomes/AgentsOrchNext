@@ -511,7 +511,7 @@ An implementation derived from this ADR must prove at least:
 1. OpenCode is selected through the existing execution-policy/binding path and
    the lifecycle remains OpenCode-neutral;
 2. `CapabilityBinding`, OpenCode executor implementation and adapter remain
-   distinct implementation/contracts;
+   distinct contracts/implementation boundaries;
 3. `ExecutionContextEnvelope` reaches the executor without conversion to a
    `PlanStep` as the canonical semantic source;
 4. OpenCode returns a normalized `ExecutionResult` and cannot directly mutate
