@@ -1,0 +1,312 @@
+# Exec plan — Issue #40: Slice 01 Entry admission + Solution Definition
+
+status: complete
+issue: #40
+pr: pending
+owner: Codex
+
+## Goal
+
+Prove the first functional, configuration-driven lifecycle slice: a governed
+SourceArtifact is admitted before any lifecycle/stage creation; the admitted
+Demand reaches its configured first StageInstance; derived ContextNeeds are
+resolved/projected before an immutable executor-independent envelope; generic
+policy and artifact mechanics produce, validate, gate, approve and transition
+configured outputs; replay reconstructs the same state without effects.
+
+## Authority and required reading
+
+- `docs/document-authority.md`
+- `docs/adr/0018-new-project-v1-and-execution-policy.md`
+- `docs/adr/0019-new-project-slice-01-solution-definition.md`
+- `docs/lifecycle-definition.md`
+- `docs/context-need.md`
+- `docs/role-profile-v2.md`
+- `docs/execution-context-envelope.md`
+- `docs/artifact-contract.md`
+- `docs/canonical-demand-state.md`
+- `docs/gates-loops-engineering-harness.md`
+- `docs/lifecycles/new-project-v1.md`
+- `docs/lifecycles/new-project-v1-slice-01-solution-definition.md`
+- `docs/schemas/v1/`, `docs/schemas/v2/`, `docs/schemas/v3/`
+- `docs/reference-packs/new-project-v1/`
+
+## Boundary
+
+### Starts with
+
+Slice 0 / #38 merged at `5a32546`: Demand-keyed canonical state, versioned
+lifecycle/stage contracts, one synthetic output path, deterministic replay,
+and the reference pack structural validation are available.
+
+### Ends with
+
+The generic runtime can execute a configured entry and configured multi-output
+first stage through admitted source, governed context, binding selection,
+proposals, validation, composite gates, approval, completed StageOutcome and
+TransitionResolver release of the next configured stage.
+
+## Non-goals / forbidden expansion
+
+- Functional Design execution, BDD, Technical Discovery, fan-out/join and
+  lifecycle backward loops.
+- Selective per-artifact correction/supersession (Slice 02).
+- First-class Gap routing, `outcome_gate_refs`, a workflow/DAG engine or a
+  lifecycle-specific runtime registry.
+- Real provider, model, LLM, source mutation, publication or approval
+  framework beyond current contract mechanics.
+- Domain classes or core behavior that name reference-pack artifacts, roles,
+  stages, or lifecycle IDs.
+
+## Frozen decisions
+
+- Entry is lifecycle admission, not a Stage; failure has an auditable typed
+  result but creates no LifecycleInstance, StageInstance, envelope, execution
+  or proposal. (ADR 0019; `lifecycle-definition.md`)
+- SourceArtifact remains authoritative; its content is not duplicated into
+  CanonicalDemandState and media type is never inferred. (ADR 0019;
+  `artifact-contract.md`)
+- ContextNeed is the existing evidence/satisfaction/resolution/projection
+  pipeline evolved as a knowledge delta, with lossless canonical statuses.
+  (`context-need.md`)
+- RoleProfile is a versioned organizational function; execution binding is
+  selected only by organization-owned ExecutionPolicy. (ADR 0018;
+  `role-profile-v2.md`)
+- Envelope is immutable, executor-independent, one per Execution; bindings,
+  models and options live in invocation/receipt, not its semantic checksum.
+  (`execution-context-envelope.md`)
+- Artifact validation, GateEvaluation, approval, StageOutcome and Transition
+  remain distinct; executor claims have no governance authority.
+  (`artifact-contract.md`; `gates-loops-engineering-harness.md`)
+- Correction is bounded by configured StageDefinition policy, counts only
+  corrections per StageInstance, and is neither a StageOutcome nor transition.
+- The core consumes resolved typed configuration and never branches on
+  reference-pack vocabulary.
+
+## Affected contracts / files
+
+- LifecycleDefinition / StageDefinition schemas and readers: explicit entry
+  requirements, configured stage correction policy and exact contract refs.
+- ContextNeed schema/reader: canonical lossless statuses and provenance.
+- ExecutionContextEnvelope schema/reader: multiple configured expected outputs
+  plus role/context/effective policy semantics where not already lossless.
+- CanonicalDemandState schema/reducer/replay: entry, operational context,
+  pending action/human input, execution, gates, artifacts and correction refs.
+- Generic lifecycle configuration resolver/runtime and existing context
+  resolver/projector integration.
+- Reference pack lifecycle, stages, roles, artifacts, gates and policies.
+- `tests/test_lifecycle_slice01.py` and compatibility/schema regression tests.
+- `docs/current-status.md` only after full evidence exists.
+
+## Risks and failure modes
+
+- Creating a lifecycle or artificial entry Stage before failed admission.
+- Conflating `validated` with `approved`, or letting executor-reported PASS,
+  outcome or target stage gain authority.
+- A parallel ContextNeed resolver/projector, retrieval before reuse, or sending
+  a resolution-satisfied but projection-insufficient need to execution.
+- A lossy schema adapter hiding missing entry/status/multi-output semantics.
+- Binding/model leakage into the envelope checksum or a fallback not explicitly
+  authorized by policy.
+- Aggregate gate diagnostics being discarded, historical evaluations replaced,
+  or correction count reset by a Run change.
+- Side effects during replay, state drift, orphan events or hardcoded reference
+  pack vocabulary in core behavior.
+
+## Acceptance evidence
+
+| AC | Behavior to prove | Test(s) | Evidence/file | Status |
+|---|---|---|---|---|
+| AC-01 | Configured entry admission precedes lifecycle/stage creation and failure has zero execution effects. | `test_entry_admission_is_configured_and_failure_creates_no_lifecycle_effects`; `test_entry_rejects_checksum_provenance_and_media_policy_without_execution` | `tests/test_lifecycle_slice01.py`; `AdmissionStore` | verified |
+| AC-02 | Schema evolution is lossless with prior readers/upcasts preserved. | `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral`; existing Slice 0 canonical tests | `docs/schemas/v2`–`v4`; canonical readers | verified |
+| AC-03 | Source requirement is input-only; stage no longer emits a source copy. | `test_reference_pack_solution_definition_uses_source_as_input_only` | reference lifecycle/stage configuration | verified |
+| AC-04 | Derived required ContextNeed uses the existing resolution/projector path and blocks pre-envelope. | `test_context_reuses_governed_source_knowledge_before_resolution`; `test_unresolved_context_blocks_before_envelope_or_execution` | `ConfiguredLifecycleRuntime._resolve_context` | verified |
+| AC-05 | All canonical ContextNeed statuses round-trip without mapping waived to satisfied. | `test_context_need_statuses_are_lossless` | `ContextNeed v2` | verified |
+| AC-06 | Exact RoleProfile version and configured discovery behavior are auditably materialized. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neutral` | `ExecutionContextEnvelope v3`, execution audit | verified |
+| AC-07 | Projection coverage loss prevents envelope/execution. | `test_projection_coverage_loss_blocks_before_execution` | `ContextProjector` integration | verified |
+| AC-08 | HumanInput resolves the same lifecycle/stage with a new context/envelope. | `test_human_input_resumes_same_lifecycle_and_stage_with_new_context` | state events/audit | verified |
+| AC-09 | Policy selects preferred, permitted fallback, and blocks unavailable required binding without call. | `test_execution_policy_prefers_then_explicitly_falls_back_and_required_unavailable_blocks` | `LifecycleConfigurationCatalog.select_binding` | verified |
+| AC-10 | Configured multi-output candidates validate against real reference schemas. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_multi_artifact_contract_failures_remain_proposals_without_approval_or_transition`; `test_invalid_configured_artifact_payload_remains_unapproved` | `ValidationReport` and pack schemas | verified |
+| AC-11 | Configured traceability passes/fails from typed evidence/relations. | `test_invalid_traceability_and_malicious_executor_claim_do_not_govern`; `test_typed_artifact_relation_must_be_configured` | artifact traceability config | verified |
+| AC-12 | Child evaluations are persisted and composite ALL has deterministic outcomes/config validation. | `test_happy_path_is_generic_multi_artifact_governed_transition`; `test_composite_all_preserves_children_and_precedence` | `GateEvaluation v2` | verified |
+| AC-13 | Only composite PASS approves validated artifacts; downstream sees approved refs. | happy-path and invalid-output tests above | reducer artifact status/approval events | verified |
+| AC-14 | Correctable invalid work yields NEEDS_REVISION without StageOutcome/transition; operational impossibility blocks. | multi-artifact, traceability and required-binding tests above | `ConfiguredLifecycleRuntime.advance` | verified |
+| AC-15 | Configured correction limit allows exactly two corrections per StageInstance. | `test_correction_limit_is_stage_scoped_across_runs` | v4 correction refs/replay | verified |
+| AC-16 | Only governed PASS + approval + completed outcome permits configured TransitionResolver release. | `test_happy_path_is_generic_multi_artifact_governed_transition`; malicious-executor test | `TransitionResolver` | verified |
+| AC-17 | Replay returns the same semantic state/checksum and invokes no external effect. | `test_replay_is_effect_free_and_v4_state_round_trips` | `DemandRepository.replay` | verified |
+| AC-18 | An alternate configuration proves one core path and static regression forbids reference-pack behavior names. | `test_alternate_configuration_uses_the_same_generic_runtime_path`; static assertion in contract test | generic configuration catalog/runtime | verified |
+
+## Negative assertions
+
+- Admission failure: no LifecycleInstance, StageInstance, envelope, execution,
+  Artifact proposal, approval, outcome, transition or executor call.
+- Required unresolved or projection-insufficient context: no envelope,
+  execution, proposal, approval, outcome or transition; no unneeded resolver
+  call when approved governed knowledge already satisfies the Need.
+- Required binding unavailable: no executor call or proposal.
+- Any invalid/missing/undeclared/wrong-version/duplicate output: no approval,
+  StageOutcome or transition.
+- NEEDS_REVISION: no approval, StageOutcome or transition; third correction:
+  no executor call and a deterministic blocker only.
+- Malicious executor governance claims: no unauthorized approval, outcome or
+  release of the next Stage.
+- Replay: no executor/provider/validator-with-effects/human-input effect,
+  event, gate evaluation, artifact, correction or mutation.
+
+## Open questions
+
+- The canonical documents permit `addresses`/`constrains` as configured typed
+  relations, while the older illustrative ArtifactContract relation vocabulary
+  does not list them. Treat the reference pack as the configuration authority
+  for relation IDs only if the generic relation contract validates them without
+  a core enum; otherwise record and evolve the generic relation representation
+  rather than special-casing the names.
+- The issue calls out a historical `solution-definition-default` versus
+  `solution-architect-default` discrepancy. ADR 0019 / the current pack use
+  `solution-architect-default`; retain that configured ID and do not rename or
+  hardcode it in runtime.
+
+## Implementation notes
+
+Contract versions will be chosen only after inspecting current schema capacity.
+Each added version will preserve historical payload readers and receive a
+semantic round-trip test. Resolved internal types will carry names distinct
+from their canonical public counterparts.
+
+### Architecture Guardian PRECHECK (2026-08-18)
+
+#### Verdict
+
+`PASS WITH CONCERNS`
+
+#### Scope reviewed
+
+The proposed generic entry-to-first-stage path and its effects on lifecycle
+configuration, source provenance, context resolution/projection, envelope,
+execution binding, artifacts, gates, state/replay and the reference pack.
+
+#### Invariants checked
+
+AG-01 context-first core; AG-03 authority beats convenience; AG-04 provenance
+first-class; AG-05 distinct lifecycle/artifact concepts; AG-06 RoleProfile is
+not a persona; AG-08 executor interchangeability; AG-10 relevance-preserving
+evidence requirements; AG-11 visible projection loss; AG-13 effect-free
+replay; AG-17 missing information remains missing; AG-18 configuration is not
+a god object; AG-20 explicit contract evolution.
+
+#### Findings
+
+1. **MAJOR — admission must not route through Slice 0 `ensure`.**
+   `GovernedLifecycleRuntime.advance` calls `DemandRepository.ensure` before
+   source processing (`src/agentsorch/lifecycle_runtime.py`), which materializes
+   a LifecycleInstance before admission. The Slice 01 path must evaluate and
+   persist `AdmissionEvaluation` at the Demand boundary first, then call the
+   aggregate initializer only on PASS. This protects AG-03, AG-04 and AG-05.
+2. **MAJOR — current schemas cannot losslessly carry Slice 01 semantics.**
+   Lifecycle v1 has no entry requirements; Stage v1 has no explicit output
+   cardinality/correction policy; RoleProfile v1 lacks exact version/discovery;
+   ContextNeed v1 lacks canonical statuses; Envelope v2 has one output;
+   GateEvaluation v1 requires one artifact/validation pair; state v3 lacks
+   operational Need/PendingAction/HumanInput/ContextView/correction references.
+   Add only the next individual versions and compatibility readers, rather than
+   a global generation or lossy field mapping. This protects AG-20.
+3. **MAJOR — context must compose through the existing resolver/projector.**
+   The new runtime must turn derived Needs into existing `EvidenceRequirement`
+   satisfaction/coverage checks and use a `ContextView` projection whose
+   coverage is rechecked. A lifecycle-local resolver or a claim that retrieval
+   succeeded while projection lost required evidence violates AG-01, AG-10,
+   AG-11 and AG-17.
+4. **MAJOR — reference-pack behavior must remain data.**
+   Selection, outputs, validation/traceability and gates are all driven by a
+   typed generic configuration catalog. The current Slice 0
+   `StageResolutionRegistry` remains a compatibility harness, not the new
+   production semantic path. This protects AG-03, AG-05, AG-06, AG-08 and
+   AG-18.
+5. **MINOR — aggregate diagnostics/provenance need durable references.**
+   Composite GateEvaluation must retain child IDs/outcomes, and artifact/source/
+   HumanInput records must retain structured provenance without embedding source
+   payloads, ContextViews or transcripts in state. This protects AG-04 and
+   AG-13.
+
+#### Missing regression proof
+
+The AC matrix must add negative proof for pre-admission non-creation,
+reuse-before-resolution, projection loss, binding unavailability, rejected
+multi-output shapes, malicious executor claims, correction count across Runs,
+and replay event/effect immutability. It must also prove an alternate
+configuration follows the same runtime path and scan core behavior for
+reference-pack vocabulary.
+
+#### Scope drift
+
+None approved. Do not introduce provider-specific retrieval, real executors,
+selective correction, Functional Design execution, lifecycle-specific registry
+or development-tool integration.
+
+#### Minimal next action
+
+Implement a typed generic configuration catalog and an admission-first Slice 01
+runtime path; evolve the individual canonical contracts only where the current
+shape cannot represent the required semantics, then attach deterministic
+Harness tests before updating `current-status.md`.
+
+## Validation
+
+```bash
+git diff --check
+ruff check src tests
+mypy src/agentsorch
+pytest -q
+pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+python -m build
+python scripts/verify_repository_guidance.py
+```
+
+## Completion record
+
+- final status: complete
+- merged PR: pending
+- residual risks: none within Slice 01; later lifecycle stages and selective
+  correction remain explicitly out of scope.
+
+### Architecture Guardian REVIEW (2026-08-18)
+
+#### Verdict
+
+`PASS`
+
+#### Scope reviewed
+
+The final diff covers admission-before-aggregate creation, versioned lifecycle
+contracts, generic configuration resolution, governed context reuse/projection,
+immutable envelope/audit, multi-artifact validation, composite gates,
+correction/replay, and the reference-pack data.
+
+#### Invariants checked
+
+AG-01, AG-03 through AG-06, AG-08, AG-10, AG-11, AG-13, AG-17, AG-18 and
+AG-20.
+
+#### Findings
+
+None. The review specifically verified that reused source knowledge now creates
+and satisfies a ContextNeed while still reaching the projected ContextView;
+the previous shortcut would have hidden that evidence and was corrected before
+this review.
+
+#### Missing regression proof
+
+None for the approved Slice 01 boundary. The harness covers admission failure,
+reuse, projection loss, human resume, binding availability, invalid output
+shapes, typed traceability/relations, composite aggregation, correction across
+runs, effect-free replay and alternate vocabulary.
+
+#### Scope drift
+
+None. No provider, model, organization-specific runtime branch, later-stage
+execution, selective correction or development tooling integration was added.
+
+#### Minimal next action
+
+Ready for PR review with the issue evidence matrix and required validation
+results.

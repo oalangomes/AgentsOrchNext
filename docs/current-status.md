@@ -1,12 +1,13 @@
 # Estado atual
 
-Data de referencia: 17 de agosto de 2026.
+Data de referencia: 18 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
-esta implementado, enquanto os proximos slices funcionais permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+e o Slice 01 de New Project estao implementados, enquanto os proximos slices
+funcionais permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -51,6 +52,23 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `BLOCKED`; `FAIL` permanece um GateEvaluation auditavel e o Slice 0 aplica
   `blocked` apenas como fallback operacional seguro; `CanonicalDemandState v3`
   preserva as referencias Slice 0 sem blobs e readers mantem v1/v2 legiveis;
+- Slice 01 executavel por configuracao: admission de SourceArtifact antes de
+  criar LifecycleInstance/StageInstance, com checksum, proveniencia e politica
+  de media type verificaveis;
+- RoleProfile v2, ExecutionPolicy e CapabilityBinding resolvidos por
+  configuracao, com preferencia/fallback autorizado e bloqueio sem invocacao
+  quando o binding obrigatorio nao esta disponivel;
+- ContextNeed canonico com estados lossless, reutilizacao de evidencia,
+  resolucao/projecao obrigatoria, PendingAction/HumanInput e retomada da mesma
+  etapa sem incorporar conteudo humano ou de fonte ao estado;
+- Envelope v3 imutavel e independente do executor para RoleProfile exato,
+  ContextView projetada e multiplos contratos de saida; ArtifactContract v2,
+  GateEvaluation composto e CanonicalDemandState v4 preservam rastreabilidade,
+  correcoes e replay sem efeitos;
+- o primeiro estagio configurado de `new-project-v1` produz somente os dois
+  artefatos configurados, valida propostas, executa gates-filhos e composite,
+  aprova apenas sob PASS governado e libera `functional-design` pelo
+  TransitionResolver;
 - Engineering Harness pytest para sucesso, artefato invalido, gate bloqueado,
   replay sem efeitos, duas runs, concorrencia e upcast do legado;
 - `events.jsonl` append-only;
@@ -69,9 +87,6 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 
 ## Intencionalmente fora do bootstrap
 
-- Entry admission e resolução de ContextNeed;
-- RoleProfile/ExecutionPolicy funcionais e gates compostos;
-- reference organization pack executado pelo runtime;
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
@@ -132,8 +147,9 @@ SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
 -> Domain Event -> CanonicalDemandState -> Replay
 ```
 
-Slice 01 continua sendo o primeiro slice funcional. Slice 0 não usa modelos,
-providers reais nem lógica de Solution Definition, e replay não repete efeitos.
+O Slice 01 executa o primeiro estagio funcional por configuracao, com fakes
+deterministicos e sem modelos ou providers reais. Os estagios posteriores
+continuam fora do recorte, e replay nao repete efeitos.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

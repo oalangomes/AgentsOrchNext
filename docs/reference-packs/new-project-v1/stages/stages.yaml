@@ -1,11 +1,15 @@
-- schema_version: 1
+- schema_version: 2
   id: solution-definition
-  role_profile_ref: solution-architect
+  role_profile_ref: solution-architect@2
   execution_policy_ref: solution-architect-default
-  required_inputs: [source-artifact]
-  outputs: [requirement-gathering@1, product-breakdown@1, high-level-solution@1]
+  required_inputs: [requirement-gathering@1]
+  outputs: [product-breakdown@1, high-level-solution@1]
+  output_contracts:
+    - {contract_ref: product-breakdown@1, cardinality: singleton}
+    - {contract_ref: high-level-solution@1, cardinality: singleton}
   completion_gate_refs: [solution-definition-ready]
-  allowed_outcomes: [completed, needs_revision, blocked]
+  allowed_outcomes: [completed]
+  max_correction_attempts: 2
 - schema_version: 1
   id: functional-design
   role_profile_ref: functional

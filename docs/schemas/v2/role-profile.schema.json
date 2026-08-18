@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v2/role-profile.schema.json", "title": "RoleProfile v2", "type": "object",
+  "required": ["schema_version", "id", "version", "purpose", "context_need_kinds", "default_discovery", "default_budget"],
+  "properties": {"schema_version": {"const": 2}, "id": {"type": "string"}, "version": {"type": "integer", "minimum": 1}, "purpose": {"type": "string", "minLength": 1}, "context_need_kinds": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}, "default_discovery": {"enum": ["none", "restricted", "guided", "exploratory"]}, "default_budget": {"type": "integer", "minimum": 1}},
+  "additionalProperties": false
+}
