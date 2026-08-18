@@ -10,3 +10,9 @@ runtime. Demand statuses are exactly `active`, `completed`, `failed` and
 Versions 1 and 2 remain frozen. Their readers validate the historical payload
 and preserve it byte-for-byte as an explicit compatibility projection rather
 than guessing a modern meaning for omitted or ambiguous fields.
+
+The same directory also contains `execution-context-envelope.schema.json` v3:
+the Slice 01 immutable envelope that carries exact RoleProfile version,
+projected ContextView references, effective policy and all expected output
+contracts without leaking provider or invocation details into its semantic
+checksum.

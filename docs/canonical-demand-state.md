@@ -405,6 +405,16 @@ LifecycleMigrationRequested
     -> CanonicalDemandState vN+1
 ```
 
+## Versioned native state contracts
+
+Readers validate a state according to its declared schema version. Native v3
+payloads remain readable through the v3 reader and schemas; native v4 is the
+Slice-01 state contract and adds stricter nested records required by that
+slice. v4 preserves the governed semantics needed by the prior contract, but
+it does not claim that every native v3 JSON mapping is itself a valid v4
+mapping. No implicit, lossy v3-to-v4 coercion exists; any future migration
+must be explicit, versioned and proven lossless for the semantics it carries.
+
 ## Conceptual shape
 
 This is illustrative and not a frozen schema:

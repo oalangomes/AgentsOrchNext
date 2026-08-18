@@ -1,4 +1,8 @@
-- {schema_version: 1, id: solution-definition-ready, kind: composite, aggregation: all, input_refs: [requirement-gathering@1, product-breakdown@1, high-level-solution@1]}
+- {schema_version: 1, id: product-breakdown-valid, kind: artifact, aggregation: all, input_refs: [product-breakdown@1]}
+- {schema_version: 1, id: high-level-solution-valid, kind: artifact, aggregation: all, input_refs: [high-level-solution@1]}
+- {schema_version: 1, id: required-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
+- {schema_version: 1, id: solution-traceability-valid, kind: validation, aggregation: all, input_refs: [product-breakdown@1, high-level-solution@1]}
+- {schema_version: 1, id: solution-definition-ready, kind: composite, aggregation: all, input_refs: [product-breakdown-valid, high-level-solution-valid, required-context-satisfied, solution-traceability-valid]}
 - {schema_version: 1, id: functional-ready, kind: composite, aggregation: all, input_refs: [functional-specification@1, bdd-specification@1]}
 - {schema_version: 1, id: technical-discovery-ready, kind: artifact, aggregation: all, input_refs: [technical-discovery@1]}
 - {schema_version: 1, id: implementation-unit-ready, kind: artifact, aggregation: all, input_refs: [implementation-unit-context@1]}

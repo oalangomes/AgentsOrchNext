@@ -1129,6 +1129,23 @@ class ContextResolver:
             coverage=coverage,
         )
 
+    def evaluate_existing_evidence(
+        self,
+        *,
+        candidates: tuple[EvidenceCandidate, ...],
+        requirements: tuple[EvidenceRequirement, ...],
+    ) -> RequirementSatisfactionMatrix:
+        """Apply the resolver's ranking/satisfaction semantics without retrieval.
+
+        Governed state, SourceArtifacts and HumanInput are already available
+        evidence.  Reusing them must not cause a provider effect, but must use
+        the same evaluator as provider-resolved candidates.
+        """
+
+        normalized, _ = self._compose(list(candidates))
+        ranked, evaluations = self._evaluate_and_rank(normalized)
+        return _build_satisfaction_matrix(ranked, evaluations, requirements)
+
     def _targeted_retrieve(
         self,
         *,

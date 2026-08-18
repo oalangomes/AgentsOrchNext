@@ -37,6 +37,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "stage.ready",
         "execution.recorded",
         "artifact.proposed",
+        "execution.output.rejected",
         "artifact.validated",
         "artifact.approved",
         "gate.evaluated",
@@ -45,6 +46,13 @@ DEMAND_EVENT_TYPES = frozenset(
         "transition.applied",
         "lifecycle.terminated",
         "lifecycle.completed",
+        "context.need.recorded",
+        "context.need.status.updated",
+        "pending.action.created",
+        "pending.action.resolved",
+        "human.input.recorded",
+        "context.view.recorded",
+        "stage.correction.recorded",
         "legacy.run-event.imported",
         "legacy.receipt.referenced",
     }
@@ -216,17 +224,28 @@ class CanonicalDemandState:
     transitions: tuple[Transition, ...] = ()
     legacy_event_refs: tuple[dict[str, object], ...] = ()
     legacy_receipt_refs: tuple[dict[str, object], ...] = ()
+    context_need_refs: tuple[dict[str, object], ...] = ()
+    pending_actions: tuple[dict[str, object], ...] = ()
+    human_input_refs: tuple[dict[str, object], ...] = ()
+    context_view_refs: tuple[dict[str, object], ...] = ()
+    correction_attempts: tuple[dict[str, object], ...] = ()
+    implementation_units: tuple[dict[str, object], ...] = ()
     updated_at: str = ""
     checksum: str = ""
 
     @classmethod
     def initial(
-        cls, *, demand: Demand, lifecycle_instance: LifecycleInstance
+        cls,
+        *,
+        demand: Demand,
+        lifecycle_instance: LifecycleInstance,
+        state_schema_version: int = 3,
     ) -> CanonicalDemandState:
         return cls(
             demand_id=demand.id,
             lifecycle_instance=lifecycle_instance,
             state_version=0,
+            state_schema_version=state_schema_version,
             updated_at=lifecycle_instance.created_at,
         ).with_checksum()
 
@@ -265,6 +284,12 @@ class CanonicalDemandState:
             ),
             legacy_event_refs=_mapping_tuple(data.get("legacy_event_refs", [])),
             legacy_receipt_refs=_mapping_tuple(data.get("legacy_receipt_refs", [])),
+            context_need_refs=_mapping_tuple(data.get("context_need_refs", [])),
+            pending_actions=_mapping_tuple(data.get("pending_actions", [])),
+            human_input_refs=_mapping_tuple(data.get("human_input_refs", [])),
+            context_view_refs=_mapping_tuple(data.get("context_view_refs", [])),
+            correction_attempts=_mapping_tuple(data.get("correction_attempts", [])),
+            implementation_units=_mapping_tuple(data.get("implementation_units", [])),
             updated_at=str(data.get("updated_at", "")),
             checksum=str(data.get("checksum", "")),
         )
@@ -289,10 +314,21 @@ class CanonicalDemandState:
             "transitions": [item.to_mapping() for item in self.transitions],
             "legacy_event_refs": list(self.legacy_event_refs),
             "legacy_receipt_refs": list(self.legacy_receipt_refs),
+            "implementation_units": list(self.implementation_units),
             "updated_at": self.updated_at,
         }
         if include_checksum:
             data["checksum"] = self.checksum
+        if self.state_schema_version >= 4:
+            data.update(
+                {
+                    "context_need_refs": list(self.context_need_refs),
+                    "pending_actions": list(self.pending_actions),
+                    "human_input_refs": list(self.human_input_refs),
+                    "context_view_refs": list(self.context_view_refs),
+                    "correction_attempts": list(self.correction_attempts),
+                }
+            )
         return data
 
     def with_checksum(self) -> CanonicalDemandState:
@@ -326,6 +362,19 @@ class CanonicalDemandState:
             "stage_outcomes": [item.to_mapping() for item in self.stage_outcomes],
             "transitions": [item.to_mapping() for item in self.transitions],
         }
+        if self.state_schema_version >= 4:
+            semantic.update(
+                {
+                    "context_need_refs": list(self.context_need_refs),
+                    "pending_actions": list(self.pending_actions),
+                    "human_input_refs": list(self.human_input_refs),
+                    "context_view_refs": list(self.context_view_refs),
+                    "correction_attempts": list(self.correction_attempts),
+                    "legacy_event_refs": list(self.legacy_event_refs),
+                    "legacy_receipt_refs": list(self.legacy_receipt_refs),
+                    "implementation_units": list(self.implementation_units),
+                }
+            )
         return content_checksum(semantic)
 
     def stage(self, stage_id: str) -> StageInstance:
@@ -368,6 +417,11 @@ class DemandStateReducer:
         transitions = state.transitions
         legacy = state.legacy_event_refs
         legacy_receipts = state.legacy_receipt_refs
+        context_needs = state.context_need_refs
+        pending_actions = state.pending_actions
+        human_inputs = state.human_input_refs
+        context_views = state.context_view_refs
+        correction_attempts = state.correction_attempts
 
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
@@ -389,6 +443,9 @@ class DemandStateReducer:
                     "revision": source.revision,
                     "provenance": source.provenance,
                     "checksum": source.checksum,
+                    "contract_version": source.contract_version,
+                    "media_type": source.media_type,
+                    "content_ref": source.content_ref,
                     "store_ref": f"sources/{source.id}.json",
                 }
             if "content" in source_ref or not source_ref.get("id"):
@@ -461,6 +518,40 @@ class DemandStateReducer:
         elif event.type == "transition.applied":
             transition = Transition.from_mapping(_mapping(event.payload.get("transition", {})))
             transitions = _append_transition(transitions, transition)
+        elif event.type == "context.need.recorded":
+            context_needs = _append_unique_mapping(
+                context_needs, _mapping(event.payload.get("context_need", {})), key="id"
+            )
+        elif event.type == "context.need.status.updated":
+            context_needs = _replace_mapping_by_id(
+                context_needs,
+                str(event.payload["context_need_id"]),
+                {"status": str(event.payload["status"]), "evidence_refs": event.payload.get("evidence_refs", [])},
+            )
+        elif event.type == "pending.action.created":
+            pending_actions = _append_unique_mapping(
+                pending_actions, _mapping(event.payload.get("pending_action", {})), key="id"
+            )
+        elif event.type == "pending.action.resolved":
+            pending_actions = _replace_mapping_by_id(
+                pending_actions,
+                str(event.payload["pending_action_id"]),
+                {"status": "resolved", "resolved_by": str(event.payload.get("resolved_by", ""))},
+            )
+        elif event.type == "human.input.recorded":
+            human_inputs = _append_unique_mapping(
+                human_inputs, _mapping(event.payload.get("human_input", {})), key="id"
+            )
+        elif event.type == "context.view.recorded":
+            context_views = _append_unique_mapping(
+                context_views, _mapping(event.payload.get("context_view", {})), key="id"
+            )
+        elif event.type == "stage.correction.recorded":
+            correction_attempts = _replace_or_append_mapping_by_id(
+                correction_attempts,
+                _mapping(event.payload.get("correction", {})),
+                key="stage_instance_id",
+            )
         elif event.type in {"lifecycle.terminated", "lifecycle.completed"}:
             demand_status = str(event.payload["status"])
             lifecycle = replace(lifecycle, status=demand_status)
@@ -493,6 +584,12 @@ class DemandStateReducer:
             updated_at=event.timestamp,
             checksum="",
             legacy_receipt_refs=legacy_receipts,
+            context_need_refs=context_needs,
+            pending_actions=pending_actions,
+            human_input_refs=human_inputs,
+            context_view_refs=context_views,
+            correction_attempts=correction_attempts,
+            implementation_units=state.implementation_units,
         ).with_checksum()
 
     def replay(
@@ -704,13 +801,28 @@ class DemandRepository:
         self._lock = DemandMutationLock(self.directory)
 
     def ensure(
-        self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
+        self,
+        *,
+        demand: Demand,
+        lifecycle: LifecycleDefinition,
+        run_id: str,
+        state_schema_version: int = 3,
     ) -> CanonicalDemandState:
         with self._lock:
-            return self._ensure_locked(demand=demand, lifecycle=lifecycle, run_id=run_id)
+            return self._ensure_locked(
+                demand=demand,
+                lifecycle=lifecycle,
+                run_id=run_id,
+                state_schema_version=state_schema_version,
+            )
 
     def _ensure_locked(
-        self, *, demand: Demand, lifecycle: LifecycleDefinition, run_id: str
+        self,
+        *,
+        demand: Demand,
+        lifecycle: LifecycleDefinition,
+        run_id: str,
+        state_schema_version: int = 3,
     ) -> CanonicalDemandState:
         if demand.id != self.demand_id:
             raise ValueError("demand repository id does not match supplied demand")
@@ -721,7 +833,11 @@ class DemandRepository:
             _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
             _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
             self.states.save(
-                CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+                CanonicalDemandState.initial(
+                    demand=demand,
+                    lifecycle_instance=instance,
+                    state_schema_version=state_schema_version,
+                )
             )
             self._append_locked(
                 event_type="lifecycle.started",
@@ -941,18 +1057,20 @@ class DemandRepository:
             return self._record_source_locked(source, run_id=run_id)
 
     def _record_source_locked(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
-        checked = source.with_checksum()
+        checked = source if source.checksum else source.with_checksum()
+        if not checked.checksum_is_valid():
+            raise ValueError("source artifact checksum mismatch")
         source_path = self.directory / "sources" / f"{checked.id}.json"
         state = self._current_locked()
         if source_path.is_file():
-            stored = SourceArtifact.from_mapping(_read_json_mapping(source_path)).with_checksum()
-            if stored.checksum != checked.checksum:
+            stored = SourceArtifact.from_mapping(_read_json_mapping(source_path))
+            if stored.content_identity() != checked.content_identity():
                 raise ValueError("source artifact id already refers to different content")
         else:
             _write_json(source_path, checked.to_mapping())
         if any(item.get("id") == checked.id for item in state.source_artifact_refs):
             return state
-        source_ref = {
+        source_ref: dict[str, object] = {
             "id": checked.id,
             "type": checked.type,
             "source": checked.source,
@@ -961,6 +1079,14 @@ class DemandRepository:
             "checksum": checked.checksum,
             "store_ref": f"sources/{checked.id}.json",
         }
+        if state.state_schema_version >= 4:
+            source_ref.update(
+                {
+                    "contract_version": checked.contract_version,
+                    "media_type": checked.media_type,
+                    "content_ref": checked.content_ref,
+                }
+            )
         return self._append_locked(
             event_type="source.artifact.recorded",
             payload={"source_ref": source_ref},
@@ -1049,7 +1175,12 @@ class DemandRepository:
         instance = LifecycleInstance.from_mapping(
             _read_json_mapping(self.directory / "lifecycle-instance.json")
         )
-        initial = CanonicalDemandState.initial(demand=demand, lifecycle_instance=instance)
+        lifecycle = self._read_pinned_lifecycle()
+        initial = CanonicalDemandState.initial(
+            demand=demand,
+            lifecycle_instance=instance,
+            state_schema_version=4 if lifecycle.schema_version >= 2 else 3,
+        )
         return self.reducer.replay(initial, self.events.read_all())
 
     def import_legacy_run(
@@ -1168,6 +1299,40 @@ def _append_outcome(
 
 def _append_transition(values: tuple[Transition, ...], value: Transition) -> tuple[Transition, ...]:
     return values if any(item.id == value.id for item in values) else (*values, value)
+
+
+def _replace_mapping_by_id(
+    values: tuple[dict[str, object], ...], identifier: str, changes: Mapping[str, object]
+) -> tuple[dict[str, object], ...]:
+    found = False
+    result: list[dict[str, object]] = []
+    for value in values:
+        if str(value.get("id", "")) == identifier:
+            result.append({**value, **_mapping(changes)})
+            found = True
+        else:
+            result.append(value)
+    if not found:
+        raise ValueError(f"unknown governed reference: {identifier}")
+    return tuple(result)
+
+
+def _replace_or_append_mapping_by_id(
+    values: tuple[dict[str, object], ...], value: Mapping[str, object], *, key: str
+) -> tuple[dict[str, object], ...]:
+    candidate = _mapping(value)
+    identifier = candidate.get(key)
+    if not identifier:
+        raise ValueError(f"governed reference requires {key}")
+    result: list[dict[str, object]] = []
+    replaced = False
+    for current in values:
+        if current.get(key) == identifier:
+            result.append(candidate)
+            replaced = True
+        else:
+            result.append(current)
+    return tuple(result) if replaced else (*result, candidate)
 
 
 def _optional_string(value: object) -> str | None:

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://agentsorch.dev/schemas/v2/context-need.schema.json", "title": "ContextNeed v2", "type": "object",
+  "required": ["schema_version", "id", "demand_id", "lifecycle_instance_id", "stage_instance_id", "kind", "requirement", "status", "evidence_refs", "derivation", "provenance"],
+  "properties": {"schema_version": {"const": 2}, "id": {"type": "string"}, "demand_id": {"type": "string"}, "lifecycle_instance_id": {"type": "string"}, "stage_instance_id": {"type": "string"}, "kind": {"type": "string"}, "requirement": {"enum": ["required", "optional"]}, "status": {"enum": ["pending", "satisfied", "partially_satisfied", "unresolved", "waived"]}, "evidence_refs": {"type": "array", "items": {"type": "string"}}, "derivation": {"type": "object"}, "provenance": {"type": "object"}},
+  "additionalProperties": false
+}

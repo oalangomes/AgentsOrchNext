@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v4/execution-context-envelope.schema.json",
+  "title": "ExecutionContextEnvelope v4",
+  "type": "object",
+  "required": ["schema_version", "id", "execution_id", "demand_id", "lifecycle_instance_id", "stage_instance_id", "run_id", "base_state_version", "base_state_checksum", "objective", "role_profile_ref", "role_profile_version", "required_input_contract_refs", "input_artifact_refs", "source_artifact_refs", "context_view_ref", "context_view_checksum", "effective_discovery", "effective_permissions", "effective_constraints", "capability_grants", "expected_artifact_contracts", "completion_criteria", "provenance", "checksum"],
+  "properties": {
+    "schema_version": {"const": 4},
+    "id": {"type": "string"},
+    "execution_id": {"type": "string"},
+    "demand_id": {"type": "string"},
+    "lifecycle_instance_id": {"type": "string"},
+    "stage_instance_id": {"type": "string"},
+    "run_id": {"type": "string"},
+    "base_state_version": {"type": "integer", "minimum": 0},
+    "base_state_checksum": {"type": "string"},
+    "objective": {"type": "string"},
+    "role_profile_ref": {"type": "string"},
+    "role_profile_version": {"type": "integer", "minimum": 1},
+    "required_input_contract_refs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/contract_ref"}},
+    "input_artifact_refs": {"type": "array", "items": {"type": "string"}},
+    "source_artifact_refs": {"type": "array", "items": {"type": "string"}},
+    "context_view_ref": {"type": "string"},
+    "context_view_checksum": {"type": "string", "minLength": 8},
+    "effective_discovery": {"enum": ["none", "restricted", "guided", "exploratory"]},
+    "effective_permissions": {"type": "object"},
+    "effective_constraints": {"type": "array", "items": {"type": "string"}},
+    "capability_grants": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "expected_artifact_contracts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/artifact_contract"}},
+    "completion_criteria": {"type": "array", "items": {"type": "string"}},
+    "provenance": {"type": "object"},
+    "checksum": {"type": "string", "minLength": 8}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "contract_ref": {
+      "type": "string",
+      "pattern": "^[^@\\s]+@[1-9][0-9]*$"
+    },
+    "artifact_contract": {
+      "type": "object",
+      "required": ["id", "version", "payload_schema", "provenance_required", "relation_kinds"],
+      "properties": {
+        "id": {"type": "string"},
+        "version": {"type": "integer", "minimum": 1},
+        "payload_schema": {"type": "string"},
+        "provenance_required": {"const": true},
+        "relation_kinds": {"type": "array", "items": {"type": "string"}},
+        "schema_version": {"type": "integer"},
+        "traceability": {"type": "object"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

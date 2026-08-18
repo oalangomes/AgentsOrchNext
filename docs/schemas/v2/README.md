@@ -1,15 +1,22 @@
-# CanonicalDemandState v2
+# Public contract successors v2
 
-Version 2 is frozen as the first published successor of the v1 projection. Its
-status enums and compact shape are historical interoperability data, not the
-current canonical status contract: it cannot retain the full Slice 0 state
-without loss and it admits meanings that the canonical state does not use.
+Version 2 is an independent successor for each public contract that needs a
+Slice 01 meaning which does not fit its frozen v1 shape. It is not a global
+format generation. Readers keep v1 payloads readable and no v2 reader
+manufactures a value that the v1 payload omitted.
 
-Readers validate v2 and preserve its original projection verbatim. Native
-lossless Slice 0 state is [v3](../v3/README.md); no v2 meaning is silently
-rewritten during reading or upcasting.
+Slice 01 adds these v2 contracts:
 
-The unmerged PR-era StageDefinition v2 experiment was removed because it
-collapsed canonical collections into singular harness fields. StageDefinition
-continues to use the frozen v1 contract; v2 remains only for the published
-ExecutionContextEnvelope successor.
+- `lifecycle-definition`: explicit entry source requirements;
+- `stage-definition`: exact output cardinalities and bounded correction policy;
+- `role-profile`: exact organizational role version and discovery default;
+- `context-need`: lossless canonical status, derivation and provenance;
+- `artifact-contract`: typed traceability rules;
+- `gate-evaluation`: child evaluation and aggregate diagnostic provenance.
+
+`canonical-demand-state.schema.json` remains the historical v2 state
+projection. It is not the native lossless runtime state: Slice 0 uses v3 and
+Slice 01 uses [v4](../v4/README.md). The v2
+`execution-context-envelope.schema.json` remains the frozen one-output
+envelope successor; Slice 01 multiple-output envelopes use
+[v3](../v3/README.md).

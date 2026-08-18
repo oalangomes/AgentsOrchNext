@@ -1,11 +1,16 @@
-- schema_version: 1
+- schema_version: 3
   id: solution-definition
-  role_profile_ref: solution-architect
+  role_profile_ref: solution-architect@2
   execution_policy_ref: solution-architect-default
-  required_inputs: [source-artifact]
-  outputs: [requirement-gathering@1, product-breakdown@1, high-level-solution@1]
+  required_inputs: [requirement-gathering@1]
+  outputs: [product-breakdown@1, high-level-solution@1]
+  output_contracts:
+    - {contract_ref: product-breakdown@1, cardinality: singleton}
+    - {contract_ref: high-level-solution@1, cardinality: singleton}
   completion_gate_refs: [solution-definition-ready]
-  allowed_outcomes: [completed, needs_revision, blocked]
+  allowed_outcomes: [completed]
+  max_correction_attempts: 2
+  context_need_kinds: [architecture]
 - schema_version: 1
   id: functional-design
   role_profile_ref: functional
@@ -13,7 +18,7 @@
   required_inputs: [product-breakdown@1, high-level-solution@1]
   outputs: [functional-specification@1, bdd-specification@1]
   completion_gate_refs: [functional-ready]
-  allowed_outcomes: [completed, needs_revision, architecture_gap, blocked]
+  allowed_outcomes: [completed, architecture_gap]
 - schema_version: 1
   id: technical-discovery
   role_profile_ref: technical-lead
@@ -21,7 +26,7 @@
   required_inputs: [functional-specification@1, bdd-specification@1]
   outputs: [technical-discovery@1]
   completion_gate_refs: [technical-discovery-ready]
-  allowed_outcomes: [completed, functional_gap, architecture_gap, blocked]
+  allowed_outcomes: [completed, functional_gap, architecture_gap]
 - schema_version: 1
   id: implementation-design
   role_profile_ref: technical-lead
@@ -29,7 +34,7 @@
   required_inputs: [technical-discovery@1]
   outputs: [implementation-unit-context@1]
   completion_gate_refs: [implementation-unit-ready]
-  allowed_outcomes: [completed, functional_gap, architecture_gap, blocked]
+  allowed_outcomes: [completed, functional_gap, architecture_gap]
   fan_out_by: implementation_units
   join: all
 - schema_version: 1
@@ -39,7 +44,7 @@
   required_inputs: [implementation-unit-context@1, bdd-specification@1]
   outputs: [implementation-result@1]
   completion_gate_refs: [implementation-ready]
-  allowed_outcomes: [completed, context_gap, needs_revision, blocked]
+  allowed_outcomes: [completed, context_gap]
   fan_out_by: implementation_units
   join: all
 - schema_version: 1
@@ -49,7 +54,7 @@
   required_inputs: [implementation-result@1, bdd-specification@1]
   outputs: [qa-assessment@1]
   completion_gate_refs: [qa-ready]
-  allowed_outcomes: [completed, implementation_gap, functional_gap, architecture_gap, blocked]
+  allowed_outcomes: [completed, implementation_gap, functional_gap, architecture_gap]
 - schema_version: 1
   id: delivery-readiness
   role_profile_ref: delivery
@@ -57,4 +62,4 @@
   required_inputs: [qa-assessment@1]
   outputs: [delivery-readiness@1]
   completion_gate_refs: [delivery-ready]
-  allowed_outcomes: [completed, blocked]
+  allowed_outcomes: [completed]

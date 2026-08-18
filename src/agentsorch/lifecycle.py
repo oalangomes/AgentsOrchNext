@@ -77,21 +77,55 @@ class SourceArtifact:
     revision: str = ""
     provenance: dict[str, object] = field(default_factory=dict)
     checksum: str = ""
+    contract_version: int = 1
+    media_type: str = ""
+    content_ref: str = ""
+    checksum_version: int = 2
 
     def with_checksum(self) -> SourceArtifact:
         return replace(
-            self,
-            checksum=content_checksum(
-                {
-                    "id": self.id,
-                    "type": self.type,
-                    "content": self.content,
-                    "source": self.source,
-                    "revision": self.revision,
-                    "provenance": self.provenance,
-                }
-            ),
+            self, checksum=content_checksum(self._checksum_payload()), checksum_version=2
         )
+
+    def checksum_is_valid(self) -> bool:
+        """Accept the historical checksum shape only for a legacy source shape."""
+
+        if not self.checksum:
+            return False
+        if self.checksum_version == 2:
+            return self.checksum == content_checksum(self._checksum_payload())
+        if self.checksum_version != 1 or not self._is_legacy_shape():
+            return False
+        return self.checksum == content_checksum(
+            self._checksum_payload(legacy=True)
+        )
+
+    def content_identity(self) -> dict[str, object]:
+        """Identity used to prevent source-id reuse without rewriting its checksum."""
+
+        return self._checksum_payload()
+
+    def _is_legacy_shape(self) -> bool:
+        return self.contract_version == 1 and not self.media_type and not self.content_ref
+
+    def _checksum_payload(self, *, legacy: bool = False) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "id": self.id,
+            "type": self.type,
+            "content": self.content,
+            "source": self.source,
+            "revision": self.revision,
+            "provenance": self.provenance,
+        }
+        if not legacy:
+            payload.update(
+                {
+                    "contract_version": self.contract_version,
+                    "media_type": self.media_type,
+                    "content_ref": self.content_ref,
+                }
+            )
+        return payload
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> SourceArtifact:
@@ -103,11 +137,65 @@ class SourceArtifact:
             revision=str(data.get("revision", "")),
             provenance=_mapping(data.get("provenance", {})),
             checksum=str(data.get("checksum", "")),
+            contract_version=int(str(data.get("contract_version", 1))),
+            media_type=str(data.get("media_type", "")),
+            content_ref=str(data.get("content_ref", "")),
+            checksum_version=int(
+                str(
+                    data.get(
+                        "checksum_version",
+                        2 if any(key in data for key in ("contract_version", "media_type", "content_ref")) else 1,
+                    )
+                )
+            ),
         )
         return artifact.with_checksum() if not artifact.checksum else artifact
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self.with_checksum())
+        return asdict(self if self.checksum else self.with_checksum())
+
+
+@dataclass(frozen=True)
+class EntryRequirement:
+    """A configured lifecycle admission prerequisite, never a Stage input."""
+
+    contract_ref: str
+    required: bool = True
+    allowed_media_types: tuple[str, ...] = ()
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> EntryRequirement:
+        return cls(
+            contract_ref=str(data["contract_ref"]),
+            required=bool(data.get("required", True)),
+            allowed_media_types=_string_tuple(data.get("allowed_media_types", [])),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "contract_ref": self.contract_ref,
+            "required": self.required,
+            "allowed_media_types": list(self.allowed_media_types),
+        }
+
+
+@dataclass(frozen=True)
+class OutputContract:
+    """Configured output cardinality; v2 never infers singleton from a ref."""
+
+    contract_ref: str
+    cardinality: str
+
+    def __post_init__(self) -> None:
+        if self.cardinality not in {"singleton", "multiple"}:
+            raise ValueError("output cardinality must be singleton or multiple")
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> OutputContract:
+        return cls(contract_ref=str(data["contract_ref"]), cardinality=str(data["cardinality"]))
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"contract_ref": self.contract_ref, "cardinality": self.cardinality}
 
 
 @dataclass(frozen=True)
@@ -120,6 +208,14 @@ class ArtifactContract:
     payload_schema: str = ""
     provenance_required: bool = True
     relation_kinds: tuple[str, ...] = ()
+    schema_version: int = 1
+    traceability: dict[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.schema_version not in {1, 2}:
+            raise ValueError("unsupported ArtifactContract schema version")
+        if self.schema_version == 1 and self.traceability:
+            raise ValueError("v1 ArtifactContract cannot carry traceability rules")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ArtifactContract:
@@ -132,10 +228,25 @@ class ArtifactContract:
             payload_schema=payload_schema,
             provenance_required=bool(data.get("provenance_required", True)),
             relation_kinds=_string_tuple(data.get("relation_kinds", [])),
+            schema_version=int(str(data.get("schema_version", 1))),
+            traceability=_mapping(data.get("traceability", {})),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        mapping: dict[str, object] = {
+            "id": self.id,
+            "version": self.version,
+            "required_fields": list(self.required_fields),
+            "payload_schema": self.payload_schema,
+            "provenance_required": self.provenance_required,
+            "relation_kinds": list(self.relation_kinds),
+            "schema_version": self.schema_version,
+            "traceability": self.traceability,
+        }
+        if self.schema_version == 1:
+            mapping.pop("schema_version", None)
+            mapping.pop("traceability", None)
+        return mapping
 
 
 @dataclass(frozen=True)
@@ -252,6 +363,10 @@ class StageDefinition:
     outputs: tuple[str, ...] = ()
     completion_gate_refs: tuple[str, ...] = ()
     allowed_outcomes: tuple[str, ...] = ()
+    schema_version: int = 1
+    output_contracts: tuple[OutputContract, ...] = ()
+    max_correction_attempts: int | None = None
+    context_need_kinds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.role_profile_ref or not self.execution_policy_ref:
@@ -262,9 +377,24 @@ class StageDefinition:
             raise ValueError("canonical StageDefinition requires at least one completion gate")
         if not self.allowed_outcomes:
             raise ValueError("canonical StageDefinition requires at least one allowed outcome")
+        if self.schema_version not in {1, 2, 3}:
+            raise ValueError("unsupported StageDefinition schema version")
+        if self.schema_version in {2, 3}:
+            refs = tuple(item.contract_ref for item in self.output_contracts)
+            if refs != self.outputs:
+                raise ValueError("v2 stage output contracts must exactly describe outputs")
+            if len(refs) != len(set(refs)):
+                raise ValueError("v2 stage output contracts must be unique")
+            if self.max_correction_attempts is None or self.max_correction_attempts < 0:
+                raise ValueError("v2 stage requires a non-negative correction limit")
+            if self.schema_version == 2 and self.context_need_kinds:
+                raise ValueError("v2 stage cannot carry v3 context requirements")
+        elif self.output_contracts or self.max_correction_attempts is not None or self.context_need_kinds:
+            raise ValueError("v1 stage cannot carry v2 output cardinality or correction policy")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
+        schema_version = int(str(data.get("schema_version", 1)))
         return cls(
             id=str(data["id"]),
             role_profile_ref=str(data.get("role_profile_ref", "")),
@@ -274,10 +404,21 @@ class StageDefinition:
             outputs=_string_tuple(data.get("outputs", [])),
             completion_gate_refs=_string_tuple(data.get("completion_gate_refs", [])),
             allowed_outcomes=_string_tuple(data.get("allowed_outcomes", [])),
+            schema_version=schema_version,
+            output_contracts=tuple(
+                OutputContract.from_mapping(item)
+                for item in _mapping_tuple(data.get("output_contracts", []))
+            ),
+            max_correction_attempts=(
+                int(str(data["max_correction_attempts"]))
+                if data.get("max_correction_attempts") is not None
+                else None
+            ),
+            context_need_kinds=_string_tuple(data.get("context_need_kinds", [])),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "id": self.id,
             "role_profile_ref": self.role_profile_ref,
             "execution_policy_ref": self.execution_policy_ref,
@@ -287,6 +428,21 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
+        if self.schema_version in {2, 3}:
+            mapping["schema_version"] = self.schema_version
+            mapping["output_contracts"] = [item.to_mapping() for item in self.output_contracts]
+            mapping["max_correction_attempts"] = self.max_correction_attempts
+        if self.schema_version == 3:
+            mapping["context_need_kinds"] = list(self.context_need_kinds)
+        return mapping
+
+    def output_contract(self, contract_ref: str) -> OutputContract:
+        if self.schema_version not in {2, 3}:
+            raise ValueError("output cardinality is not expressed by a v1 StageDefinition")
+        for output in self.output_contracts:
+            if output.contract_ref == contract_ref:
+                return output
+        raise ValueError(f"output contract is not declared by stage: {contract_ref!r}")
 
 
 @dataclass(frozen=True)
@@ -374,6 +530,8 @@ class LifecycleDefinition:
     stages: tuple[StageDefinition, ...]
     transitions: tuple[TransitionDefinition, ...]
     entry_stage: str
+    schema_version: int = 1
+    entry_requirements: tuple[EntryRequirement, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.stages:
@@ -409,12 +567,23 @@ class LifecycleDefinition:
                     raise ValueError(
                         "lifecycle stage allowed outcome must have exactly one transition"
                     )
+        if self.schema_version not in {1, 2}:
+            raise ValueError("unsupported LifecycleDefinition schema version")
+        if self.schema_version == 2 and not self.entry_requirements:
+            raise ValueError("v2 lifecycle requires explicit entry requirements")
+        if self.schema_version == 1 and self.entry_requirements:
+            raise ValueError("v1 lifecycle cannot carry entry requirements")
+        refs = [item.contract_ref for item in self.entry_requirements]
+        if len(refs) != len(set(refs)):
+            raise ValueError("entry requirements must be unique per artifact contract")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:
         entry_stage = data.get("entry_stage")
         if not isinstance(entry_stage, str) or not entry_stage:
             raise ValueError("lifecycle entry_stage is required")
+        schema_version = int(str(data.get("schema_version", 1)))
+        entry = _mapping(data.get("entry", {}))
         return cls(
             id=str(data["id"]),
             version=int(str(data["version"])),
@@ -427,16 +596,29 @@ class LifecycleDefinition:
                 for item in _mapping_tuple(data.get("transitions", []))
             ),
             entry_stage=entry_stage,
+            schema_version=schema_version,
+            entry_requirements=tuple(
+                EntryRequirement.from_mapping(item)
+                for item in _mapping_tuple(entry.get("required_source_artifacts", []))
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "id": self.id,
             "version": self.version,
             "entry_stage": self.entry_stage,
             "stages": [stage.to_mapping() for stage in self.stages],
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
+        if self.schema_version == 2:
+            mapping["schema_version"] = 2
+            mapping["entry"] = {
+                "required_source_artifacts": [
+                    item.to_mapping() for item in self.entry_requirements
+                ]
+            }
+        return mapping
 
     @property
     def checksum(self) -> str:
@@ -555,8 +737,21 @@ class ExecutionContextEnvelope:
     base_state_checksum: str
     objective: str
     capability_grants: tuple[str, ...]
-    expected_artifact_contract: ArtifactContract
+    expected_artifact_contract: ArtifactContract | None = None
     source_artifact_refs: tuple[str, ...] = ()
+    schema_version: int = 2
+    role_profile_ref: str = ""
+    role_profile_version: int | None = None
+    input_artifact_refs: tuple[str, ...] = ()
+    required_input_contract_refs: tuple[str, ...] = ()
+    context_view_ref: str = ""
+    context_view_checksum: str = ""
+    effective_discovery: str = ""
+    effective_permissions: dict[str, object] = field(default_factory=dict)
+    effective_constraints: tuple[str, ...] = ()
+    expected_artifact_contracts: tuple[ArtifactContract, ...] = ()
+    completion_criteria: tuple[str, ...] = ()
+    provenance: dict[str, object] = field(default_factory=dict)
     checksum: str = ""
 
     @classmethod
@@ -572,11 +767,45 @@ class ExecutionContextEnvelope:
         base_state_checksum: str,
         objective: str,
         capability_grants: tuple[str, ...],
-        expected_artifact_contract: ArtifactContract,
+        expected_artifact_contract: ArtifactContract | None = None,
         source_artifact_refs: tuple[str, ...] = (),
+        role_profile_ref: str = "",
+        role_profile_version: int | None = None,
+        input_artifact_refs: tuple[str, ...] = (),
+        required_input_contract_refs: tuple[str, ...] = (),
+        context_view_ref: str = "",
+        context_view_checksum: str = "",
+        effective_discovery: str = "",
+        effective_permissions: Mapping[str, object] | None = None,
+        effective_constraints: tuple[str, ...] = (),
+        expected_artifact_contracts: tuple[ArtifactContract, ...] = (),
+        completion_criteria: tuple[str, ...] = (),
+        provenance: Mapping[str, object] | None = None,
     ) -> ExecutionContextEnvelope:
         if not execution_id:
             raise ValueError("an execution context envelope requires an execution id")
+        contracts = expected_artifact_contracts or (
+            (expected_artifact_contract,) if expected_artifact_contract is not None else ()
+        )
+        if not contracts:
+            raise ValueError("an execution context envelope requires expected artifact contracts")
+        is_v4 = bool(required_input_contract_refs)
+        is_v3 = bool(
+            len(contracts) != 1
+            or role_profile_ref
+            or input_artifact_refs
+            or context_view_ref
+            or context_view_checksum
+            or effective_discovery
+            or effective_permissions
+            or effective_constraints
+            or completion_criteria
+            or provenance
+        )
+        if is_v3 and (not role_profile_ref or role_profile_version is None):
+            raise ValueError("a v3 envelope requires an exact RoleProfile reference and version")
+        if is_v3 and (not context_view_ref or not context_view_checksum):
+            raise ValueError("a v3 envelope requires a governed ContextView reference and checksum")
         semantic_content = {
             "demand_id": demand_id,
             "lifecycle_instance_id": lifecycle_instance_id,
@@ -584,9 +813,32 @@ class ExecutionContextEnvelope:
             "base_state_checksum": base_state_checksum,
             "objective": objective,
             "capability_grants": list(capability_grants),
-            "expected_artifact_contract": expected_artifact_contract.to_mapping(),
+            "expected_artifact_contracts": [item.to_mapping() for item in contracts],
             "source_artifact_refs": list(source_artifact_refs),
+            "role_profile_ref": role_profile_ref,
+            "role_profile_version": role_profile_version,
+            "input_artifact_refs": list(input_artifact_refs),
+            "required_input_contract_refs": list(required_input_contract_refs),
+            "context_view_ref": context_view_ref,
+            "context_view_checksum": context_view_checksum,
+            "effective_discovery": effective_discovery,
+            "effective_permissions": _mapping(effective_permissions or {}),
+            "effective_constraints": list(effective_constraints),
+            "completion_criteria": list(completion_criteria),
+            "provenance": _mapping(provenance or {}),
         }
+        if not is_v3:
+            semantic_content = {
+                key: value
+                for key, value in semantic_content.items()
+                if key
+                in {
+                    "demand_id", "lifecycle_instance_id", "stage_instance_id",
+                    "base_state_checksum", "objective", "capability_grants",
+                    "source_artifact_refs",
+                }
+            }
+            semantic_content["expected_artifact_contract"] = contracts[0].to_mapping()
         operational_identity = {
             **semantic_content,
             "execution_id": execution_id,
@@ -603,13 +855,34 @@ class ExecutionContextEnvelope:
             base_state_checksum=base_state_checksum,
             objective=objective,
             capability_grants=capability_grants,
-            expected_artifact_contract=expected_artifact_contract,
+            expected_artifact_contract=contracts[0] if not is_v3 else None,
             source_artifact_refs=source_artifact_refs,
+            schema_version=4 if is_v4 else (3 if is_v3 else 2),
+            role_profile_ref=role_profile_ref,
+            role_profile_version=role_profile_version,
+            input_artifact_refs=input_artifact_refs,
+            required_input_contract_refs=required_input_contract_refs,
+            context_view_ref=context_view_ref,
+            context_view_checksum=context_view_checksum,
+            effective_discovery=effective_discovery,
+            effective_permissions=_mapping(effective_permissions or {}),
+            effective_constraints=effective_constraints,
+            expected_artifact_contracts=contracts,
+            completion_criteria=completion_criteria,
+            provenance=_mapping(provenance or {}),
             checksum=content_checksum(semantic_content),
         )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionContextEnvelope:
+        schema_version = int(str(data.get("schema_version", 2)))
+        contracts = tuple(
+            ArtifactContract.from_mapping(item)
+            for item in _mapping_tuple(data.get("expected_artifact_contracts", []))
+        )
+        legacy = data.get("expected_artifact_contract")
+        if not contracts and legacy is not None:
+            contracts = (ArtifactContract.from_mapping(_mapping(legacy)),)
         return cls(
             id=str(data["id"]),
             execution_id=str(data["execution_id"]),
@@ -621,15 +894,30 @@ class ExecutionContextEnvelope:
             base_state_checksum=str(data["base_state_checksum"]),
             objective=str(data["objective"]),
             capability_grants=_string_tuple(data.get("capability_grants", [])),
-            expected_artifact_contract=ArtifactContract.from_mapping(
-                _mapping(data.get("expected_artifact_contract", {}))
-            ),
+            expected_artifact_contract=contracts[0] if schema_version == 2 else None,
             source_artifact_refs=_string_tuple(data.get("source_artifact_refs", [])),
+            schema_version=schema_version,
+            role_profile_ref=str(data.get("role_profile_ref", "")),
+            role_profile_version=(
+                int(str(data["role_profile_version"]))
+                if data.get("role_profile_version") is not None
+                else None
+            ),
+            input_artifact_refs=_string_tuple(data.get("input_artifact_refs", [])),
+            required_input_contract_refs=_string_tuple(data.get("required_input_contract_refs", [])),
+            context_view_ref=str(data.get("context_view_ref", "")),
+            context_view_checksum=str(data.get("context_view_checksum", "")),
+            effective_discovery=str(data.get("effective_discovery", "")),
+            effective_permissions=_mapping(data.get("effective_permissions", {})),
+            effective_constraints=_string_tuple(data.get("effective_constraints", [])),
+            expected_artifact_contracts=contracts,
+            completion_criteria=_string_tuple(data.get("completion_criteria", [])),
+            provenance=_mapping(data.get("provenance", {})),
             checksum=str(data["checksum"]),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "id": self.id,
             "execution_id": self.execution_id,
             "demand_id": self.demand_id,
@@ -640,10 +928,49 @@ class ExecutionContextEnvelope:
             "base_state_checksum": self.base_state_checksum,
             "objective": self.objective,
             "capability_grants": list(self.capability_grants),
-            "expected_artifact_contract": self.expected_artifact_contract.to_mapping(),
             "source_artifact_refs": list(self.source_artifact_refs),
             "checksum": self.checksum,
         }
+        if self.schema_version == 2:
+            if self.expected_artifact_contract is None:
+                raise ValueError("v2 envelope requires one expected artifact contract")
+            mapping["expected_artifact_contract"] = self.expected_artifact_contract.to_mapping()
+            return mapping
+        mapping.update(
+            {
+                "schema_version": self.schema_version,
+                "role_profile_ref": self.role_profile_ref,
+                "role_profile_version": self.role_profile_version,
+                "input_artifact_refs": list(self.input_artifact_refs),
+                "context_view_ref": self.context_view_ref,
+                "context_view_checksum": self.context_view_checksum,
+                "effective_discovery": self.effective_discovery,
+                "effective_permissions": self.effective_permissions,
+                "effective_constraints": list(self.effective_constraints),
+                "expected_artifact_contracts": [
+                    _envelope_contract_mapping(item) for item in self.expected_artifact_contracts
+                ],
+                "completion_criteria": list(self.completion_criteria),
+                "provenance": self.provenance,
+            }
+        )
+        if self.schema_version == 4:
+            mapping["required_input_contract_refs"] = list(self.required_input_contract_refs)
+        return mapping
+
+
+def _envelope_contract_mapping(contract: ArtifactContract) -> dict[str, object]:
+    mapping: dict[str, object] = {
+        "id": contract.id,
+        "version": contract.version,
+        "payload_schema": contract.payload_schema,
+        "provenance_required": contract.provenance_required,
+        "relation_kinds": list(contract.relation_kinds),
+    }
+    if contract.schema_version == 2:
+        mapping["schema_version"] = 2
+        mapping["traceability"] = contract.traceability
+    return mapping
 
 
 @dataclass(frozen=True)
@@ -653,17 +980,27 @@ class ArtifactCandidate:
     contract_id: str
     contract_version: int
     payload: dict[str, object]
+    provenance: dict[str, object] = field(default_factory=dict)
+    relations: tuple[dict[str, object], ...] = ()
     checksum: str = ""
 
     @classmethod
     def create(
-        cls, *, execution_id: str, contract: ArtifactContract, payload: Mapping[str, object]
+        cls,
+        *,
+        execution_id: str,
+        contract: ArtifactContract,
+        payload: Mapping[str, object],
+        provenance: Mapping[str, object] | None = None,
+        relations: tuple[Mapping[str, object], ...] = (),
     ) -> ArtifactCandidate:
         canonical = {
             "execution_id": execution_id,
             "contract_id": contract.id,
             "contract_version": contract.version,
             "payload": _mapping(payload),
+            "provenance": _mapping(provenance or {}),
+            "relations": [_mapping(item) for item in relations],
         }
         return cls(
             id=stable_id("artifact", canonical),
@@ -671,6 +1008,8 @@ class ArtifactCandidate:
             contract_id=contract.id,
             contract_version=contract.version,
             payload=_mapping(payload),
+            provenance=_mapping(provenance or {}),
+            relations=tuple(_mapping(item) for item in relations),
             checksum=content_checksum(canonical),
         )
 
@@ -682,11 +1021,22 @@ class ArtifactCandidate:
             contract_id=str(data["contract_id"]),
             contract_version=int(str(data["contract_version"])),
             payload=_mapping(data.get("payload", {})),
+            provenance=_mapping(data.get("provenance", {})),
+            relations=_mapping_tuple(data.get("relations", [])),
             checksum=str(data["checksum"]),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        return {
+            "id": self.id,
+            "execution_id": self.execution_id,
+            "contract_id": self.contract_id,
+            "contract_version": self.contract_version,
+            "payload": self.payload,
+            "provenance": self.provenance,
+            "relations": list(self.relations),
+            "checksum": self.checksum,
+        }
 
 
 @dataclass(frozen=True)
@@ -768,10 +1118,14 @@ class GateEvaluation:
     id: str
     gate_id: str
     stage_instance_id: str
-    artifact_id: str
-    validation_report_id: str
     outcome: str
+    artifact_id: str | None = None
+    validation_report_id: str | None = None
     reasons: tuple[str, ...] = ()
+    child_evaluation_ids: tuple[str, ...] = ()
+    evaluated_input_refs: tuple[str, ...] = ()
+    diagnostics: tuple[dict[str, object], ...] = ()
+    schema_version: int = 1
     checksum: str = ""
 
     @classmethod
@@ -780,29 +1134,44 @@ class GateEvaluation:
         *,
         gate: GateDefinition,
         stage_instance_id: str,
-        artifact_id: str,
-        validation: ValidationReport,
+        artifact_id: str | None = None,
+        validation: ValidationReport | None = None,
         outcome: str,
         reasons: tuple[str, ...] = (),
+        child_evaluation_ids: tuple[str, ...] = (),
+        evaluated_input_refs: tuple[str, ...] = (),
+        diagnostics: tuple[Mapping[str, object], ...] = (),
     ) -> GateEvaluation:
         if outcome not in GATE_OUTCOMES:
             raise ValueError(f"invalid gate outcome: {outcome}")
+        is_v2 = bool(child_evaluation_ids or evaluated_input_refs or diagnostics or artifact_id is None)
+        if not is_v2 and validation is None:
+            raise ValueError("a v1 gate evaluation requires a validation report")
         canonical = {
             "gate_id": gate.id,
             "stage_instance_id": stage_instance_id,
-            "artifact_id": artifact_id,
-            "validation_report_id": validation.id,
             "outcome": outcome,
             "reasons": list(reasons),
+            "child_evaluation_ids": list(child_evaluation_ids),
+            "evaluated_input_refs": list(evaluated_input_refs),
+            "diagnostics": [_mapping(item) for item in diagnostics],
         }
+        if artifact_id is not None:
+            canonical["artifact_id"] = artifact_id
+        if validation is not None:
+            canonical["validation_report_id"] = validation.id
         return cls(
             id=stable_id("gate-evaluation", canonical),
             gate_id=gate.id,
             stage_instance_id=stage_instance_id,
-            artifact_id=artifact_id,
-            validation_report_id=validation.id,
             outcome=outcome,
+            artifact_id=artifact_id,
+            validation_report_id=validation.id if validation is not None else None,
             reasons=reasons,
+            child_evaluation_ids=child_evaluation_ids,
+            evaluated_input_refs=evaluated_input_refs,
+            diagnostics=tuple(_mapping(item) for item in diagnostics),
+            schema_version=3 if is_v2 and artifact_id is None else (2 if is_v2 else 1),
             checksum=content_checksum(canonical),
         )
 
@@ -812,24 +1181,50 @@ class GateEvaluation:
             id=str(data["id"]),
             gate_id=str(data["gate_id"]),
             stage_instance_id=str(data["stage_instance_id"]),
-            artifact_id=str(data["artifact_id"]),
-            validation_report_id=str(data["validation_report_id"]),
             outcome=str(data["outcome"]),
+            artifact_id=str(data["artifact_id"]) if data.get("artifact_id") is not None else None,
+            validation_report_id=str(data["validation_report_id"]) if data.get("validation_report_id") is not None else None,
             reasons=_string_tuple(data.get("reasons", [])),
+            child_evaluation_ids=_string_tuple(data.get("child_evaluation_ids", [])),
+            evaluated_input_refs=_string_tuple(data.get("evaluated_input_refs", [])),
+            diagnostics=_mapping_tuple(data.get("diagnostics", [])),
+            schema_version=int(str(data.get("schema_version", 1))),
             checksum=str(data["checksum"]),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "id": self.id,
             "gate_id": self.gate_id,
             "stage_instance_id": self.stage_instance_id,
-            "artifact_id": self.artifact_id,
-            "validation_report_id": self.validation_report_id,
             "outcome": self.outcome,
             "reasons": list(self.reasons),
             "checksum": self.checksum,
         }
+        if self.schema_version == 1:
+            mapping["artifact_id"] = self.artifact_id
+            mapping["validation_report_id"] = self.validation_report_id
+        elif self.schema_version == 2:
+            mapping["artifact_id"] = self.artifact_id
+            mapping["validation_report_id"] = self.validation_report_id
+            mapping.update(
+                {
+                    "schema_version": 2,
+                    "child_evaluation_ids": list(self.child_evaluation_ids),
+                    "evaluated_input_refs": list(self.evaluated_input_refs),
+                    "diagnostics": list(self.diagnostics),
+                }
+            )
+        elif self.schema_version == 3:
+            mapping.update(
+                {
+                    "schema_version": 3,
+                    "child_evaluation_ids": list(self.child_evaluation_ids),
+                    "evaluated_input_refs": list(self.evaluated_input_refs),
+                    "diagnostics": list(self.diagnostics),
+                }
+            )
+        return mapping
 
 
 @dataclass(frozen=True)

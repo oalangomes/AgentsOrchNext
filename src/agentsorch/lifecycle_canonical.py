@@ -47,20 +47,25 @@ def to_canonical_artifact_contract(contract: ArtifactContract) -> dict[str, obje
     """Serialize the actual Slice 0 contract into the v1 contract it fits."""
 
     _validate_payload_schema(contract)
-    return {
-        "schema_version": 1,
+    mapping: dict[str, object] = {
+        "schema_version": contract.schema_version,
         "id": contract.id,
         "version": contract.version,
         "payload_schema": contract.payload_schema,
         "provenance_required": contract.provenance_required,
         "relation_kinds": list(contract.relation_kinds),
     }
+    if contract.schema_version == 2:
+        mapping["traceability"] = contract.traceability
+        validate_canonical_contract("artifact-contract.schema.json", mapping, version=2)
+    return mapping
 
 
 def from_canonical_artifact_contract(mapping: Mapping[str, object]) -> ArtifactContract:
     """Read the v1 representation without manufacturing a local helper contract."""
 
-    validate_canonical_contract("artifact-contract.schema.json", mapping)
+    version = int(str(mapping.get("schema_version", 1)))
+    validate_canonical_contract("artifact-contract.schema.json", mapping, version=version)
     return ArtifactContract.from_mapping(mapping)
 
 
@@ -110,7 +115,7 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
     """
 
     mapping: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": stage.schema_version,
         "id": stage.id,
         "role_profile_ref": stage.role_profile_ref,
         "execution_policy_ref": stage.execution_policy_ref,
@@ -120,12 +125,18 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
         "completion_gate_refs": list(stage.completion_gate_refs),
         "allowed_outcomes": list(stage.allowed_outcomes),
     }
-    validate_canonical_contract("stage-definition.schema.json", mapping)
+    if stage.schema_version in {2, 3}:
+        mapping["output_contracts"] = [item.to_mapping() for item in stage.output_contracts]
+        mapping["max_correction_attempts"] = stage.max_correction_attempts
+    if stage.schema_version == 3:
+        mapping["context_need_kinds"] = list(stage.context_need_kinds)
+    validate_canonical_contract("stage-definition.schema.json", mapping, version=stage.schema_version)
     return mapping
 
 
 def from_canonical_stage_definition(mapping: Mapping[str, object]) -> StageDefinition:
-    validate_canonical_contract("stage-definition.schema.json", mapping)
+    version = int(str(mapping.get("schema_version", 1)))
+    validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
     return StageDefinition.from_mapping(mapping)
 
 
@@ -133,8 +144,8 @@ def read_canonical_stage_definition(mapping: Mapping[str, object]) -> dict[str, 
     """Read the frozen v1 stage contract without guessing unresolved semantics."""
 
     version = mapping.get("schema_version")
-    if version == 1:
-        validate_canonical_contract("stage-definition.schema.json", mapping, version=1)
+    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3}:
+        validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
         return dict(mapping)
     raise ValueError(f"unsupported canonical stage definition schema version: {version!r}")
 
@@ -144,6 +155,12 @@ def to_canonical_execution_context_envelope(
 ) -> dict[str, object]:
     """Serialize the complete, immutable envelope as native v2 semantics."""
 
+    if envelope.schema_version in {3, 4}:
+        mapping = envelope.to_mapping()
+        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=envelope.schema_version)
+        return mapping
+    if envelope.expected_artifact_contract is None:
+        raise ValueError("v2 envelope requires its expected artifact contract")
     return {
         "schema_version": 2,
         "id": envelope.id,
@@ -167,7 +184,8 @@ def to_canonical_execution_context_envelope(
 def from_canonical_execution_context_envelope(
     mapping: Mapping[str, object],
 ) -> ExecutionContextEnvelope:
-    validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=2)
+    version = int(str(mapping.get("schema_version", 2)))
+    validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=version)
     if "legacy_v1" in mapping:
         raise ValueError("a v1 envelope upcast must remain a compatibility projection")
     return ExecutionContextEnvelope.from_mapping(mapping)
@@ -198,13 +216,16 @@ def read_canonical_execution_context_envelope(
     if version == 2:
         validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=2)
         return dict(mapping)
+    if version in {3, 4}:
+        validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=version)
+        return dict(mapping)
     raise ValueError(f"unsupported canonical envelope schema version: {version!r}")
 
 
 def to_canonical_demand_state(
     state: CanonicalDemandState, *, last_event_sequence: int
 ) -> dict[str, object]:
-    """Project every Slice 0 state fact and reference into native v3 state."""
+    """Project state to its native, lossless published contract version."""
 
     if last_event_sequence < 0:
         raise ValueError("last event sequence cannot be negative")
@@ -213,6 +234,38 @@ def to_canonical_demand_state(
     _validate_demand_status(state.demand_status)
     for stage in state.stage_instances:
         _validate_stage_status(stage.status)
+    if state.state_schema_version >= 4:
+        return {
+            "schema_version": 4,
+            "state_schema_version": 4,
+            "demand_id": state.demand_id,
+            "lifecycle_instance": state.lifecycle_instance.to_mapping(),
+            "state_version": state.state_version,
+            "event_sequence": state.event_sequence,
+            "status": state.demand_status,
+            "run_ids": list(state.run_ids),
+            "source_artifact_refs": list(state.source_artifact_refs),
+            "stage_instances": [item.to_mapping() for item in state.stage_instances],
+            "execution_refs": list(state.execution_refs),
+            "artifact_refs": list(state.artifact_refs),
+            "validation_refs": list(state.validation_refs),
+            "approved_artifact_ids": list(state.approved_artifact_ids),
+            "gate_evaluations": [item.to_mapping() for item in state.gate_evaluations],
+            "stage_outcomes": [item.to_mapping() for item in state.stage_outcomes],
+            "transitions": [item.to_mapping() for item in state.transitions],
+            "legacy_event_refs": list(state.legacy_event_refs),
+            "legacy_receipt_refs": list(state.legacy_receipt_refs),
+            "implementation_units": list(state.implementation_units),
+            "context_need_refs": list(state.context_need_refs),
+            "pending_actions": list(state.pending_actions),
+            "human_input_refs": list(state.human_input_refs),
+            "context_view_refs": list(state.context_view_refs),
+            "correction_attempts": list(state.correction_attempts),
+            "updated_at": state.updated_at,
+            "checksum": state.checksum,
+            "semantic_checksum": state.semantic_checksum,
+            "last_event_sequence": last_event_sequence,
+        }
     return {
         "schema_version": 3,
         "state_schema_version": state.state_schema_version,
@@ -222,7 +275,14 @@ def to_canonical_demand_state(
         "event_sequence": state.event_sequence,
         "status": state.demand_status,
         "run_ids": list(state.run_ids),
-        "source_artifact_refs": list(state.source_artifact_refs),
+        "source_artifact_refs": [
+            {
+                key: item[key]
+                for key in ("id", "type", "source", "revision", "provenance", "checksum", "store_ref")
+                if key in item
+            }
+            for item in state.source_artifact_refs
+        ],
         "stage_instances": [item.to_mapping() for item in state.stage_instances],
         "execution_refs": list(state.execution_refs),
         "artifact_refs": list(state.artifact_refs),
@@ -244,7 +304,8 @@ def to_canonical_demand_state(
 def from_canonical_demand_state(mapping: Mapping[str, object]) -> CanonicalDemandState:
     """Reconstruct a native Slice 0 state exactly from the v3 projection."""
 
-    validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=3)
+    version = int(str(mapping.get("schema_version", 3)))
+    validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=version)
     if "legacy_projection" in mapping:
         raise ValueError("a legacy demand-state upcast is not a native Slice 0 state")
     native = dict(mapping)
@@ -273,6 +334,9 @@ def read_canonical_demand_state(mapping: Mapping[str, object]) -> dict[str, obje
     if version == 3:
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=3)
         return dict(mapping)
+    if version == 4:
+        validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=4)
+        return dict(mapping)
     raise ValueError(f"unsupported canonical demand state schema version: {version!r}")
 
 
@@ -288,8 +352,8 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
     )
     if not terminal_outcomes:
         raise ValueError("canonical lifecycle requires at least one terminal outcome")
-    return {
-        "schema_version": 1,
+    mapping: dict[str, object] = {
+        "schema_version": definition.schema_version,
         "id": definition.id,
         "version": definition.version,
         "entry_stage": definition.entry_stage,
@@ -304,6 +368,12 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
             for transition in definition.transitions
         ],
     }
+    if definition.schema_version == 2:
+        mapping["entry"] = {
+            "required_source_artifacts": [item.to_mapping() for item in definition.entry_requirements]
+        }
+        validate_canonical_contract("lifecycle-definition.schema.json", mapping, version=2)
+    return mapping
 
 
 def to_canonical_gate_evaluation(
@@ -313,6 +383,10 @@ def to_canonical_gate_evaluation(
 
     if state_version < 0:
         raise ValueError("gate evaluation state version cannot be negative")
+    if gate.schema_version in {2, 3}:
+        mapping = gate.to_mapping()
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=gate.schema_version)
+        return mapping
     return {
         "schema_version": 1,
         "id": gate.id,
@@ -323,6 +397,22 @@ def to_canonical_gate_evaluation(
         "evaluated_input_refs": [gate.artifact_id, gate.validation_report_id],
         "reason_codes": list(gate.reasons),
     }
+
+
+def from_canonical_gate_evaluation(mapping: Mapping[str, object]) -> GateEvaluation:
+    version = int(str(mapping.get("schema_version", 1)))
+    if version in {2, 3}:
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=version)
+        return GateEvaluation.from_mapping(mapping)
+    raise ValueError("v1 GateEvaluation is a historical projection, not a native runtime value")
+
+
+def read_canonical_gate_evaluation(mapping: Mapping[str, object]) -> dict[str, object]:
+    version = mapping.get("schema_version")
+    if version in {1, 2, 3}:
+        validate_canonical_contract("gate-evaluation.schema.json", mapping, version=int(version))
+        return dict(mapping)
+    raise ValueError(f"unsupported canonical gate evaluation schema version: {version!r}")
 
 
 def _artifact_contract_mapping(contract: ArtifactContract) -> dict[str, object]:

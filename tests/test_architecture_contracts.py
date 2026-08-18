@@ -11,9 +11,11 @@ from jsonschema import Draft202012Validator
 
 
 ROOT = Path(__file__).parents[1]
-SCHEMAS = ROOT / "docs" / "schemas" / "v1"
+SCHEMA_ROOT = ROOT / "docs" / "schemas"
+SCHEMAS = SCHEMA_ROOT / "v1"
 SCHEMAS_V2 = ROOT / "docs" / "schemas" / "v2"
 SCHEMAS_V3 = ROOT / "docs" / "schemas" / "v3"
+SCHEMAS_V4 = ROOT / "docs" / "schemas" / "v4"
 PACK = ROOT / "docs" / "reference-packs" / "new-project-v1"
 
 
@@ -26,7 +28,10 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def validate(instance: Any, schema_name: str) -> None:
-    Draft202012Validator(load_json(SCHEMAS / schema_name)).validate(instance)
+    version = int(str(instance.get("schema_version", 1))) if isinstance(instance, dict) else 1
+    Draft202012Validator(
+        load_json(SCHEMA_ROOT / f"v{version}" / schema_name)
+    ).validate(instance)
 
 
 def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
@@ -41,7 +46,7 @@ def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
 def test_versioned_successor_schemas_are_valid_draft_2020_12() -> None:
     for path in sorted(SCHEMAS_V2.glob("*.schema.json")) + sorted(
         SCHEMAS_V3.glob("*.schema.json")
-    ):
+    ) + sorted(SCHEMAS_V4.glob("*.schema.json")):
         schema = load_json(path)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         Draft202012Validator.check_schema(schema)
@@ -90,6 +95,9 @@ def test_reference_pack_validates_and_all_references_resolve() -> None:
 
     stage_ids = {item["id"] for item in stages}
     role_ids = {item["id"] for item in roles}
+    role_refs = role_ids | {
+        f"{item['id']}@{item['version']}" for item in roles if "version" in item
+    }
     gate_ids = {item["id"] for item in gates}
     policy_ids = {item["id"] for item in policies}
     binding_ids = {item["id"] for item in bindings}
@@ -100,7 +108,7 @@ def test_reference_pack_validates_and_all_references_resolve() -> None:
         assert transition["from"] in stage_ids
         assert transition["to"] in stage_ids | set(lifecycle["terminal_outcomes"])
     for stage in stages:
-        assert stage["role_profile_ref"] in role_ids
+        assert stage["role_profile_ref"] in role_refs
         assert stage["execution_policy_ref"] in policy_ids
         assert set(stage["completion_gate_refs"]) <= gate_ids
     for policy in policies:
