@@ -208,6 +208,8 @@ def to_canonical_demand_state(
 
     if last_event_sequence < 0:
         raise ValueError("last event sequence cannot be negative")
+    if last_event_sequence != state.event_sequence:
+        raise ValueError("last event sequence does not match canonical state")
     _validate_demand_status(state.demand_status)
     for stage in state.stage_instances:
         _validate_stage_status(stage.status)
@@ -217,6 +219,7 @@ def to_canonical_demand_state(
         "demand_id": state.demand_id,
         "lifecycle_instance": state.lifecycle_instance.to_mapping(),
         "state_version": state.state_version,
+        "event_sequence": state.event_sequence,
         "status": state.demand_status,
         "run_ids": list(state.run_ids),
         "source_artifact_refs": list(state.source_artifact_refs),

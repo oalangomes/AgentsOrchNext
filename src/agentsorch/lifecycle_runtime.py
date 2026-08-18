@@ -14,6 +14,7 @@ from agentsorch.lifecycle import (
     ExecutionContextEnvelope,
     GateEvaluation,
     LifecycleDefinition,
+    StageResolutionRegistry,
     SourceArtifact,
     StageInstance,
     StageOutcome,
@@ -83,11 +84,16 @@ class GovernedLifecycleRuntime:
     """Advance one ready generic stage through execution, validation and routing."""
 
     def __init__(
-        self, workspace: Path, *, gate_evaluator: GateEvaluator | None = None
+        self,
+        workspace: Path,
+        *,
+        gate_evaluator: GateEvaluator | None = None,
+        resolution_registry: StageResolutionRegistry | None = None,
     ) -> None:
         self.workspace = workspace.resolve()
         self.transition_resolver = TransitionResolver()
         self.gate_evaluator = gate_evaluator or DefaultGateEvaluator()
+        self.resolution_registry = resolution_registry
 
     def advance(
         self,
@@ -123,14 +129,10 @@ class GovernedLifecycleRuntime:
             stage = state.stage(stage.id)
 
         definition = lifecycle.stage(stage.stage_id)
-        if (
-            definition.required_capability is None
-            or definition.artifact_contract is None
-            or definition.gate is None
-            or definition.successful_outcome is None
-        ):
-            raise ValueError("stage has no resolved Slice 0 execution contract")
-        if not binding.supports(definition.required_capability):
+        if self.resolution_registry is None:
+            raise ValueError("Slice 0 stage resolution registry is required")
+        resolved = self.resolution_registry.resolve(definition)
+        if not binding.supports(resolved.required_capability):
             raise ValueError(
                 "resolved capability binding does not satisfy the stage requirement"
             )
@@ -159,9 +161,9 @@ class GovernedLifecycleRuntime:
             run_id=run_id,
             base_state_version=state.state_version,
             base_state_checksum=state.semantic_checksum,
-            objective=definition.purpose,
-            capability_grants=(definition.required_capability,),
-            expected_artifact_contract=definition.artifact_contract,
+            objective=resolved.objective,
+            capability_grants=(resolved.required_capability,),
+            expected_artifact_contract=resolved.artifact_contract,
             source_artifact_refs=tuple(str(item["id"]) for item in state.source_artifact_refs),
         )
         execution = {**execution, "envelope_id": envelope.id, "envelope_checksum": envelope.checksum}
@@ -178,8 +180,8 @@ class GovernedLifecycleRuntime:
             execution=execution,
             result=result.to_mapping(),
         )
-        if repository.current().state_version != envelope.base_state_version:
-            raise StateConflictError("execution result is stale against the current demand state")
+        if repository.current().semantic_checksum != envelope.base_state_checksum:
+            raise StateConflictError("execution result is stale against the current semantic demand state")
         state = repository.append(
             event_type="execution.recorded",
             payload={"execution": execution},
@@ -202,7 +204,7 @@ class GovernedLifecycleRuntime:
 
         candidate = ArtifactCandidate.create(
             execution_id=str(execution["id"]),
-            contract=definition.artifact_contract,
+            contract=resolved.artifact_contract,
             payload=_artifact_payload(result),
         )
         state = repository.append(
@@ -214,7 +216,7 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=str(execution["id"]),
         )
-        validation = ValidationReport.for_candidate(candidate, definition.artifact_contract)
+        validation = ValidationReport.for_candidate(candidate, resolved.artifact_contract)
         state = repository.append(
             event_type="artifact.validated",
             payload={"validation": validation.to_mapping()},
@@ -225,14 +227,14 @@ class GovernedLifecycleRuntime:
             causation_id=candidate.id,
         )
         gate = self.gate_evaluator.evaluate(
-            gate=definition.gate,
+            gate=resolved.gate,
             stage_instance=stage,
             artifact=candidate,
             validation=validation,
         )
         if not validation.valid and gate.outcome == "PASS":
             gate = GateEvaluation.create(
-                gate=definition.gate,
+                gate=resolved.gate,
                 stage_instance_id=stage.id,
                 artifact_id=candidate.id,
                 validation=validation,
@@ -278,7 +280,7 @@ class GovernedLifecycleRuntime:
             execution_id=str(execution["id"]),
             causation_id=gate.id,
         )
-        outcome = StageOutcome.create(stage.id, definition.successful_outcome)
+        outcome = StageOutcome.create(stage.id, resolved.successful_outcome)
         state = repository.append(
             event_type="stage.outcome.recorded",
             payload={"stage_outcome": outcome.to_mapping()},

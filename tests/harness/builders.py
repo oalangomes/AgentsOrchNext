@@ -14,6 +14,8 @@ from agentsorch.lifecycle import (
     LifecycleDefinition,
     SourceArtifact,
     StageDefinition,
+    ResolvedStageExecutionContract,
+    StageResolutionRegistry,
     StageInstance,
     TransitionDefinition,
     ValidationReport,
@@ -70,7 +72,34 @@ def synthetic_lifecycle(
         stages=(
             StageDefinition(
                 id="stage-a",
-                purpose="Produce a synthetic test artifact.",
+                role_profile_ref="slice0://role-profile/not-materialized/stage-a",
+                execution_policy_ref="slice0://execution-policy/not-materialized/stage-a",
+                outputs=("test-artifact@1",),
+                completion_gate_refs=("synthetic-gate",),
+                allowed_outcomes=(successful_outcome,),
+            ),
+        ),
+        transitions=(
+            TransitionDefinition(
+                from_stage_id="stage-a",
+                outcome=successful_outcome,
+                terminal_status=terminal_status,
+            ),
+        ),
+        entry_stage="stage-a",
+    )
+
+
+def synthetic_resolution_registry(
+    *,
+    successful_outcome: str = "completed",
+    required_fields: tuple[str, ...] = ("value",),
+) -> StageResolutionRegistry:
+    return StageResolutionRegistry(
+        (
+            ResolvedStageExecutionContract(
+                stage_ref="stage-a",
+                objective="Produce a synthetic test artifact.",
                 required_capability="produce-test-artifact",
                 artifact_contract=ArtifactContract(
                     id="test-artifact",
@@ -87,15 +116,7 @@ def synthetic_lifecycle(
                 ),
                 successful_outcome=successful_outcome,
             ),
-        ),
-        transitions=(
-            TransitionDefinition(
-                from_stage_id="stage-a",
-                outcome=successful_outcome,
-                terminal_status=terminal_status,
-            ),
-        ),
-        entry_stage="stage-a",
+        )
     )
 
 

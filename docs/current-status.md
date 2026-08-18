@@ -139,3 +139,7 @@ O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
 timestamps e demais metadados operacionais permanecem auditáveis sem alterar a
 identidade semântica do mesmo trabalho.
+
+`state_version` agora é a versão semântica governada; `event_sequence` ordena
+todo o stream persistido. Eventos `run.started`/`run.resumed` avançam somente a
+sequência de auditoria, não a versão semântica.

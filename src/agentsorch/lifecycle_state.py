@@ -50,6 +50,15 @@ DEMAND_EVENT_TYPES = frozenset(
     }
 )
 
+SEMANTIC_DEMAND_EVENT_TYPES = frozenset(
+    DEMAND_EVENT_TYPES
+    - {"run.started", "run.resumed", "legacy.run-event.imported", "legacy.receipt.referenced"}
+)
+
+
+def is_semantic_event(event_type: str) -> bool:
+    return event_type in SEMANTIC_DEMAND_EVENT_TYPES
+
 _DEMAND_LOCKS: dict[Path, threading.RLock] = {}
 _DEMAND_LOCKS_GUARD = threading.Lock()
 
@@ -192,6 +201,7 @@ class CanonicalDemandState:
     demand_id: str
     lifecycle_instance: LifecycleInstance
     state_version: int
+    event_sequence: int = 0
     demand_status: str = "active"
     state_schema_version: int = 3
     run_ids: tuple[str, ...] = ()
@@ -228,6 +238,7 @@ class CanonicalDemandState:
                 _mapping(data.get("lifecycle_instance", {}))
             ),
             state_version=int(str(data["state_version"])),
+            event_sequence=int(str(data.get("event_sequence", 0))),
             demand_status=str(data.get("demand_status", "active")),
             state_schema_version=int(str(data.get("state_schema_version", 3))),
             run_ids=_string_tuple(data.get("run_ids", [])),
@@ -264,6 +275,7 @@ class CanonicalDemandState:
             "demand_id": self.demand_id,
             "lifecycle_instance": self.lifecycle_instance.to_mapping(),
             "state_version": self.state_version,
+            "event_sequence": self.event_sequence,
             "demand_status": self.demand_status,
             "run_ids": list(self.run_ids),
             "source_artifact_refs": list(self.source_artifact_refs),
@@ -329,7 +341,12 @@ class DemandStateReducer:
     def reduce(self, state: CanonicalDemandState, event: DemandEvent) -> CanonicalDemandState:
         if event.demand_id != state.demand_id:
             raise ValueError("event demand does not match canonical demand state")
-        expected = state.state_version + 1
+        expected_sequence = state.event_sequence + 1
+        if event.sequence != expected_sequence:
+            raise StateConflictError(
+                f"event {event.id} has sequence {event.sequence}, expected {expected_sequence}"
+            )
+        expected = state.state_version + (1 if is_semantic_event(event.type) else 0)
         if event.state_version != expected:
             raise StateConflictError(
                 f"event {event.id} targets state {event.state_version}, expected {expected}"
@@ -449,6 +466,7 @@ class DemandStateReducer:
             state,
             lifecycle_instance=lifecycle,
             state_version=expected,
+            event_sequence=event.sequence,
             demand_status=demand_status,
             run_ids=run_ids,
             source_artifact_refs=source_refs,
@@ -558,14 +576,31 @@ class DemandStateStore:
         return state
 
     def save(
-        self, state: CanonicalDemandState, *, expected_state_version: int | None = None
+        self,
+        state: CanonicalDemandState,
+        *,
+        expected_state_version: int | None = None,
+        expected_event_sequence: int | None = None,
     ) -> Path:
-        if self.current_path.is_file() and expected_state_version is not None:
+        if self.current_path.is_file() and (
+            expected_state_version is not None or expected_event_sequence is not None
+        ):
             current = self.load()
-            if current.state_version != expected_state_version:
+            if (
+                expected_state_version is not None
+                and current.state_version != expected_state_version
+            ):
                 raise StateConflictError(
                     "demand state version conflict: "
                     f"expected {expected_state_version}, got {current.state_version}"
+                )
+            if (
+                expected_event_sequence is not None
+                and current.event_sequence != expected_event_sequence
+            ):
+                raise StateConflictError(
+                    "demand event sequence conflict: "
+                    f"expected {expected_event_sequence}, got {current.event_sequence}"
                 )
         checked = state.with_checksum()
         snapshot = self.directory / f"state-v{checked.state_version}.json"
@@ -717,9 +752,13 @@ class DemandRepository:
         except ValueError:
             self.states.save(replayed)
             return replayed
-        if current.state_version > replayed.state_version:
+        if current.event_sequence > replayed.event_sequence:
             raise ValueError("canonical demand state is ahead of the event stream")
-        if current.state_version != replayed.state_version or current.checksum != replayed.checksum:
+        if (
+            current.event_sequence != replayed.event_sequence
+            or current.state_version != replayed.state_version
+            or current.checksum != replayed.checksum
+        ):
             self.states.save(replayed)
             return replayed
         return current
@@ -749,6 +788,7 @@ class DemandRepository:
         causation_id: str | None = None,
         correlation_id: str | None = None,
         expected_state_version: int | None = None,
+        expected_event_sequence: int | None = None,
     ) -> CanonicalDemandState:
         with self._lock:
             return self._append_locked(
@@ -761,6 +801,7 @@ class DemandRepository:
                 causation_id=causation_id,
                 correlation_id=correlation_id,
                 expected_state_version=expected_state_version,
+                expected_event_sequence=expected_event_sequence,
             )
 
     def _append_locked(
@@ -775,6 +816,7 @@ class DemandRepository:
         causation_id: str | None = None,
         correlation_id: str | None = None,
         expected_state_version: int | None = None,
+        expected_event_sequence: int | None = None,
     ) -> CanonicalDemandState:
         state = self._current_locked()
         if expected_state_version is not None and state.state_version != expected_state_version:
@@ -782,8 +824,14 @@ class DemandRepository:
                 "demand state version conflict: "
                 f"expected {expected_state_version}, got {state.state_version}"
             )
+        if expected_event_sequence is not None and state.event_sequence != expected_event_sequence:
+            raise StateConflictError(
+                "demand event sequence conflict: "
+                f"expected {expected_event_sequence}, got {state.event_sequence}"
+            )
+        next_state_version = state.state_version + (1 if is_semantic_event(event_type) else 0)
         event = self.events.append(
-            state_version=state.state_version + 1,
+            state_version=next_state_version,
             event_type=event_type,
             payload=payload,
             run_id=run_id,
@@ -794,7 +842,11 @@ class DemandRepository:
             correlation_id=correlation_id or run_id,
         )
         updated = self.reducer.reduce(state, event)
-        self.states.save(updated, expected_state_version=state.state_version)
+        self.states.save(
+            updated,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+        )
         return updated
 
     def record_source(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:

@@ -242,16 +242,9 @@ class GateDefinition:
 
 @dataclass(frozen=True)
 class StageDefinition:
-    """One declared lifecycle stage.
-
-    The public projection is the v1 collection-shaped contract.  Slice 0 keeps
-    its resolved capability, artifact contract and gate as an explicit local
-    resolution so the runtime can execute without pretending that RoleProfile
-    or ExecutionPolicy are implemented yet.
-    """
+    """The canonical v1 lifecycle stage primitive, and nothing else."""
 
     id: str
-    purpose: str = ""
     role_profile_ref: str = ""
     execution_policy_ref: str = ""
     required_inputs: tuple[str, ...] = ()
@@ -259,58 +252,21 @@ class StageDefinition:
     outputs: tuple[str, ...] = ()
     completion_gate_refs: tuple[str, ...] = ()
     allowed_outcomes: tuple[str, ...] = ()
-    required_capability: str | None = None
-    artifact_contract: ArtifactContract | None = None
-    gate: GateDefinition | None = None
-    successful_outcome: str | None = None
 
     def __post_init__(self) -> None:
-        outcome = self.successful_outcome
+        if not self.role_profile_ref or not self.execution_policy_ref:
+            raise ValueError("canonical StageDefinition requires role and policy refs")
+        if not self.outputs:
+            raise ValueError("canonical StageDefinition requires at least one output")
+        if not self.completion_gate_refs:
+            raise ValueError("canonical StageDefinition requires at least one completion gate")
         if not self.allowed_outcomes:
-            outcome = outcome or "completed"
-            object.__setattr__(self, "allowed_outcomes", (outcome,))
-        elif outcome is None:
-            object.__setattr__(self, "successful_outcome", self.allowed_outcomes[0])
-        elif outcome not in self.allowed_outcomes:
-            raise ValueError("successful outcome must be one of the allowed outcomes")
-
-        if self.artifact_contract is not None and not self.outputs:
-            object.__setattr__(
-                self,
-                "outputs",
-                (f"{self.artifact_contract.id}@{self.artifact_contract.version}",),
-            )
-        if self.gate is not None and not self.completion_gate_refs:
-            object.__setattr__(self, "completion_gate_refs", (self.gate.id,))
-        if not self.role_profile_ref:
-            object.__setattr__(
-                self,
-                "role_profile_ref",
-                f"slice0://role-profile/not-materialized/{self.id}",
-            )
-        if not self.execution_policy_ref:
-            object.__setattr__(
-                self,
-                "execution_policy_ref",
-                f"slice0://execution-policy/not-materialized/{self.id}",
-            )
+            raise ValueError("canonical StageDefinition requires at least one allowed outcome")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
-        resolution = _mapping(data.get("slice0_resolution", {}))
-        contract_data = _mapping(resolution.get("artifact_contract"))
-        gate_data = _mapping(resolution.get("gate"))
-        # Read the pre-AC-01 harness-shaped projection as a compatibility input
-        # only; writers and canonical adapters use the collection-shaped v1 form.
-        if not contract_data:
-            contract_data = _mapping(data.get("artifact_contract", {}))
-        if not gate_data:
-            gate_data = _mapping(data.get("gate", {}))
-        required_capability = resolution.get("required_capability", data.get("required_capability"))
-        successful_outcome = data.get("successful_outcome")
         return cls(
             id=str(data["id"]),
-            purpose=str(data.get("purpose", "")),
             role_profile_ref=str(data.get("role_profile_ref", "")),
             execution_policy_ref=str(data.get("execution_policy_ref", "")),
             required_inputs=_string_tuple(data.get("required_inputs", [])),
@@ -318,16 +274,11 @@ class StageDefinition:
             outputs=_string_tuple(data.get("outputs", [])),
             completion_gate_refs=_string_tuple(data.get("completion_gate_refs", [])),
             allowed_outcomes=_string_tuple(data.get("allowed_outcomes", [])),
-            required_capability=str(required_capability) if required_capability is not None else None,
-            artifact_contract=ArtifactContract.from_mapping(contract_data) if contract_data else None,
-            gate=GateDefinition.from_mapping(gate_data) if gate_data else None,
-            successful_outcome=str(successful_outcome) if successful_outcome is not None else None,
         )
 
     def to_mapping(self) -> dict[str, object]:
-        mapping: dict[str, object] = {
+        return {
             "id": self.id,
-            "purpose": self.purpose,
             "role_profile_ref": self.role_profile_ref,
             "execution_policy_ref": self.execution_policy_ref,
             "required_inputs": list(self.required_inputs),
@@ -336,13 +287,36 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
-        if self.required_capability is not None and self.artifact_contract is not None and self.gate is not None:
-            mapping["slice0_resolution"] = {
-                "required_capability": self.required_capability,
-                "artifact_contract": self.artifact_contract.to_mapping(),
-                "gate": self.gate.to_mapping(),
-            }
-        return mapping
+
+
+@dataclass(frozen=True)
+class ResolvedStageExecutionContract:
+    """Internal Slice 0 resolution; never serialized as StageDefinition."""
+
+    stage_ref: str
+    objective: str
+    required_capability: str
+    artifact_contract: ArtifactContract
+    gate: GateDefinition
+    successful_outcome: str
+
+
+class StageResolutionRegistry:
+    """Explicit Harness/runtime configuration for resolving canonical stages."""
+
+    def __init__(self, resolutions: tuple[ResolvedStageExecutionContract, ...]) -> None:
+        self._resolutions = {item.stage_ref: item for item in resolutions}
+
+    def resolve(self, stage: StageDefinition) -> ResolvedStageExecutionContract:
+        try:
+            resolved = self._resolutions[stage.id]
+        except KeyError as exc:
+            raise ValueError(f"no Slice 0 resolution configured for stage: {stage.id}") from exc
+        if resolved.successful_outcome not in stage.allowed_outcomes:
+            raise ValueError("resolved outcome is not allowed by canonical StageDefinition")
+        if resolved.gate.id not in stage.completion_gate_refs:
+            raise ValueError("resolved gate is not declared by canonical StageDefinition")
+        return resolved
 
 
 @dataclass(frozen=True)
@@ -418,15 +392,15 @@ class LifecycleDefinition:
                     f"unknown transition target stage: {transition.target_stage_id}"
                 )
         for stage in self.stages:
-            matching = sum(
-                (item.from_stage_id, item.outcome)
-                == (stage.id, stage.successful_outcome)
-                for item in self.transitions
-            )
-            if matching != 1:
-                raise ValueError(
-                    "lifecycle stage successful outcome must have exactly one transition"
+            for outcome in stage.allowed_outcomes:
+                matching = sum(
+                    (item.from_stage_id, item.outcome) == (stage.id, outcome)
+                    for item in self.transitions
                 )
+                if matching != 1:
+                    raise ValueError(
+                        "lifecycle stage allowed outcome must have exactly one transition"
+                    )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:

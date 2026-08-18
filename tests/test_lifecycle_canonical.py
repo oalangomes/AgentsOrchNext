@@ -32,12 +32,14 @@ from agentsorch.lifecycle_canonical import (
 )
 from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
 from agentsorch.lifecycle_state import CanonicalDemandState, DemandRepository
+from agentsorch.state import StateConflictError
 from tests.harness.builders import (
     execution_result,
     source_artifact,
     synthetic_binding,
     synthetic_demand,
     synthetic_lifecycle,
+    synthetic_resolution_registry,
 )
 
 
@@ -56,14 +58,18 @@ def _envelope() -> ExecutionContextEnvelope:
         base_state_checksum="state-checksum",
         objective="produce a synthetic artifact",
         capability_grants=("produce-test-artifact",),
-        expected_artifact_contract=lifecycle.stages[0].artifact_contract,
+        expected_artifact_contract=synthetic_resolution_registry().resolve(
+            lifecycle.stages[0]
+        ).artifact_contract,
         source_artifact_refs=("source-1",),
     )
 
 
 def _completed_state(tmp_path: Path) -> tuple[DemandRepository, CanonicalDemandState]:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path).advance(
+    state = GovernedLifecycleRuntime(
+        tmp_path, resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=demand,
         lifecycle=synthetic_lifecycle(),
         source_artifact=source_artifact(),
@@ -75,7 +81,9 @@ def _completed_state(tmp_path: Path) -> tuple[DemandRepository, CanonicalDemandS
 
 
 def test_artifact_contract_v1_is_resolvable_lossless_and_contract_checked() -> None:
-    contract = synthetic_lifecycle().stages[0].artifact_contract
+    contract = synthetic_resolution_registry().resolve(
+        synthetic_lifecycle().stages[0]
+    ).artifact_contract
     canonical = to_canonical_artifact_contract(contract)
 
     validate_canonical_contract("artifact-contract.schema.json", canonical)
@@ -87,7 +95,9 @@ def test_artifact_contract_v1_is_resolvable_lossless_and_contract_checked() -> N
 
 
 def test_gate_definition_v1_is_lossless_and_contract_checked() -> None:
-    gate = synthetic_lifecycle().stages[0].gate
+    gate = synthetic_resolution_registry().resolve(
+        synthetic_lifecycle().stages[0]
+    ).gate
     canonical = to_canonical_gate_definition(gate)
 
     validate_canonical_contract("gate-definition.schema.json", canonical)
@@ -235,7 +245,9 @@ def test_frozen_v1_demand_fixture_upcasts_without_changing_its_semantics() -> No
 
 def test_failed_terminal_state_remains_lossless_in_v3_and_replayable(tmp_path: Path) -> None:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path).advance(
+    state = GovernedLifecycleRuntime(
+        tmp_path, resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=demand,
         lifecycle=synthetic_lifecycle(terminal_status="failed"),
         source_artifact=source_artifact(),
@@ -278,7 +290,10 @@ def test_canonical_adapters_reject_unrepresentable_slice0_data(tmp_path: Path) -
 
     with pytest.raises(ValueError, match="resolvable payload schema"):
         to_canonical_artifact_contract(
-            replace(synthetic_lifecycle().stages[0].artifact_contract, payload_schema="")
+            replace(
+                synthetic_resolution_registry().resolve(synthetic_lifecycle().stages[0]).artifact_contract,
+                payload_schema="",
+            )
         )
     with pytest.raises(ValueError, match="demand status"):
         to_canonical_demand_state(
@@ -316,7 +331,9 @@ def test_stage_definition_collections_and_explicit_entry_stage() -> None:
 
 def test_payload_schema_type_and_enum_violations_are_structured(tmp_path: Path) -> None:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path).advance(
+    state = GovernedLifecycleRuntime(
+        tmp_path, resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=demand,
         lifecycle=synthetic_lifecycle(),
         source_artifact=source_artifact(),
@@ -347,7 +364,9 @@ def test_runtime_envelopes_are_independent_of_run_metadata(tmp_path: Path) -> No
     captures: list[ExecutionContextEnvelope] = []
     for suffix in ("r1", "r2"):
         executor = CapturingExecutor()
-        GovernedLifecycleRuntime(tmp_path / suffix).advance(
+        GovernedLifecycleRuntime(
+            tmp_path / suffix, resolution_registry=synthetic_resolution_registry()
+        ).advance(
             demand=synthetic_demand(),
             lifecycle=synthetic_lifecycle(),
             source_artifact=source_artifact(),
@@ -373,7 +392,9 @@ def test_runtime_envelope_changes_when_governed_source_changes(tmp_path: Path) -
 
     first = CapturingExecutor()
     second = CapturingExecutor()
-    GovernedLifecycleRuntime(tmp_path / "first").advance(
+    GovernedLifecycleRuntime(
+        tmp_path / "first", resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=synthetic_demand(), lifecycle=synthetic_lifecycle(),
         source_artifact=source_artifact(), run_id="run-1",
         binding=synthetic_binding(), executor=first,
@@ -382,7 +403,9 @@ def test_runtime_envelope_changes_when_governed_source_changes(tmp_path: Path) -
         id="source-2", type="synthetic-source", content={"requirement": "changed"},
         source="fixture", revision="fixture-r2", provenance={"origin": "harness"},
     )
-    GovernedLifecycleRuntime(tmp_path / "second").advance(
+    GovernedLifecycleRuntime(
+        tmp_path / "second", resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=synthetic_demand(), lifecycle=synthetic_lifecycle(),
         source_artifact=changed, run_id="run-2",
         binding=synthetic_binding(), executor=second,
@@ -391,12 +414,107 @@ def test_runtime_envelope_changes_when_governed_source_changes(tmp_path: Path) -
     assert first.envelope.checksum != second.envelope.checksum
 
 
+def test_same_demand_run_audit_does_not_stale_execution(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    repository = DemandRepository(tmp_path, demand.id)
+
+    class AuditDuringExecution(DeterministicFakeExecutor):
+        def __init__(self) -> None:
+            super().__init__(execution_result())
+            self.envelope: ExecutionContextEnvelope | None = None
+            self.semantic_before_audit = ""
+            self.semantic_after_audit = ""
+
+        def execute(self, envelope: ExecutionContextEnvelope):
+            self.envelope = envelope
+            self.semantic_before_audit = repository.current().semantic_checksum
+            repository.append(
+                event_type="run.resumed",
+                payload={},
+                run_id="run-2",
+                expected_event_sequence=repository.current().event_sequence,
+            )
+            self.semantic_after_audit = repository.current().semantic_checksum
+            return super().execute(envelope)
+
+    executor = AuditDuringExecution()
+    state = GovernedLifecycleRuntime(
+        tmp_path, resolution_registry=synthetic_resolution_registry()
+    ).advance(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        source_artifact=source_artifact(),
+        run_id="run-1",
+        binding=synthetic_binding(),
+        executor=executor,
+    )
+    assert executor.envelope is not None
+    assert executor.semantic_before_audit == executor.envelope.base_state_checksum
+    assert executor.semantic_after_audit == executor.semantic_before_audit
+    assert state.run_ids == ("run-1", "run-2")
+    assert state.event_sequence > state.state_version
+    assert {event.type for event in repository.events.read_all()} >= {
+        "run.started",
+        "run.resumed",
+    }
+    replayed = repository.replay()
+    assert replayed.event_sequence == state.event_sequence
+    assert replayed.state_version == state.state_version
+    assert replayed.semantic_checksum == state.semantic_checksum
+
+
+def test_same_demand_semantic_change_stales_execution(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    repository = DemandRepository(tmp_path, demand.id)
+
+    class SemanticChangeDuringExecution(DeterministicFakeExecutor):
+        def execute(self, envelope: ExecutionContextEnvelope):
+            self.semantic_before = envelope.base_state_checksum
+            repository.append(
+                event_type="run.resumed",
+                payload={},
+                run_id="run-2",
+                expected_event_sequence=repository.current().event_sequence,
+            )
+            repository.record_source(
+                SourceArtifact(
+                    id="source-2",
+                    type="synthetic-source",
+                    content={"requirement": "changed during execution"},
+                    source="fixture",
+                    revision="fixture-r2",
+                    provenance={"origin": "harness"},
+                ),
+                run_id="run-2",
+            )
+            return super().execute(envelope)
+
+    executor = SemanticChangeDuringExecution(execution_result())
+    with pytest.raises(StateConflictError, match="stale"):
+        GovernedLifecycleRuntime(
+            tmp_path, resolution_registry=synthetic_resolution_registry()
+        ).advance(
+            demand=demand,
+            lifecycle=synthetic_lifecycle(),
+            source_artifact=source_artifact(),
+            run_id="run-1",
+            binding=synthetic_binding(),
+            executor=executor,
+        )
+    assert repository.current().semantic_checksum != executor.semantic_before
+    assert "source.artifact.recorded" in {
+        event.type for event in repository.events.read_all()
+    }
+
+
 @pytest.mark.parametrize("terminal_status", ["completed", "failed", "cancelled"])
 def test_terminal_event_is_neutral_and_replay_preserves_status(
     tmp_path: Path, terminal_status: str
 ) -> None:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path).advance(
+    state = GovernedLifecycleRuntime(
+        tmp_path, resolution_registry=synthetic_resolution_registry()
+    ).advance(
         demand=demand,
         lifecycle=synthetic_lifecycle(terminal_status=terminal_status),
         source_artifact=source_artifact(),

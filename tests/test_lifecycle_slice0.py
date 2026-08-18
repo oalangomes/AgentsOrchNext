@@ -37,13 +37,14 @@ from tests.harness.builders import (
     synthetic_binding,
     synthetic_demand,
     synthetic_lifecycle,
+    synthetic_resolution_registry,
 )
 
 
 def _append_from_process(
     workspace: str,
     demand_id: str,
-    expected_state_version: int,
+    expected_event_sequence: int,
     run_id: str,
     result_queue: Queue[str],
 ) -> None:
@@ -53,7 +54,7 @@ def _append_from_process(
             event_type="run.resumed",
             payload={},
             run_id=run_id,
-            expected_state_version=expected_state_version,
+            expected_event_sequence=expected_event_sequence,
         )
     except StateConflictError:
         result_queue.put("conflict")
@@ -72,9 +73,16 @@ def _advance(
     gate_evaluator: GateEvaluator | None = None,
 ) -> tuple[DemandRepository, CanonicalDemandState]:
     demand = synthetic_demand()
-    state = GovernedLifecycleRuntime(tmp_path, gate_evaluator=gate_evaluator).advance(
+    lifecycle_value = lifecycle or synthetic_lifecycle()
+    state = GovernedLifecycleRuntime(
+        tmp_path,
+        gate_evaluator=gate_evaluator,
+        resolution_registry=synthetic_resolution_registry(
+            successful_outcome=lifecycle_value.stages[0].allowed_outcomes[0]
+        ),
+    ).advance(
         demand=demand,
-        lifecycle=lifecycle or synthetic_lifecycle(),
+        lifecycle=lifecycle_value,
         source_artifact=source or source_artifact(),
         run_id=run_id,
         binding=binding or synthetic_binding(),
@@ -399,7 +407,8 @@ def test_second_run_resumes_the_same_demand_aggregate(tmp_path: Path) -> None:
     )
 
     assert second.lifecycle_instance.id == first.lifecycle_instance.id
-    assert second.state_version > first.state_version
+    assert second.event_sequence > first.event_sequence
+    assert second.state_version == first.state_version
     assert second.run_ids == ("run-1", "run-2")
     assert executor.calls == 1
     assert repository.replay().checksum == second.checksum
@@ -418,7 +427,7 @@ def test_optimistic_concurrency_rejects_a_stale_demand_write_without_orphaning_a
         event_type="run.resumed",
         payload={},
         run_id="run-2",
-        expected_state_version=state.state_version,
+        expected_event_sequence=state.event_sequence,
     )
     event_count_before_conflict = len(repository.events.read_all())
 
@@ -427,7 +436,7 @@ def test_optimistic_concurrency_rejects_a_stale_demand_write_without_orphaning_a
             event_type="run.resumed",
             payload={},
             run_id="run-3",
-            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
         )
 
     assert len(repository.events.read_all()) == event_count_before_conflict
@@ -448,7 +457,7 @@ def test_concurrent_processes_commit_exactly_one_expected_version(tmp_path: Path
             args=(
                 str(tmp_path),
                 synthetic_demand().id,
-                state.state_version,
+                state.event_sequence,
                 run_id,
                 result_queue,
             ),
@@ -467,7 +476,7 @@ def test_concurrent_processes_commit_exactly_one_expected_version(tmp_path: Path
         "conflict",
     ]
     events = repository.events.read_all()
-    assert len(events) == state.state_version + 1
+    assert len(events) == state.event_sequence + 1
     assert [event.sequence for event in events] == list(range(1, len(events) + 1))
     assert repository.replay().checksum == repository.current().checksum
 
@@ -504,12 +513,12 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
                 lifecycle.transitions[0],
                 TransitionDefinition(
                     from_stage_id=stage.id,
-                    outcome=stage.successful_outcome,
+                    outcome=stage.allowed_outcomes[0],
                     terminal_status="failed",
                 ),
             ),
         )
-    with pytest.raises(ValueError, match="successful outcome"):
+    with pytest.raises(ValueError, match="allowed outcome"):
         LifecycleDefinition(
             id=lifecycle.id,
             version=lifecycle.version,
@@ -517,7 +526,7 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
             transitions=(),
         )
 
-    assert lifecycle.transition_for(stage.id, stage.successful_outcome) == lifecycle.transitions[0]
+    assert lifecycle.transition_for(stage.id, stage.allowed_outcomes[0]) == lifecycle.transitions[0]
 
 
 def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence() -> None:

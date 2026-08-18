@@ -373,6 +373,12 @@ Checksum computation should exclude non-semantic volatile metadata such as gener
 operational envelope identity, but it must not alone change the semantic
 checksum when the governed work inputs are unchanged.
 
+In the Slice 0 aggregate, `base_state_version` is the governed semantic state
+version. The append-only event stream has an independent `event_sequence`; a
+`run.started` or `run.resumed` event advances that sequence and audit refs but
+does not make an unchanged Envelope stale. Stale detection compares the
+current semantic checksum with `base_state_checksum`.
+
 ## Migration from current ContextView
 
 The bootstrap `ContextView` currently carries execution-oriented fields such as objective, repository, instructions, constraints and expected outputs in addition to projected knowledge.
