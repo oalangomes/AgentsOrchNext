@@ -9,12 +9,14 @@ REQUIRED_FILES = {
         "docs/document-authority.md",
         "agentsorch-architecture-guardian",
         "AC ->",
+        ".opencode/",
     ),
     "CODEX_RULES.md": (
         "PRECHECK",
         "IMPLEMENT",
         "AUDIT",
         "AC ->",
+        "OpenCode mapping",
     ),
     "src/agentsorch/AGENTS.md": (
         "Lossy adapters are forbidden",
@@ -46,12 +48,54 @@ REQUIRED_FILES = {
         "Negative assertions",
         "Closes #",
     ),
+    ".opencode/README.md": (
+        "development tooling",
+        "ADR 0026",
+        "AgentsOrch governed OpenCode execution configuration",
+    ),
+    ".opencode/agents/agentsorch-precheck.md": (
+        "mode: subagent",
+        "edit: deny",
+        "external_directory: deny",
+        "task: deny",
+        "agentsorch-architecture-guardian",
+    ),
+    ".opencode/agents/agentsorch-implement.md": (
+        "mode: primary",
+        "edit: allow",
+        "external_directory: deny",
+        "task: deny",
+        "git push*\": deny",
+    ),
+    ".opencode/agents/agentsorch-audit.md": (
+        "mode: subagent",
+        "edit: deny",
+        "external_directory: deny",
+        "task: deny",
+        "agentsorch-architecture-guardian",
+    ),
+    ".opencode/skills/agentsorch-architecture-guardian/SKILL.md": (
+        "name: agentsorch-architecture-guardian",
+        "../../../skills/agentsorch-architecture-guardian/SKILL.md",
+        "thin bridge",
+    ),
 }
+
+OPENCODE_AGENT_PATHS = (
+    ".opencode/agents/agentsorch-precheck.md",
+    ".opencode/agents/agentsorch-implement.md",
+    ".opencode/agents/agentsorch-audit.md",
+)
 
 FORBIDDEN_RUNTIME_REFERENCES = (
     "skills/agentsorch-architecture-guardian",
     "docs/exec-plans",
     "CODEX_RULES.md",
+    ".opencode/agents/agentsorch-",
+    ".opencode/skills/agentsorch-architecture-guardian",
+    "agentsorch-precheck",
+    "agentsorch-implement",
+    "agentsorch-audit",
 )
 
 
@@ -71,6 +115,37 @@ def verify_required_files(failures: list[str]) -> None:
                 _fail(f"{relative_path}: missing marker {marker!r}", failures)
 
 
+def verify_opencode_harness(failures: list[str]) -> None:
+    for relative_path in OPENCODE_AGENT_PATHS:
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8")
+        for line in content.splitlines():
+            if line.strip().startswith("model:"):
+                _fail(
+                    f"{relative_path}: repository OpenCode agent must not pin model/provider",
+                    failures,
+                )
+
+    for relative_path in (
+        ".opencode/agents/agentsorch-precheck.md",
+        ".opencode/agents/agentsorch-audit.md",
+    ):
+        path = ROOT / relative_path
+        if path.is_file() and "edit: deny" not in path.read_text(encoding="utf-8"):
+            _fail(f"{relative_path}: review agent must remain read-only", failures)
+
+    skill_path = ROOT / ".opencode/skills/agentsorch-architecture-guardian/SKILL.md"
+    if skill_path.is_file():
+        content = skill_path.read_text(encoding="utf-8")
+        if "AG-01" in content or "AG-20" in content:
+            _fail(
+                "OpenCode Architecture Guardian bridge must not duplicate invariant catalogue",
+                failures,
+            )
+
+
 def verify_runtime_boundary(failures: list[str]) -> None:
     runtime_root = ROOT / "src" / "agentsorch"
     for path in runtime_root.rglob("*.py"):
@@ -88,6 +163,7 @@ def verify_runtime_boundary(failures: list[str]) -> None:
 def main() -> int:
     failures: list[str] = []
     verify_required_files(failures)
+    verify_opencode_harness(failures)
     verify_runtime_boundary(failures)
 
     if failures:
