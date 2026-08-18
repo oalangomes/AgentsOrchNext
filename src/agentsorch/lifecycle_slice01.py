@@ -183,7 +183,7 @@ class ContextNeed:
             minimum_relevant=1,
             target=1,
             priority=100 if self.requirement == "required" else 0,
-            min_alignment_score=0.0,
+            min_alignment_score=0.45,
         )
 
     @classmethod
@@ -494,6 +494,7 @@ class LifecycleConfigurationCatalog:
             graph[gate.id] = children
         visiting: set[str] = set()
         visited: set[str] = set()
+
         def visit(identifier: str) -> None:
             if identifier in visiting:
                 raise ValueError("composite gate cycle")
@@ -504,6 +505,7 @@ class LifecycleConfigurationCatalog:
                 visit(child)
             visiting.remove(identifier)
             visited.add(identifier)
+
         for identifier in graph:
             visit(identifier)
 
@@ -658,6 +660,7 @@ class ConfiguredLifecycleRuntime:
             return Slice01AdvanceResult(admission=admission, state=state)
         definition = self.catalog.lifecycle.stage(stage.stage_id)
         role = self.catalog.role(definition.role_profile_ref)
+        blocked_with_pending_action = False
         if stage.status == "blocked":
             active = [item for item in state.pending_actions if item.get("stage_instance_id") == stage.id and item.get("status") != "resolved"]
             human_by_need = {
@@ -672,13 +675,16 @@ class ConfiguredLifecycleRuntime:
                     for need_id, human in human_by_need.items()
                 )
             }
-            if active and all(str(item.get("context_need_id")) in evaluated_need_ids for item in active):
-                return Slice01AdvanceResult(admission=admission, state=state)
-            state = repository.append(
-                event_type="stage.ready", payload={"stage_instance_id": stage.id, "reason": "block_resolved"}, run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id,
-            )
-            stage = state.stage(stage.id)
+            if active:
+                blocked_with_pending_action = True
+                if all(str(item.get("context_need_id")) in evaluated_need_ids for item in active):
+                    return Slice01AdvanceResult(admission=admission, state=state)
+            else:
+                state = repository.append(
+                    event_type="stage.ready", payload={"stage_instance_id": stage.id, "reason": "block_recheck"}, run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id,
+                )
+                stage = state.stage(stage.id)
         state, needs, evidence = self._resolve_context(
             repository=repository, state=state, demand=demand, stage=stage, definition=definition, role=role, sources=sources, run_id=run_id, context_resolver=context_resolver
         )
@@ -688,8 +694,49 @@ class ConfiguredLifecycleRuntime:
                 if not any(item.get("context_need_id") == need.id and item.get("status") != "resolved" for item in state.pending_actions):
                     pending = {"id": stable_id("pending-action", {"need": need.id, "stage": stage.id}), "type": "human_input", "status": "open", "context_need_id": need.id, "stage_instance_id": stage.id}
                     state = repository.append(event_type="pending.action.created", payload={"pending_action": pending}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=need.id)
-            state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "unresolved_context"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+            if state.stage(stage.id).status != "blocked":
+                state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "unresolved_context"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
             return Slice01AdvanceResult(admission=admission, state=state)
+        satisfied_by_need = {
+            need.id: need.evidence_refs[0]
+            for need in needs
+            if need.status == "satisfied" and need.evidence_refs
+        }
+        for pending in state.pending_actions:
+            need_id = str(pending.get("context_need_id", ""))
+            if (
+                pending.get("stage_instance_id") == stage.id
+                and pending.get("status") != "resolved"
+                and need_id in satisfied_by_need
+            ):
+                state = repository.append(
+                    event_type="pending.action.resolved",
+                    payload={"pending_action_id": pending["id"], "resolved_by": satisfied_by_need[need_id]},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=satisfied_by_need[need_id],
+                )
+        if blocked_with_pending_action:
+            resolved_by = next(
+                (
+                    str(item.get("resolved_by"))
+                    for item in state.pending_actions
+                    if item.get("stage_instance_id") == stage.id
+                    and item.get("status") == "resolved"
+                    and item.get("resolved_by")
+                ),
+                stage.id,
+            )
+            state = repository.append(
+                event_type="stage.ready",
+                payload={"stage_instance_id": stage.id, "reason": "block_resolved"},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                causation_id=resolved_by,
+            )
+            stage = state.stage(stage.id)
         context_view = self._project_context(stage=stage, role=role, needs=needs, evidence=evidence)
         if context_view.coverage_lost:
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "projection_coverage_lost"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
@@ -1036,6 +1083,7 @@ class ConfiguredLifecycleRuntime:
         run_id: str,
     ) -> tuple[CanonicalDemandState, tuple[GateEvaluation, ...]]:
         evaluated: dict[str, GateEvaluation] = {}
+
         def evaluate(identifier: str) -> GateEvaluation:
             if identifier in evaluated:
                 return evaluated[identifier]
@@ -1064,6 +1112,7 @@ class ConfiguredLifecycleRuntime:
                 value = GateEvaluation.create(gate=gate, stage_instance_id=stage.id, outcome="NEEDS_REVISION" if reasons else "PASS", reasons=reasons, evaluated_input_refs=gate.input_refs)
             evaluated[identifier] = value
             return value
+
         values = tuple(evaluate(identifier) for identifier in definition.completion_gate_refs)
         flattened = tuple(evaluated.values())
         for value in flattened:
