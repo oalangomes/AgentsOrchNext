@@ -1,6 +1,8 @@
 # CODEX_RULES.md - Detailed repository development rules
 
-This guide expands the root `AGENTS.md` for Codex and other coding agents developing AgentsOrchNext.
+This guide expands the root `AGENTS.md` for Codex, OpenCode and other coding agents developing AgentsOrchNext.
+
+The filename is historical. The workflow below is shared repository guidance and is not Codex-specific product architecture.
 
 ## Navigation
 
@@ -8,7 +10,8 @@ This guide expands the root `AGENTS.md` for Codex and other coding agents develo
 - closest subtree `AGENTS.md`: local rules for `src/agentsorch/`, `tests/` or `docs/`.
 - `docs/document-authority.md`: mandatory architecture authority order.
 - `docs/exec-plans/`: stable task handoff for material work.
-- `skills/agentsorch-architecture-guardian/`: development-only architecture reviewer.
+- `skills/agentsorch-architecture-guardian/`: canonical development-only architecture reviewer.
+- `.opencode/`: thin OpenCode-native development harness over these same rules.
 - `.github/PULL_REQUEST_TEMPLATE.md`: completion/evidence contract.
 - `.agentsorch/config.yaml`: current product configuration, unrelated to this development harness.
 
@@ -60,6 +63,39 @@ Use `$agentsorch-architecture-guardian` REVIEW/AUDIT when architecture is affect
 - development tooling leaking into runtime.
 
 A green suite is input to AUDIT, not its conclusion.
+
+## OpenCode mapping
+
+OpenCode consumes root `AGENTS.md` directly and discovers project agents and
+skills under `.opencode/`.
+
+The repository exposes these development helpers:
+
+```text
+agentsorch-precheck   -> PRECHECK
+agentsorch-implement  -> IMPLEMENT
+agentsorch-audit      -> REVIEW/AUDIT
+```
+
+`.opencode/skills/agentsorch-architecture-guardian/SKILL.md` is only an OpenCode
+discovery bridge. The canonical reviewer remains
+`skills/agentsorch-architecture-guardian/SKILL.md`; do not fork its invariant set
+inside `.opencode/`.
+
+OpenCode repository agents:
+
+- must not pin model/provider;
+- must deny external-directory access and subagent launching by default;
+- keep PRECHECK/AUDIT read-only;
+- may permit IMPLEMENT edits, while shell/network actions stay bounded or
+  approval-gated;
+- remain development-only and must never be imported or registered by
+  `src/agentsorch`.
+
+This interactive repository harness is distinct from ADR 0026 governed runtime
+execution. The runtime OpenCode adapter must isolate repository/user OpenCode
+configuration, including `.opencode/`, rather than treating these development
+agents/skills as runtime capabilities.
 
 ## Acceptance evidence
 
