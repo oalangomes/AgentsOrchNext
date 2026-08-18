@@ -1,0 +1,21 @@
+{
+  "kind": "CoderDefinition",
+  "id": "opencode",
+  "description": "OpenCode CLI as a governed executor implementation via organization-owned CapabilityBinding.",
+  "adapter": "opencode-cli",
+  "defaults": {
+    "max_context_tokens": 64000,
+    "sandbox": "read-only",
+    "timeout_seconds": 120,
+    "allow_web_tools": false,
+    "enable_delegate_to_subagents": false
+  },
+  "allowed_options": {
+    "sandbox": ["read-only", "workspace-write"],
+    "model": ["any-explicitly-allowed"]
+  },
+  "provider_model_selector": {
+    "enabled": true,
+    "selector_policy_reference": "org/policy/model-selector-binding"
+  }
+}
