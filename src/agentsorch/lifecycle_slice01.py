@@ -692,7 +692,7 @@ class ConfiguredLifecycleRuntime:
         if required_unresolved:
             for need in required_unresolved:
                 if not any(item.get("context_need_id") == need.id and item.get("status") != "resolved" for item in state.pending_actions):
-                    pending = {"id": stable_id("pending-action", {"need": need.id, "stage": stage.id}), "type": "human_input", "status": "open", "context_need_id": need.id, "stage_instance_id": stage.id}
+                    pending: dict[str, object] = {"id": stable_id("pending-action", {"need": need.id, "stage": stage.id}), "type": "human_input", "status": "open", "context_need_id": need.id, "stage_instance_id": stage.id}
                     state = repository.append(event_type="pending.action.created", payload={"pending_action": pending}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=need.id)
             if state.stage(stage.id).status != "blocked":
                 state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "unresolved_context"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
