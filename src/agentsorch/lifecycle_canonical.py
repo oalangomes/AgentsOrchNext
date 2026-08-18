@@ -103,33 +103,38 @@ def from_canonical_gate_definition(mapping: Mapping[str, object]) -> GateDefinit
 
 
 def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
-    """Serialize the Slice 0 stage in v2, where its native semantics fit intact."""
+    """Serialize the canonical v1 collection-shaped stage contract.
 
-    return {
-        "schema_version": 2,
+    RoleProfile and ExecutionPolicy are deliberately represented by stable
+    ``slice0://`` references; they are not implemented runtime foundations.
+    """
+
+    mapping: dict[str, object] = {
+        "schema_version": 1,
         "id": stage.id,
-        "purpose": stage.purpose,
-        "required_capability": stage.required_capability,
-        "artifact_contract": _artifact_contract_mapping(stage.artifact_contract),
-        "gate": _gate_definition_mapping(stage.gate),
-        "successful_outcome": stage.successful_outcome,
+        "role_profile_ref": stage.role_profile_ref,
+        "execution_policy_ref": stage.execution_policy_ref,
+        "required_inputs": list(stage.required_inputs),
+        "optional_inputs": list(stage.optional_inputs),
+        "outputs": list(stage.outputs),
+        "completion_gate_refs": list(stage.completion_gate_refs),
+        "allowed_outcomes": list(stage.allowed_outcomes),
     }
+    validate_canonical_contract("stage-definition.schema.json", mapping)
+    return mapping
 
 
 def from_canonical_stage_definition(mapping: Mapping[str, object]) -> StageDefinition:
-    validate_canonical_contract("stage-definition.schema.json", mapping, version=2)
+    validate_canonical_contract("stage-definition.schema.json", mapping)
     return StageDefinition.from_mapping(mapping)
 
 
 def read_canonical_stage_definition(mapping: Mapping[str, object]) -> dict[str, object]:
-    """Read either frozen v1 or native v2 without guessing unresolved semantics."""
+    """Read the frozen v1 stage contract without guessing unresolved semantics."""
 
     version = mapping.get("schema_version")
     if version == 1:
         validate_canonical_contract("stage-definition.schema.json", mapping, version=1)
-        return dict(mapping)
-    if version == 2:
-        validate_canonical_contract("stage-definition.schema.json", mapping, version=2)
         return dict(mapping)
     raise ValueError(f"unsupported canonical stage definition schema version: {version!r}")
 
@@ -228,6 +233,7 @@ def to_canonical_demand_state(
         "implementation_units": [],
         "updated_at": state.updated_at,
         "checksum": state.checksum,
+        "semantic_checksum": state.semantic_checksum,
         "last_event_sequence": last_event_sequence,
     }
 
@@ -283,7 +289,7 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         "schema_version": 1,
         "id": definition.id,
         "version": definition.version,
-        "entry_stage": definition.stages[0].id,
+        "entry_stage": definition.entry_stage,
         "stages": [stage.id for stage in definition.stages],
         "terminal_outcomes": list(terminal_outcomes),
         "transitions": [

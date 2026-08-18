@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import threading
@@ -10,7 +9,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Self, TextIO
+from typing import Self
 
 from agentsorch.contracts import Demand, content_checksum, utc_now
 from agentsorch.lifecycle import (
@@ -24,6 +23,7 @@ from agentsorch.lifecycle import (
     Transition,
 )
 from agentsorch.state import StateConflictError
+from agentsorch.file_lock import ProcessFileLock
 
 
 DEMAND_EVENT_TYPES = frozenset(
@@ -43,6 +43,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "stage.blocked",
         "stage.outcome.recorded",
         "transition.applied",
+        "lifecycle.terminated",
         "lifecycle.completed",
         "legacy.run-event.imported",
         "legacy.receipt.referenced",
@@ -64,20 +65,18 @@ def _demand_lock(directory: Path) -> threading.RLock:
 
 
 class DemandMutationLock:
-    """Local process-safe lock for Demand writes; fcntl.flock targets POSIX/Linux/WSL semantics."""
+    """Local process-safe lock with a platform-specific implementation boundary."""
 
     def __init__(self, directory: Path) -> None:
         self.path = directory / ".mutation.lock"
         self._thread_lock = _demand_lock(directory)
-        self._handle: TextIO | None = None
+        self._process_lock = ProcessFileLock(self.path)
 
     def __enter__(self) -> Self:
         self._thread_lock.acquire()
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            handle = self.path.open("a+", encoding="utf-8")
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            self._handle = handle
+            self._process_lock.__enter__()
             return self
         except Exception:
             self._thread_lock.release()
@@ -85,13 +84,10 @@ class DemandMutationLock:
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         del exc_type, exc, traceback
-        if self._handle is not None:
-            try:
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
-            finally:
-                self._handle.close()
-                self._handle = None
-        self._thread_lock.release()
+        try:
+            self._process_lock.__exit__(None, None, None)
+        finally:
+            self._thread_lock.release()
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -290,6 +286,36 @@ class CanonicalDemandState:
     def with_checksum(self) -> CanonicalDemandState:
         return replace(self, checksum=content_checksum(self.to_mapping(include_checksum=False)))
 
+    @property
+    def semantic_checksum(self) -> str:
+        """Stable identity of governed work, excluding run/audit metadata."""
+
+        lifecycle = self.lifecycle_instance.to_mapping()
+        lifecycle.pop("created_at", None)
+        semantic = {
+            "demand_id": self.demand_id,
+            "demand_status": self.demand_status,
+            "lifecycle_instance": lifecycle,
+            "source_artifact_refs": list(self.source_artifact_refs),
+            "stage_instances": [
+                {
+                    "id": item.id,
+                    "lifecycle_instance_id": item.lifecycle_instance_id,
+                    "stage_id": item.stage_id,
+                    "visit": item.visit,
+                    "status": item.status,
+                }
+                for item in self.stage_instances
+            ],
+            "artifact_refs": list(self.artifact_refs),
+            "validation_refs": list(self.validation_refs),
+            "approved_artifact_ids": list(self.approved_artifact_ids),
+            "gate_evaluations": [item.to_mapping() for item in self.gate_evaluations],
+            "stage_outcomes": [item.to_mapping() for item in self.stage_outcomes],
+            "transitions": [item.to_mapping() for item in self.transitions],
+        }
+        return content_checksum(semantic)
+
     def stage(self, stage_id: str) -> StageInstance:
         for stage in self.stage_instances:
             if stage.id == stage_id:
@@ -407,7 +433,7 @@ class DemandStateReducer:
         elif event.type == "transition.applied":
             transition = Transition.from_mapping(_mapping(event.payload.get("transition", {})))
             transitions = _append_transition(transitions, transition)
-        elif event.type == "lifecycle.completed":
+        elif event.type in {"lifecycle.terminated", "lifecycle.completed"}:
             demand_status = str(event.payload["status"])
             lifecycle = replace(lifecycle, status=demand_status)
         elif event.type == "legacy.run-event.imported":

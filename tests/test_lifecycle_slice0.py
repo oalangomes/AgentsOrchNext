@@ -239,7 +239,7 @@ def test_malicious_executor_outputs_have_no_governance_authority(tmp_path: Path)
         status="succeeded",
         summary="attempt to force governed outcomes",
         outputs={
-            "artifact": {"value": "valid proposal"},
+                "artifact": {"value": "valid"},
             "gate_outcome": "PASS",
             "stage_outcome": "completed",
             "next_stage": "forged-stage",
@@ -375,7 +375,7 @@ def test_demand_event_causation_and_correlation_form_a_navigable_chain(tmp_path:
     assert events["gate.evaluated"].causation_id == validation["id"]
     assert events["stage.outcome.recorded"].causation_id == gate.id
     assert events["transition.applied"].causation_id == outcome.id
-    assert events["lifecycle.completed"].causation_id == transition.id
+    assert events["lifecycle.terminated"].causation_id == transition.id
 
 
 def test_second_run_resumes_the_same_demand_aggregate(tmp_path: Path) -> None:
@@ -521,7 +521,12 @@ def test_lifecycle_definition_requires_complete_unambiguous_success_routing() ->
 
 
 def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence() -> None:
-    contract = ArtifactContract(id="presence-contract", version=1, required_fields=("a", "b", "c"))
+    contract = ArtifactContract(
+        id="presence-contract",
+        version=1,
+        required_fields=("a", "b", "c"),
+        payload_schema="docs/schemas/slice0/presence-test-artifact-payload.schema.json",
+    )
     present = ArtifactCandidate.create(
         execution_id="execution-1",
         contract=contract,
@@ -534,9 +539,9 @@ def test_required_fields_accept_false_zero_and_empty_string_but_reject_absence()
     )
 
     assert ValidationReport.for_candidate(present, contract).valid is True
-    assert ValidationReport.for_candidate(missing, contract).violations == (
-        "missing required field: c",
-    )
+    report = ValidationReport.for_candidate(missing, contract)
+    assert report.violations == ("'c' is a required property",)
+    assert report.violation_details[0]["path"] == []
 
 
 def test_envelope_checksum_is_semantic_while_binding_and_run_stay_operational(

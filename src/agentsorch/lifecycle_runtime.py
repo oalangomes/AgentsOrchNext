@@ -111,7 +111,7 @@ class GovernedLifecycleRuntime:
             if state.stage_instances:
                 return state
             stage = StageInstance.create(
-                state.lifecycle_instance, lifecycle.stages[0].id, visit=1
+                state.lifecycle_instance, str(lifecycle.entry_stage), visit=1
             )
             state = repository.append(
                 event_type="stage.created",
@@ -123,6 +123,13 @@ class GovernedLifecycleRuntime:
             stage = state.stage(stage.id)
 
         definition = lifecycle.stage(stage.stage_id)
+        if (
+            definition.required_capability is None
+            or definition.artifact_contract is None
+            or definition.gate is None
+            or definition.successful_outcome is None
+        ):
+            raise ValueError("stage has no resolved Slice 0 execution contract")
         if not binding.supports(definition.required_capability):
             raise ValueError(
                 "resolved capability binding does not satisfy the stage requirement"
@@ -141,7 +148,7 @@ class GovernedLifecycleRuntime:
             stage_instance_id=stage.id,
             run_id=run_id,
             base_state_version=state.state_version,
-            base_state_checksum=state.checksum,
+            base_state_checksum=state.semantic_checksum,
             binding=binding,
         )
         envelope = ExecutionContextEnvelope.create(
@@ -151,7 +158,7 @@ class GovernedLifecycleRuntime:
             stage_instance_id=stage.id,
             run_id=run_id,
             base_state_version=state.state_version,
-            base_state_checksum=state.checksum,
+            base_state_checksum=state.semantic_checksum,
             objective=definition.purpose,
             capability_grants=(definition.required_capability,),
             expected_artifact_contract=definition.artifact_contract,
@@ -298,7 +305,7 @@ class GovernedLifecycleRuntime:
         )
         if transition.terminal_status is not None:
             return repository.append(
-                event_type="lifecycle.completed",
+                event_type="lifecycle.terminated",
                 payload={"status": transition.terminal_status},
                 run_id=run_id,
                 lifecycle_instance_id=state.lifecycle_instance.id,

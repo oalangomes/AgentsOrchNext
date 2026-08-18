@@ -69,12 +69,8 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 
 ## Intencionalmente fora do bootstrap
 
-- `LifecycleDefinition`/`LifecycleInstance` executaveis;
-- `StageDefinition`/`StageInstance`, transitions, fan-out e joins;
-- aggregate e event stream persistentes por Demand;
-- ArtifactContract/Artifact store, ValidationReport e ArtifactPublication;
-- GateEvaluation e composite gates do lifecycle;
-- ContextNeed e ExecutionContextEnvelope como contratos persistidos separados;
+- Entry admission e resolução de ContextNeed;
+- RoleProfile/ExecutionPolicy funcionais e gates compostos;
 - reference organization pack executado pelo runtime;
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
@@ -138,3 +134,8 @@ SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
 
 Slice 01 continua sendo o primeiro slice funcional. Slice 0 não usa modelos,
 providers reais nem lógica de Solution Definition, e replay não repete efeitos.
+
+O estado mantém dois identificadores: `checksum` integral para persistência e
+auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
+timestamps e demais metadados operacionais permanecem auditáveis sem alterar a
+identidade semântica do mesmo trabalho.

@@ -95,6 +95,7 @@ def synthetic_lifecycle(
                 terminal_status=terminal_status,
             ),
         ),
+        entry_stage="stage-a",
     )
 
 
@@ -117,5 +118,5 @@ def execution_result(
     return ExecutionResult(
         status=status,
         summary="synthetic execution",
-        outputs={"artifact": artifact if artifact is not None else {"value": "accepted"}},
+        outputs={"artifact": artifact if artifact is not None else {"value": "valid"}},
     )

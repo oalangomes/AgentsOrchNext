@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from jsonschema import ValidationError
 
-from agentsorch.lifecycle import ExecutionContextEnvelope
+from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact
 from agentsorch.lifecycle_canonical import (
     from_canonical_artifact_contract,
     from_canonical_capability_binding,
@@ -110,17 +110,17 @@ def test_capability_binding_v1_is_lossless_and_contract_checked() -> None:
         validate_canonical_contract("capability-binding.schema.json", canonical)
 
 
-def test_stage_definition_v2_is_native_lossless_and_contract_checked() -> None:
+def test_stage_definition_v1_is_collection_shaped_and_contract_checked() -> None:
     stage = synthetic_lifecycle().stages[0]
     canonical = to_canonical_stage_definition(stage)
 
-    validate_canonical_contract("stage-definition.schema.json", canonical, version=2)
-    assert "role_profile_ref" not in canonical
-    assert "execution_policy_ref" not in canonical
+    validate_canonical_contract("stage-definition.schema.json", canonical)
+    assert isinstance(canonical["outputs"], list)
+    assert isinstance(canonical["completion_gate_refs"], list)
     assert to_canonical_stage_definition(from_canonical_stage_definition(canonical)) == canonical
-    canonical.pop("artifact_contract")
+    canonical.pop("outputs")
     with pytest.raises(ValidationError):
-        validate_canonical_contract("stage-definition.schema.json", canonical, version=2)
+        validate_canonical_contract("stage-definition.schema.json", canonical)
 
 
 def test_frozen_v1_stage_is_read_without_fabricating_later_foundations() -> None:
@@ -302,3 +302,122 @@ def test_slice0_runtime_has_no_reference_pack_hardcoding() -> None:
     runtime_text = "\n".join(path.read_text(encoding="utf-8").lower() for path in runtime_files)
 
     assert all(term not in runtime_text for term in prohibited_terms)
+
+
+def test_stage_definition_collections_and_explicit_entry_stage() -> None:
+    lifecycle = synthetic_lifecycle()
+    stage = lifecycle.stages[0]
+    canonical = to_canonical_stage_definition(stage)
+    assert canonical["outputs"] == ["test-artifact@1"]
+    assert canonical["completion_gate_refs"] == ["synthetic-gate"]
+    assert canonical["allowed_outcomes"] == ["completed"]
+    assert lifecycle.entry_stage == "stage-a"
+
+
+def test_payload_schema_type_and_enum_violations_are_structured(tmp_path: Path) -> None:
+    demand = synthetic_demand()
+    state = GovernedLifecycleRuntime(tmp_path).advance(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        source_artifact=source_artifact(),
+        run_id="run-invalid",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result(artifact={"value": 123})),
+    )
+    assert state.demand_status == "active"
+    assert not state.validation_refs[0]["valid"]
+    assert state.approved_artifact_ids == ()
+    assert state.stage_outcomes == ()
+    assert state.transitions == ()
+    details = state.validation_refs[0]["violation_details"]
+    assert isinstance(details, list) and details
+    assert {"code", "path", "message"}.issubset(details[0])
+
+
+def test_runtime_envelopes_are_independent_of_run_metadata(tmp_path: Path) -> None:
+    class CapturingExecutor(DeterministicFakeExecutor):
+        def __init__(self) -> None:
+            super().__init__(execution_result())
+            self.envelopes: list[ExecutionContextEnvelope] = []
+
+        def execute(self, envelope: ExecutionContextEnvelope):
+            self.envelopes.append(envelope)
+            return super().execute(envelope)
+
+    captures: list[ExecutionContextEnvelope] = []
+    for suffix in ("r1", "r2"):
+        executor = CapturingExecutor()
+        GovernedLifecycleRuntime(tmp_path / suffix).advance(
+            demand=synthetic_demand(),
+            lifecycle=synthetic_lifecycle(),
+            source_artifact=source_artifact(),
+            run_id=f"run-{suffix}",
+            binding=synthetic_binding(),
+            executor=executor,
+        )
+        captures.extend(executor.envelopes)
+    assert len(captures) == 2
+    assert captures[0].checksum == captures[1].checksum
+    assert captures[0].run_id != captures[1].run_id
+
+
+def test_runtime_envelope_changes_when_governed_source_changes(tmp_path: Path) -> None:
+    class CapturingExecutor(DeterministicFakeExecutor):
+        def __init__(self) -> None:
+            super().__init__(execution_result())
+            self.envelope: ExecutionContextEnvelope | None = None
+
+        def execute(self, envelope: ExecutionContextEnvelope):
+            self.envelope = envelope
+            return super().execute(envelope)
+
+    first = CapturingExecutor()
+    second = CapturingExecutor()
+    GovernedLifecycleRuntime(tmp_path / "first").advance(
+        demand=synthetic_demand(), lifecycle=synthetic_lifecycle(),
+        source_artifact=source_artifact(), run_id="run-1",
+        binding=synthetic_binding(), executor=first,
+    )
+    changed = SourceArtifact(
+        id="source-2", type="synthetic-source", content={"requirement": "changed"},
+        source="fixture", revision="fixture-r2", provenance={"origin": "harness"},
+    )
+    GovernedLifecycleRuntime(tmp_path / "second").advance(
+        demand=synthetic_demand(), lifecycle=synthetic_lifecycle(),
+        source_artifact=changed, run_id="run-2",
+        binding=synthetic_binding(), executor=second,
+    )
+    assert first.envelope is not None and second.envelope is not None
+    assert first.envelope.checksum != second.envelope.checksum
+
+
+@pytest.mark.parametrize("terminal_status", ["completed", "failed", "cancelled"])
+def test_terminal_event_is_neutral_and_replay_preserves_status(
+    tmp_path: Path, terminal_status: str
+) -> None:
+    demand = synthetic_demand()
+    state = GovernedLifecycleRuntime(tmp_path).advance(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(terminal_status=terminal_status),
+        source_artifact=source_artifact(),
+        run_id=f"run-{terminal_status}",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
+    )
+    repository = DemandRepository(tmp_path, demand.id)
+    events = repository.events.read_all()
+    assert any(event.type == "lifecycle.terminated" for event in events)
+    assert not any(event.type == "lifecycle.completed" for event in events)
+    assert state.demand_status == terminal_status
+    assert repository.replay().demand_status == terminal_status
+
+
+def test_demand_lock_has_no_posix_only_import_boundary(tmp_path: Path) -> None:
+    source = (Path(__file__).parents[1] / "src/agentsorch/lifecycle_state.py").read_text(
+        encoding="utf-8"
+    )
+    assert "import fcntl" not in source
+    from agentsorch.lifecycle_state import DemandMutationLock
+
+    with DemandMutationLock(tmp_path):
+        assert (tmp_path / ".mutation.lock").is_file()

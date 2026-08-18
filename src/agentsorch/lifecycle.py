@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field, replace
 from collections.abc import Mapping
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
+
 from agentsorch.contracts import Demand, content_checksum, stable_id, utc_now
 
 
@@ -52,6 +54,16 @@ def _schema_required_fields(payload_schema: str) -> tuple[str, ...]:
     if not isinstance(schema, Mapping):
         return ()
     return _string_tuple(schema.get("required", []))
+
+
+def _payload_schema_path(payload_schema: str) -> Path:
+    if not payload_schema:
+        raise ValueError("Slice 0 artifact contracts require a resolvable payload schema")
+    root = Path(__file__).resolve().parents[2]
+    candidate = (root / payload_schema).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        raise ValueError(f"artifact payload schema is not resolvable: {payload_schema!r}")
+    return candidate
 
 
 @dataclass(frozen=True)
@@ -230,37 +242,107 @@ class GateDefinition:
 
 @dataclass(frozen=True)
 class StageDefinition:
-    """One declared lifecycle stage, independent of role or concrete executor."""
+    """One declared lifecycle stage.
+
+    The public projection is the v1 collection-shaped contract.  Slice 0 keeps
+    its resolved capability, artifact contract and gate as an explicit local
+    resolution so the runtime can execute without pretending that RoleProfile
+    or ExecutionPolicy are implemented yet.
+    """
 
     id: str
-    purpose: str
-    required_capability: str
-    artifact_contract: ArtifactContract
-    gate: GateDefinition
-    successful_outcome: str = "completed"
+    purpose: str = ""
+    role_profile_ref: str = ""
+    execution_policy_ref: str = ""
+    required_inputs: tuple[str, ...] = ()
+    optional_inputs: tuple[str, ...] = ()
+    outputs: tuple[str, ...] = ()
+    completion_gate_refs: tuple[str, ...] = ()
+    allowed_outcomes: tuple[str, ...] = ()
+    required_capability: str | None = None
+    artifact_contract: ArtifactContract | None = None
+    gate: GateDefinition | None = None
+    successful_outcome: str | None = None
+
+    def __post_init__(self) -> None:
+        outcome = self.successful_outcome
+        if not self.allowed_outcomes:
+            outcome = outcome or "completed"
+            object.__setattr__(self, "allowed_outcomes", (outcome,))
+        elif outcome is None:
+            object.__setattr__(self, "successful_outcome", self.allowed_outcomes[0])
+        elif outcome not in self.allowed_outcomes:
+            raise ValueError("successful outcome must be one of the allowed outcomes")
+
+        if self.artifact_contract is not None and not self.outputs:
+            object.__setattr__(
+                self,
+                "outputs",
+                (f"{self.artifact_contract.id}@{self.artifact_contract.version}",),
+            )
+        if self.gate is not None and not self.completion_gate_refs:
+            object.__setattr__(self, "completion_gate_refs", (self.gate.id,))
+        if not self.role_profile_ref:
+            object.__setattr__(
+                self,
+                "role_profile_ref",
+                f"slice0://role-profile/not-materialized/{self.id}",
+            )
+        if not self.execution_policy_ref:
+            object.__setattr__(
+                self,
+                "execution_policy_ref",
+                f"slice0://execution-policy/not-materialized/{self.id}",
+            )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
+        resolution = _mapping(data.get("slice0_resolution", {}))
+        contract_data = _mapping(resolution.get("artifact_contract"))
+        gate_data = _mapping(resolution.get("gate"))
+        # Read the pre-AC-01 harness-shaped projection as a compatibility input
+        # only; writers and canonical adapters use the collection-shaped v1 form.
+        if not contract_data:
+            contract_data = _mapping(data.get("artifact_contract", {}))
+        if not gate_data:
+            gate_data = _mapping(data.get("gate", {}))
+        required_capability = resolution.get("required_capability", data.get("required_capability"))
+        successful_outcome = data.get("successful_outcome")
         return cls(
             id=str(data["id"]),
             purpose=str(data.get("purpose", "")),
-            required_capability=str(data["required_capability"]),
-            artifact_contract=ArtifactContract.from_mapping(
-                _mapping(data.get("artifact_contract", {}))
-            ),
-            gate=GateDefinition.from_mapping(_mapping(data.get("gate", {}))),
-            successful_outcome=str(data.get("successful_outcome", "completed")),
+            role_profile_ref=str(data.get("role_profile_ref", "")),
+            execution_policy_ref=str(data.get("execution_policy_ref", "")),
+            required_inputs=_string_tuple(data.get("required_inputs", [])),
+            optional_inputs=_string_tuple(data.get("optional_inputs", [])),
+            outputs=_string_tuple(data.get("outputs", [])),
+            completion_gate_refs=_string_tuple(data.get("completion_gate_refs", [])),
+            allowed_outcomes=_string_tuple(data.get("allowed_outcomes", [])),
+            required_capability=str(required_capability) if required_capability is not None else None,
+            artifact_contract=ArtifactContract.from_mapping(contract_data) if contract_data else None,
+            gate=GateDefinition.from_mapping(gate_data) if gate_data else None,
+            successful_outcome=str(successful_outcome) if successful_outcome is not None else None,
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "id": self.id,
             "purpose": self.purpose,
-            "required_capability": self.required_capability,
-            "artifact_contract": self.artifact_contract.to_mapping(),
-            "gate": self.gate.to_mapping(),
-            "successful_outcome": self.successful_outcome,
+            "role_profile_ref": self.role_profile_ref,
+            "execution_policy_ref": self.execution_policy_ref,
+            "required_inputs": list(self.required_inputs),
+            "optional_inputs": list(self.optional_inputs),
+            "outputs": list(self.outputs),
+            "completion_gate_refs": list(self.completion_gate_refs),
+            "allowed_outcomes": list(self.allowed_outcomes),
         }
+        if self.required_capability is not None and self.artifact_contract is not None and self.gate is not None:
+            mapping["slice0_resolution"] = {
+                "required_capability": self.required_capability,
+                "artifact_contract": self.artifact_contract.to_mapping(),
+                "gate": self.gate.to_mapping(),
+            }
+        return mapping
 
 
 @dataclass(frozen=True)
@@ -309,6 +391,7 @@ class LifecycleDefinition:
     version: int
     stages: tuple[StageDefinition, ...]
     transitions: tuple[TransitionDefinition, ...]
+    entry_stage: str | None = None
 
     def __post_init__(self) -> None:
         if not self.stages:
@@ -317,6 +400,10 @@ class LifecycleDefinition:
         if len(stage_ids) != len(set(stage_ids)):
             raise ValueError("lifecycle stage ids must be unique")
         known = set(stage_ids)
+        if self.entry_stage is None:
+            object.__setattr__(self, "entry_stage", stage_ids[0])
+        elif self.entry_stage not in known:
+            raise ValueError(f"unknown lifecycle entry stage: {self.entry_stage}")
         transition_keys = [(item.from_stage_id, item.outcome) for item in self.transitions]
         if len(transition_keys) != len(set(transition_keys)):
             raise ValueError("lifecycle transitions must be unique per stage and outcome")
@@ -354,12 +441,14 @@ class LifecycleDefinition:
                 TransitionDefinition.from_mapping(item)
                 for item in _mapping_tuple(data.get("transitions", []))
             ),
+            entry_stage=str(data.get("entry_stage")) if data.get("entry_stage") is not None else None,
         )
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "id": self.id,
             "version": self.version,
+            "entry_stage": self.entry_stage,
             "stages": [stage.to_mapping() for stage in self.stages],
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
@@ -507,7 +596,6 @@ class ExecutionContextEnvelope:
             "demand_id": demand_id,
             "lifecycle_instance_id": lifecycle_instance_id,
             "stage_instance_id": stage_instance_id,
-            "base_state_version": base_state_version,
             "base_state_checksum": base_state_checksum,
             "objective": objective,
             "capability_grants": list(capability_grants),
@@ -623,20 +711,38 @@ class ValidationReport:
     contract_id: str
     valid: bool
     violations: tuple[str, ...] = ()
+    violation_details: tuple[dict[str, object], ...] = ()
     checksum: str = ""
 
     @classmethod
     def for_candidate(cls, candidate: ArtifactCandidate, contract: ArtifactContract) -> ValidationReport:
-        violations = tuple(
-            f"missing required field: {field_name}"
-            for field_name in contract.required_fields
-            if field_name not in candidate.payload
+        schema_path = _payload_schema_path(contract.payload_schema)
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        if not isinstance(schema, dict):
+            raise ValueError("artifact payload schema must be a JSON object")
+        Draft202012Validator.check_schema(schema)
+        required = _string_tuple(schema.get("required", []))
+        if set(required) != set(contract.required_fields):
+            raise ValueError("artifact payload schema must describe the contract required fields")
+        errors = sorted(
+            Draft202012Validator(schema).iter_errors(candidate.payload),
+            key=lambda error: (tuple(str(item) for item in error.path), error.message),
         )
+        violation_details = tuple(
+            {
+                "code": "jsonschema",
+                "path": [str(item) for item in error.path],
+                "message": error.message,
+            }
+            for error in errors
+        )
+        violations = tuple(str(detail["message"]) for detail in violation_details)
         canonical = {
             "artifact_id": candidate.id,
             "contract_id": contract.id,
             "valid": not violations,
             "violations": list(violations),
+            "violation_details": list(violation_details),
         }
         return cls(
             id=stable_id("validation", canonical),
@@ -644,6 +750,7 @@ class ValidationReport:
             contract_id=contract.id,
             valid=not violations,
             violations=violations,
+            violation_details=violation_details,
             checksum=content_checksum(canonical),
         )
 
@@ -655,6 +762,7 @@ class ValidationReport:
             contract_id=str(data["contract_id"]),
             valid=bool(data["valid"]),
             violations=_string_tuple(data.get("violations", [])),
+            violation_details=_mapping_tuple(data.get("violation_details", [])),
             checksum=str(data["checksum"]),
         )
 
@@ -665,6 +773,7 @@ class ValidationReport:
             "contract_id": self.contract_id,
             "valid": self.valid,
             "violations": list(self.violations),
+            "violation_details": list(self.violation_details),
             "checksum": self.checksum,
         }
 
