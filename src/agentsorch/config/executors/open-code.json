@@ -1,0 +1,36 @@
+{
+  "kind": "Executor",
+  
+"metadata": {
+    "name": "open code executor",
+    "summary": {
+      "description": "Executes governed open code subprocesses using capability binding projection."
+    },
+    "provider": "organization",
+    "version": "1.0.0"
+  },
+  
+  "capabilities": [
+    {
+      "kind": "capability-binding", 
+      "name": "@agentsorch/opencode-governed-executor-capability-binding",
+      "summary": {
+        "description": "Governs selection of open code as executor through organization-owned capability binding."
+      }
+    },
+    {
+      "kind": "executor-adapter",
+      "name": "@agentsorch/opencode-cli-adapter", 
+      "summary": {
+        "description": "Translates ExecutionContextEnvelope to OpenCode CLI invocation with permission projection."
+      }
+    },
+    {
+      "kind": "capability-binding-discovery-checker", 
+      "name": "@agentsorch/detect-open-code-compatibility",
+      "summary": {
+        "description": "Detects open code binary compatibility and isolation support without provider/auth requirements."
+      }
+    }
+  ]
+}

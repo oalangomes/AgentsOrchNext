@@ -1,0 +1,32 @@
+{
+  "kind": "CapabilityBinding",
+  "name": "@agentsorch/opencode-governed-capability-binder",
+  "title": "Organization-owned Opencode Governed Executor Capability Binding",
+  "summary": {
+    "description": "Governs selection of @coders/open-code as executor implementation behind the canonical lifecycle execution boundary via binding-driven configuration isolation and provider/model neutrality."
+  },
+  "spec": {
+    "execution_policy_reference": "../policy/opencode-executor-binding.yaml",
+    "capability_projection": {
+      "workspace_edit": true,
+      "shell_execution": false, 
+      "external_directory_access": false,
+      "web_fetch": false,
+      "web_search": false,
+      "subagent_delegation": false
+    },
+    "executor_classpath": [
+      "@agentsorch/defaults/executors/opencode-capability-binding",
+      "@agentsorch/executors/:opencode_executor_impl"
+    ],
+    "binding_lifecycle_hooks": {
+      "capability_discovery": [
+        "@agentsorch/executors-opencode:build_invocation"
+      ]
+    }
+  },
+  "metadata": {
+    "owner": "organization",
+    "version": "1.0.0"
+  }
+}

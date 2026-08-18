@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "enabled": true,
+  "context_needed_behavior": "prompt",
+  "context_provider_behavior": "auto",
+  "max_context_tokens": 128000,
+  "providers": [
+    "local-semantic-code",
+    "repository-knowledge"
+  ],
+  "profiles": ["developer"],
+  "executor_behavior": "parallel",
+  "use_codex_coder": true,
+  "use_github_copilot": true,
+  "agents": []
+}
