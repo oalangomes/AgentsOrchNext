@@ -16,7 +16,7 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import ExecutionResult
 from agentsorch.lifecycle_state import DemandRepository
-from test_lifecycle_slice02 import (
+from tests.test_lifecycle_slice02 import (
     ROOT,
     SequenceExecutor,
     _advance,
