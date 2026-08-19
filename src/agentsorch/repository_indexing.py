@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote, urlparse
 
+from agentsorch.repository_knowledge_chunking import chunks_for_knowledge
 from agentsorch.safe_repository_scan import SafeScanResult, SafeSource, scan_repository_text
 
 
@@ -453,6 +454,7 @@ class _Chunk:
     line_start: int
     line_end: int
     symbols: tuple[SymbolSpan, ...]
+    strategy: str = "source-lines"
 
 
 class RepositoryIndexer:
@@ -561,16 +563,35 @@ class RepositoryIndexer:
         indexed_at: str,
     ) -> tuple[KnowledgeDocument, ...]:
         language = _detect_language(source.relative)
+        knowledge_type = _classify(source.relative, self.config.classification_rules)
         extractor = self.symbol_extractors.get(language or "")
         symbols = extractor.extract(source.content) if extractor is not None else ()
-        chunks = _chunks(
-            source.content,
-            symbols=symbols,
-            max_lines=self.config.max_chunk_lines,
-            overlap=self.config.chunk_overlap_lines,
-        )
+        if knowledge_type in {"code", "tests"}:
+            chunks = _chunks(
+                source.content,
+                symbols=symbols,
+                max_lines=self.config.max_chunk_lines,
+                overlap=self.config.chunk_overlap_lines,
+            )
+        else:
+            chunks = tuple(
+                _Chunk(
+                    discriminator=item.discriminator,
+                    content=item.content,
+                    line_start=item.line_start,
+                    line_end=item.line_end,
+                    symbols=(),
+                    strategy=item.strategy,
+                )
+                for item in chunks_for_knowledge(
+                    source.content,
+                    language=language,
+                    knowledge_type=knowledge_type,
+                    max_lines=self.config.max_chunk_lines,
+                    overlap=self.config.chunk_overlap_lines,
+                )
+            )
         source_ref = _source_ref(repository, source.relative)
-        knowledge_type = _classify(source.relative, self.config.classification_rules)
         return tuple(
             self._document(
                 source,
@@ -643,6 +664,7 @@ class RepositoryIndexer:
             provenance=provenance,
             metadata={
                 "chunk_discriminator": chunk.discriminator,
+                "chunk_strategy": chunk.strategy,
                 "source_checksum": source.checksum,
                 "source_size_bytes": source.size_bytes,
                 "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
@@ -745,6 +767,7 @@ def _line_chunks(
                     line_start=start,
                     line_end=end,
                     symbols=(symbol,) if symbol is not None else (),
+                    strategy="source-symbol" if symbol is not None else "source-lines",
                 )
             )
         if end >= last:
