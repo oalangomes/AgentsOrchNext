@@ -73,7 +73,22 @@ jobs:
       - name: Install
         run: python -m pip install -e '.[dev]'
       - name: Apply guarded review3 patch
-        run: python scripts/patch_slice02_review3.py
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('scripts/patch_slice02_review3.py')
+          text = path.read_text(encoding='utf-8')
+          text = text.replace(
+              '            migrated = self._append_locked(',
+              '            self._append_locked(',
+          )
+          text = text.replace(
+              '    with pytest.raises(Exception):',
+              '    with pytest.raises(ValidationError):',
+          )
+          path.write_text(text, encoding='utf-8')
+          PY
+          python scripts/patch_slice02_review3.py
       - name: Diff check
         run: git diff --check
       - name: Ruff
