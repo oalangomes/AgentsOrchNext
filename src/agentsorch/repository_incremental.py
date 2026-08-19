@@ -23,7 +23,7 @@ from agentsorch.repository_indexing import (
     RepositoryIndexTelemetry,
     RepositoryIndexer,
 )
-from agentsorch.solr import SolrIndexSnapshot, SolrIndexStore, SolrIndexSyncResult
+from agentsorch.solr import SolrIndexStore, SolrIndexSyncResult
 
 
 @dataclass(frozen=True)
