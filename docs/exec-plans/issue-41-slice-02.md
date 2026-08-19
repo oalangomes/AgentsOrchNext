@@ -794,3 +794,18 @@ AC-01 through AC-17 are `verified`. Slice 01 regressions remain green. There is
 no blocker/major in the final Architecture Guardian review. The implementation
 stops at Technical Discovery READY and does not execute Slice 03. Issue #41 may
 be closed by the PR.
+
+## Final review remediation — contract hardening
+
+The final independent review found contract gaps not exercised by the prior happy-path canonical validation. This remediation makes the following guarantees explicit:
+
+- `PendingAction(human_decision)` is a native CDS v5 shape, distinct from `human_input`;
+- an accepted Decision for the current StageInstance is materialized into the next ECE as an effective governed constraint, while the Decision ref remains audit provenance;
+- blank governed Decisions are rejected before any state mutation;
+- `scope_strategy: unscoped` rejects scoped Gap candidates before canonical Gap creation/outcome routing;
+- CDS v5 Artifact refs require StageInstance lineage, concrete revision and supersession field;
+- CDS v5 Gap refs retain the Gap v1 schema version;
+- multiple current StageInstance heads are a fail-closed applicability conflict, not equivalent to absence;
+- Gap resolution causation must reference governed evidence/state.
+
+Regression evidence lives in `tests/test_lifecycle_slice02_review_regressions.py`.

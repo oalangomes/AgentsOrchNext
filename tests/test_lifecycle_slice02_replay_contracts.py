@@ -41,7 +41,7 @@ def test_resolved_gap_remains_auditable_and_replays_without_external_effects(
         demand_id=_demand().id,
         run_id="run-gap-resolved-human",
         gap_id=gap_id,
-        resolved_by_ref="governed-resolution-evidence",
+        resolved_by_ref=str(gap_state.state.gap_refs[0]["evidence_refs"][0]),
     )
     assert len(resolved.gap_refs) == 1
     assert resolved.gap_refs[0]["id"] == gap_id

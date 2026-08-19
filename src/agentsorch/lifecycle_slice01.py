@@ -843,6 +843,11 @@ class ConfiguredLifecycleRuntime:
             state = repository.append(event_type="stage.correction.recorded", payload={"correction": {"stage_instance_id": stage.id, "count": count + 1}}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
         state = repository.claim_ready_stage(stage_instance_id=stage.id, run_id=run_id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence, lifecycle_instance_id=state.lifecycle_instance.id)
         execution = self._allocate_execution(state=state, stage=stage, run_id=run_id, binding=selection.binding)
+        governed_decisions = self._governed_decisions_for_stage(state, stage.id)
+        decision_constraints = tuple(
+            f"governed-decision:{item['id']}:{str(item['statement']).strip()}"
+            for item in governed_decisions
+        )
         envelope = ExecutionContextEnvelope.create(
             execution_id=str(execution["id"]), demand_id=demand.id, lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id, run_id=run_id, base_state_version=state.state_version,
@@ -851,7 +856,8 @@ class ConfiguredLifecycleRuntime:
             role_profile_ref=role.id, role_profile_version=role.version,
             input_artifact_refs=self._governed_input_artifact_refs(state, definition), required_input_contract_refs=definition.required_inputs,
             context_view_ref=context_view.id, context_view_checksum=context_view.checksum, effective_discovery=role.default_discovery,
-            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance={"role_profile_ref": role.ref, "policy_ref": policy.id, "decision_refs": [str(item.get("id")) for item in state.decision_refs]},
+            effective_constraints=decision_constraints,
+            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance={"role_profile_ref": role.ref, "policy_ref": policy.id, "decision_refs": [str(item["id"]) for item in governed_decisions]},
         )
         execution.update({"envelope_id": envelope.id, "envelope_checksum": envelope.checksum, "role_profile_ref": role.ref, "selection_reason": selection.reason})
         repository.write_execution_envelope_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution)
@@ -879,7 +885,7 @@ class ConfiguredLifecycleRuntime:
         state, _, _, proposal_errors = self._record_proposals(
             repository, state, stage, definition, contracts, result, run_id
         )
-        state, gaps = self._record_gap_candidates(repository, state, stage, result, run_id)
+        state, gaps = self._record_gap_candidates(repository, state, stage, definition, result, run_id)
         candidates = self._current_stage_candidates(repository, state, stage.id, definition)
         validations = self._validation_reports(state)
         state, completion_gates = self._evaluate_stage_gates(repository, state, stage, definition, candidates, validations, needs, sources, proposal_errors, run_id, gate_refs=definition.completion_gate_refs, gaps=gaps)
@@ -1024,6 +1030,10 @@ class ConfiguredLifecycleRuntime:
         )
         if action is None:
             raise ValueError("unknown open human_decision PendingAction")
+        statement = statement.strip()
+        made_by = made_by.strip()
+        if not statement or not made_by:
+            raise ValueError("Decision requires non-empty statement and made_by")
         unknown = tuple(ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state))
         if unknown:
             raise ValueError(f"Decision evidence is not governed: {unknown!r}")
@@ -1070,6 +1080,9 @@ class ConfiguredLifecycleRuntime:
         )
         if gap is None:
             raise ValueError("unknown open Gap")
+        resolved_by_ref = resolved_by_ref.strip()
+        if resolved_by_ref not in self._governed_evidence_refs(state):
+            raise ValueError("Gap resolution causation is not governed")
         return repository.append(
             event_type="gap.resolved",
             payload={"gap_id": gap_id},
@@ -1395,6 +1408,36 @@ class ConfiguredLifecycleRuntime:
         return tuple(candidates[identifier] for identifier in sorted(candidates))
 
     @staticmethod
+    def _governed_decisions_for_stage(
+        state: CanonicalDemandState, stage_id: str
+    ) -> tuple[dict[str, object], ...]:
+        decisions = {
+            str(item.get("id")): item
+            for item in state.decision_refs
+            if item.get("id")
+        }
+        selected: list[dict[str, object]] = []
+        for action in state.pending_actions:
+            if (
+                action.get("stage_instance_id") != stage_id
+                or action.get("type") != "human_decision"
+                or action.get("status") != "resolved"
+            ):
+                continue
+            decision_id = str(action.get("resolved_by", ""))
+            decision = decisions.get(decision_id)
+            if decision is None:
+                raise ValueError(
+                    "resolved human_decision PendingAction references unknown Decision"
+                )
+            if str(decision.get("status", "accepted")) != "accepted":
+                continue
+            if not str(decision.get("statement", "")).strip():
+                raise ValueError("governed Decision statement is empty")
+            selected.append(decision)
+        return tuple(sorted(selected, key=lambda item: str(item.get("id", ""))))
+
+    @staticmethod
     def _governed_evidence_refs(state: CanonicalDemandState) -> frozenset[str]:
         refs = {str(item["id"]) for item in state.source_artifact_refs if item.get("id")}
         refs.update(state.approved_artifact_ids)
@@ -1404,11 +1447,28 @@ class ConfiguredLifecycleRuntime:
             refs.update(_strings(view.get("evidence_refs", [])))
         return frozenset(refs)
 
+    def _configured_gap_outcome_for_type(
+        self, definition: StageDefinition, gap_type: str
+    ) -> str | None:
+        matches = tuple(
+            outcome
+            for outcome, gate_refs in definition.outcome_gate_refs.items()
+            if any(
+                self.catalog.gate(ref).kind == "gap"
+                and self.catalog.gate(ref).gap_type == gap_type
+                for ref in gate_refs
+            )
+        )
+        if len(matches) > 1:
+            raise ValueError(f"Gap type maps to multiple outcomes: {gap_type!r}")
+        return matches[0] if matches else None
+
     def _record_gap_candidates(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         stage: StageInstance,
+        definition: StageDefinition,
         result: ExecutionResult,
         run_id: str,
     ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
@@ -1419,6 +1479,42 @@ class ConfiguredLifecycleRuntime:
             if not proposal:
                 continue
             evidence_refs = _strings(proposal.get("evidence_refs", []))
+            gap_type = str(proposal.get("type", "")).strip()
+            affected_scope_refs = _strings(proposal.get("affected_scope_refs", []))
+            configured_outcome = self._configured_gap_outcome_for_type(definition, gap_type)
+            if configured_outcome is None:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": f"gap_type_not_configured:{gap_type}",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            transition_definition = self.catalog.lifecycle.transition_for(
+                stage.stage_id, configured_outcome
+            )
+            if transition_definition.scope_strategy == "unscoped" and affected_scope_refs:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": "gap_scope_not_allowed:unscoped",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
             unknown_evidence = tuple(
                 ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state)
             )
@@ -1439,9 +1535,9 @@ class ConfiguredLifecycleRuntime:
                 continue
             try:
                 gap = Gap.create(
-                    type=str(proposal.get("type", "")),
+                    type=gap_type,
                     origin_stage_instance_ref=stage.id,
-                    affected_scope_refs=_strings(proposal.get("affected_scope_refs", [])),
+                    affected_scope_refs=affected_scope_refs,
                     evidence_refs=evidence_refs,
                     provenance=_mapping(proposal.get("provenance", {})),
                     causation_ref=execution_id,

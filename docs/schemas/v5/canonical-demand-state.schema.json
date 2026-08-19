@@ -455,7 +455,10 @@
         "contract_id",
         "contract_version",
         "checksum",
-        "status"
+        "status",
+        "stage_instance_id",
+        "artifact_revision",
+        "supersedes_artifact_ref"
       ],
       "properties": {
         "id": {
@@ -871,38 +874,14 @@
       "additionalProperties": false
     },
     "pending_action": {
-      "type": "object",
-      "required": [
-        "id",
-        "type",
-        "status",
-        "context_need_id",
-        "stage_instance_id"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/pending_action_human_input"
         },
-        "type": {
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "open",
-            "resolved"
-          ]
-        },
-        "context_need_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "resolved_by": {
-          "type": "string"
+        {
+          "$ref": "#/$defs/pending_action_human_decision"
         }
-      },
-      "additionalProperties": false
+      ]
     },
     "human_input": {
       "type": "object",
@@ -1023,9 +1002,13 @@
         "checksum": {
           "type": "string",
           "minLength": 8
+        },
+        "schema_version": {
+          "const": 1
         }
       },
       "required": [
+        "schema_version",
         "id",
         "type",
         "origin_stage_instance_ref",
@@ -1085,6 +1068,83 @@
           "type": "string"
         },
         "created_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pending_action_human_input": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "status",
+        "context_need_id",
+        "stage_instance_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "human_input"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved"
+          ]
+        },
+        "context_need_id": {
+          "type": "string"
+        },
+        "stage_instance_id": {
+          "type": "string"
+        },
+        "resolved_by": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "pending_action_human_decision": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "status",
+        "stage_instance_id",
+        "candidate_statement",
+        "evidence_refs"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "human_decision"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved"
+          ]
+        },
+        "stage_instance_id": {
+          "type": "string"
+        },
+        "candidate_statement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "resolved_by": {
           "type": "string"
         }
       },

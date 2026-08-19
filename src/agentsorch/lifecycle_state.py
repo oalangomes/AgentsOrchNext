@@ -27,6 +27,10 @@ from agentsorch.state import StateConflictError
 from agentsorch.file_lock import ProcessFileLock
 
 
+class CurrentApplicabilityConflictError(RuntimeError):
+    pass
+
+
 DEMAND_EVENT_TYPES = frozenset(
     {
         "lifecycle.started",
@@ -391,11 +395,23 @@ class CanonicalDemandState:
         return content_checksum(semantic)
 
     def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
-        candidates = tuple(item for item in self.stage_instances if item.stage_id == stage_ref and item.scope_ref == scope_ref)
-        superseded = {item.supersedes_stage_instance_ref for item in candidates if item.supersedes_stage_instance_ref}
+        candidates = tuple(
+            item
+            for item in self.stage_instances
+            if item.stage_id == stage_ref and item.scope_ref == scope_ref
+        )
+        superseded = {
+            item.supersedes_stage_instance_ref
+            for item in candidates
+            if item.supersedes_stage_instance_ref
+        }
         current = tuple(item for item in candidates if item.id not in superseded)
-        if len(current) != 1:
-            raise ValueError(f"current applicability is not unique for {stage_ref!r}/{scope_ref!r}")
+        if not current:
+            raise ValueError(f"no current applicable stage for {stage_ref!r}/{scope_ref!r}")
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current applicable stages for {stage_ref!r}/{scope_ref!r}"
+            )
         return current[0]
 
     def current_applicable_artifact_refs(self, stage_instance_id: str, contract_ref: str) -> tuple[dict[str, object], ...]:
