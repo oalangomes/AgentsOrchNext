@@ -101,6 +101,49 @@ def test_typescript_structure_extracts_imports_exports_classes_methods_and_funct
     assert normalize.symbol_type == "function"
 
 
+def test_javascript_node_esm_extracts_imports_exported_class_and_async_arrow() -> None:
+    content = (
+        "import mongoose from 'mongoose';\n"
+        "import User from '../models/user.js';\n\n"
+        "export class UserServiceError extends Error {\n"
+        "  constructor(code) {\n"
+        "    super(code);\n"
+        "  }\n"
+        "}\n\n"
+        "export const getById = async (id) => {\n"
+        "  return User.findById(id);\n"
+        "};\n"
+    )
+    extractor = JavaScriptTypeScriptStructuralExtractor("javascript")
+
+    structure = extractor.extract_structure(
+        content,
+        path="src/modules/user/services/userService.js",
+    )
+    symbols = _by_name(structure.symbols)
+
+    assert structure.language == "javascript"
+    assert structure.module == "modules.user.services.userService"
+    assert structure.imports == ("../models/user.js", "mongoose")
+    assert set(structure.exports) == {"UserServiceError", "getById"}
+    assert [item.name for item in structure.chunk_symbols] == [
+        "UserServiceError",
+        "getById",
+    ]
+    error_type = symbols["modules.user.services.userService.UserServiceError"]
+    constructor = symbols[
+        "modules.user.services.userService.UserServiceError.constructor"
+    ]
+    get_by_id = symbols["modules.user.services.userService.getById"]
+    assert error_type.symbol_type == "class"
+    assert error_type.visibility == "public"
+    assert constructor.symbol_type == "constructor"
+    assert constructor.parameters == ("code",)
+    assert get_by_id.symbol_type == "function"
+    assert get_by_id.parameters == ("id",)
+    assert get_by_id.modifiers == ("export", "async")
+
+
 def test_typescript_declaration_file_does_not_leak_d_suffix_into_module() -> None:
     extractor = JavaScriptTypeScriptStructuralExtractor("typescript")
 
