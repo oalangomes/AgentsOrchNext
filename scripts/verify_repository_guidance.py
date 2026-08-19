@@ -55,7 +55,7 @@ REQUIRED_FILES = {
         "Compatibility baseline",
         "Contract Discovery Gate",
         ".opencode/agent/",
-        ".opencode/commands/",
+        ".opencode/command/",
         "ADR 0026",
         "skills/agentsorch-architecture-guardian/SKILL.md",
     ),
@@ -104,22 +104,22 @@ REQUIRED_FILES = {
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
     ),
-    ".opencode/commands/agentsorch-discover.md": (
+    ".opencode/command/agentsorch-discover.md": (
         "agent: agentsorch-discover",
         "$ARGUMENTS",
         "Contract Discovery Report",
     ),
-    ".opencode/commands/agentsorch-precheck.md": (
+    ".opencode/command/agentsorch-precheck.md": (
         "agent: agentsorch-precheck",
         "$ARGUMENTS",
         "PRECHECK",
     ),
-    ".opencode/commands/agentsorch-implement.md": (
+    ".opencode/command/agentsorch-implement.md": (
         "agent: agentsorch-implement",
         "$ARGUMENTS",
         "Contract Discovery Gate",
     ),
-    ".opencode/commands/agentsorch-audit.md": (
+    ".opencode/command/agentsorch-audit.md": (
         "agent: agentsorch-audit",
         "$ARGUMENTS",
         "Architecture Guardian",
@@ -145,10 +145,10 @@ READ_ONLY_OPENCODE_AGENTS = (
 )
 
 OPENCODE_COMMAND_PATHS = (
-    ".opencode/commands/agentsorch-discover.md",
-    ".opencode/commands/agentsorch-precheck.md",
-    ".opencode/commands/agentsorch-implement.md",
-    ".opencode/commands/agentsorch-audit.md",
+    ".opencode/command/agentsorch-discover.md",
+    ".opencode/command/agentsorch-precheck.md",
+    ".opencode/command/agentsorch-implement.md",
+    ".opencode/command/agentsorch-audit.md",
 )
 
 FORBIDDEN_RUNTIME_REFERENCES = (
@@ -156,7 +156,7 @@ FORBIDDEN_RUNTIME_REFERENCES = (
     "docs/exec-plans",
     "CODEX_RULES.md",
     ".opencode/agent/agentsorch-",
-    ".opencode/commands/agentsorch-",
+    ".opencode/command/agentsorch-",
     ".opencode/skills/agentsorch-architecture-guardian",
     "agentsorch-discover",
     "agentsorch-precheck",
@@ -194,6 +194,14 @@ def verify_opencode_harness(failures: list[str]) -> None:
         _fail(
             ".opencode/agents/ must not exist: compatibility baseline uses "
             ".opencode/agent/ for OpenCode 1.0.190 and current releases",
+            failures,
+        )
+
+    plural_command_dir = ROOT / ".opencode" / "commands"
+    if plural_command_dir.exists():
+        _fail(
+            ".opencode/commands/ must not exist: compatibility baseline uses "
+            ".opencode/command/ for OpenCode 1.0.190",
             failures,
         )
 
