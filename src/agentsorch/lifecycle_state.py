@@ -418,18 +418,13 @@ class CanonicalDemandState:
 
     def current_applicable_artifact_refs(self, stage_instance_id: str, contract_ref: str) -> tuple[dict[str, object], ...]:
         contract_id, contract_version = contract_ref.rsplit("@", 1)
-        current = tuple(
+        return tuple(
             item for item in self.artifact_refs
             if item.get("stage_instance_id") == stage_instance_id
             and item.get("contract_id") == contract_id
             and str(item.get("contract_version")) == contract_version
             and item.get("status") != "superseded"
         )
-        if len(current) > 1:
-            raise CurrentApplicabilityConflictError(
-                f"multiple current applicable artifacts for {stage_instance_id!r}/{contract_ref!r}"
-            )
-        return current
 
     def stage(self, stage_id: str) -> StageInstance:
         for stage in self.stage_instances:
@@ -614,49 +609,7 @@ class DemandStateReducer:
                 producer_stage = next(
                     item for item in stages if item.id == artifact.stage_instance_id
                 )
-
-                def current_contract_artifacts(stage_id: str) -> tuple[dict[str, object], ...]:
-                    return tuple(
-                        item
-                        for item in artifacts
-                        if item.get("stage_instance_id") == stage_id
-                        and item.get("contract_id") == artifact.contract_id
-                        and int(str(item.get("contract_version"))) == artifact.contract_version
-                        and item.get("status") != "superseded"
-                    )
-
-                same_stage_current = current_contract_artifacts(producer_stage.id)
-                if len(same_stage_current) > 1:
-                    raise StateConflictError("artifact lineage already has multiple current heads")
-
-                ancestor_ids: list[str] = []
-                ancestor_id = producer_stage.supersedes_stage_instance_ref
-                seen_ancestors: set[str] = set()
-                while ancestor_id is not None:
-                    if ancestor_id in seen_ancestors:
-                        raise StateConflictError("artifact producer StageInstance lineage contains a cycle")
-                    seen_ancestors.add(ancestor_id)
-                    ancestor_ids.append(ancestor_id)
-                    ancestor = next((item for item in stages if item.id == ancestor_id), None)
-                    if ancestor is None:
-                        raise StateConflictError("artifact producer StageInstance lineage is broken")
-                    ancestor_id = ancestor.supersedes_stage_instance_ref
-
-                lineage_predecessors: list[dict[str, object]] = list(same_stage_current)
-                if not lineage_predecessors:
-                    for ancestor_stage_id in ancestor_ids:
-                        current = current_contract_artifacts(ancestor_stage_id)
-                        if len(current) > 1:
-                            raise StateConflictError("artifact lineage ancestor has multiple current heads")
-                        if current:
-                            lineage_predecessors.extend(current)
-                            break
-
                 if artifact.supersedes_artifact_ref is None:
-                    if lineage_predecessors:
-                        raise StateConflictError(
-                            "new artifact revision must supersede the unique current lineage predecessor"
-                        )
                     if artifact.artifact_revision != 1:
                         raise StateConflictError("first artifact revision must be 1")
                 else:
@@ -668,19 +621,33 @@ class DemandStateReducer:
                         raise StateConflictError("artifact supersession predecessor is not governed")
                     if predecessor.get("status") == "superseded":
                         raise StateConflictError("artifact supersession predecessor is already superseded")
+                    if any(
+                        item.get("supersedes_artifact_ref") == artifact.supersedes_artifact_ref
+                        for item in artifacts
+                    ):
+                        raise StateConflictError("artifact supersession would fork an existing lineage")
                     if (
                         predecessor.get("contract_id") != artifact.contract_id
                         or int(str(predecessor.get("contract_version"))) != artifact.contract_version
                     ):
                         raise StateConflictError("artifact supersession must preserve contract identity")
+                    ancestor_ids: set[str] = set()
+                    ancestor_id = producer_stage.supersedes_stage_instance_ref
+                    while ancestor_id is not None:
+                        if ancestor_id in ancestor_ids:
+                            raise StateConflictError("artifact producer StageInstance lineage contains a cycle")
+                        ancestor_ids.add(ancestor_id)
+                        ancestor = next(
+                            (item for item in stages if item.id == ancestor_id),
+                            None,
+                        )
+                        if ancestor is None:
+                            raise StateConflictError("artifact producer StageInstance lineage is broken")
+                        ancestor_id = ancestor.supersedes_stage_instance_ref
                     predecessor_stage_id = str(predecessor.get("stage_instance_id", ""))
                     if predecessor_stage_id not in {producer_stage.id, *ancestor_ids}:
                         raise StateConflictError(
                             "artifact supersession predecessor is outside producer StageInstance lineage"
-                        )
-                    if len(lineage_predecessors) != 1 or lineage_predecessors[0].get("id") != predecessor.get("id"):
-                        raise StateConflictError(
-                            "artifact revision must supersede the unique current lineage predecessor"
                         )
                     expected_revision = int(str(predecessor.get("artifact_revision", 1))) + 1
                     if artifact.artifact_revision != expected_revision:
@@ -1382,6 +1349,59 @@ class DemandRepository:
                 expected_event_sequence=state.event_sequence,
             )
 
+    def _validate_artifact_proposal_policy(
+        self,
+        state: CanonicalDemandState,
+        payload: Mapping[str, object],
+    ) -> None:
+        artifact = ArtifactCandidate.from_mapping(_mapping(payload.get("artifact", {})))
+        if not artifact.stage_instance_id:
+            raise StateConflictError("v5 artifact requires a governed producer StageInstance")
+        stage = state.stage(artifact.stage_instance_id)
+        lifecycle = self._read_pinned_lifecycle()
+        definition = lifecycle.stage(stage.stage_id)
+        contract_ref = f"{artifact.contract_id}@{artifact.contract_version}"
+        if contract_ref not in definition.outputs:
+            raise StateConflictError("artifact proposal contract is not a configured Stage output")
+        if definition.schema_version == 1:
+            return
+        output = definition.output_contract(contract_ref)
+        if output.cardinality != "singleton":
+            return
+
+        current = state.current_applicable_artifact_refs(stage.id, contract_ref)
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current singleton artifacts for {stage.id!r}/{contract_ref!r}"
+            )
+        if not current:
+            ancestor_id = stage.supersedes_stage_instance_ref
+            while ancestor_id is not None:
+                ancestor = state.stage(ancestor_id)
+                prior = state.current_applicable_artifact_refs(ancestor.id, contract_ref)
+                if len(prior) > 1:
+                    raise CurrentApplicabilityConflictError(
+                        f"multiple historical singleton artifacts for {ancestor.id!r}/{contract_ref!r}"
+                    )
+                if prior:
+                    current = prior
+                    break
+                ancestor_id = ancestor.supersedes_stage_instance_ref
+
+        if not current:
+            if artifact.supersedes_artifact_ref is not None or artifact.artifact_revision != 1:
+                raise StateConflictError("first singleton artifact revision must be a root revision")
+            return
+
+        predecessor = current[0]
+        if artifact.supersedes_artifact_ref != predecessor.get("id"):
+            raise StateConflictError(
+                "new singleton artifact revision must supersede the unique current lineage predecessor"
+            )
+        expected_revision = int(str(predecessor.get("artifact_revision", 1))) + 1
+        if artifact.artifact_revision != expected_revision:
+            raise StateConflictError("singleton artifact revision must increment its predecessor")
+
     def _append_locked(
         self,
         *,
@@ -1416,6 +1436,8 @@ class DemandRepository:
         persisted_events = self.events.read_all()
         if len(persisted_events) != state.event_sequence:
             raise StateConflictError("event stream and canonical state sequence diverged")
+        if event_type == "artifact.proposed" and state.state_schema_version >= 5:
+            self._validate_artifact_proposal_policy(state, payload)
         next_state_version = state.state_version + (1 if is_semantic_event(event_type) else 0)
         event = DemandEvent.create(
             sequence=state.event_sequence + 1,
