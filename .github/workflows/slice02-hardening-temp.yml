@@ -69,9 +69,6 @@ jobs:
                   raise SystemExit(f'{path}: expected one match, got {text.count(old)} for {old[:100]!r}')
               path.write_text(text.replace(old, new, 1), encoding='utf-8')
 
-          # Executable-stage boundary is runtime/Harness configuration, not a
-          # property of the organization lifecycle definition. Default remains
-          # entry-only so Slice 01 keeps its exact boundary.
           path = Path('docs/reference-packs/new-project-v1/lifecycle.yaml')
           text = path.read_text(encoding='utf-8')
           text = text.replace('executable_stage_refs: [solution-definition, functional-design]\n', '')
@@ -91,20 +88,14 @@ jobs:
           replace_once(
               path,
               '''        state = repository.ensure(\n            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id,\n            state_schema_version=5 if self.catalog.lifecycle.schema_version >= 3 else 4,\n        )''',
-              '''        selected_stage_refs = self.catalog.executable_stage_refs or (\n            self.catalog.lifecycle.entry_stage,\n        )\n        requires_v5 = any(\n            self.catalog.lifecycle.stage(ref).schema_version >= 4\n            for ref in selected_stage_refs\n        )\n        state = repository.ensure(\n            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id,\n            state_schema_version=5 if requires_v5 else 4,\n        )''',
+              '''        if (\n            not self.catalog.executable_stage_refs\n            and (repository.directory / "demand.json").is_file()\n        ):\n            existing = repository.current()\n            try:\n                entry = existing.current_applicable_stage_instance(\n                    self.catalog.lifecycle.entry_stage, ""\n                )\n            except ValueError:\n                entry = None\n            if entry is not None and entry.status == "completed":\n                return Slice01AdvanceResult(admission=admission, state=existing)\n        state = repository.ensure(\n            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id,\n            state_schema_version=5 if self.catalog.executable_stage_refs else 4,\n        )''',
           )
-          # Preserve the pre-existing preserve_scope field rather than weakening
-          # LifecycleDefinition v3 around future reference-pack transitions.
+
           path = Path('src/agentsorch/lifecycle.py')
           replace_once(
               path,
               '    scope_strategy: str = ""\n\n    def __post_init__',
               '    scope_strategy: str = ""\n    preserve_scope: bool | None = None\n\n    def __post_init__',
-          )
-          replace_once(
-              path,
-              '        if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):\n            raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")\n',
-              '        if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):\n            raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")\n',
           )
           replace_once(
               path,
@@ -147,9 +138,6 @@ jobs:
           legacy['properties']['preserve_scope'] = {'type': 'boolean'}
           schema_path.write_text(json.dumps(schema, indent=2) + '\n', encoding='utf-8')
 
-          # Two inherited tests intentionally assert the CURRENT reference-pack
-          # version/count; update those expectations while preserving explicit
-          # old-version compatibility tests elsewhere and in Slice 02 Harness.
           path = Path('tests/test_lifecycle_slice01.py')
           replace_once(
               path,
