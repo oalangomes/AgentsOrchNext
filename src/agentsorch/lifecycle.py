@@ -767,8 +767,13 @@ class StageInstance:
     def create(
         cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int,
         scope_ref: str = "", supersedes_stage_instance_ref: str | None = None,
+        schema_version: int | None = None,
     ) -> StageInstance:
-        is_v2 = bool(scope_ref or supersedes_stage_instance_ref)
+        if schema_version not in {None, 1, 2}:
+            raise ValueError("unsupported StageInstance schema version")
+        if schema_version == 1 and (scope_ref or supersedes_stage_instance_ref):
+            raise ValueError("v1 StageInstance cannot carry lineage fields")
+        is_v2 = schema_version == 2 or bool(scope_ref or supersedes_stage_instance_ref)
         canonical: dict[str, object] = {
             "lifecycle_instance_id": lifecycle_instance.id, "stage_id": stage_id, "visit": visit,
         }

@@ -111,19 +111,18 @@ def _functional_result(
     bdd_payload: dict[str, object]
     if valid_bdd_shape:
         bdd_payload = {
-            "feature": "governed behavior",
             "scenarios": [
                 {
                     "id": "scenario-1",
                     "rule_ref": scenario_rule_ref,
-                    "given": ["governed precondition"],
-                    "when": ["the behavior occurs"],
-                    "then": ["the expected result is observable"],
+                    "given": "governed precondition",
+                    "when": "the behavior occurs",
+                    "then": "the expected result is observable",
                 }
             ],
         }
     else:
-        bdd_payload = {"feature": "missing scenarios"}
+        bdd_payload = {"scenarios": []}
     outputs: dict[str, object] = {
         "artifacts": [
             {
@@ -164,14 +163,13 @@ def _bdd_only_result(*, scenario_rule_ref: str = "rule-1") -> ExecutionResult:
                     "contract_id": "bdd-specification",
                     "contract_version": 1,
                     "payload": {
-                        "feature": "governed behavior",
                         "scenarios": [
                             {
                                 "id": "scenario-1",
                                 "rule_ref": scenario_rule_ref,
-                                "given": ["governed precondition"],
-                                "when": ["the behavior occurs"],
-                                "then": ["the expected result is observable"],
+                                "given": "governed precondition",
+                                "when": "the behavior occurs",
+                                "then": "the expected result is observable",
                             }
                         ],
                     },
@@ -373,7 +371,10 @@ def test_bdd_only_correction_preserves_valid_fs_and_supersedes_bdd(tmp_path: Pat
 
     current_fs = corrected.state.current_applicable_artifact_refs(functional.id, "functional-specification@1")
     current_bdd = corrected.state.current_applicable_artifact_refs(functional.id, "bdd-specification@1")
-    assert current_fs == first_fs
+    assert current_fs[0]["id"] == first_fs[0]["id"]
+    assert current_fs[0]["artifact_revision"] == first_fs[0]["artifact_revision"] == 1
+    assert first_fs[0]["status"] == "validated"
+    assert current_fs[0]["status"] == "approved"
     assert len(current_bdd) == 1
     assert current_bdd[0]["artifact_revision"] == 2
     old_bdd = next(item for item in corrected.state.artifact_refs if item["id"] == first_bdd[0]["id"])
@@ -645,7 +646,7 @@ def test_native_cds_v5_mapping_is_strictly_schema_valid(tmp_path: Path) -> None:
     runtime, resolver, _, executor = _advance_happy_solution(tmp_path, executor=executor)
     result = _advance(runtime, resolver, executor, run_id="run-cds-v5")
     assert result.state is not None
-    mapping = to_canonical_demand_state(result.state)
+    mapping = to_canonical_demand_state(result.state, last_event_sequence=result.state.event_sequence)
     assert mapping["schema_version"] == 5
     assert mapping["state_schema_version"] == 5
     validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)

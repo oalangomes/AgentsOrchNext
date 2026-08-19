@@ -670,7 +670,13 @@ class ConfiguredLifecycleRuntime:
         for source in sources:
             state = repository.record_source(source, run_id=run_id)
         if not state.stage_instances:
-            initial = StageInstance.create(state.lifecycle_instance, self.catalog.lifecycle.entry_stage, visit=1)
+            initial = StageInstance.create(
+                state.lifecycle_instance,
+                self.catalog.lifecycle.entry_stage,
+                visit=1,
+                scope_ref="",
+                schema_version=2 if state.state_schema_version >= 5 else None,
+            )
             state = repository.append(
                 event_type="stage.created", payload={"stage_instance": initial.to_mapping()},
                 run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id,
@@ -919,7 +925,14 @@ class ConfiguredLifecycleRuntime:
             except ValueError:
                 prior = None
             visit = max((item.visit for item in state.stage_instances if item.stage_id == target_ref and item.scope_ref == ""), default=0) + 1
-            next_stage = StageInstance.create(state.lifecycle_instance, target_ref, visit=visit, scope_ref="", supersedes_stage_instance_ref=prior.id if prior is not None else None)
+            next_stage = StageInstance.create(
+                state.lifecycle_instance,
+                target_ref,
+                visit=visit,
+                scope_ref="",
+                supersedes_stage_instance_ref=prior.id if prior is not None else None,
+                schema_version=2 if state.state_schema_version >= 5 else None,
+            )
             state = repository.append(event_type="stage.created", payload={"stage_instance": next_stage.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=next_stage.id, causation_id=transition.id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence)
         return Slice01AdvanceResult(admission=admission, state=state)
 
