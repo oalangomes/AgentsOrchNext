@@ -136,6 +136,36 @@ def test_decision_is_materialized_as_effective_constraint_before_resume(
     ).status == "ready"
 
 
+def test_empty_decision_actor_is_rejected_without_state_mutation(tmp_path: Path) -> None:
+    executor = SequenceExecutor([_solution_result(), _decision_result()])
+    runtime, resolver, _, executor = _advance_happy_solution(
+        tmp_path, executor=executor
+    )
+    blocked = _advance(runtime, resolver, executor, run_id="run-review-decision-actor")
+    assert blocked.state is not None
+    action = next(
+        item
+        for item in blocked.state.pending_actions
+        if item.get("type") == "human_decision" and item.get("status") == "open"
+    )
+    before = DemandRepository(tmp_path, _demand().id).current()
+
+    with pytest.raises(ValueError, match="non-empty"):
+        runtime.record_decision(
+            demand_id=_demand().id,
+            run_id="run-review-empty-decision-actor",
+            pending_action_id=str(action["id"]),
+            statement="Use the governed fallback behavior",
+            made_by="   ",
+        )
+
+    after = DemandRepository(tmp_path, _demand().id).current()
+    assert after.state_version == before.state_version
+    assert after.event_sequence == before.event_sequence
+    assert after.decision_refs == before.decision_refs == ()
+    assert after.pending_actions == before.pending_actions
+
+
 def test_scoped_gap_is_rejected_when_transition_scope_strategy_is_unscoped(
     tmp_path: Path,
 ) -> None:
@@ -218,6 +248,34 @@ def test_stage_current_applicability_conflict_fails_closed(tmp_path: Path) -> No
     corrupt = replace(state, stage_instances=state.stage_instances + (rogue,))
     with pytest.raises(CurrentApplicabilityConflictError):
         corrupt.current_applicable_stage_instance("functional-design", "")
+
+
+def test_runtime_does_not_swallow_current_applicability_conflict(tmp_path: Path) -> None:
+    executor = SequenceExecutor([_solution_result()])
+    runtime, resolver, _, executor = _advance_happy_solution(
+        tmp_path, executor=executor
+    )
+    repository = DemandRepository(tmp_path, _demand().id)
+    state = repository.current()
+    rogue = StageInstance.create(
+        state.lifecycle_instance,
+        "functional-design",
+        visit=99,
+        scope_ref="",
+        schema_version=2,
+    )
+    repository.append(
+        event_type="stage.created",
+        payload={"stage_instance": rogue.to_mapping()},
+        run_id="run-review-lineage-conflict-injection",
+        lifecycle_instance_id=state.lifecycle_instance.id,
+        stage_instance_id=rogue.id,
+        expected_state_version=state.state_version,
+        expected_event_sequence=state.event_sequence,
+    )
+
+    with pytest.raises(CurrentApplicabilityConflictError):
+        _advance(runtime, resolver, executor, run_id="run-review-lineage-conflict")
 
 
 def test_gap_resolution_requires_governed_causation(tmp_path: Path) -> None:
