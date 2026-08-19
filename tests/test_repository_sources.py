@@ -73,8 +73,10 @@ def test_local_workspace_provider_rejects_non_directory(tmp_path: Path) -> None:
     file_path = tmp_path / "not-a-repository"
     file_path.write_text("content", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="repository workspace is not a directory"):
-        with LocalWorkspaceSourceProvider().materialize(
+    with (
+        pytest.raises(ValueError, match="repository workspace is not a directory"),
+        LocalWorkspaceSourceProvider().materialize(
             RepositorySourceRequest(source=file_path)
-        ):
-            pass
+        ),
+    ):
+        pass
