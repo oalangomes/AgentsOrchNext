@@ -114,6 +114,9 @@ def test_index_and_rebuild_select_the_expected_lifecycle_operation(
             return SimpleNamespace(to_mapping=lambda: {"mode": "full_rebuild"})
 
     monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FixtureStore())  # type: ignore[attr-defined]
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "agentsorch.solr_cli.GitAwareSolrSynchronizer", FixtureLifecycle
+    )
     monkeypatch.setattr("agentsorch.solr_cli.SolrKnowledgeIndex", FixtureLifecycle)  # type: ignore[attr-defined]
     runner = CliRunner()
 
