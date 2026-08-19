@@ -24,7 +24,15 @@ from agentsorch.repository_indexing import (
 INDEXING_POLICY_VERSION = 1
 INDEXING_POLICY_PATH = Path(".agentsorch/indexing.yaml")
 _ALLOWED_TOP_LEVEL_KEYS = frozenset(
-    {"version", "selection", "limits", "chunking", "classification", "technical_roles", "extractors"}
+    {
+        "version",
+        "selection",
+        "limits",
+        "chunking",
+        "classification",
+        "technical_roles",
+        "extractors",
+    }
 )
 _ALLOWED_SELECTION_KEYS = frozenset(
     {"include", "exclude", "replace_default_includes"}
@@ -33,6 +41,8 @@ _ALLOWED_LIMIT_KEYS = frozenset({"max_files", "max_file_bytes", "max_total_bytes
 _ALLOWED_CHUNKING_KEYS = frozenset({"max_lines", "overlap_lines"})
 _ALLOWED_RULE_SET_KEYS = frozenset({"replace_defaults", "rules"})
 _ALLOWED_EXTRACTOR_KEYS = frozenset({"enabled"})
+_CLASSIFICATION_RULE_KEYS = frozenset({"pattern", "knowledge_type"})
+_TECHNICAL_ROLE_RULE_KEYS = frozenset({"token", "role"})
 
 
 class RepositoryIndexPolicyError(ValueError):
@@ -77,10 +87,7 @@ class RepositoryIndexPolicy:
             raise RepositoryIndexPolicyError(
                 "unknown structural extractor language(s): " + ", ".join(unknown)
             )
-        return {
-            language: registry[language]
-            for language in self.enabled_extractors
-        }
+        return {language: registry[language] for language in self.enabled_extractors}
 
     def to_mapping(self) -> dict[str, object]:
         """Expose resolved policy facts for operational inspection in Part 7."""
@@ -135,7 +142,8 @@ def load_repository_index_policy(
     version = _integer(payload.get("version", INDEXING_POLICY_VERSION), "version")
     if version != INDEXING_POLICY_VERSION:
         raise RepositoryIndexPolicyError(
-            f"unsupported indexing policy version {version}; expected {INDEXING_POLICY_VERSION}"
+            f"unsupported indexing policy version {version}; "
+            f"expected {INDEXING_POLICY_VERSION}"
         )
 
     selection = _mapping(payload.get("selection"), "selection")
@@ -148,85 +156,110 @@ def load_repository_index_policy(
     _reject_unknown_keys(selection, _ALLOWED_SELECTION_KEYS, context="selection")
     _reject_unknown_keys(limits, _ALLOWED_LIMIT_KEYS, context="limits")
     _reject_unknown_keys(chunking, _ALLOWED_CHUNKING_KEYS, context="chunking")
-    _reject_unknown_keys(classification, _ALLOWED_RULE_SET_KEYS, context="classification")
-    _reject_unknown_keys(technical_roles, _ALLOWED_RULE_SET_KEYS, context="technical_roles")
+    _reject_unknown_keys(
+        classification,
+        _ALLOWED_RULE_SET_KEYS,
+        context="classification",
+    )
+    _reject_unknown_keys(
+        technical_roles,
+        _ALLOWED_RULE_SET_KEYS,
+        context="technical_roles",
+    )
     _reject_unknown_keys(extractors, _ALLOWED_EXTRACTOR_KEYS, context="extractors")
 
-    include_patterns = config.include_patterns
+    replace_default_includes = _boolean(
+        selection.get("replace_default_includes", False),
+        "selection.replace_default_includes",
+    )
     configured_includes = _string_tuple(selection.get("include"), "selection.include")
-    if configured_includes:
-        if _boolean(
-            selection.get("replace_default_includes", False),
-            "selection.replace_default_includes",
-        ):
-            include_patterns = configured_includes
-        else:
-            include_patterns = _dedupe((*config.include_patterns, *configured_includes))
+    if replace_default_includes:
+        if "include" not in selection or not configured_includes:
+            raise RepositoryIndexPolicyError(
+                "selection.include must be non-empty when "
+                "replace_default_includes is true"
+            )
+        include_patterns = configured_includes
+    else:
+        include_patterns = _dedupe((*config.include_patterns, *configured_includes))
 
     configured_excludes = _string_tuple(selection.get("exclude"), "selection.exclude")
+    # Safety exclusions are intentionally permanent. Repository policy can only
+    # add exclusions, never silently re-enable .git, .agentsorch, build output,
+    # dependencies, or other canonical default exclusions.
     exclude_patterns = _dedupe((*config.exclude_patterns, *configured_excludes))
 
+    replace_classification_defaults = _boolean(
+        classification.get("replace_defaults", False),
+        "classification.replace_defaults",
+    )
     classification_rules = _classification_rules(
         classification.get("rules"),
         "classification.rules",
     )
-    if classification_rules:
-        if _boolean(classification.get("replace_defaults", False), "classification.replace_defaults"):
-            resolved_classification_rules = classification_rules
-        else:
-            resolved_classification_rules = (*classification_rules, *config.classification_rules)
-    else:
-        resolved_classification_rules = config.classification_rules
+    resolved_classification_rules = (
+        classification_rules
+        if replace_classification_defaults
+        else (*classification_rules, *config.classification_rules)
+    )
 
+    replace_technical_role_defaults = _boolean(
+        technical_roles.get("replace_defaults", False),
+        "technical_roles.replace_defaults",
+    )
     technical_role_rules = _technical_role_rules(
         technical_roles.get("rules"),
         "technical_roles.rules",
     )
-    if technical_role_rules:
-        if _boolean(
-            technical_roles.get("replace_defaults", False),
-            "technical_roles.replace_defaults",
-        ):
-            resolved_technical_role_rules = technical_role_rules
-        else:
-            resolved_technical_role_rules = (*technical_role_rules, *config.technical_role_rules)
-    else:
-        resolved_technical_role_rules = config.technical_role_rules
-
-    resolved = replace(
-        config,
-        include_patterns=include_patterns,
-        exclude_patterns=exclude_patterns,
-        classification_rules=resolved_classification_rules,
-        technical_role_rules=resolved_technical_role_rules,
-        max_files=_positive_integer(limits.get("max_files"), "limits.max_files", config.max_files),
-        max_file_bytes=_positive_integer(
-            limits.get("max_file_bytes"),
-            "limits.max_file_bytes",
-            config.max_file_bytes,
-        ),
-        max_total_bytes=_positive_integer(
-            limits.get("max_total_bytes"),
-            "limits.max_total_bytes",
-            config.max_total_bytes,
-        ),
-        max_chunk_lines=_positive_integer(
-            chunking.get("max_lines"),
-            "chunking.max_lines",
-            config.max_chunk_lines,
-        ),
-        chunk_overlap_lines=_non_negative_integer(
-            chunking.get("overlap_lines"),
-            "chunking.overlap_lines",
-            config.chunk_overlap_lines,
-        ),
+    resolved_technical_role_rules = (
+        technical_role_rules
+        if replace_technical_role_defaults
+        else (*technical_role_rules, *config.technical_role_rules)
     )
+
+    try:
+        resolved = replace(
+            config,
+            include_patterns=include_patterns,
+            exclude_patterns=exclude_patterns,
+            classification_rules=resolved_classification_rules,
+            technical_role_rules=resolved_technical_role_rules,
+            max_files=_positive_integer(
+                limits.get("max_files"),
+                "limits.max_files",
+                config.max_files,
+            ),
+            max_file_bytes=_positive_integer(
+                limits.get("max_file_bytes"),
+                "limits.max_file_bytes",
+                config.max_file_bytes,
+            ),
+            max_total_bytes=_positive_integer(
+                limits.get("max_total_bytes"),
+                "limits.max_total_bytes",
+                config.max_total_bytes,
+            ),
+            max_chunk_lines=_positive_integer(
+                chunking.get("max_lines"),
+                "chunking.max_lines",
+                config.max_chunk_lines,
+            ),
+            chunk_overlap_lines=_non_negative_integer(
+                chunking.get("overlap_lines"),
+                "chunking.overlap_lines",
+                config.chunk_overlap_lines,
+            ),
+        )
+    except ValueError as exc:
+        raise RepositoryIndexPolicyError(str(exc)) from exc
 
     enabled_extractors = _optional_string_tuple(
         extractors.get("enabled"),
         "extractors.enabled",
     )
-    if enabled_extractors is not None and len(enabled_extractors) != len(set(enabled_extractors)):
+    if enabled_extractors is not None and len(enabled_extractors) != len(
+        set(enabled_extractors)
+    ):
         raise RepositoryIndexPolicyError("extractors.enabled must not contain duplicates")
 
     return RepositoryIndexPolicy(
@@ -288,26 +321,41 @@ def _string_tuple(value: object, context: str) -> tuple[str, ...]:
 
 
 def _classification_rules(value: object, context: str) -> tuple[ClassificationRule, ...]:
+    rules = _rule_mappings(
+        value,
+        context,
+        allowed_keys=_CLASSIFICATION_RULE_KEYS,
+    )
     return tuple(
         ClassificationRule(
             pattern=_required_string(item, "pattern", context),
             knowledge_type=_required_string(item, "knowledge_type", context),
         )
-        for item in _rule_mappings(value, context)
+        for item in rules
     )
 
 
 def _technical_role_rules(value: object, context: str) -> tuple[TechnicalRoleRule, ...]:
+    rules = _rule_mappings(
+        value,
+        context,
+        allowed_keys=_TECHNICAL_ROLE_RULE_KEYS,
+    )
     return tuple(
         TechnicalRoleRule(
             token=_required_string(item, "token", context),
             role=_required_string(item, "role", context),
         )
-        for item in _rule_mappings(value, context)
+        for item in rules
     )
 
 
-def _rule_mappings(value: object, context: str) -> tuple[dict[str, object], ...]:
+def _rule_mappings(
+    value: object,
+    context: str,
+    *,
+    allowed_keys: frozenset[str],
+) -> tuple[dict[str, object], ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -316,14 +364,22 @@ def _rule_mappings(value: object, context: str) -> tuple[dict[str, object], ...]
     for index, item in enumerate(value):
         if not isinstance(item, dict):
             raise RepositoryIndexPolicyError(f"{context}[{index}] must be a mapping")
-        result.append({str(key): raw for key, raw in item.items()})
+        mapped = {str(key): raw for key, raw in item.items()}
+        _reject_unknown_keys(
+            mapped,
+            allowed_keys,
+            context=f"{context}[{index}]",
+        )
+        result.append(mapped)
     return tuple(result)
 
 
 def _required_string(value: Mapping[str, object], key: str, context: str) -> str:
     raw = value.get(key)
     if not isinstance(raw, str) or not raw.strip():
-        raise RepositoryIndexPolicyError(f"{context} entry requires non-empty {key!r}")
+        raise RepositoryIndexPolicyError(
+            f"{context} entry requires non-empty {key!r}"
+        )
     return raw.strip()
 
 
