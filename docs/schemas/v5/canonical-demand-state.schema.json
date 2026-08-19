@@ -27,6 +27,7 @@
     "context_need_refs",
     "pending_actions",
     "human_input_refs",
+    "decision_refs",
     "context_view_refs",
     "correction_attempts",
     "updated_at",
@@ -200,6 +201,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/transition_use"
+      }
+    },
+    "decision_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/decision_ref"
       }
     }
   },
@@ -1047,6 +1054,41 @@
         "count"
       ],
       "type": "object"
+    },
+    "decision_ref": {
+      "type": "object",
+      "required": [
+        "id",
+        "statement",
+        "made_by",
+        "evidence_refs",
+        "status",
+        "created_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "made_by": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

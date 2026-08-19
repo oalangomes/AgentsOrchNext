@@ -530,6 +530,7 @@ class TransitionDefinition:
     schema_version: int = 1
     max_uses: int | None = None
     scope_strategy: str = ""
+    preserve_scope: bool | None = None
 
     def __post_init__(self) -> None:
         if (self.target_stage_id is None) == (self.terminal_status is None):
@@ -541,6 +542,8 @@ class TransitionDefinition:
         if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):
             raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")
         if self.schema_version == 2:
+            if self.preserve_scope is not None:
+                raise ValueError("v2 TransitionDefinition uses scope_strategy, not preserve_scope")
             if not self.scope_strategy:
                 raise ValueError("v2 TransitionDefinition requires a scope strategy")
             if self.max_uses is not None and self.max_uses < 1:
@@ -553,7 +556,7 @@ class TransitionDefinition:
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> TransitionDefinition:
         schema_version = int(str(data.get("schema_version", 1)))
-        allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version"}
+        allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}
         if schema_version == 2:
             allowed.update({"max_uses", "scope_strategy"})
         unknown = set(data) - allowed
@@ -568,6 +571,9 @@ class TransitionDefinition:
             schema_version=schema_version,
             max_uses=int(str(data["max_uses"])) if data.get("max_uses") is not None else None,
             scope_strategy=str(data.get("scope_strategy", "")),
+            preserve_scope=(
+                bool(data["preserve_scope"]) if data.get("preserve_scope") is not None else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -576,6 +582,8 @@ class TransitionDefinition:
             data["target_stage_id"] = self.target_stage_id
         if self.terminal_status is not None:
             data["terminal_status"] = self.terminal_status
+        if self.preserve_scope is not None:
+            data["preserve_scope"] = self.preserve_scope
         if self.schema_version == 2:
             data.update({"schema_version": 2, "scope_strategy": self.scope_strategy})
             if self.max_uses is not None:

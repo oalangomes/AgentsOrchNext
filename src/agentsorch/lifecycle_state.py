@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from agentsorch.contracts import Demand, content_checksum, utc_now
+from agentsorch.contracts import Decision, Demand, content_checksum, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     GateEvaluation,
@@ -55,6 +55,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "pending.action.created",
         "pending.action.resolved",
         "human.input.recorded",
+        "decision.recorded",
         "context.view.recorded",
         "stage.correction.recorded",
         "legacy.run-event.imported",
@@ -231,6 +232,7 @@ class CanonicalDemandState:
     context_need_refs: tuple[dict[str, object], ...] = ()
     pending_actions: tuple[dict[str, object], ...] = ()
     human_input_refs: tuple[dict[str, object], ...] = ()
+    decision_refs: tuple[dict[str, object], ...] = ()
     context_view_refs: tuple[dict[str, object], ...] = ()
     correction_attempts: tuple[dict[str, object], ...] = ()
     gap_refs: tuple[dict[str, object], ...] = ()
@@ -293,6 +295,7 @@ class CanonicalDemandState:
             context_need_refs=_mapping_tuple(data.get("context_need_refs", [])),
             pending_actions=_mapping_tuple(data.get("pending_actions", [])),
             human_input_refs=_mapping_tuple(data.get("human_input_refs", [])),
+            decision_refs=_mapping_tuple(data.get("decision_refs", [])),
             context_view_refs=_mapping_tuple(data.get("context_view_refs", [])),
             correction_attempts=_mapping_tuple(data.get("correction_attempts", [])),
             gap_refs=_mapping_tuple(data.get("gap_refs", [])),
@@ -338,7 +341,7 @@ class CanonicalDemandState:
                 }
             )
         if self.state_schema_version >= 5:
-            data.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses)})
+            data.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses), "decision_refs": list(self.decision_refs)})
             return data
         if self.state_schema_version >= 4:
             return data
@@ -383,7 +386,7 @@ class CanonicalDemandState:
                 }
             )
         if self.state_schema_version >= 5:
-            semantic.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses)})
+            semantic.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses), "decision_refs": list(self.decision_refs)})
         return content_checksum(semantic)
 
     def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
@@ -447,6 +450,7 @@ class DemandStateReducer:
         context_needs = state.context_need_refs
         pending_actions = state.pending_actions
         human_inputs = state.human_input_refs
+        decisions = state.decision_refs
         context_views = state.context_view_refs
         correction_attempts = state.correction_attempts
         gaps = state.gap_refs
@@ -593,6 +597,9 @@ class DemandStateReducer:
             human_inputs = _append_unique_mapping(
                 human_inputs, _mapping(event.payload.get("human_input", {})), key="id"
             )
+        elif event.type == "decision.recorded":
+            decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
+            decisions = _append_unique_mapping(decisions, decision.to_mapping(), key="id")
         elif event.type == "context.view.recorded":
             context_views = _append_unique_mapping(
                 context_views, _mapping(event.payload.get("context_view", {})), key="id"
@@ -638,6 +645,7 @@ class DemandStateReducer:
             context_need_refs=context_needs,
             pending_actions=pending_actions,
             human_input_refs=human_inputs,
+            decision_refs=decisions,
             context_view_refs=context_views,
             correction_attempts=correction_attempts,
             gap_refs=gaps,
@@ -894,7 +902,7 @@ class DemandRepository:
             )
             self._append_locked(
                 event_type="lifecycle.started",
-                payload={},
+                payload={"state_schema_version": state_schema_version},
                 run_id=run_id,
                 lifecycle_instance_id=instance.id,
             )
@@ -1228,13 +1236,37 @@ class DemandRepository:
         instance = LifecycleInstance.from_mapping(
             _read_json_mapping(self.directory / "lifecycle-instance.json")
         )
-        lifecycle = self._read_pinned_lifecycle()
+        self._read_pinned_lifecycle()
+        events = self.events.read_all()
+        state_schema_version: int | None = None
+        started = next((event for event in events if event.type == "lifecycle.started"), None)
+        if started is not None and started.payload.get("state_schema_version") is not None:
+            state_schema_version = int(str(started.payload["state_schema_version"]))
+        elif self.states.current_path.is_file():
+            persisted_state = _read_json_mapping(self.states.current_path)
+            state_schema_version = int(str(persisted_state.get("state_schema_version", 3)))
+        else:
+            v5_types = {"gap.recorded", "gap.resolved", "transition.use.recorded", "decision.recorded"}
+            v4_types = {
+                "context.need.recorded", "context.need.status.updated",
+                "pending.action.created", "pending.action.resolved",
+                "human.input.recorded", "context.view.recorded",
+                "stage.correction.recorded",
+            }
+            if any(event.type in v5_types for event in events):
+                state_schema_version = 5
+            elif any(event.type in v4_types for event in events):
+                state_schema_version = 4
+            else:
+                state_schema_version = 3
+        if state_schema_version not in {3, 4, 5}:
+            raise ValueError(f"unsupported replay state schema version: {state_schema_version}")
         initial = CanonicalDemandState.initial(
             demand=demand,
             lifecycle_instance=instance,
-            state_schema_version=5 if lifecycle.schema_version >= 3 else (4 if lifecycle.schema_version >= 2 else 3),
+            state_schema_version=state_schema_version,
         )
-        return self.reducer.replay(initial, self.events.read_all())
+        return self.reducer.replay(initial, events)
 
     def import_legacy_run(
         self,

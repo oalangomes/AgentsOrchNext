@@ -2,7 +2,6 @@ schema_version: 3
 id: new-project-v1
 version: 1
 entry_stage: solution-definition
-executable_stage_refs: [solution-definition, functional-design]
 entry:
   required_source_artifacts:
     - contract_ref: requirement-gathering@1
