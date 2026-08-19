@@ -63,6 +63,18 @@ jobs:
           python - <<'PY'
           from pathlib import Path
 
+          contracts = Path('src/agentsorch/contracts.py')
+          text = contracts.read_text(encoding='utf-8')
+          replacements = {
+              'Decision statement must be non-empty': 'Decision statement must not be empty',
+              'Decision made_by must be non-empty': 'Decision made_by must not be empty',
+          }
+          for old, new in replacements.items():
+              if text.count(old) != 1:
+                  raise SystemExit(f'expected one Decision diagnostic target for {old!r}, got {text.count(old)}')
+              text = text.replace(old, new, 1)
+          contracts.write_text(text, encoding='utf-8')
+
           runtime = Path('src/agentsorch/lifecycle_slice01.py')
           text = runtime.read_text(encoding='utf-8')
           old = 'reasons = tuple(sorted(set((*reasons, "composite_unsatisfiable"))))'
@@ -86,6 +98,8 @@ jobs:
           if text.count(old) != 1:
               raise SystemExit(f'expected one test lint target, got {text.count(old)}')
           text = text.replace(old, new, 1)
+          text = text.replace('"statement must be non-empty"', '"statement must not be empty"', 1)
+          text = text.replace('"made_by must be non-empty"', '"made_by must not be empty"', 1)
 
           import_anchor = 'import pytest\n\n'
           if text.count(import_anchor) != 1:
