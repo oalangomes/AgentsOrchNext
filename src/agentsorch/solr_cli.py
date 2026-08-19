@@ -16,7 +16,12 @@ from agentsorch.repository_index_contract import (
     bind_indexing_contract_store,
     snapshot_mapping,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_index_policy import (
+    INDEXING_POLICY_PATH,
+    RepositoryIndexPolicyError,
+    load_repository_index_policy,
+)
+from agentsorch.repository_indexing import RepositoryIndexer
 from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
 from agentsorch.repository_structure import default_structural_symbol_extractors
 from agentsorch.solr import (
@@ -249,13 +254,26 @@ def _sync(
             revision=revision,
         )
         with provider.materialize(request) as materialized:
+            try:
+                policy = load_repository_index_policy(materialized.workspace)
+                extractors = policy.select_extractors(
+                    default_structural_symbol_extractors()
+                )
+            except RepositoryIndexPolicyError as exc:
+                raise KnowledgeSearchError(
+                    str(exc),
+                    category="index_policy_invalid",
+                    metadata={
+                        "policy_path": str(materialized.workspace / INDEXING_POLICY_PATH)
+                    },
+                ) from exc
             indexer = RepositoryIndexer(
-                RepositoryIndexConfig(
+                policy.config_for(
                     repository=materialized.repository,
                     branch=materialized.branch,
                     revision=materialized.revision,
                 ),
-                symbol_extractors=default_structural_symbol_extractors(),
+                symbol_extractors=extractors,
             )
             store = bind_indexing_contract_store(_store(settings), indexer)
             if rebuild:
