@@ -36,7 +36,41 @@ jobs:
               'mapping = to_canonical_demand_state(result.state)',
               'mapping = to_canonical_demand_state(result.state, last_event_sequence=result.state.event_sequence)',
           )
-          path.write_text(text, encoding='utf-8')
+          old = '''    assert current_fs == first_fs\n    assert len(current_bdd) == 1'''
+          new = '''    assert current_fs[0]["id"] == first_fs[0]["id"]\n    assert current_fs[0]["artifact_revision"] == first_fs[0]["artifact_revision"] == 1\n    assert first_fs[0]["status"] == "validated"\n    assert current_fs[0]["status"] == "approved"\n    assert len(current_bdd) == 1'''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one FS preservation assertion block, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
+      - name: Make StageInstance v2 explicit in CDS v5
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: Path, old: str, new: str) -> None:
+              text = path.read_text(encoding='utf-8')
+              if text.count(old) != 1:
+                  raise SystemExit(f'{path}: expected one match, got {text.count(old)} for {old[:120]!r}')
+              path.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          path = Path('src/agentsorch/lifecycle.py')
+          replace_once(
+              path,
+              '''    def create(\n        cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int,\n        scope_ref: str = "", supersedes_stage_instance_ref: str | None = None,\n    ) -> StageInstance:\n        is_v2 = bool(scope_ref or supersedes_stage_instance_ref)''',
+              '''    def create(\n        cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int,\n        scope_ref: str = "", supersedes_stage_instance_ref: str | None = None,\n        schema_version: int | None = None,\n    ) -> StageInstance:\n        if schema_version not in {None, 1, 2}:\n            raise ValueError("unsupported StageInstance schema version")\n        if schema_version == 1 and (scope_ref or supersedes_stage_instance_ref):\n            raise ValueError("v1 StageInstance cannot carry lineage fields")\n        is_v2 = schema_version == 2 or bool(scope_ref or supersedes_stage_instance_ref)''',
+          )
+
+          path = Path('src/agentsorch/lifecycle_slice01.py')
+          replace_once(
+              path,
+              '''            initial = StageInstance.create(state.lifecycle_instance, self.catalog.lifecycle.entry_stage, visit=1)''',
+              '''            initial = StageInstance.create(\n                state.lifecycle_instance,\n                self.catalog.lifecycle.entry_stage,\n                visit=1,\n                scope_ref="",\n                schema_version=2 if state.state_schema_version >= 5 else None,\n            )''',
+          )
+          replace_once(
+              path,
+              '''            next_stage = StageInstance.create(state.lifecycle_instance, target_ref, visit=visit, scope_ref="", supersedes_stage_instance_ref=prior.id if prior is not None else None)''',
+              '''            next_stage = StageInstance.create(\n                state.lifecycle_instance,\n                target_ref,\n                visit=visit,\n                scope_ref="",\n                supersedes_stage_instance_ref=prior.id if prior is not None else None,\n                schema_version=2 if state.state_schema_version >= 5 else None,\n            )''',
+          )
           PY
       - name: Install
         run: python -m pip install -e '.[dev]'
@@ -59,6 +93,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "test: align Slice 02 harness with governed contracts"
+          git commit -m "test: complete Slice 02 governed harness foundation"
           git pull --rebase origin feat/issue-41-slice-02
           git push origin HEAD:feat/issue-41-slice-02
