@@ -93,6 +93,16 @@ jobs:
           path.write_text(text, encoding='utf-8')
           PY
           python scripts/patch_slice02_review3.py
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('src/agentsorch/lifecycle_slice01.py')
+          text = path.read_text(encoding='utf-8')
+          old = '''            new_status = "satisfied" if satisfied else "unresolved"\n            evidence_refs = tuple(item.id for item in resolved)\n            causation = evidence_refs[0] if evidence_refs else stage.id\n'''
+          new = '''            new_status = "satisfied" if satisfied else "unresolved"\n            supporting = tuple(\n                item\n                for item in resolved\n                if item.knowledge_type == need.kind\n                and self._satisfies(context_resolver, need, (item,))\n            )\n            evidence_refs = tuple(\n                item.id for item in (supporting if satisfied else resolved)\n            )\n            if satisfied and not evidence_refs:\n                raise RuntimeError("satisfied ContextNeed lacks qualifying governed evidence")\n            causation = evidence_refs[0] if evidence_refs else stage.id\n'''
+          if text.count(old) != 1:
+              raise RuntimeError(f'ContextNeed evidence patch expected 1 match, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Diff check
         run: git diff --check
       - name: Ruff
