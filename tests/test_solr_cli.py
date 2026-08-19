@@ -115,7 +115,7 @@ def test_index_and_rebuild_select_the_expected_lifecycle_operation(
 
     monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FixtureStore())  # type: ignore[attr-defined]
     monkeypatch.setattr(  # type: ignore[attr-defined]
-        "agentsorch.solr_cli.GitAwareSolrSynchronizer", FixtureLifecycle
+        "agentsorch.solr_cli.TargetedGitAwareSolrSynchronizer", FixtureLifecycle
     )
     monkeypatch.setattr("agentsorch.solr_cli.SolrKnowledgeIndex", FixtureLifecycle)  # type: ignore[attr-defined]
     runner = CliRunner()
@@ -147,4 +147,4 @@ def test_cli_reports_stable_solr_error_category(monkeypatch: object) -> None:
 
     assert result.exit_code == 1
     assert "unavailable: service unavailable" in result.output
-    assert '"operation": "ping"' in result.output
+    assert '\"operation\": \"ping\"' in result.output
