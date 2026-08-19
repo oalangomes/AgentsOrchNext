@@ -791,7 +791,7 @@ def _parameter_names(raw: str) -> tuple[str, ...]:
         if not token:
             continue
         token = token.split("=", 1)[0].strip()
-        token = token.lstrip("...")
+        token = token.removeprefix("...")
         token = token.split(":", 1)[0].strip()
         token = token.removeprefix("public ").removeprefix("private ").removeprefix("protected ")
         token = token.removeprefix("readonly ").strip()
