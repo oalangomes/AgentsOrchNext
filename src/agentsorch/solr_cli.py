@@ -12,6 +12,7 @@ import click
 
 from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
 from agentsorch.solr import (
     SolrBackend,
     SolrIndexStore,
@@ -233,16 +234,28 @@ def _sync(
     rebuild: bool,
 ) -> None:
     def operation() -> dict[str, object]:
-        indexer = RepositoryIndexer(
-            RepositoryIndexConfig(
-                repository=repository,
-                branch=branch,
-                revision=revision,
-            )
+        provider = LocalWorkspaceSourceProvider()
+        request = RepositorySourceRequest(
+            source=workspace,
+            repository=repository,
+            branch=branch,
+            revision=revision,
         )
-        lifecycle = SolrKnowledgeIndex(_store(settings), indexer)
-        result = lifecycle.rebuild(workspace) if rebuild else lifecycle.sync(workspace)
-        return result.to_mapping()
+        with provider.materialize(request) as materialized:
+            indexer = RepositoryIndexer(
+                RepositoryIndexConfig(
+                    repository=materialized.repository,
+                    branch=materialized.branch,
+                    revision=materialized.revision,
+                )
+            )
+            lifecycle = SolrKnowledgeIndex(_store(settings), indexer)
+            result = (
+                lifecycle.rebuild(materialized.workspace)
+                if rebuild
+                else lifecycle.sync(materialized.workspace)
+            )
+            return result.to_mapping()
 
     _run(operation)
 
