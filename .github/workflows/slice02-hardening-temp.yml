@@ -57,6 +57,108 @@ jobs:
               raise SystemExit(f'expected one decision action block, got {text.count(old)}')
           path.write_text(text.replace(old, new, 1), encoding='utf-8')
           PY
+      - name: Preserve lifecycle and Slice 01 compatibility
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          def replace_once(path: Path, old: str, new: str) -> None:
+              text = path.read_text(encoding='utf-8')
+              if text.count(old) != 1:
+                  raise SystemExit(f'{path}: expected one match, got {text.count(old)} for {old[:100]!r}')
+              path.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          # Executable-stage boundary is runtime/Harness configuration, not a
+          # property of the organization lifecycle definition. Default remains
+          # entry-only so Slice 01 keeps its exact boundary.
+          path = Path('docs/reference-packs/new-project-v1/lifecycle.yaml')
+          text = path.read_text(encoding='utf-8')
+          text = text.replace('executable_stage_refs: [solution-definition, functional-design]\n', '')
+          path.write_text(text, encoding='utf-8')
+
+          path = Path('src/agentsorch/lifecycle_slice01.py')
+          replace_once(
+              path,
+              '    def from_reference_pack(cls, root: Path) -> LifecycleConfigurationCatalog:\n',
+              '    def from_reference_pack(\n        cls, root: Path, *, executable_stage_refs: tuple[str, ...] = ()\n    ) -> LifecycleConfigurationCatalog:\n',
+          )
+          replace_once(
+              path,
+              '            executable_stage_refs=_strings(lifecycle_raw.get("executable_stage_refs", [lifecycle_raw["entry_stage"]])),\n',
+              '            executable_stage_refs=executable_stage_refs,\n',
+          )
+          replace_once(
+              path,
+              '''        state = repository.ensure(\n            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id,\n            state_schema_version=5 if self.catalog.lifecycle.schema_version >= 3 else 4,\n        )''',
+              '''        selected_stage_refs = self.catalog.executable_stage_refs or (\n            self.catalog.lifecycle.entry_stage,\n        )\n        requires_v5 = any(\n            self.catalog.lifecycle.stage(ref).schema_version >= 4\n            for ref in selected_stage_refs\n        )\n        state = repository.ensure(\n            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id,\n            state_schema_version=5 if requires_v5 else 4,\n        )''',
+          )
+          # Preserve the pre-existing preserve_scope field rather than weakening
+          # LifecycleDefinition v3 around future reference-pack transitions.
+          path = Path('src/agentsorch/lifecycle.py')
+          replace_once(
+              path,
+              '    scope_strategy: str = ""\n\n    def __post_init__',
+              '    scope_strategy: str = ""\n    preserve_scope: bool | None = None\n\n    def __post_init__',
+          )
+          replace_once(
+              path,
+              '        if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):\n            raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")\n',
+              '        if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):\n            raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")\n',
+          )
+          replace_once(
+              path,
+              '        if self.schema_version == 2:\n            if not self.scope_strategy:\n',
+              '        if self.schema_version == 2:\n            if self.preserve_scope is not None:\n                raise ValueError("v2 TransitionDefinition uses scope_strategy, not preserve_scope")\n            if not self.scope_strategy:\n',
+          )
+          replace_once(
+              path,
+              '        allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version"}\n',
+              '        allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}\n',
+          )
+          replace_once(
+              path,
+              '            scope_strategy=str(data.get("scope_strategy", "")),\n        )\n',
+              '            scope_strategy=str(data.get("scope_strategy", "")),\n            preserve_scope=(\n                bool(data["preserve_scope"]) if data.get("preserve_scope") is not None else None\n            ),\n        )\n',
+          )
+          replace_once(
+              path,
+              '        if self.schema_version == 2:\n            data.update({"schema_version": 2, "scope_strategy": self.scope_strategy})\n',
+              '        if self.preserve_scope is not None:\n            data["preserve_scope"] = self.preserve_scope\n        if self.schema_version == 2:\n            data.update({"schema_version": 2, "scope_strategy": self.scope_strategy})\n',
+          )
+
+          path = Path('src/agentsorch/lifecycle_slice01.py')
+          replace_once(
+              path,
+              '''                    **({"max_uses": int(str(item["max_uses"]))}\n                       if item.get("max_uses") is not None else {}),\n                }\n''',
+              '''                    **({"max_uses": int(str(item["max_uses"]))}\n                       if item.get("max_uses") is not None else {}),\n                    **({"preserve_scope": bool(item["preserve_scope"])}\n                       if item.get("preserve_scope") is not None else {}),\n                }\n''',
+          )
+
+          path = Path('src/agentsorch/lifecycle_canonical.py')
+          replace_once(
+              path,
+              '''        if transition.schema_version == 2:\n            item.update(\n''',
+              '''        if transition.preserve_scope is not None:\n            item["preserve_scope"] = transition.preserve_scope\n        if transition.schema_version == 2:\n            item.update(\n''',
+          )
+
+          schema_path = Path('docs/schemas/v3/lifecycle-definition.schema.json')
+          schema = json.loads(schema_path.read_text(encoding='utf-8'))
+          legacy = schema['properties']['transitions']['items']['oneOf'][0]
+          legacy['properties']['preserve_scope'] = {'type': 'boolean'}
+          schema_path.write_text(json.dumps(schema, indent=2) + '\n', encoding='utf-8')
+
+          # Two inherited tests intentionally assert the CURRENT reference-pack
+          # version/count; update those expectations while preserving explicit
+          # old-version compatibility tests elsewhere and in Slice 02 Harness.
+          path = Path('tests/test_lifecycle_slice01.py')
+          replace_once(
+              path,
+              'validate_canonical_contract("lifecycle-definition.schema.json", to_canonical_lifecycle_definition(lifecycle), version=2)',
+              'validate_canonical_contract("lifecycle-definition.schema.json", to_canonical_lifecycle_definition(lifecycle), version=lifecycle.schema_version)',
+          )
+          path = Path('tests/test_architecture_contracts.py')
+          replace_once(path, 'assert len(schema_paths) == 11', 'assert len(schema_paths) == 12')
+          PY
       - name: Install
         run: python -m pip install -e '.[dev]'
       - name: Ruff equivalent comprehension fix
