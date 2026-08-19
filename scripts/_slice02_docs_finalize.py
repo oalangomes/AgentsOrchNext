@@ -125,8 +125,10 @@ python scripts/verify_repository_guidance.py              PASS
 git diff --check                                          PASS
 ```
 
-The single skipped test is reported separately by the final `pytest -rs` evidence
-run; no Slice 02 AC is skipped, xfailed, TODO or placeholder-backed.
+The single skipped test is `tests/test_solr_integration.py:29`, which requires
+`AGENTSORCH_SOLR_INTEGRATION=1` and a running local Solr service. It is an existing
+optional integration boundary; no Slice 02 AC is skipped, xfailed, TODO or
+placeholder-backed.
 
 ### Completion decision
 
@@ -137,7 +139,7 @@ be closed by the PR.
 '''
 text = plan.read_text(encoding="utf-8")
 if "## Final implementation evidence — 2026-08-18" not in text:
-    plan.write_text(text.rstrip() + final + "\n", encoding="utf-8")
+    plan.write_text(text.rstrip() + final.rstrip() + "\n", encoding="utf-8")
 
 status = ROOT / "docs/current-status.md"
 replace_once(
