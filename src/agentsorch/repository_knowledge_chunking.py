@@ -13,6 +13,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from itertools import pairwise
 
 
 _MARKDOWN_HEADING = re.compile(r"^(?: {0,3})(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
@@ -296,7 +297,7 @@ def _xml_chunks(
     ]
     if any(start > end for start, end, _ in line_ranges):
         return ()
-    for previous, current in zip(line_ranges, line_ranges[1:]):
+    for previous, current in pairwise(line_ranges):
         if previous[1] >= current[0]:
             return ()
 
