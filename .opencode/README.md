@@ -14,6 +14,12 @@ OpenCode 1.0.190 discovers that path, while current OpenCode also accepts it.
 Do not move these files to the newer plural-only-looking `.opencode/agents/`
 layout without deliberately changing the supported development baseline.
 
+Repository commands intentionally live under `.opencode/command/` (singular).
+OpenCode 1.0.190 loads `command/**/*.md` and treats plural `commands/` as an
+invalid compatibility directory. Current OpenCode documentation may show the
+newer plural layout; do not migrate while 1.0.190 remains the repository
+baseline.
+
 The agent files use both the older `tools:` enable/disable map and the supported
 permission controls needed by this harness. They avoid pinning a model/provider
 and avoid depending on newer fine-grained permission keys where the same safety
@@ -42,7 +48,8 @@ architecture.
 
 ## Slash commands
 
-For repeatable workflows, project commands live under `.opencode/commands/`:
+For repeatable workflows, compatibility-baseline project commands live under
+`.opencode/command/`:
 
 - `/agentsorch-discover <task>` — produce the Contract Discovery Report;
 - `/agentsorch-precheck <task>` — run canonical Architecture Guardian PRECHECK;
