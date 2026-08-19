@@ -34,7 +34,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 |---|---|---|
 | 1 | Repository source abstraction + local workspace materialization | validated |
 | 2 | Git-aware incremental discovery + targeted Solr persistence | validated |
-| 3 | Structural extractors for priority languages | implemented, awaiting validation |
+| 3 | Structural extractors for priority languages | functionally validated; 3.1 fingerprint gate awaiting validation |
 | 4 | Knowledge-type-aware structural chunking | planned |
 | 5 | Rich structural `KnowledgeDocument` evidence contract | planned |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
@@ -202,38 +202,11 @@ Imports are already explicit relation/dependency candidates. Part 5 may promote 
 
 ### Language behavior
 
-Python uses the standard-library AST and observes:
+Python uses the standard-library AST and observes modules, imports, explicit `__all__`, top-level classes/functions, class methods, decorators, async modifiers, parameters and qualified names.
 
-- modules derived from repository-relative paths when requested;
-- imports and `from` imports;
-- explicit `__all__` exports;
-- top-level classes/functions;
-- class methods;
-- decorators;
-- async modifier;
-- parameters;
-- qualified names and Python visibility convention.
+TypeScript/JavaScript uses a deterministic lightweight lexical extractor that masks comments/literals, proves brace depth, and observes ES imports, `require()`/dynamic import sources, explicit exports, class/interface/enum declarations, class methods/constructors, named functions, common arrow-function declarations, decorators, visibility/modifiers and parameters where syntactically observable.
 
-TypeScript/JavaScript uses a deterministic lightweight lexical extractor that masks comments/literals, proves brace depth, and observes supported declaration syntax:
-
-- ES imports, `require()` and dynamic import sources;
-- explicit exports;
-- class/interface/enum declarations;
-- class methods/constructors;
-- named functions;
-- common arrow-function declarations;
-- decorators, visibility/modifiers and parameters where syntactically observable.
-
-Java observes:
-
-- package;
-- imports;
-- top-level class/interface/enum/record declarations;
-- annotations;
-- modifiers/visibility;
-- constructors and methods;
-- parameters;
-- qualified names.
+Java observes package, imports, top-level class/interface/enum/record declarations, annotations, modifiers/visibility, constructors, methods, parameters and qualified names.
 
 These extractors are intentionally evidence extractors, not full compilers or type inference engines. Unsupported or malformed syntax must degrade safely rather than fabricate structure.
 
@@ -243,40 +216,73 @@ These extractors are intentionally evidence extractors, not full compilers or ty
 
 The existing Git-aware incremental layer preserves the configured extractor registry when it creates a targeted delta indexer, so changed Java/TypeScript/JavaScript files receive the same structural behavior as full indexing.
 
-### Acceptance criteria
+### Functional validation record
 
-- structural extraction is backend-neutral;
-- Python, JavaScript, TypeScript and Java are registered explicitly;
-- current `SymbolExtractor` compatibility is preserved;
-- top-level chunk spans remain non-overlapping;
-- nested methods are available in rich source structure without being double-chunked;
-- package/module/import/export facts are deterministic where supported;
-- decorators/annotations, visibility, modifiers, signatures and parameters are observed without architectural inference;
-- malformed/unsupported syntax fails soft to empty/partial structure;
-- operational Solr indexing uses the structural registry;
-- Git-aware targeted indexing carries the same registry forward;
-- no new runtime dependency is introduced.
+Validated manually on 2026-08-19:
 
-### Manual validation
+- structural test suite: `7 passed`;
+- Ruff clean after the declaration-suffix lint correction;
+- focused mypy previously green for all Part 3 source files;
+- real NeuroTrack `src/modules/user/services/userService.js` extraction correctly observed the `UserServiceError` class, constructor, exported async functions, parameters, imports, exports and qualified names;
+- NeuroTrack full rebuild migrated the projection from `2422` to `4744` structural documents with corpus checksum `835c7d512c16ac3fb919a6e05ebf47ea60b2e5c9f581b0af487327ad554046cd`;
+- immediate post-rebuild incremental run returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`.
+
+That last validation exposed a lifecycle gap: an unchanged repository revision could incorrectly accept a snapshot produced by older indexing semantics. This is addressed before Part 4 as Part 3.1.
+
+### Part 3.1 — indexing contract fingerprint
+
+Repository revision and projection schema version are not sufficient to prove that a stored corpus is current. The active snapshot now also records a canonical indexing fingerprint.
+
+The fingerprint is derived from:
+
+- explicit indexing contract version;
+- corpus-producing `RepositoryIndexConfig` values, excluding repository/branch/revision identity;
+- configured language extractor registry and extractor contract versions.
+
+The fingerprint is persisted atomically with the snapshot inside the already-existing stored `canonical_payload` field, so Solr schema v2 does not require migration.
+
+```text
+same Git HEAD
+    ↓
+indexing fingerprint equal?
+    ├─ yes → Git/no-op evaluation may continue
+    └─ no  → full canonical rebuild
+```
+
+Legacy snapshots without the fingerprint remain readable but are considered stale. Their first `index`/`sync` under the new runtime performs one full rebuild and writes the current fingerprint; subsequent unchanged runs return to the fast no-op path.
+
+Semantic implementation changes not otherwise represented in config/extractor identity must bump `INDEXING_CONTRACT_VERSION`. Part 4 must bump this version because structural chunking changes corpus semantics. Part 6 repository policy will naturally participate in the fingerprint through `RepositoryIndexConfig`.
+
+### Part 3.1 validation gate
 
 ```bash
 git pull
+
 pytest -q \
+  tests/test_repository_index_contract.py \
   tests/test_repository_structure.py \
-  tests/test_repository_indexing.py \
   tests/test_repository_incremental.py \
   tests/test_repository_incremental_persistence.py \
   tests/test_solr_cli.py
+
 ruff check src tests
+
 mypy \
+  src/agentsorch/repository_index_contract.py \
   src/agentsorch/repository_structure.py \
-  src/agentsorch/repository_indexing.py \
   src/agentsorch/repository_incremental.py \
   src/agentsorch/repository_incremental_persistence.py \
   src/agentsorch/solr_cli.py
 ```
 
-Then index AgentsOrchNext and a TypeScript/Java repository. The operational result should remain Git-aware while JavaScript/TypeScript/Java source files now produce structural class/function chunks rather than universal line-only chunks.
+Then run NeuroTrack twice:
+
+```bash
+agentsorch-solr index --workspace ~/projetos/GitHub/NeuroTrack_MS
+agentsorch-solr index --workspace ~/projetos/GitHub/NeuroTrack_MS
+```
+
+Because the current manually rebuilt NeuroTrack snapshot predates Part 3.1, the first run should report a full-scan/full-rebuild reason `indexing_contract_changed` and expose `snapshot.indexing_fingerprint`. The second run should return `noop=true` with the same fingerprint.
 
 ## Part 4 — Structural chunking
 
@@ -353,4 +359,4 @@ The orchestration layer may materialize repositories sequentially or concurrentl
 
 ## Gate to Part 4
 
-Do not start Part 4 until Part 3 is tested and explicitly approved. Part 4 consumes the structural contracts established here but must not collapse nested evidence into duplicated chunks.
+Do not start Part 4 until Part 3.1 is tested and explicitly approved. Part 4 consumes the structural contracts established here but must not collapse nested evidence into duplicated chunks.
