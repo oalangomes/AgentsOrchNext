@@ -8,18 +8,8 @@ permissions:
   contents: write
 
 jobs:
-  route-runner:
-    uses: ./.github/workflows/runner-routing.yml
-    with:
-      runner_mode: default
-      has_self_force: false
-      has_self: false
-      has_self_skip: false
-    secrets: inherit
-
   remediate:
-    needs: route-runner
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,8 +21,6 @@ jobs:
       - name: Apply final-review patch
         shell: bash
         run: |
-          # Remove two imports from the generated Harness that the patch intentionally
-          # does not need; keeping this here makes the temporary patch fail-fast but lint-clean.
           sed -i '/^import copy$/d' scripts/_slice02_final_review_patch.py
           sed -i 's/from agentsorch.lifecycle import ArtifactCandidate, GateDefinition/from agentsorch.lifecycle import ArtifactCandidate/' scripts/_slice02_final_review_patch.py
           python scripts/_slice02_final_review_patch.py
