@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 
@@ -286,15 +285,10 @@ def _xml_chunks(
     max_lines: int,
     overlap: int,
 ) -> tuple[KnowledgeChunk, ...]:
-    try:
-        root = ET.fromstring(content)
-    except ET.ParseError:
+    if "<!DOCTYPE" in content.upper():
         return ()
-    if not list(root):
-        return ()
-
     char_ranges = _xml_direct_child_ranges(content)
-    if not char_ranges:
+    if char_ranges is None or not char_ranges:
         return ()
     line_ranges = [
         (_line_number(content, start), _line_number(content, max(start, end - 1)), name)
@@ -459,41 +453,58 @@ def _json_root_closing_line(content: str, masked: str) -> int | None:
     return None
 
 
-def _xml_direct_child_ranges(content: str) -> tuple[tuple[int, int, str], ...]:
-    depth = 0
-    root_seen = False
+def _xml_direct_child_ranges(
+    content: str,
+) -> tuple[tuple[int, int, str], ...] | None:
+    stack: list[str] = []
     active: tuple[str, int] | None = None
     ranges: list[tuple[int, int, str]] = []
+    root_closed = False
+    root_seen = False
     for match in _XML_TOKEN.finditer(content):
         stripped = match.group(0).lstrip()
-        if stripped.startswith(("<!--", "<![CDATA[", "<?", "<!")):
+        if stripped.startswith(("<!--", "<![CDATA[", "<?")):
             continue
+        if stripped.startswith("<!"):
+            return None
         name_match = _XML_NAME.match(stripped)
         if name_match is None:
-            continue
+            return None
         name = name_match.group(1)
         closing = stripped.startswith("</")
         self_closing = stripped.rstrip().endswith("/>")
         if closing:
-            if depth == 2 and active is not None and active[0] == name:
+            if not stack or stack[-1] != name:
+                return None
+            if len(stack) == 2:
+                if active is None or active[0] != name:
+                    return None
                 ranges.append((active[1], match.end(), name))
                 active = None
-            depth = max(0, depth - 1)
+            stack.pop()
+            if not stack:
+                root_closed = True
             continue
+        if root_closed:
+            return None
         if not root_seen:
             root_seen = True
-            if not self_closing:
-                depth = 1
+            if self_closing:
+                root_closed = True
+            else:
+                stack.append(name)
             continue
-        if depth == 1:
+        if not stack:
+            return None
+        if len(stack) == 1:
             if self_closing:
                 ranges.append((match.start(), match.end(), name))
             else:
                 active = (name, match.start())
-                depth += 1
-            continue
         if not self_closing:
-            depth += 1
+            stack.append(name)
+    if stack or not root_seen or not root_closed or active is not None:
+        return None
     return tuple(ranges)
 
 
