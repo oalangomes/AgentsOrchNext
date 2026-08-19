@@ -38,1115 +38,349 @@
     "transition_uses"
   ],
   "properties": {
-    "schema_version": {
-      "const": 5
-    },
-    "state_schema_version": {
-      "const": 5
-    },
-    "demand_id": {
-      "type": "string"
-    },
-    "lifecycle_instance": {
-      "$ref": "#/$defs/lifecycle_instance"
-    },
-    "state_version": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "event_sequence": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "status": {
-      "enum": [
-        "active",
-        "completed",
-        "failed",
-        "cancelled"
-      ]
-    },
-    "run_ids": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "type": "string"
-      }
-    },
-    "source_artifact_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/source_ref"
-      }
-    },
-    "stage_instances": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/stage_instance"
-      }
-    },
-    "execution_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/execution_ref"
-      }
-    },
-    "artifact_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/artifact_ref"
-      }
-    },
-    "validation_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/validation_ref"
-      }
-    },
-    "approved_artifact_ids": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "type": "string"
-      }
-    },
-    "gate_evaluations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/gate_evaluation"
-      }
-    },
-    "stage_outcomes": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/stage_outcome"
-      }
-    },
-    "transitions": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/transition"
-      }
-    },
-    "legacy_event_refs": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "legacy_receipt_refs": {
-      "type": "array",
-      "items": {
-        "type": "object"
-      }
-    },
-    "implementation_units": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/implementation_unit"
-      }
-    },
-    "context_need_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/context_need"
-      }
-    },
-    "pending_actions": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/pending_action"
-      }
-    },
-    "human_input_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/human_input"
-      }
-    },
-    "context_view_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/context_view"
-      }
-    },
-    "correction_attempts": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/correction_attempt"
-      }
-    },
-    "updated_at": {
-      "type": "string"
-    },
-    "checksum": {
-      "type": "string",
-      "minLength": 8
-    },
-    "semantic_checksum": {
-      "type": "string",
-      "minLength": 8
-    },
-    "last_event_sequence": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "gap_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/gap_ref"
-      }
-    },
-    "transition_uses": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/transition_use"
-      }
-    },
-    "decision_refs": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/decision_ref"
-      }
-    }
+    "schema_version": {"const": 5},
+    "state_schema_version": {"const": 5},
+    "demand_id": {"type": "string"},
+    "lifecycle_instance": {"$ref": "#/$defs/lifecycle_instance"},
+    "state_version": {"type": "integer", "minimum": 0},
+    "event_sequence": {"type": "integer", "minimum": 0},
+    "status": {"enum": ["active", "completed", "failed", "cancelled"]},
+    "run_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "source_artifact_refs": {"type": "array", "items": {"$ref": "#/$defs/source_ref"}},
+    "stage_instances": {"type": "array", "items": {"$ref": "#/$defs/stage_instance"}},
+    "execution_refs": {"type": "array", "items": {"$ref": "#/$defs/execution_ref"}},
+    "artifact_refs": {"type": "array", "items": {"$ref": "#/$defs/artifact_ref"}},
+    "validation_refs": {"type": "array", "items": {"$ref": "#/$defs/validation_ref"}},
+    "approved_artifact_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "gate_evaluations": {"type": "array", "items": {"$ref": "#/$defs/gate_evaluation"}},
+    "stage_outcomes": {"type": "array", "items": {"$ref": "#/$defs/stage_outcome"}},
+    "transitions": {"type": "array", "items": {"$ref": "#/$defs/transition"}},
+    "legacy_event_refs": {"type": "array", "items": {"type": "object"}},
+    "legacy_receipt_refs": {"type": "array", "items": {"type": "object"}},
+    "implementation_units": {"type": "array", "items": {"$ref": "#/$defs/implementation_unit"}},
+    "context_need_refs": {"type": "array", "items": {"$ref": "#/$defs/context_need"}},
+    "pending_actions": {"type": "array", "items": {"$ref": "#/$defs/pending_action"}},
+    "human_input_refs": {"type": "array", "items": {"$ref": "#/$defs/human_input"}},
+    "context_view_refs": {"type": "array", "items": {"$ref": "#/$defs/context_view"}},
+    "correction_attempts": {"type": "array", "items": {"$ref": "#/$defs/correction_attempt"}},
+    "updated_at": {"type": "string"},
+    "checksum": {"type": "string", "minLength": 8},
+    "semantic_checksum": {"type": "string", "minLength": 8},
+    "last_event_sequence": {"type": "integer", "minimum": 0},
+    "gap_refs": {"type": "array", "items": {"$ref": "#/$defs/gap_ref"}},
+    "transition_uses": {"type": "array", "items": {"$ref": "#/$defs/transition_use"}},
+    "decision_refs": {"type": "array", "items": {"$ref": "#/$defs/decision_ref"}}
   },
   "additionalProperties": false,
   "$defs": {
     "lifecycle_instance": {
       "type": "object",
-      "required": [
-        "id",
-        "demand_id",
-        "definition_id",
-        "definition_version",
-        "definition_checksum",
-        "status",
-        "created_at"
-      ],
+      "required": ["id", "demand_id", "definition_id", "definition_version", "definition_checksum", "status", "created_at"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "demand_id": {
-          "type": "string"
-        },
-        "definition_id": {
-          "type": "string"
-        },
-        "definition_version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "definition_checksum": {
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "planned",
-            "active",
-            "completed",
-            "failed",
-            "cancelled"
-          ]
-        },
-        "created_at": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "demand_id": {"type": "string"},
+        "definition_id": {"type": "string"},
+        "definition_version": {"type": "integer", "minimum": 1},
+        "definition_checksum": {"type": "string"},
+        "status": {"enum": ["planned", "active", "completed", "failed", "cancelled"]},
+        "created_at": {"type": "string"}
       },
       "additionalProperties": false
     },
     "source_ref": {
       "type": "object",
-      "required": [
-        "id",
-        "type",
-        "source",
-        "revision",
-        "provenance",
-        "checksum",
-        "contract_version",
-        "media_type",
-        "content_ref",
-        "store_ref"
-      ],
+      "required": ["id", "type", "source", "revision", "provenance", "checksum", "contract_version", "media_type", "content_ref", "store_ref"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string"
-        },
-        "source": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "string"
-        },
-        "provenance": {
-          "type": "object"
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        },
-        "contract_version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "media_type": {
-          "type": "string"
-        },
-        "content_ref": {
-          "type": "string"
-        },
-        "store_ref": {
-          "type": "string",
-          "minLength": 1
-        }
+        "id": {"type": "string"},
+        "type": {"type": "string"},
+        "source": {"type": "string"},
+        "revision": {"type": "string"},
+        "provenance": {"type": "object"},
+        "checksum": {"type": "string", "minLength": 8},
+        "contract_version": {"type": "integer", "minimum": 1},
+        "media_type": {"type": "string"},
+        "content_ref": {"type": "string"},
+        "store_ref": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },
     "stage_instance": {
       "type": "object",
-      "required": [
-        "id",
-        "lifecycle_instance_id",
-        "stage_id",
-        "visit",
-        "status",
-        "created_at",
-        "schema_version",
-        "scope_ref",
-        "supersedes_stage_instance_ref"
-      ],
+      "required": ["id", "lifecycle_instance_id", "stage_id", "visit", "status", "created_at", "schema_version", "scope_ref", "supersedes_stage_instance_ref"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "lifecycle_instance_id": {
-          "type": "string"
-        },
-        "stage_id": {
-          "type": "string"
-        },
-        "visit": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "status": {
-          "enum": [
-            "pending",
-            "ready",
-            "running",
-            "blocked",
-            "completed",
-            "failed",
-            "cancelled"
-          ]
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "schema_version": {
-          "const": 2
-        },
-        "scope_ref": {
-          "type": "string"
-        },
-        "supersedes_stage_instance_ref": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
+        "id": {"type": "string"},
+        "lifecycle_instance_id": {"type": "string"},
+        "stage_id": {"type": "string"},
+        "visit": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["pending", "ready", "running", "blocked", "completed", "failed", "cancelled"]},
+        "created_at": {"type": "string"},
+        "schema_version": {"const": 2},
+        "scope_ref": {"type": "string"},
+        "supersedes_stage_instance_ref": {"type": ["string", "null"]}
       },
       "additionalProperties": false
     },
     "execution_ref": {
       "type": "object",
-      "required": [
-        "id",
-        "demand_id",
-        "run_id",
-        "lifecycle_instance_id",
-        "stage_instance_id",
-        "base_state_version",
-        "base_state_checksum",
-        "binding_id",
-        "binding_capabilities",
-        "binding_implementation_kind",
-        "envelope_id",
-        "envelope_checksum",
-        "status",
-        "result_checksum"
-      ],
+      "required": ["id", "demand_id", "run_id", "lifecycle_instance_id", "stage_instance_id", "base_state_version", "base_state_checksum", "binding_id", "binding_capabilities", "binding_implementation_kind", "envelope_id", "envelope_checksum", "status", "result_checksum"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "demand_id": {
-          "type": "string"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "lifecycle_instance_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "base_state_version": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "base_state_checksum": {
-          "type": "string"
-        },
-        "binding_id": {
-          "type": "string"
-        },
-        "binding_capabilities": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string"
-          }
-        },
-        "binding_implementation_kind": {
-          "enum": [
-            "fake_executor",
-            "executor",
-            "script",
-            "skill",
-            "agent",
-            "service"
-          ]
-        },
-        "envelope_id": {
-          "type": "string"
-        },
-        "envelope_checksum": {
-          "type": "string",
-          "minLength": 8
-        },
-        "status": {
-          "type": "string"
-        },
-        "result_checksum": {
-          "type": "string",
-          "minLength": 8
-        },
-        "role_profile_ref": {
-          "type": "string"
-        },
-        "selection_reason": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "demand_id": {"type": "string"},
+        "run_id": {"type": "string"},
+        "lifecycle_instance_id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "base_state_version": {"type": "integer", "minimum": 0},
+        "base_state_checksum": {"type": "string"},
+        "binding_id": {"type": "string"},
+        "binding_capabilities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "binding_implementation_kind": {"enum": ["fake_executor", "executor", "script", "skill", "agent", "service"]},
+        "envelope_id": {"type": "string"},
+        "envelope_checksum": {"type": "string", "minLength": 8},
+        "status": {"type": "string"},
+        "result_checksum": {"type": "string", "minLength": 8},
+        "role_profile_ref": {"type": "string"},
+        "selection_reason": {"type": "string"}
       },
       "additionalProperties": false
     },
     "artifact_ref": {
       "type": "object",
-      "required": [
-        "id",
-        "execution_id",
-        "contract_id",
-        "contract_version",
-        "checksum",
-        "status",
-        "stage_instance_id",
-        "artifact_revision",
-        "supersedes_artifact_ref"
-      ],
+      "required": ["id", "execution_id", "contract_id", "contract_version", "checksum", "status", "stage_instance_id", "artifact_revision", "supersedes_artifact_ref"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "execution_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "contract_version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        },
-        "status": {
-          "enum": [
-            "proposed",
-            "validated",
-            "approved",
-            "rejected",
-            "superseded"
-          ]
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "artifact_revision": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "supersedes_artifact_ref": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
+        "id": {"type": "string"},
+        "execution_id": {"type": "string"},
+        "contract_id": {"type": "string"},
+        "contract_version": {"type": "integer", "minimum": 1},
+        "checksum": {"type": "string", "minLength": 8},
+        "status": {"enum": ["proposed", "validated", "approved", "rejected", "superseded"]},
+        "stage_instance_id": {"type": "string"},
+        "artifact_revision": {"type": "integer", "minimum": 1},
+        "supersedes_artifact_ref": {"type": ["string", "null"]}
       },
       "additionalProperties": false
     },
     "violation_detail": {
       "type": "object",
-      "required": [
-        "code",
-        "path",
-        "message"
-      ],
+      "required": ["code", "path", "message"],
       "properties": {
-        "code": {
-          "type": "string"
-        },
-        "path": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "message": {
-          "type": "string"
-        }
+        "code": {"type": "string"},
+        "path": {"type": "array", "items": {"type": "string"}},
+        "message": {"type": "string"}
       },
       "additionalProperties": false
     },
     "validation_ref": {
       "type": "object",
-      "required": [
-        "id",
-        "artifact_id",
-        "contract_id",
-        "valid",
-        "violations",
-        "violation_details",
-        "checksum"
-      ],
+      "required": ["id", "artifact_id", "contract_id", "valid", "violations", "violation_details", "checksum"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "artifact_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "valid": {
-          "type": "boolean"
-        },
-        "violations": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "violation_details": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/violation_detail"
-          }
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        }
+        "id": {"type": "string"},
+        "artifact_id": {"type": "string"},
+        "contract_id": {"type": "string"},
+        "valid": {"type": "boolean"},
+        "violations": {"type": "array", "items": {"type": "string"}},
+        "violation_details": {"type": "array", "items": {"$ref": "#/$defs/violation_detail"}},
+        "checksum": {"type": "string", "minLength": 8}
       },
       "additionalProperties": false
     },
     "gate_evaluation": {
       "oneOf": [
-        {
-          "$ref": "#/$defs/gate_evaluation_v2"
-        },
-        {
-          "$ref": "#/$defs/gate_evaluation_v3"
-        }
+        {"$ref": "#/$defs/gate_evaluation_v2"},
+        {"$ref": "#/$defs/gate_evaluation_v3"}
       ]
     },
     "gate_evaluation_v2": {
       "type": "object",
-      "required": [
-        "schema_version",
-        "id",
-        "gate_id",
-        "stage_instance_id",
-        "artifact_id",
-        "validation_report_id",
-        "outcome",
-        "reasons",
-        "child_evaluation_ids",
-        "evaluated_input_refs",
-        "diagnostics",
-        "checksum"
-      ],
+      "required": ["schema_version", "id", "gate_id", "stage_instance_id", "artifact_id", "validation_report_id", "outcome", "reasons", "child_evaluation_ids", "evaluated_input_refs", "diagnostics", "checksum"],
       "properties": {
-        "schema_version": {
-          "const": 2
-        },
-        "id": {
-          "type": "string"
-        },
-        "gate_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "artifact_id": {
-          "type": "string"
-        },
-        "validation_report_id": {
-          "type": "string"
-        },
-        "outcome": {
-          "enum": [
-            "PASS",
-            "FAIL",
-            "NEEDS_REVISION",
-            "BLOCKED"
-          ]
-        },
-        "reasons": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "child_evaluation_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "evaluated_input_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "diagnostics": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        }
+        "schema_version": {"const": 2},
+        "id": {"type": "string"},
+        "gate_id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "artifact_id": {"type": "string"},
+        "validation_report_id": {"type": "string"},
+        "outcome": {"enum": ["PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "child_evaluation_ids": {"type": "array", "items": {"type": "string"}},
+        "evaluated_input_refs": {"type": "array", "items": {"type": "string"}},
+        "diagnostics": {"type": "array", "items": {"type": "object"}},
+        "checksum": {"type": "string", "minLength": 8}
       },
       "additionalProperties": false
     },
     "gate_evaluation_v3": {
       "type": "object",
-      "required": [
-        "schema_version",
-        "id",
-        "gate_id",
-        "stage_instance_id",
-        "outcome",
-        "reasons",
-        "child_evaluation_ids",
-        "evaluated_input_refs",
-        "diagnostics",
-        "checksum"
-      ],
+      "required": ["schema_version", "id", "gate_id", "stage_instance_id", "outcome", "reasons", "child_evaluation_ids", "evaluated_input_refs", "diagnostics", "checksum"],
       "properties": {
-        "schema_version": {
-          "const": 3
-        },
-        "id": {
-          "type": "string"
-        },
-        "gate_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "outcome": {
-          "enum": [
-            "PASS",
-            "FAIL",
-            "NEEDS_REVISION",
-            "BLOCKED"
-          ]
-        },
-        "reasons": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "child_evaluation_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "evaluated_input_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "diagnostics": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        }
+        "schema_version": {"const": 3},
+        "id": {"type": "string"},
+        "gate_id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "outcome": {"enum": ["PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "child_evaluation_ids": {"type": "array", "items": {"type": "string"}},
+        "evaluated_input_refs": {"type": "array", "items": {"type": "string"}},
+        "diagnostics": {"type": "array", "items": {"type": "object"}},
+        "checksum": {"type": "string", "minLength": 8}
       },
       "additionalProperties": false
     },
     "stage_outcome": {
       "type": "object",
-      "required": [
-        "id",
-        "stage_instance_id",
-        "outcome",
-        "status"
-      ],
+      "required": ["id", "stage_instance_id", "outcome", "status"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "outcome": {
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "completed",
-            "failed",
-            "cancelled"
-          ]
-        }
+        "id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "outcome": {"type": "string"},
+        "status": {"enum": ["completed", "failed", "cancelled"]}
       },
       "additionalProperties": false
     },
     "transition": {
       "type": "object",
-      "required": [
-        "id",
-        "stage_instance_id",
-        "outcome_id"
-      ],
+      "required": ["id", "stage_instance_id", "outcome_id"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "outcome_id": {
-          "type": "string"
-        },
-        "target_stage_id": {
-          "type": "string"
-        },
-        "terminal_status": {
-          "enum": [
-            "completed",
-            "failed",
-            "cancelled"
-          ]
-        }
+        "id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "outcome_id": {"type": "string"},
+        "target_stage_id": {"type": "string"},
+        "terminal_status": {"enum": ["completed", "failed", "cancelled"]}
       },
       "oneOf": [
-        {
-          "required": [
-            "target_stage_id"
-          ]
-        },
-        {
-          "required": [
-            "terminal_status"
-          ]
-        }
+        {"required": ["target_stage_id"]},
+        {"required": ["terminal_status"]}
       ],
       "additionalProperties": false
     },
     "implementation_unit": {
       "type": "object",
-      "required": [
-        "id",
-        "depends_on"
-      ],
+      "required": ["id", "depends_on"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "depends_on": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string"
-          }
-        }
+        "id": {"type": "string"},
+        "depends_on": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
       },
       "additionalProperties": false
     },
     "context_need": {
       "type": "object",
-      "required": [
-        "schema_version",
-        "id",
-        "demand_id",
-        "lifecycle_instance_id",
-        "stage_instance_id",
-        "kind",
-        "requirement",
-        "status",
-        "evidence_refs",
-        "derivation",
-        "provenance"
-      ],
+      "required": ["schema_version", "id", "demand_id", "lifecycle_instance_id", "stage_instance_id", "kind", "requirement", "status", "evidence_refs", "derivation", "provenance"],
       "properties": {
-        "schema_version": {
-          "const": 2
-        },
-        "id": {
-          "type": "string"
-        },
-        "demand_id": {
-          "type": "string"
-        },
-        "lifecycle_instance_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "kind": {
-          "type": "string"
-        },
-        "requirement": {
-          "enum": [
-            "required",
-            "optional"
-          ]
-        },
-        "status": {
-          "enum": [
-            "pending",
-            "satisfied",
-            "partially_satisfied",
-            "unresolved",
-            "waived"
-          ]
-        },
-        "evidence_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "derivation": {
-          "type": "object"
-        },
-        "provenance": {
-          "type": "object"
-        }
+        "schema_version": {"const": 2},
+        "id": {"type": "string"},
+        "demand_id": {"type": "string"},
+        "lifecycle_instance_id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "kind": {"type": "string"},
+        "requirement": {"enum": ["required", "optional"]},
+        "status": {"enum": ["pending", "satisfied", "partially_satisfied", "unresolved", "waived"]},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "derivation": {"type": "object"},
+        "provenance": {"type": "object"}
       },
       "additionalProperties": false
     },
     "pending_action": {
       "oneOf": [
-        {
-          "$ref": "#/$defs/pending_action_human_input"
-        },
-        {
-          "$ref": "#/$defs/pending_action_human_decision"
-        }
+        {"$ref": "#/$defs/pending_action_human_input"},
+        {"$ref": "#/$defs/pending_action_human_decision"}
       ]
     },
     "human_input": {
       "type": "object",
-      "required": [
-        "id",
-        "context_need_id",
-        "source_ref",
-        "checksum",
-        "provenance",
-        "content_ref"
-      ],
+      "required": ["id", "context_need_id", "source_ref", "checksum", "provenance", "content_ref"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "context_need_id": {
-          "type": "string"
-        },
-        "source_ref": {
-          "type": "string"
-        },
-        "checksum": {
-          "type": "string"
-        },
-        "provenance": {
-          "type": "object"
-        },
-        "content_ref": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "context_need_id": {"type": "string"},
+        "source_ref": {"type": "string"},
+        "checksum": {"type": "string"},
+        "provenance": {"type": "object"},
+        "content_ref": {"type": "string"}
       },
       "additionalProperties": false
     },
     "context_view": {
       "type": "object",
-      "required": [
-        "id",
-        "checksum",
-        "evidence_refs",
-        "coverage_lost"
-      ],
+      "required": ["id", "checksum", "evidence_refs", "coverage_lost"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "checksum": {
-          "type": "string"
-        },
-        "evidence_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "coverage_lost": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
+        "id": {"type": "string"},
+        "checksum": {"type": "string"},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "coverage_lost": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": false
     },
     "correction_attempt": {
       "type": "object",
-      "required": [
-        "stage_instance_id",
-        "count"
-      ],
+      "required": ["stage_instance_id", "count"],
       "properties": {
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "stage_instance_id": {"type": "string"},
+        "count": {"type": "integer", "minimum": 0}
       },
       "additionalProperties": false
     },
     "gap_ref": {
-      "additionalProperties": false,
+      "type": "object",
+      "required": ["schema_version", "id", "type", "origin_stage_instance_ref", "affected_scope_refs", "evidence_refs", "status", "provenance", "causation_ref", "checksum"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "origin_stage_instance_ref": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string"
-        },
-        "status": {
-          "enum": [
-            "open",
-            "resolved"
-          ]
-        },
-        "affected_scope_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "causation_ref": {
-          "type": "string"
-        },
-        "evidence_refs": {
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "provenance": {
-          "type": "object"
-        },
-        "checksum": {
-          "type": "string",
-          "minLength": 8
-        },
-        "schema_version": {
-          "const": 1
-        }
+        "schema_version": {"const": 1},
+        "id": {"type": "string"},
+        "type": {"type": "string", "minLength": 1},
+        "origin_stage_instance_ref": {"type": "string", "minLength": 1},
+        "affected_scope_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "evidence_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "status": {"enum": ["open", "resolved"]},
+        "provenance": {"type": "object"},
+        "causation_ref": {"type": "string", "minLength": 1},
+        "checksum": {"type": "string", "minLength": 8}
       },
-      "required": [
-        "schema_version",
-        "id",
-        "type",
-        "origin_stage_instance_ref",
-        "affected_scope_refs",
-        "evidence_refs",
-        "status",
-        "provenance",
-        "causation_ref",
-        "checksum"
-      ],
-      "type": "object"
+      "additionalProperties": false
     },
     "transition_use": {
-      "additionalProperties": false,
+      "type": "object",
+      "required": ["transition_definition_id", "count"],
       "properties": {
-        "transition_definition_id": {
-          "type": "string"
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "transition_definition_id": {"type": "string"},
+        "count": {"type": "integer", "minimum": 0}
       },
-      "required": [
-        "transition_definition_id",
-        "count"
-      ],
-      "type": "object"
+      "additionalProperties": false
     },
     "decision_ref": {
       "type": "object",
-      "required": [
-        "id",
-        "statement",
-        "made_by",
-        "evidence_refs",
-        "status",
-        "created_at"
-      ],
+      "required": ["id", "statement", "made_by", "evidence_refs", "status", "created_at"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "statement": {
-          "type": "string"
-        },
-        "made_by": {
-          "type": "string"
-        },
-        "evidence_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "status": {
-          "type": "string"
-        },
-        "created_at": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "statement": {"type": "string", "pattern": ".*\\S.*"},
+        "made_by": {"type": "string", "pattern": ".*\\S.*"},
+        "evidence_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "status": {"enum": ["accepted", "rejected"]},
+        "created_at": {"type": "string"}
       },
       "additionalProperties": false
     },
     "pending_action_human_input": {
       "type": "object",
-      "required": [
-        "id",
-        "type",
-        "status",
-        "context_need_id",
-        "stage_instance_id"
-      ],
+      "required": ["id", "type", "status", "context_need_id", "stage_instance_id"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "const": "human_input"
-        },
-        "status": {
-          "enum": [
-            "open",
-            "resolved"
-          ]
-        },
-        "context_need_id": {
-          "type": "string"
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "resolved_by": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "type": {"const": "human_input"},
+        "status": {"enum": ["open", "resolved"]},
+        "context_need_id": {"type": "string"},
+        "stage_instance_id": {"type": "string"},
+        "resolved_by": {"type": "string"}
       },
       "additionalProperties": false
     },
     "pending_action_human_decision": {
       "type": "object",
-      "required": [
-        "id",
-        "type",
-        "status",
-        "stage_instance_id",
-        "candidate_statement",
-        "evidence_refs"
-      ],
+      "required": ["id", "type", "status", "stage_instance_id", "candidate_statement", "evidence_refs"],
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "const": "human_decision"
-        },
-        "status": {
-          "enum": [
-            "open",
-            "resolved"
-          ]
-        },
-        "stage_instance_id": {
-          "type": "string"
-        },
-        "candidate_statement": {
-          "type": "string",
-          "minLength": 1
-        },
-        "evidence_refs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string"
-          }
-        },
-        "resolved_by": {
-          "type": "string"
-        }
+        "id": {"type": "string"},
+        "type": {"const": "human_decision"},
+        "status": {"enum": ["open", "resolved"]},
+        "stage_instance_id": {"type": "string"},
+        "candidate_statement": {"type": "string", "minLength": 1},
+        "evidence_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "resolved_by": {"type": "string"}
       },
       "additionalProperties": false
     }
