@@ -40,13 +40,21 @@ jobs:
           path = Path('scripts/_slice02_final_review_patch.py')
           text = path.read_text(encoding='utf-8')
           start = text.index('# 2. Reducer must reject a Decision whose evidence is not already governed.')
-          end = text.index('# 3. Replay must re-apply config-aware singleton Artifact lineage policy.')
+          marker = '# 3. Replay must re-apply config-aware singleton Artifact lineage policy.'
+          end = text.index(marker)
           text = text[:start] + text[end:]
           text = text.replace('import re\n', '')
           text = text.replace('import copy\n', '')
           text = text.replace(
               'from agentsorch.lifecycle import ArtifactCandidate, GateDefinition',
               'from agentsorch.lifecycle import ArtifactCandidate',
+          )
+          text = text.replace(
+              marker,
+              "state_path = ROOT / 'src/agentsorch/lifecycle_state.py'\n"
+              "state_text = state_path.read_text(encoding='utf-8')\n\n"
+              + marker,
+              1,
           )
           path.write_text(text, encoding='utf-8')
           PY
