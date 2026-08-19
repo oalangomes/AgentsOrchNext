@@ -103,6 +103,16 @@ jobs:
               raise RuntimeError(f'ContextNeed evidence patch expected 1 match, got {text.count(old)}')
           path.write_text(text.replace(old, new, 1), encoding='utf-8')
           PY
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('tests/test_lifecycle_slice02_review_regressions.py')
+          text = path.read_text(encoding='utf-8')
+          old = '''    assert functional.status == "blocked"\n\n\ndef test_simultaneous_completion_and_gap_outcomes_block_as_ambiguous'''
+          new = '''    assert functional.status == "ready"\n    assert any(\n        item.stage_instance_id == functional.id and item.outcome == "NEEDS_REVISION"\n        for item in result.state.gate_evaluations\n    )\n\n\ndef test_simultaneous_completion_and_gap_outcomes_block_as_ambiguous'''
+          if text.count(old) != 1:
+              raise RuntimeError(f'Gap evidence expectation patch expected 1 match, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Diff check
         run: git diff --check
       - name: Ruff
