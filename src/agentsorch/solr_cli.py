@@ -252,12 +252,12 @@ def _sync(
             )
             store = _store(settings)
             if rebuild:
-                result = SolrKnowledgeIndex(store, indexer).rebuild(materialized.workspace)
-            else:
-                result = TargetedGitAwareSolrSynchronizer(store, indexer).sync(
+                return SolrKnowledgeIndex(store, indexer).rebuild(
                     materialized.workspace
-                )
-            return result.to_mapping()
+                ).to_mapping()
+            return TargetedGitAwareSolrSynchronizer(store, indexer).sync(
+                materialized.workspace
+            ).to_mapping()
 
     _run(operation)
 
