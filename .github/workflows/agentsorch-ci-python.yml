@@ -88,7 +88,19 @@ jobs:
       - name: Full suite and coverage
         run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
       - name: Enforce non-regressed coverage
-        run: coverage report --fail-under=85.10
+        run: |
+          coverage json -o coverage.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          threshold = 85.10
+          report = json.loads(Path('coverage.json').read_text(encoding='utf-8'))
+          actual = float(report['totals']['percent_covered'])
+          print(f'coverage={actual:.4f}% threshold={threshold:.2f}%')
+          if actual < threshold:
+              raise SystemExit(f'coverage {actual:.4f}% is below {threshold:.2f}%')
+          PY
       - name: Build
         run: python -m build
       - name: Guidance
