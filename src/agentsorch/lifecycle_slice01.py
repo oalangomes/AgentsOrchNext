@@ -1425,9 +1425,6 @@ class ConfiguredLifecycleRuntime:
         if required:
             return tuple(required)
 
-        # A gate can need revision even when JSON-schema validation passed
-        # (for example traceability). Select the implicated output contract(s)
-        # from governed diagnostics rather than creating an empty Envelope.
         implicated: list[ArtifactContract] = []
         for gate in reversed(state.gate_evaluations):
             if gate.stage_instance_id != stage.id or gate.outcome != "NEEDS_REVISION":
@@ -1471,16 +1468,12 @@ class ConfiguredLifecycleRuntime:
         state: CanonicalDemandState, stage: StageInstance, contract_ref: str
     ) -> dict[str, object] | None:
         current = state.current_applicable_artifact_refs(stage.id, contract_ref)
-        if len(current) > 1:
-            raise ValueError(f"current artifact applicability is not unique for {contract_ref}")
         if current:
             return current[0]
         prior_id = stage.supersedes_stage_instance_ref
         while prior_id is not None:
             prior_stage = state.stage(prior_id)
             prior = state.current_applicable_artifact_refs(prior_stage.id, contract_ref)
-            if len(prior) > 1:
-                raise ValueError(f"historical artifact applicability is not unique for {contract_ref}")
             if prior:
                 return prior[0]
             prior_id = prior_stage.supersedes_stage_instance_ref
@@ -1695,6 +1688,7 @@ class ConfiguredLifecycleRuntime:
             if any(gap.type in expected_types for gap in gaps):
                 return outcome
         return None
+
     def _record_proposals(
         self,
         repository: DemandRepository,
@@ -1740,49 +1734,63 @@ class ConfiguredLifecycleRuntime:
                     causation_id=execution_id,
                 )
                 continue
-            else:
-                prior = (
-                    self._predecessor_artifact_ref(state, stage, ref)
-                    if state.state_schema_version >= 5
-                    else None
+            output = definition.output_contract(ref)
+            if output.cardinality == "singleton" and counts.get(ref, 0) >= 1:
+                diagnostic = f"duplicate_singleton_output:{ref}"
+                errors.append(diagnostic)
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": diagnostic,
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
                 )
-                revision = (
-                    int(str(prior.get("artifact_revision", 1))) + 1
-                    if prior is not None
-                    else 1
-                )
-                candidate = ArtifactCandidate.create(
-                    execution_id=execution_id, contract=contract, payload=_mapping(proposal.get("payload", {})),
-                    provenance=_mapping(proposal.get("provenance", {})), relations=_mappings(proposal.get("relations", [])),
-                    stage_instance_id=stage.id if state.state_schema_version >= 5 else "",
-                    artifact_revision=revision, supersedes_artifact_ref=str(prior["id"]) if prior is not None else None,
-                )
-                counts[ref] = counts.get(ref, 0) + 1
-                if contract.provenance_required and not candidate.provenance:
-                    errors.append(f"provenance_missing:{ref}")
-                invalid_relation_types = sorted(
-                    {
-                        str(relation.get("type", ""))
-                        for relation in candidate.relations
-                        if str(relation.get("type", "")) not in contract.relation_kinds
-                    }
-                )
-                errors.extend(
-                    f"relation_type_not_allowed:{ref}:{relation_type}"
-                    for relation_type in invalid_relation_types
-                )
+                continue
+            prior = (
+                self._predecessor_artifact_ref(state, stage, ref)
+                if state.state_schema_version >= 5
+                else None
+            )
+            revision = (
+                int(str(prior.get("artifact_revision", 1))) + 1
+                if prior is not None
+                else 1
+            )
+            candidate = ArtifactCandidate.create(
+                execution_id=execution_id, contract=contract, payload=_mapping(proposal.get("payload", {})),
+                provenance=_mapping(proposal.get("provenance", {})), relations=_mappings(proposal.get("relations", [])),
+                stage_instance_id=stage.id if state.state_schema_version >= 5 else "",
+                artifact_revision=revision, supersedes_artifact_ref=str(prior["id"]) if prior is not None else None,
+            )
+            counts[ref] = counts.get(ref, 0) + 1
+            if contract.provenance_required and not candidate.provenance:
+                errors.append(f"provenance_missing:{ref}")
+            invalid_relation_types = sorted(
+                {
+                    str(relation.get("type", ""))
+                    for relation in candidate.relations
+                    if str(relation.get("type", "")) not in contract.relation_kinds
+                }
+            )
+            errors.extend(
+                f"relation_type_not_allowed:{ref}:{relation_type}"
+                for relation_type in invalid_relation_types
+            )
             candidates.append(candidate)
             state = repository.append(event_type="artifact.proposed", payload={"artifact": candidate.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=execution_id, causation_id=execution_id)
             if candidate.supersedes_artifact_ref is not None:
                 state = repository.append(event_type="artifact.superseded", payload={"artifact_id": candidate.supersedes_artifact_ref}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=execution_id, causation_id=candidate.id)
         for contract in contracts:
             ref = f"{contract.id}@{contract.version}"
-            output = definition.output_contract(ref)
             count = counts.get(ref, 0)
             if count == 0:
                 errors.append(f"required_output_missing:{ref}")
-            if output.cardinality == "singleton" and count > 1:
-                errors.append(f"duplicate_singleton_output:{ref}")
         validations: dict[str, ValidationReport] = {}
         for candidate in candidates:
             contract = expected.get(f"{candidate.contract_id}@{candidate.contract_version}")
@@ -1821,11 +1829,26 @@ class ConfiguredLifecycleRuntime:
                 applies_completion_errors = identifier in gate_refs and identifier in definition.completion_gate_refs
                 if applies_completion_errors:
                     reasons = tuple(sorted(set(reasons + proposal_errors)))
-                outcome = "NEEDS_REVISION" if proposal_errors and applies_completion_errors else _aggregate_gate(gate, tuple(item.outcome for item in children))
+                child_outcomes = tuple(item.outcome for item in children)
+                outcome = "NEEDS_REVISION" if proposal_errors and applies_completion_errors else _aggregate_gate(gate, child_outcomes)
+                diagnostics: tuple[dict[str, object], ...] = tuple(
+                    {"child_id": item.id, "outcome": item.outcome} for item in children
+                )
+                if gate.aggregation == "at_least":
+                    threshold = gate.threshold or 1
+                    reachable = sum(item != "FAIL" for item in child_outcomes)
+                    if reachable < threshold:
+                        reasons = tuple(sorted(set((*reasons, "composite_unsatisfiable"))))
+                        diagnostics = (*diagnostics, {
+                            "code": "composite_unsatisfiable",
+                            "threshold": threshold,
+                            "reachable": reachable,
+                            "child_count": len(children),
+                        })
                 value = GateEvaluation.create(
                     gate=gate, stage_instance_id=stage.id, outcome=outcome, reasons=reasons,
                     child_evaluation_ids=tuple(item.id for item in children), evaluated_input_refs=gate.input_refs,
-                    diagnostics=tuple({"child_id": item.id, "outcome": item.outcome} for item in children),
+                    diagnostics=diagnostics,
                 )
             elif gate.kind == "context":
                 unresolved = tuple(item.id for item in needs if item.requirement == "required" and item.status not in {"satisfied", "waived"})
@@ -1881,6 +1904,7 @@ class ConfiguredLifecycleRuntime:
             predecessors = value.child_evaluation_ids or tuple(candidate.id for candidate in candidates if f"{candidate.contract_id}@{candidate.contract_version}" in value.evaluated_input_refs)
             state = repository.append(event_type="gate.evaluated", payload={"gate_evaluation": value.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=predecessors[0] if predecessors else stage.id)
         return state, values
+
     @staticmethod
     def _traceability_errors(contracts: tuple[ArtifactContract, ...], candidates: tuple[ArtifactCandidate, ...], sources: tuple[SourceArtifact, ...]) -> tuple[str, ...]:
         errors: list[str] = []
