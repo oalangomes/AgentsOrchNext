@@ -195,7 +195,7 @@ def test_inspect_adds_persisted_document_distributions(tmp_path: Path) -> None:
 
     assert isinstance(distribution, dict)
     assert distribution["persisted_count"] == len(documents)
-    assert distribution["knowledge_types"] == {"implementation": len(documents)}
+    assert distribution["knowledge_types"] == {"code": len(documents)}
     assert distribution["languages"] == {"python": len(documents)}
     assert store.transport_fixture.posts == 0
 
