@@ -75,7 +75,7 @@ jobs:
       - name: Apply guarded event-sourcing patch
         run: |
           sed -i '/from agentsorch.contracts import ExecutionResult/d' tests/test_lifecycle_slice02_event_safety.py
-          sed -i 's/requires v2+ and an expected gap type/requires v2\\+ and an expected gap type/' tests/test_lifecycle_slice02_contract_safety_matrix.py
+          sed -i 's/requires v2+ and an expected gap type/expected gap type/' tests/test_lifecycle_slice02_contract_safety_matrix.py
           python scripts/patch_slice02_review4.py
       - name: Diff check
         run: git diff --check
