@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 import click
 
 from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
-from agentsorch.repository_incremental import GitAwareSolrSynchronizer
+from agentsorch.repository_incremental_persistence import TargetedGitAwareSolrSynchronizer
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
 from agentsorch.solr import (
@@ -254,7 +254,9 @@ def _sync(
             if rebuild:
                 result = SolrKnowledgeIndex(store, indexer).rebuild(materialized.workspace)
             else:
-                result = GitAwareSolrSynchronizer(store, indexer).sync(materialized.workspace)
+                result = TargetedGitAwareSolrSynchronizer(store, indexer).sync(
+                    materialized.workspace
+                )
             return result.to_mapping()
 
     _run(operation)
