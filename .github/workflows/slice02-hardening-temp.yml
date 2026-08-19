@@ -3,6 +3,8 @@ name: Slice 02 hardening temporary
 on:
   push:
     branches: [feat/issue-41-slice-02]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
