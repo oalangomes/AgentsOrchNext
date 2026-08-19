@@ -38,7 +38,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 4 | Knowledge-type-aware structural chunking | validated |
 | 5 | Rich structural `KnowledgeDocument` evidence contract | validated |
 | 5.1 | Structural-aware Solr exact-identifier ranking | validated |
-| 6 | Declarative `.agentsorch/indexing.yaml` repository policy | implemented, awaiting validation |
+| 6 | Declarative `.agentsorch/indexing.yaml` repository policy | validated |
 | 7 | Operational CLI: status, inspect and dry-run | planned |
 | 8 | Multi-repository indexing orchestration | planned |
 
@@ -237,9 +237,19 @@ extractors:
 - therefore no policy checksum, parallel version state or Solr schema change is introduced;
 - a repository with no policy keeps the same fingerprint and must not rebuild merely because Part 6 code exists.
 
-### Validation gate
+### Validation record
 
-Run focused tests/static checks, then index an unchanged repository without `.agentsorch/indexing.yaml`; it must remain a true no-op with the existing fingerprint. A temporary policy change should alter `indexing_contract_fingerprint()` before any Solr mutation, proving policy semantics are naturally governed by the existing contract.
+Validated manually on 2026-08-19:
+
+- focused tests, Ruff and mypy passed;
+- isolated temporary-policy test selected exactly `javascript` and `typescript` when configured, proving extractor filtering does not leak default languages;
+- a temporary NeuroTrack policy with chunking `120/20` produced indexing fingerprint `sha256:d34fbd75a9cb334b153b7f470feeee6fa3893b18bd42374a0b17a3f710fb8524`, proving corpus-affecting policy changes enter the existing indexing contract naturally;
+- the temporary policy was removed before Solr synchronization, avoiding an intentional rebuild;
+- with no repository policy present, unchanged NeuroTrack returned `mode=incremental`, `discovery.mode=git-delta`, `reason=safe_git_delta`, `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`, `unchanged=7163`;
+- persisted corpus checksum remained `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`;
+- persisted indexing fingerprint remained exactly `sha256:452269f2e21e666aefbb11c67ca2c762a3457c0df1b14eef20e2d62d1ae77c63`, proving Part 6 is backward-compatible when no policy is configured.
+
+Part 6 is technically validated. Do not begin Part 7 until the staged workflow explicitly advances to it.
 
 ## Part 7 — Operational CLI
 
@@ -251,4 +261,4 @@ Support declarative indexing of multiple repositories while preserving repositor
 
 ## Gate to Part 7
 
-Do not begin Part 7 until Part 6 policy parsing, fingerprint behavior and real unchanged-repository compatibility are explicitly validated.
+Part 7 may begin only after Part 6 validation is accepted. It must expose the canonical source, policy, discovery and snapshot state already owned by Parts 1–6 rather than creating a separate operational truth.
