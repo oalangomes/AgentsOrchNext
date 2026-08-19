@@ -10,7 +10,7 @@ import pytest
 from jsonschema import ValidationError
 
 from agentsorch.contracts import ExecutionResult
-from agentsorch.lifecycle import StageInstance
+from agentsorch.lifecycle import LifecycleDefinition, StageDefinition, StageInstance, TransitionDefinition
 from agentsorch.lifecycle_canonical import (
     to_canonical_demand_state,
     validate_canonical_contract,
@@ -19,6 +19,7 @@ from agentsorch.lifecycle_state import (
     CurrentApplicabilityConflictError,
     DemandRepository,
 )
+from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     SequenceExecutor,
     _advance,
@@ -28,6 +29,8 @@ from tests.test_lifecycle_slice02 import (
     _functional_result,
     _gap_result,
     _solution_result,
+    _catalog,
+    _source,
 )
 
 
@@ -250,11 +253,9 @@ def test_stage_current_applicability_conflict_fails_closed(tmp_path: Path) -> No
         corrupt.current_applicable_stage_instance("functional-design", "")
 
 
-def test_runtime_does_not_swallow_current_applicability_conflict(tmp_path: Path) -> None:
+def test_stage_lineage_fork_is_rejected_at_event_admission(tmp_path: Path) -> None:
     executor = SequenceExecutor([_solution_result()])
-    runtime, resolver, _, executor = _advance_happy_solution(
-        tmp_path, executor=executor
-    )
+    _advance_happy_solution(tmp_path, executor=executor)
     repository = DemandRepository(tmp_path, _demand().id)
     state = repository.current()
     rogue = StageInstance.create(
@@ -264,18 +265,17 @@ def test_runtime_does_not_swallow_current_applicability_conflict(tmp_path: Path)
         scope_ref="",
         schema_version=2,
     )
-    repository.append(
-        event_type="stage.created",
-        payload={"stage_instance": rogue.to_mapping()},
-        run_id="run-review-lineage-conflict-injection",
-        lifecycle_instance_id=state.lifecycle_instance.id,
-        stage_instance_id=rogue.id,
-        expected_state_version=state.state_version,
-        expected_event_sequence=state.event_sequence,
-    )
+    with pytest.raises(StateConflictError, match="lineage head"):
+        repository.append(
+            event_type="stage.created",
+            payload={"stage_instance": rogue.to_mapping()},
+            run_id="run-review-lineage-conflict-injection",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=rogue.id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+        )
 
-    with pytest.raises(CurrentApplicabilityConflictError):
-        _advance(runtime, resolver, executor, run_id="run-review-lineage-conflict")
 
 
 def test_gap_resolution_requires_governed_causation(tmp_path: Path) -> None:
@@ -304,3 +304,186 @@ def test_gap_resolution_requires_governed_causation(tmp_path: Path) -> None:
         resolved_by_ref=str(gap_state.state.gap_refs[0]["evidence_refs"][0]),
     )
     assert resolved.gap_refs[0]["status"] == "resolved"
+
+
+
+def test_persisted_slice01_demand_migrates_explicitly_to_slice02_v5(tmp_path: Path) -> None:
+    current = _catalog()
+    old_functional = StageDefinition.from_mapping(
+        {
+            "schema_version": 1,
+            "id": "functional-design",
+            "role_profile_ref": "functional",
+            "execution_policy_ref": "functional-default",
+            "required_inputs": ["product-breakdown@1", "high-level-solution@1"],
+            "outputs": ["functional-specification@1", "bdd-specification@1"],
+            "completion_gate_refs": ["functional-ready"],
+            "allowed_outcomes": ["completed", "architecture_gap"],
+        }
+    )
+    old_stages = tuple(
+        old_functional if item.id == "functional-design" else item
+        for item in current.lifecycle.stages
+    )
+    old_transitions = tuple(
+        TransitionDefinition(
+            from_stage_id=item.from_stage_id,
+            outcome=item.outcome,
+            target_stage_id=item.target_stage_id,
+            terminal_status=item.terminal_status,
+            preserve_scope=item.preserve_scope,
+        )
+        if item.from_stage_id == "functional-design" and item.outcome == "architecture_gap"
+        else item
+        for item in current.lifecycle.transitions
+    )
+    legacy_lifecycle = LifecycleDefinition(
+        id=current.lifecycle.id,
+        version=current.lifecycle.version,
+        stages=old_stages,
+        transitions=old_transitions,
+        entry_stage=current.lifecycle.entry_stage,
+        schema_version=2,
+        entry_requirements=current.lifecycle.entry_requirements,
+    )
+    legacy_catalog = replace(current, lifecycle=legacy_lifecycle, executable_stage_refs=())
+    from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime
+    from tests.test_lifecycle_slice02 import _resolver, AVAILABILITY
+
+    legacy_runtime = ConfiguredLifecycleRuntime(tmp_path, legacy_catalog)
+    resolver, _ = _resolver(tmp_path)
+    executor = SequenceExecutor([_solution_result(), _functional_result()])
+    first = legacy_runtime.advance(
+        demand=_demand(),
+        sources=(_source(),),
+        run_id="run-review-legacy-slice01",
+        executor=executor,
+        binding_availability=AVAILABILITY,
+        context_resolver=resolver,
+    )
+    assert first.state is not None
+    assert first.state.state_schema_version == 4
+    assert first.state.current_applicable_stage_instance("functional-design", "").status == "ready"
+
+    from tests.test_lifecycle_slice02 import _runtime
+    upgraded_runtime = _runtime(tmp_path)
+    upgraded = upgraded_runtime.advance(
+        demand=_demand(),
+        sources=(_source(),),
+        run_id="run-review-upgrade-slice02",
+        executor=executor,
+        binding_availability=AVAILABILITY,
+        context_resolver=resolver,
+    )
+    assert upgraded.state is not None
+    assert upgraded.state.state_schema_version == 5
+    assert upgraded.state.current_applicable_stage_instance("technical-discovery", "").status == "ready"
+    _validate_v5(upgraded.state)
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert sum(event.type == "lifecycle.definition.migrated" for event in events) == 1
+    assert DemandRepository(tmp_path, _demand().id).replay().semantic_checksum == upgraded.state.semantic_checksum
+
+
+def test_competing_human_decisions_are_optimistically_serialized(tmp_path: Path) -> None:
+    executor = SequenceExecutor([_solution_result(), _decision_result()])
+    runtime, resolver, _, executor = _advance_happy_solution(tmp_path, executor=executor)
+    blocked = _advance(runtime, resolver, executor, run_id="run-review-decision-race")
+    assert blocked.state is not None
+    action = next(item for item in blocked.state.pending_actions if item.get("type") == "human_decision")
+    decided = runtime.record_decision(
+        demand_id=_demand().id,
+        run_id="run-review-decision-winner",
+        pending_action_id=str(action["id"]),
+        statement="Winner",
+        made_by="owner-a",
+    )
+    with pytest.raises(ValueError, match="unknown open"):
+        runtime.record_decision(
+            demand_id=_demand().id,
+            run_id="run-review-decision-loser",
+            pending_action_id=str(action["id"]),
+            statement="Loser",
+            made_by="owner-b",
+        )
+    assert len(decided.decision_refs) == 1
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert sum(event.type == "pending.decision.resolved" for event in events) == 1
+
+
+def test_duplicate_gap_evidence_is_rejected_before_canonical_state(tmp_path: Path) -> None:
+    duplicate = ExecutionResult(
+        status="succeeded",
+        summary="duplicate gap evidence",
+        outputs={
+            "gap_candidates": [
+                {
+                    "type": "architecture_gap",
+                    "affected_scope_refs": [],
+                    "evidence_refs": ["evidence-domain-rules", "evidence-domain-rules"],
+                    "provenance": {"producer": "review3"},
+                }
+            ]
+        },
+    )
+    executor = SequenceExecutor([_solution_result(), duplicate])
+    runtime, resolver, _, executor = _advance_happy_solution(tmp_path, executor=executor)
+    result = _advance(runtime, resolver, executor, run_id="run-review-duplicate-gap")
+    assert result.state is not None
+    assert result.state.gap_refs == ()
+    _validate_v5(result.state)
+
+
+def test_gap_outcome_requires_evidence_from_configured_satisfied_context_need(tmp_path: Path) -> None:
+    wrong_evidence = _gap_result(evidence_ref="evidence-architecture")
+    executor = SequenceExecutor([_solution_result(), wrong_evidence])
+    runtime, resolver, _, executor = _advance_happy_solution(tmp_path, executor=executor)
+    result = _advance(runtime, resolver, executor, run_id="run-review-insufficient-gap-evidence")
+    assert result.state is not None
+    functional = result.state.current_applicable_stage_instance("functional-design", "")
+    assert not any(
+        item.stage_instance_id == functional.id and item.outcome == "architecture_gap"
+        for item in result.state.stage_outcomes
+    )
+    assert functional.status == "ready"
+    assert any(
+        item.stage_instance_id == functional.id and item.outcome == "NEEDS_REVISION"
+        for item in result.state.gate_evaluations
+    )
+
+
+def test_simultaneous_completion_and_gap_outcomes_block_as_ambiguous(tmp_path: Path) -> None:
+    both = _functional_result()
+    both.outputs["gap_candidates"] = _gap_result().outputs["gap_candidates"]
+    executor = SequenceExecutor([_solution_result(), both])
+    runtime, resolver, _, executor = _advance_happy_solution(tmp_path, executor=executor)
+    result = _advance(runtime, resolver, executor, run_id="run-review-ambiguous-outcome")
+    assert result.state is not None
+    functional = result.state.current_applicable_stage_instance("functional-design", "")
+    assert functional.status == "blocked"
+    assert not any(item.stage_instance_id == functional.id for item in result.state.stage_outcomes)
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert events[-1].payload.get("reason") == "ambiguous_stage_outcome"
+
+
+def test_transition_scope_strategy_and_unknown_lifecycle_fields_fail_closed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="unsupported v2 transition scope strategy"):
+        TransitionDefinition(
+            from_stage_id="a",
+            outcome="gap",
+            target_stage_id="b",
+            schema_version=2,
+            max_uses=2,
+            scope_strategy="typo",
+        )
+
+    from agentsorch.lifecycle_slice01 import LifecycleConfigurationCatalog
+    pack = tmp_path / "pack"
+    import shutil
+    shutil.copytree(Path(__file__).parents[1] / "docs" / "reference-packs" / "new-project-v1", pack)
+    lifecycle_path = pack / "lifecycle.yaml"
+    lifecycle_text = lifecycle_path.read_text(encoding="utf-8").replace("max_uses: 2", "max_use: 2")
+    lifecycle_path.write_text(lifecycle_text, encoding="utf-8")
+    with pytest.raises(ValidationError):
+        LifecycleConfigurationCatalog.from_reference_pack(
+            pack, executable_stage_refs=("solution-definition", "functional-design")
+        )

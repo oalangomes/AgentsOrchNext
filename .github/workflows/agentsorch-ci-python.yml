@@ -6,9 +6,6 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   core:
     strategy:
@@ -58,85 +55,3 @@ jobs:
       - name: Stop local Solr
         if: always()
         run: docker compose down --volumes
-
-  review3-harden:
-    if: github.event_name == 'pull_request' && github.head_ref == 'feat/issue-41-slice-02'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: feat/issue-41-slice-02
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Install
-        run: python -m pip install -e '.[dev]'
-      - name: Apply guarded review3 patch
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          path = Path('scripts/patch_slice02_review3.py')
-          text = path.read_text(encoding='utf-8')
-          text = text.replace(
-              '            migrated = self._append_locked(',
-              '            self._append_locked(',
-          )
-          text = text.replace(
-              '    with pytest.raises(Exception):',
-              '    with pytest.raises(ValidationError):',
-          )
-          text = text.replace(
-              '        transition_definition = self.catalog.lifecycle.transition_for(stage.stage_id, selected_outcome)\n',
-              '        if selected_outcome is None:\n            raise RuntimeError("stage outcome resolution invariant violated")\n        transition_definition = self.catalog.lifecycle.transition_for(stage.stage_id, selected_outcome)\n',
-          )
-          path.write_text(text, encoding='utf-8')
-          PY
-          python scripts/patch_slice02_review3.py
-          python - <<'PY'
-          from pathlib import Path
-          path = Path('src/agentsorch/lifecycle_slice01.py')
-          text = path.read_text(encoding='utf-8')
-          old = '''            new_status = "satisfied" if satisfied else "unresolved"\n            evidence_refs = tuple(item.id for item in resolved)\n            causation = evidence_refs[0] if evidence_refs else stage.id\n'''
-          new = '''            new_status = "satisfied" if satisfied else "unresolved"\n            supporting = tuple(\n                item\n                for item in resolved\n                if item.knowledge_type == need.kind\n                and self._satisfies(context_resolver, need, (item,))\n            )\n            evidence_refs = tuple(\n                item.id for item in (supporting if satisfied else resolved)\n            )\n            if satisfied and not evidence_refs:\n                raise RuntimeError("satisfied ContextNeed lacks qualifying governed evidence")\n            causation = evidence_refs[0] if evidence_refs else stage.id\n'''
-          if text.count(old) != 1:
-              raise RuntimeError(f'ContextNeed evidence patch expected 1 match, got {text.count(old)}')
-          path.write_text(text.replace(old, new, 1), encoding='utf-8')
-          PY
-          python - <<'PY'
-          from pathlib import Path
-          path = Path('tests/test_lifecycle_slice02_review_regressions.py')
-          text = path.read_text(encoding='utf-8')
-          old = '''    assert functional.status == "blocked"\n\n\ndef test_simultaneous_completion_and_gap_outcomes_block_as_ambiguous'''
-          new = '''    assert functional.status == "ready"\n    assert any(\n        item.stage_instance_id == functional.id and item.outcome == "NEEDS_REVISION"\n        for item in result.state.gate_evaluations\n    )\n\n\ndef test_simultaneous_completion_and_gap_outcomes_block_as_ambiguous'''
-          if text.count(old) != 1:
-              raise RuntimeError(f'Gap evidence expectation patch expected 1 match, got {text.count(old)}')
-          path.write_text(text.replace(old, new, 1), encoding='utf-8')
-          PY
-      - name: Diff check
-        run: git diff --check
-      - name: Ruff
-        run: ruff check src tests
-      - name: Mypy
-        run: mypy src/agentsorch
-      - name: Focused lifecycle regressions
-        run: pytest -q tests/test_lifecycle_slice02_review_regressions.py tests/test_lifecycle_slice02_replay_contracts.py tests/test_lifecycle_slice02_guardrails.py tests/test_lifecycle_slice02.py tests/test_lifecycle_slice01.py
-      - name: Full suite and coverage
-        run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-      - name: Build
-        run: python -m build
-      - name: Guidance
-        run: python scripts/verify_repository_guidance.py
-      - name: Restore CI and remove temporary machinery
-        run: |
-          git show '${{ github.event.pull_request.base.sha }}:.github/workflows/agentsorch-ci-python.yml' > .github/workflows/agentsorch-ci-python.yml
-          rm -f .github/workflows/slice02-review3-hardening.yml
-          rm -f scripts/patch_slice02_review3.py
-          rm -f .review3-trigger
-      - name: Commit verified remediation
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
-          git commit -m 'fix: close independent Slice 02 review gaps [review3-applied]'
-          git push origin HEAD:feat/issue-41-slice-02

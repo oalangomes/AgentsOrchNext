@@ -34,6 +34,7 @@ class CurrentApplicabilityConflictError(RuntimeError):
 DEMAND_EVENT_TYPES = frozenset(
     {
         "lifecycle.started",
+        "lifecycle.definition.migrated",
         "run.started",
         "run.resumed",
         "source.artifact.recorded",
@@ -61,6 +62,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "pending.action.resolved",
         "human.input.recorded",
         "decision.recorded",
+        "pending.decision.resolved",
         "context.view.recorded",
         "stage.correction.recorded",
         "legacy.run-event.imported",
@@ -472,9 +474,28 @@ class DemandStateReducer:
         correction_attempts = state.correction_attempts
         gaps = state.gap_refs
         transition_uses = state.transition_uses
+        state_schema_version = state.state_schema_version
 
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
+        elif event.type == "lifecycle.definition.migrated":
+            from_checksum = str(event.payload["from_definition_checksum"])
+            to_checksum = str(event.payload["to_definition_checksum"])
+            if lifecycle.definition_checksum not in {from_checksum, to_checksum}:
+                raise StateConflictError("lifecycle migration source checksum mismatch")
+            state_schema_version = int(str(event.payload["state_schema_version"]))
+            if state_schema_version != 5:
+                raise StateConflictError("unsupported lifecycle migration target state schema")
+            lifecycle = replace(
+                lifecycle,
+                definition_checksum=to_checksum,
+                definition_version=int(str(event.payload["definition_version"])),
+            )
+            stages = tuple(
+                StageInstance.from_mapping(item)
+                for item in _mapping_tuple(event.payload.get("stage_instances", []))
+            )
+            artifacts = _mapping_tuple(event.payload.get("artifact_refs", []))
             demand_status = "active"
         elif event.type in {"run.started", "run.resumed"}:
             run_ids = _append_unique_strings(run_ids, event.run_id)
@@ -509,6 +530,34 @@ class DemandStateReducer:
             stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
             if any(item.id == stage.id for item in stages):
                 raise StateConflictError(f"stage instance already exists: {stage.id}")
+            if stage.lifecycle_instance_id != lifecycle.id:
+                raise StateConflictError("stage instance belongs to another lifecycle instance")
+            same_key = tuple(
+                item for item in stages
+                if item.stage_id == stage.stage_id and item.scope_ref == stage.scope_ref
+            )
+            if stage.supersedes_stage_instance_ref is None:
+                if same_key:
+                    raise StateConflictError("new stage lineage head must supersede the current head")
+                if stage.visit != 1:
+                    raise StateConflictError("first stage lineage occurrence must use visit=1")
+            else:
+                prior = next(
+                    (item for item in same_key if item.id == stage.supersedes_stage_instance_ref),
+                    None,
+                )
+                if prior is None:
+                    raise StateConflictError("superseded stage instance is not a governed same-key predecessor")
+                superseded_ids = {
+                    item.supersedes_stage_instance_ref
+                    for item in same_key
+                    if item.supersedes_stage_instance_ref
+                }
+                current = tuple(item for item in same_key if item.id not in superseded_ids)
+                if len(current) != 1 or current[0].id != prior.id:
+                    raise StateConflictError("stage revisit must supersede the unique current lineage head")
+                if stage.visit != prior.visit + 1:
+                    raise StateConflictError("stage revisit visit must increment the predecessor visit")
             stages = _append_stage(stages, stage)
         elif event.type == "stage.started":
             stage_id = str(event.payload["stage_instance_id"])
@@ -531,6 +580,31 @@ class DemandStateReducer:
             )
         elif event.type == "artifact.proposed":
             artifact = ArtifactCandidate.from_mapping(_mapping(event.payload.get("artifact", {})))
+            if state_schema_version >= 5:
+                if not artifact.stage_instance_id or not any(
+                    item.id == artifact.stage_instance_id for item in stages
+                ):
+                    raise StateConflictError("v5 artifact requires a governed producer StageInstance")
+                if artifact.supersedes_artifact_ref is None:
+                    if artifact.artifact_revision != 1:
+                        raise StateConflictError("first artifact revision must be 1")
+                else:
+                    predecessor = next(
+                        (item for item in artifacts if item.get("id") == artifact.supersedes_artifact_ref),
+                        None,
+                    )
+                    if predecessor is None:
+                        raise StateConflictError("artifact supersession predecessor is not governed")
+                    if predecessor.get("status") == "superseded":
+                        raise StateConflictError("artifact supersession predecessor is already superseded")
+                    if (
+                        predecessor.get("contract_id") != artifact.contract_id
+                        or int(str(predecessor.get("contract_version"))) != artifact.contract_version
+                    ):
+                        raise StateConflictError("artifact supersession must preserve contract identity")
+                    expected_revision = int(str(predecessor.get("artifact_revision", 1))) + 1
+                    if artifact.artifact_revision != expected_revision:
+                        raise StateConflictError("artifact revision must increment its predecessor")
             artifact_ref: dict[str, object] = {
                 "id": artifact.id,
                 "execution_id": artifact.execution_id,
@@ -625,6 +699,25 @@ class DemandStateReducer:
         elif event.type == "decision.recorded":
             decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
             decisions = _append_unique_mapping(decisions, decision.to_mapping(), key="id")
+        elif event.type == "pending.decision.resolved":
+            pending_action_id = str(event.payload["pending_action_id"])
+            action = next(
+                (
+                    item for item in pending_actions
+                    if item.get("id") == pending_action_id
+                    and item.get("type") == "human_decision"
+                ),
+                None,
+            )
+            if action is None or action.get("status") != "open":
+                raise StateConflictError("human decision PendingAction is no longer open")
+            decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
+            decisions = _append_unique_mapping(decisions, decision.to_mapping(), key="id")
+            pending_actions = _replace_mapping_by_id(
+                pending_actions,
+                pending_action_id,
+                {"status": "resolved", "resolved_by": decision.id},
+            )
         elif event.type == "context.view.recorded":
             context_views = _append_unique_mapping(
                 context_views, _mapping(event.payload.get("context_view", {})), key="id"
@@ -676,6 +769,7 @@ class DemandStateReducer:
             gap_refs=gaps,
             transition_uses=transition_uses,
             implementation_units=state.implementation_units,
+            state_schema_version=state_schema_version,
         ).with_checksum()
 
     def replay(
@@ -953,6 +1047,109 @@ class DemandRepository:
                 lifecycle_instance_id=state.lifecycle_instance.id,
             )
         return self._current_locked()
+
+    def migrate_lifecycle_definition(
+        self,
+        *,
+        lifecycle: LifecycleDefinition,
+        run_id: str,
+        target_state_schema_version: int = 5,
+    ) -> CanonicalDemandState:
+        """Explicitly migrate one pinned, unexecuted-next-stage lifecycle evolution."""
+
+        with self._lock:
+            persisted = self._read_pinned_lifecycle()
+            state = self._current_locked()
+            if persisted.checksum == lifecycle.checksum:
+                if state.state_schema_version != target_state_schema_version:
+                    raise ValueError("matching lifecycle checksum cannot implicitly change state schema")
+                return state
+            if (
+                persisted.id != lifecycle.id
+                or persisted.version != lifecycle.version
+                or persisted.entry_stage != lifecycle.entry_stage
+                or persisted.entry_requirements != lifecycle.entry_requirements
+                or persisted.schema_version != 2
+                or lifecycle.schema_version != 3
+                or state.state_schema_version != 4
+                or target_state_schema_version != 5
+            ):
+                raise ValueError("lifecycle definition drift requires an explicit supported migration")
+            if {item.id for item in persisted.stages} != {item.id for item in lifecycle.stages}:
+                raise ValueError("lifecycle migration cannot add or remove stage identities")
+            old_routes = {
+                (item.from_stage_id, item.outcome): (item.target_stage_id, item.terminal_status)
+                for item in persisted.transitions
+            }
+            new_routes = {
+                (item.from_stage_id, item.outcome): (item.target_stage_id, item.terminal_status)
+                for item in lifecycle.transitions
+            }
+            if old_routes != new_routes:
+                raise ValueError("lifecycle migration cannot rewrite historical routing destinations")
+            for stage in state.stage_instances:
+                before = persisted.stage(stage.stage_id)
+                after = lifecycle.stage(stage.stage_id)
+                if before.to_mapping() == after.to_mapping():
+                    continue
+                was_executed = any(
+                    item.get("stage_instance_id") == stage.id for item in state.execution_refs
+                )
+                if was_executed or stage.status not in {"ready", "pending"}:
+                    raise ValueError("lifecycle migration cannot rewrite an already executed stage contract")
+
+            upgraded_stages = tuple(
+                {
+                    **item.to_mapping(),
+                    "schema_version": 2,
+                    "scope_ref": item.scope_ref,
+                    "supersedes_stage_instance_ref": item.supersedes_stage_instance_ref,
+                }
+                for item in state.stage_instances
+            )
+            artifact_stage_by_id: dict[str, str] = {}
+            for event in self.events.read_all():
+                if event.type != "artifact.proposed":
+                    continue
+                candidate = ArtifactCandidate.from_mapping(
+                    _mapping(event.payload.get("artifact", {}))
+                )
+                if not event.stage_instance_id:
+                    raise ValueError("historical artifact proposal lacks StageInstance causality")
+                artifact_stage_by_id[candidate.id] = event.stage_instance_id
+            upgraded_artifacts: list[dict[str, object]] = []
+            for item in state.artifact_refs:
+                artifact_id = str(item["id"])
+                stage_instance_id = str(item.get("stage_instance_id", "")) or artifact_stage_by_id.get(
+                    artifact_id, ""
+                )
+                if not stage_instance_id:
+                    raise ValueError("cannot migrate artifact without governed producer StageInstance")
+                upgraded_artifacts.append(
+                    {
+                        **item,
+                        "stage_instance_id": stage_instance_id,
+                        "artifact_revision": int(str(item.get("artifact_revision", 1))),
+                        "supersedes_artifact_ref": item.get("supersedes_artifact_ref"),
+                    }
+                )
+            self._append_locked(
+                event_type="lifecycle.definition.migrated",
+                payload={
+                    "from_definition_checksum": persisted.checksum,
+                    "to_definition_checksum": lifecycle.checksum,
+                    "definition_version": lifecycle.version,
+                    "state_schema_version": target_state_schema_version,
+                    "stage_instances": list(upgraded_stages),
+                    "artifact_refs": upgraded_artifacts,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                expected_state_version=state.state_version,
+                expected_event_sequence=state.event_sequence,
+            )
+            _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+            return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
         with self._lock:

@@ -809,3 +809,21 @@ The final independent review found contract gaps not exercised by the prior happ
 - Gap resolution causation must reference governed evidence/state.
 
 Regression evidence lives in `tests/test_lifecycle_slice02_review_regressions.py`.
+
+
+## Independent review hardening — review 3
+
+The post-implementation external-style review identified rollout/concurrency and
+fail-closed gaps not exercised by the original Harness. This remediation adds:
+
+- explicit evented CDS v4 -> v5 / pinned lifecycle v2 -> v3 migration for a same
+  persisted Demand, restricted to unexecuted changed StageDefinitions;
+- one-event optimistic human Decision resolution;
+- strict Stage/Artifact lineage admission;
+- raw lifecycle schema validation before transformation and strict scope policy;
+- Gap evidence sufficiency bound to configured satisfied ContextNeed kinds;
+- ambiguous simultaneous semantic outcomes block instead of relying on code order;
+- runtime/schema parity for unique Gap and Decision evidence refs;
+- generic composite aggregation dispatch for all/any/at_least.
+
+Final verification is supplied by the review3 regression suite and full CI.

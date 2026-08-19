@@ -308,6 +308,7 @@ class GateDefinition:
     threshold: int | None = None
     schema_version: int = 1
     gap_type: str = ""
+    evidence_need_kinds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in {
@@ -322,14 +323,21 @@ class GateDefinition:
             raise ValueError("an at_least gate requires a positive threshold")
         if self.aggregation != "at_least" and self.threshold is not None:
             raise ValueError("only an at_least gate may declare a threshold")
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported GateDefinition schema version")
-        if self.schema_version == 1 and (self.kind == "gap" or self.gap_type):
+        if self.schema_version == 1 and (
+            self.kind == "gap" or self.gap_type or self.evidence_need_kinds
+        ):
             raise ValueError("v1 GateDefinition cannot carry Gap semantics")
-        if self.kind == "gap" and (self.schema_version != 2 or not self.gap_type):
-            raise ValueError("a Gap gate requires v2 and an expected gap type")
-        if self.gap_type and self.kind != "gap":
-            raise ValueError("only a Gap gate may declare a gap type")
+        if self.schema_version == 2 and self.evidence_need_kinds:
+            raise ValueError("v2 GateDefinition cannot carry Gap evidence sufficiency semantics")
+        if self.kind == "gap":
+            if self.schema_version not in {2, 3} or not self.gap_type:
+                raise ValueError("a Gap gate requires v2+ and an expected gap type")
+            if self.schema_version == 3 and not self.evidence_need_kinds:
+                raise ValueError("a v3 Gap gate requires governed evidence need kinds")
+        elif self.gap_type or self.evidence_need_kinds:
+            raise ValueError("only a Gap gate may declare Gap evidence semantics")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
@@ -342,18 +350,23 @@ class GateDefinition:
             threshold=int(str(threshold)) if threshold is not None else None,
             schema_version=int(str(data.get("schema_version", 1))),
             gap_type=str(data.get("gap_type", "")),
+            evidence_need_kinds=_string_tuple(data.get("evidence_need_kinds", [])),
         )
 
     def to_mapping(self) -> dict[str, object]:
         mapping: dict[str, object] = {
-            "id": self.id, "kind": self.kind, "aggregation": self.aggregation,
+            "id": self.id,
+            "kind": self.kind,
+            "aggregation": self.aggregation,
             "input_refs": list(self.input_refs),
         }
         if self.threshold is not None:
             mapping["threshold"] = self.threshold
-        if self.schema_version == 2:
-            mapping["schema_version"] = 2
+        if self.schema_version in {2, 3}:
+            mapping["schema_version"] = self.schema_version
             mapping["gap_type"] = self.gap_type
+        if self.schema_version == 3:
+            mapping["evidence_need_kinds"] = list(self.evidence_need_kinds)
         return mapping
 
 
@@ -546,6 +559,8 @@ class TransitionDefinition:
                 raise ValueError("v2 TransitionDefinition uses scope_strategy, not preserve_scope")
             if not self.scope_strategy:
                 raise ValueError("v2 TransitionDefinition requires a scope strategy")
+            if self.scope_strategy not in {"unscoped"}:
+                raise ValueError("unsupported v2 transition scope strategy")
             if self.max_uses is not None and self.max_uses < 1:
                 raise ValueError("transition max_uses must be positive")
 
@@ -1182,6 +1197,18 @@ class Gap:
     schema_version: int = 1
     checksum: str = ""
 
+    def __post_init__(self) -> None:
+        if self.schema_version != 1:
+            raise ValueError("unsupported Gap schema version")
+        if self.status not in {"open", "resolved"}:
+            raise ValueError("Gap status must be open or resolved")
+        if not self.type or not self.origin_stage_instance_ref or not self.evidence_refs or not self.causation_ref:
+            raise ValueError("Gap requires type, origin, evidence, and causation")
+        if len(self.evidence_refs) != len(set(self.evidence_refs)):
+            raise ValueError("Gap evidence refs must be unique")
+        if len(self.affected_scope_refs) != len(set(self.affected_scope_refs)):
+            raise ValueError("Gap affected scope refs must be unique")
+
     @classmethod
     def create(
         cls,
@@ -1193,8 +1220,6 @@ class Gap:
         provenance: Mapping[str, object],
         causation_ref: str,
     ) -> Gap:
-        if not type or not origin_stage_instance_ref or not evidence_refs or not causation_ref:
-            raise ValueError("Gap requires type, origin, evidence, and causation")
         canonical = {
             "type": type,
             "origin_stage_instance_ref": origin_stage_instance_ref,
@@ -1205,10 +1230,14 @@ class Gap:
             "causation_ref": causation_ref,
         }
         return cls(
-            id=stable_id("gap", canonical), type=type,
+            id=stable_id("gap", canonical),
+            type=type,
             origin_stage_instance_ref=origin_stage_instance_ref,
-            affected_scope_refs=affected_scope_refs, evidence_refs=evidence_refs,
-            status="open", provenance=_mapping(provenance), causation_ref=causation_ref,
+            affected_scope_refs=affected_scope_refs,
+            evidence_refs=evidence_refs,
+            status="open",
+            provenance=_mapping(provenance),
+            causation_ref=causation_ref,
             checksum=content_checksum(canonical),
         )
 
@@ -1236,29 +1265,35 @@ class Gap:
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> Gap:
         gap = cls(
-            id=str(data["id"]), type=str(data["type"]),
+            id=str(data["id"]),
+            type=str(data["type"]),
             origin_stage_instance_ref=str(data["origin_stage_instance_ref"]),
             affected_scope_refs=_string_tuple(data.get("affected_scope_refs", [])),
             evidence_refs=_string_tuple(data.get("evidence_refs", [])),
-            status=str(data["status"]), provenance=_mapping(data.get("provenance", {})),
+            status=str(data["status"]),
+            provenance=_mapping(data.get("provenance", {})),
             causation_ref=str(data["causation_ref"]),
-            schema_version=int(str(data.get("schema_version", 1))), checksum=str(data["checksum"]),
+            schema_version=int(str(data.get("schema_version", 1))),
+            checksum=str(data["checksum"]),
         )
-        if gap.schema_version != 1 or gap.status not in {"open", "resolved"} or not gap.evidence_refs:
-            raise ValueError("invalid Gap mapping")
         if not gap.checksum_is_valid():
             raise ValueError("Gap checksum mismatch")
         return gap
 
     def to_mapping(self) -> dict[str, object]:
         return {
-            "schema_version": 1, "id": self.id, "type": self.type,
+            "schema_version": 1,
+            "id": self.id,
+            "type": self.type,
             "origin_stage_instance_ref": self.origin_stage_instance_ref,
             "affected_scope_refs": list(self.affected_scope_refs),
-            "evidence_refs": list(self.evidence_refs), "status": self.status,
-            "provenance": self.provenance, "causation_ref": self.causation_ref,
+            "evidence_refs": list(self.evidence_refs),
+            "status": self.status,
+            "provenance": self.provenance,
+            "causation_ref": self.causation_ref,
             "checksum": self.checksum,
         }
+
 
 @dataclass(frozen=True)
 class ValidationReport:

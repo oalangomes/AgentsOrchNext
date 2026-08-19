@@ -99,8 +99,10 @@ def to_canonical_gate_definition(gate: GateDefinition) -> dict[str, object]:
     }
     if gate.threshold is not None:
         canonical["threshold"] = gate.threshold
-    if gate.schema_version == 2:
+    if gate.schema_version in {2, 3}:
         canonical["gap_type"] = gate.gap_type
+    if gate.schema_version == 3:
+        canonical["evidence_need_kinds"] = list(gate.evidence_need_kinds)
     validate_canonical_contract(
         "gate-definition.schema.json", canonical, version=gate.schema_version
     )
