@@ -1,0 +1,843 @@
+"""Rich, backend-neutral source structure extraction for repository indexing.
+
+The current RepositoryIndexer consumes only ``SymbolSpan`` values for safe,
+non-overlapping chunk boundaries.  This module deliberately extracts a richer
+``SourceStructure`` at the same time so later KnowledgeDocument enrichment can
+reuse the same language analysis instead of introducing a second parser layer.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from dataclasses import asdict, dataclass
+from pathlib import PurePosixPath
+from typing import Protocol
+
+from agentsorch.repository_indexing import SymbolExtractor, SymbolSpan
+
+
+_IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
+_JAVA_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
+_CONTROL_NAMES = frozenset(
+    {"if", "for", "while", "switch", "catch", "return", "throw", "new", "do", "else"}
+)
+
+
+@dataclass(frozen=True)
+class StructuralSymbolSpan(SymbolSpan):
+    """Observed declaration facts for one source symbol."""
+
+    qualified_name: str | None = None
+    visibility: str | None = None
+    container: str | None = None
+    signature: str | None = None
+    parameters: tuple[str, ...] = ()
+    modifiers: tuple[str, ...] = ()
+    annotations: tuple[str, ...] = ()
+    decorators: tuple[str, ...] = ()
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class SourceStructure:
+    """Observed structural facts for one source file.
+
+    ``symbols`` may contain nested members. ``chunk_symbols`` must contain only
+    non-overlapping declaration spans that are safe for the current chunker.
+    """
+
+    language: str
+    module: str | None = None
+    package: str | None = None
+    namespace: str | None = None
+    imports: tuple[str, ...] = ()
+    exports: tuple[str, ...] = ()
+    symbols: tuple[StructuralSymbolSpan, ...] = ()
+    chunk_symbols: tuple[StructuralSymbolSpan, ...] = ()
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "language": self.language,
+            "module": self.module,
+            "package": self.package,
+            "namespace": self.namespace,
+            "imports": list(self.imports),
+            "exports": list(self.exports),
+            "symbols": [item.to_mapping() for item in self.symbols],
+            "chunk_symbols": [item.to_mapping() for item in self.chunk_symbols],
+        }
+
+
+class StructuralExtractor(SymbolExtractor, Protocol):
+    """A SymbolExtractor that also exposes reusable rich structure."""
+
+    def extract_structure(
+        self,
+        content: str,
+        *,
+        path: str | None = None,
+    ) -> SourceStructure: ...
+
+
+class PythonStructuralExtractor:
+    """Extract Python declarations with the standard-library AST."""
+
+    def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        return tuple(self.extract_structure(content).chunk_symbols)
+
+    def extract_structure(
+        self,
+        content: str,
+        *,
+        path: str | None = None,
+    ) -> SourceStructure:
+        module = _module_from_path(path)
+        try:
+            tree = ast.parse(content)
+        except (SyntaxError, ValueError):
+            return SourceStructure(language="python", module=module)
+
+        imports: set[str] = set()
+        exports: set[str] = set()
+        symbols: list[StructuralSymbolSpan] = []
+        chunks: list[StructuralSymbolSpan] = []
+
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+                continue
+            if isinstance(node, ast.ImportFrom):
+                if node.module:
+                    imports.add(("." * node.level) + node.module)
+                elif node.level:
+                    imports.add("." * node.level)
+                continue
+            if _is_python_all_assignment(node):
+                exports.update(_python_string_sequence(node.value))  # type: ignore[attr-defined]
+                continue
+            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                symbol = _python_callable_symbol(node, module=module, container=None)
+                symbols.append(symbol)
+                chunks.append(symbol)
+                continue
+            if isinstance(node, ast.ClassDef):
+                class_symbol = _python_class_symbol(node, module=module)
+                symbols.append(class_symbol)
+                chunks.append(class_symbol)
+                for member in node.body:
+                    if isinstance(member, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                        symbols.append(
+                            _python_callable_symbol(
+                                member,
+                                module=module,
+                                container=node.name,
+                            )
+                        )
+
+        return SourceStructure(
+            language="python",
+            module=module,
+            imports=tuple(sorted(imports)),
+            exports=tuple(sorted(exports)),
+            symbols=_ordered_symbols(symbols),
+            chunk_symbols=_ordered_symbols(chunks),
+        )
+
+
+class JavaScriptTypeScriptStructuralExtractor:
+    """Deterministic lightweight structural extraction for JavaScript/TypeScript.
+
+    The extractor intentionally avoids type inference. It masks comments and
+    literals, proves top-level brace depth, then records declaration syntax that
+    is directly observable in the file.
+    """
+
+    def __init__(self, language: str) -> None:
+        if language not in {"javascript", "typescript"}:
+            raise ValueError("language must be javascript or typescript")
+        self.language = language
+
+    def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        return tuple(self.extract_structure(content).chunk_symbols)
+
+    def extract_structure(
+        self,
+        content: str,
+        *,
+        path: str | None = None,
+    ) -> SourceStructure:
+        module = _module_from_path(path)
+        masked = _mask_non_code(content)
+        depths = _brace_depths(masked)
+        symbols: list[StructuralSymbolSpan] = []
+        chunks: list[StructuralSymbolSpan] = []
+        exports = set(_js_exports(content))
+
+        declaration_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<export>export\s+)?(?P<default>default\s+)?"
+            rf"(?P<abstract>abstract\s+)?(?P<kind>class|interface|enum)\s+"
+            rf"(?P<name>{_IDENTIFIER})"
+        )
+        for match in declaration_pattern.finditer(masked):
+            if depths[match.start()] != 0:
+                continue
+            name = match.group("name")
+            kind = match.group("kind")
+            end_index = _block_or_statement_end(masked, match.end())
+            line_start = _decorated_line_start(content, _line_number(content, match.start()))
+            line_end = _line_number(content, max(match.start(), end_index - 1))
+            decorators = _decorators_before(content, _line_number(content, match.start()))
+            modifiers = tuple(
+                value
+                for value, enabled in (
+                    ("export", bool(match.group("export"))),
+                    ("default", bool(match.group("default"))),
+                    ("abstract", bool(match.group("abstract"))),
+                )
+                if enabled
+            )
+            visibility = "public" if match.group("export") else "module"
+            qualified = _qualified(module, name)
+            symbol = StructuralSymbolSpan(
+                name=name,
+                symbol_type=kind,
+                line_start=line_start,
+                line_end=line_end,
+                qualified_name=qualified,
+                visibility=visibility,
+                signature=_line_signature(content, match.start(), end_index),
+                modifiers=modifiers,
+                decorators=decorators,
+            )
+            symbols.append(symbol)
+            chunks.append(symbol)
+            if match.group("export"):
+                exports.add(name)
+            if kind == "class":
+                body_open = masked.find("{", match.end(), end_index)
+                if body_open >= 0:
+                    symbols.extend(
+                        _js_class_members(
+                            content,
+                            masked,
+                            depths,
+                            body_open=body_open,
+                            body_end=end_index,
+                            class_name=name,
+                            module=module,
+                        )
+                    )
+
+        function_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<export>export\s+)?(?P<default>default\s+)?"
+            rf"(?P<async>async\s+)?function\s+(?P<name>{_IDENTIFIER})\s*"
+            rf"\((?P<params>[^)]*)\)"
+        )
+        for match in function_pattern.finditer(masked):
+            if depths[match.start()] != 0:
+                continue
+            symbol = _js_callable_symbol(
+                content,
+                masked,
+                match,
+                module=module,
+                kind="function",
+            )
+            symbols.append(symbol)
+            chunks.append(symbol)
+            if match.group("export"):
+                exports.add(match.group("name"))
+
+        arrow_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<export>export\s+)?(?:declare\s+)?"
+            rf"(?P<const>const|let|var)\s+(?P<name>{_IDENTIFIER})\s*"
+            rf"(?:\:[^=\n]+)?=\s*(?P<async>async\s+)?"
+            rf"(?:\((?P<params>[^)]*)\)|(?P<single>{_IDENTIFIER}))\s*=>"
+        )
+        for match in arrow_pattern.finditer(masked):
+            if depths[match.start()] != 0:
+                continue
+            symbol = _js_callable_symbol(
+                content,
+                masked,
+                match,
+                module=module,
+                kind="function",
+            )
+            symbols.append(symbol)
+            chunks.append(symbol)
+            if match.group("export"):
+                exports.add(match.group("name"))
+
+        imports = _js_imports(content)
+        return SourceStructure(
+            language=self.language,
+            module=module,
+            imports=imports,
+            exports=tuple(sorted(exports)),
+            symbols=_ordered_symbols(symbols),
+            chunk_symbols=_ordered_symbols(chunks),
+        )
+
+
+class JavaStructuralExtractor:
+    """Extract Java package/import/type/method declarations without inference."""
+
+    def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        return tuple(self.extract_structure(content).chunk_symbols)
+
+    def extract_structure(
+        self,
+        content: str,
+        *,
+        path: str | None = None,
+    ) -> SourceStructure:
+        del path
+        masked = _mask_non_code(content)
+        depths = _brace_depths(masked)
+        package_match = re.search(rf"(?m)^\s*package\s+({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*)\s*;", masked)
+        package = package_match.group(1) if package_match else None
+        imports = tuple(
+            sorted(
+                {
+                    match.group(1)
+                    for match in re.finditer(
+                        rf"(?m)^\s*import\s+(?:static\s+)?({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*(?:\.\*)?)\s*;",
+                        masked,
+                    )
+                }
+            )
+        )
+
+        symbols: list[StructuralSymbolSpan] = []
+        chunks: list[StructuralSymbolSpan] = []
+        type_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|abstract|static|final|sealed|non-sealed|strictfp)\s+)*)"
+            rf"(?P<kind>class|interface|enum|record)\s+(?P<name>{_JAVA_IDENTIFIER})"
+        )
+        for match in type_pattern.finditer(masked):
+            if depths[match.start()] != 0:
+                continue
+            body_open = masked.find("{", match.end())
+            if body_open < 0:
+                continue
+            body_end = _matching_brace(masked, body_open)
+            if body_end is None:
+                continue
+            name = match.group("name")
+            modifiers = tuple(match.group("prefix").split())
+            decorators = _decorators_before(content, _line_number(content, match.start()))
+            line_start = _decorated_line_start(content, _line_number(content, match.start()))
+            line_end = _line_number(content, body_end)
+            qualified = _qualified(package, name)
+            type_symbol = StructuralSymbolSpan(
+                name=name,
+                symbol_type=match.group("kind"),
+                line_start=line_start,
+                line_end=line_end,
+                qualified_name=qualified,
+                visibility=_java_visibility(modifiers),
+                signature=_line_signature(content, match.start(), body_open + 1),
+                modifiers=modifiers,
+                annotations=decorators,
+            )
+            symbols.append(type_symbol)
+            chunks.append(type_symbol)
+            symbols.extend(
+                _java_members(
+                    content,
+                    masked,
+                    depths,
+                    body_open=body_open,
+                    body_end=body_end,
+                    type_name=name,
+                    package=package,
+                )
+            )
+
+        return SourceStructure(
+            language="java",
+            package=package,
+            imports=imports,
+            symbols=_ordered_symbols(symbols),
+            chunk_symbols=_ordered_symbols(chunks),
+        )
+
+
+def default_structural_symbol_extractors() -> dict[str, SymbolExtractor]:
+    """Return the default priority-language extractor registry."""
+
+    return {
+        "python": PythonStructuralExtractor(),
+        "javascript": JavaScriptTypeScriptStructuralExtractor("javascript"),
+        "typescript": JavaScriptTypeScriptStructuralExtractor("typescript"),
+        "java": JavaStructuralExtractor(),
+    }
+
+
+def _python_class_symbol(node: ast.ClassDef, *, module: str | None) -> StructuralSymbolSpan:
+    decorators = tuple(_python_expr(item) for item in node.decorator_list)
+    starts = [node.lineno, *(item.lineno for item in node.decorator_list)]
+    return StructuralSymbolSpan(
+        name=node.name,
+        symbol_type="class",
+        line_start=min(starts),
+        line_end=int(node.end_lineno or node.lineno),
+        qualified_name=_qualified(module, node.name),
+        visibility=_python_visibility(node.name),
+        signature=f"class {node.name}",
+        decorators=decorators,
+    )
+
+
+def _python_callable_symbol(
+    node: ast.AsyncFunctionDef | ast.FunctionDef,
+    *,
+    module: str | None,
+    container: str | None,
+) -> StructuralSymbolSpan:
+    decorators = tuple(_python_expr(item) for item in node.decorator_list)
+    starts = [node.lineno, *(item.lineno for item in node.decorator_list)]
+    parameters = _python_parameters(node.args)
+    modifiers = ("async",) if isinstance(node, ast.AsyncFunctionDef) else ()
+    prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+    qualified_parent = _qualified(module, container) if container else module
+    return StructuralSymbolSpan(
+        name=node.name,
+        symbol_type="method" if container else "function",
+        line_start=min(starts),
+        line_end=int(node.end_lineno or node.lineno),
+        qualified_name=_qualified(qualified_parent, node.name),
+        visibility=_python_visibility(node.name),
+        container=container,
+        signature=f"{prefix} {node.name}({', '.join(parameters)})",
+        parameters=parameters,
+        modifiers=modifiers,
+        decorators=decorators,
+    )
+
+
+def _python_parameters(arguments: ast.arguments) -> tuple[str, ...]:
+    values = [item.arg for item in (*arguments.posonlyargs, *arguments.args)]
+    if arguments.vararg is not None:
+        values.append("*" + arguments.vararg.arg)
+    values.extend(item.arg for item in arguments.kwonlyargs)
+    if arguments.kwarg is not None:
+        values.append("**" + arguments.kwarg.arg)
+    return tuple(values)
+
+
+def _python_expr(node: ast.AST) -> str:
+    try:
+        return ast.unparse(node)
+    except (AttributeError, ValueError):
+        return type(node).__name__
+
+
+def _python_visibility(name: str) -> str:
+    if name.startswith("__") and name.endswith("__"):
+        return "public"
+    return "private" if name.startswith("_") else "public"
+
+
+def _is_python_all_assignment(node: ast.stmt) -> bool:
+    if isinstance(node, ast.Assign):
+        return any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets)
+    if isinstance(node, ast.AnnAssign):
+        return isinstance(node.target, ast.Name) and node.target.id == "__all__"
+    return False
+
+
+def _python_string_sequence(value: ast.expr | None) -> tuple[str, ...]:
+    if not isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+        return ()
+    return tuple(
+        item.value
+        for item in value.elts
+        if isinstance(item, ast.Constant) and isinstance(item.value, str)
+    )
+
+
+def _js_imports(content: str) -> tuple[str, ...]:
+    imports: set[str] = set()
+    patterns = (
+        r"(?m)^\s*import(?:[\s\S]*?\sfrom\s*)?[\"']([^\"']+)[\"']\s*;?",
+        r"\brequire\(\s*[\"']([^\"']+)[\"']\s*\)",
+        r"\bimport\(\s*[\"']([^\"']+)[\"']\s*\)",
+    )
+    for pattern in patterns:
+        imports.update(match.group(1) for match in re.finditer(pattern, content))
+    return tuple(sorted(imports))
+
+
+def _js_exports(content: str) -> tuple[str, ...]:
+    exports: set[str] = set()
+    for match in re.finditer(r"(?m)^\s*export\s*\{([^}]+)\}", content):
+        for raw in match.group(1).split(","):
+            token = raw.strip()
+            if not token:
+                continue
+            if " as " in token:
+                exports.add(token.split(" as ", 1)[1].strip())
+            else:
+                exports.add(token)
+    return tuple(sorted(exports))
+
+
+def _js_callable_symbol(
+    content: str,
+    masked: str,
+    match: re.Match[str],
+    *,
+    module: str | None,
+    kind: str,
+) -> StructuralSymbolSpan:
+    name = match.group("name")
+    end_index = _block_or_statement_end(masked, match.end())
+    start_line = _line_number(content, match.start())
+    params = match.groupdict().get("params") or match.groupdict().get("single") or ""
+    modifiers = tuple(
+        value
+        for value, enabled in (
+            ("export", bool(match.groupdict().get("export"))),
+            ("default", bool(match.groupdict().get("default"))),
+            ("async", bool(match.groupdict().get("async"))),
+        )
+        if enabled
+    )
+    return StructuralSymbolSpan(
+        name=name,
+        symbol_type=kind,
+        line_start=_decorated_line_start(content, start_line),
+        line_end=_line_number(content, max(match.start(), end_index - 1)),
+        qualified_name=_qualified(module, name),
+        visibility="public" if match.groupdict().get("export") else "module",
+        signature=_line_signature(content, match.start(), end_index),
+        parameters=_parameter_names(params),
+        modifiers=modifiers,
+        decorators=_decorators_before(content, start_line),
+    )
+
+
+def _js_class_members(
+    content: str,
+    masked: str,
+    depths: list[int],
+    *,
+    body_open: int,
+    body_end: int,
+    class_name: str,
+    module: str | None,
+) -> tuple[StructuralSymbolSpan, ...]:
+    member_pattern = re.compile(
+        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|async|abstract|readonly|override|get|set)\s+)*)"
+        rf"(?P<name>{_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*(?:\:[^{{;=\n]+)?(?P<end>[{{;])"
+    )
+    members: list[StructuralSymbolSpan] = []
+    target_depth = depths[body_open] + 1
+    for match in member_pattern.finditer(masked, body_open + 1, body_end):
+        if depths[match.start()] != target_depth:
+            continue
+        name = match.group("name")
+        if name in _CONTROL_NAMES:
+            continue
+        modifiers = tuple(match.group("prefix").split())
+        end_token = match.group("end")
+        if end_token == "{":
+            open_index = masked.find("{", match.start(), match.end())
+            matched_end = _matching_brace(masked, open_index) if open_index >= 0 else None
+            end_index = (matched_end + 1) if matched_end is not None else match.end()
+        else:
+            end_index = match.end()
+        start_line = _line_number(content, match.start())
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="constructor" if name == "constructor" else "method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                qualified_name=_qualified(_qualified(module, class_name), name),
+                visibility=_member_visibility(modifiers, default="public"),
+                container=class_name,
+                signature=_line_signature(content, match.start(), end_index),
+                parameters=_parameter_names(match.group("params")),
+                modifiers=modifiers,
+                decorators=_decorators_before(content, start_line),
+            )
+        )
+    return _ordered_symbols(members)
+
+
+def _java_members(
+    content: str,
+    masked: str,
+    depths: list[int],
+    *,
+    body_open: int,
+    body_end: int,
+    type_name: str,
+    package: str | None,
+) -> tuple[StructuralSymbolSpan, ...]:
+    pattern = re.compile(
+        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp)\s+)*)"
+        rf"(?:(?P<return>[A-Za-z0-9_$<>\[\],.?@ ]+)\s+)?"
+        rf"(?P<name>{_JAVA_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*"
+        rf"(?:throws\s+[^{{;]+)?(?P<end>[{{;])"
+    )
+    members: list[StructuralSymbolSpan] = []
+    target_depth = depths[body_open] + 1
+    for match in pattern.finditer(masked, body_open + 1, body_end):
+        if depths[match.start()] != target_depth:
+            continue
+        name = match.group("name")
+        if name in _CONTROL_NAMES:
+            continue
+        modifiers = tuple(match.group("prefix").split())
+        is_constructor = name == type_name and not (match.group("return") or "").strip()
+        if match.group("end") == "{":
+            open_index = masked.find("{", match.start(), match.end())
+            matched_end = _matching_brace(masked, open_index) if open_index >= 0 else None
+            end_index = (matched_end + 1) if matched_end is not None else match.end()
+        else:
+            end_index = match.end()
+        start_line = _line_number(content, match.start())
+        annotations = _decorators_before(content, start_line)
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="constructor" if is_constructor else "method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                qualified_name=_qualified(_qualified(package, type_name), name),
+                visibility=_java_visibility(modifiers),
+                container=type_name,
+                signature=_line_signature(content, match.start(), end_index),
+                parameters=_java_parameter_names(match.group("params")),
+                modifiers=modifiers,
+                annotations=annotations,
+            )
+        )
+    return _ordered_symbols(members)
+
+
+def _module_from_path(path: str | None) -> str | None:
+    if not path:
+        return None
+    pure = PurePosixPath(path)
+    without_suffix = pure.with_suffix("")
+    parts = tuple(part for part in without_suffix.parts if part not in {".", "src"})
+    return ".".join(parts) or None
+
+
+def _qualified(parent: str | None, name: str | None) -> str | None:
+    if not name:
+        return parent
+    return f"{parent}.{name}" if parent else name
+
+
+def _ordered_symbols(values: list[StructuralSymbolSpan]) -> tuple[StructuralSymbolSpan, ...]:
+    return tuple(
+        sorted(
+            values,
+            key=lambda item: (item.line_start, item.line_end, item.symbol_type, item.name),
+        )
+    )
+
+
+def _mask_non_code(content: str) -> str:
+    chars = list(content)
+    index = 0
+    state = "code"
+    quote = ""
+    while index < len(chars):
+        current = chars[index]
+        nxt = chars[index + 1] if index + 1 < len(chars) else ""
+        if state == "code":
+            if current == "/" and nxt == "/":
+                chars[index] = chars[index + 1] = " "
+                index += 2
+                state = "line_comment"
+                continue
+            if current == "/" and nxt == "*":
+                chars[index] = chars[index + 1] = " "
+                index += 2
+                state = "block_comment"
+                continue
+            if current in {"'", '"', "`"}:
+                quote = current
+                chars[index] = " "
+                index += 1
+                state = "string"
+                continue
+            index += 1
+            continue
+        if state == "line_comment":
+            if current == "\n":
+                state = "code"
+            else:
+                chars[index] = " "
+            index += 1
+            continue
+        if state == "block_comment":
+            if current == "*" and nxt == "/":
+                chars[index] = chars[index + 1] = " "
+                index += 2
+                state = "code"
+            else:
+                if current != "\n":
+                    chars[index] = " "
+                index += 1
+            continue
+        if state == "string":
+            if current == "\\":
+                chars[index] = " "
+                if index + 1 < len(chars):
+                    if chars[index + 1] != "\n":
+                        chars[index + 1] = " "
+                    index += 2
+                else:
+                    index += 1
+                continue
+            if current == quote:
+                chars[index] = " "
+                index += 1
+                state = "code"
+                continue
+            if current != "\n":
+                chars[index] = " "
+            index += 1
+    return "".join(chars)
+
+
+def _brace_depths(masked: str) -> list[int]:
+    depths = [0] * (len(masked) + 1)
+    depth = 0
+    for index, char in enumerate(masked):
+        depths[index] = depth
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+    depths[len(masked)] = depth
+    return depths
+
+
+def _matching_brace(masked: str, open_index: int) -> int | None:
+    if open_index < 0 or open_index >= len(masked) or masked[open_index] != "{":
+        return None
+    depth = 0
+    for index in range(open_index, len(masked)):
+        if masked[index] == "{":
+            depth += 1
+        elif masked[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _block_or_statement_end(masked: str, start: int) -> int:
+    brace = masked.find("{", start)
+    semicolon = masked.find(";", start)
+    newline = masked.find("\n", start)
+    stopping = [value for value in (semicolon, newline) if value >= 0]
+    first_stop = min(stopping) if stopping else len(masked)
+    if brace >= 0 and brace <= first_stop:
+        matched = _matching_brace(masked, brace)
+        if matched is not None:
+            return matched + 1
+    if semicolon >= 0:
+        return semicolon + 1
+    return newline + 1 if newline >= 0 else len(masked)
+
+
+def _line_number(content: str, index: int) -> int:
+    return content.count("\n", 0, max(0, index)) + 1
+
+
+def _decorators_before(content: str, declaration_line: int) -> tuple[str, ...]:
+    lines = content.splitlines()
+    values: list[str] = []
+    index = declaration_line - 2
+    while index >= 0:
+        stripped = lines[index].strip()
+        if not stripped:
+            break
+        if not stripped.startswith("@"):
+            break
+        values.append(stripped.removeprefix("@").strip())
+        index -= 1
+    return tuple(reversed(values))
+
+
+def _decorated_line_start(content: str, declaration_line: int) -> int:
+    return declaration_line - len(_decorators_before(content, declaration_line))
+
+
+def _line_signature(content: str, start: int, end: int) -> str:
+    rendered = " ".join(content[start:end].strip().split())
+    if "{" in rendered:
+        rendered = rendered.split("{", 1)[0].strip()
+    return rendered.rstrip(";")
+
+
+def _parameter_names(raw: str) -> tuple[str, ...]:
+    names: list[str] = []
+    for part in _split_parameters(raw):
+        token = part.strip()
+        if not token:
+            continue
+        token = token.split("=", 1)[0].strip()
+        token = token.lstrip("...")
+        token = token.split(":", 1)[0].strip()
+        token = token.removeprefix("public ").removeprefix("private ").removeprefix("protected ")
+        token = token.removeprefix("readonly ").strip()
+        if token:
+            names.append(token)
+    return tuple(names)
+
+
+def _java_parameter_names(raw: str) -> tuple[str, ...]:
+    names: list[str] = []
+    for part in _split_parameters(raw):
+        cleaned = re.sub(r"@[A-Za-z0-9_.]+(?:\([^)]*\))?\s*", "", part).strip()
+        cleaned = re.sub(r"\b(?:final|volatile|transient)\b\s*", "", cleaned).strip()
+        if not cleaned:
+            continue
+        tokens = cleaned.replace("...", " ").split()
+        if tokens:
+            names.append(tokens[-1].replace("[]", ""))
+    return tuple(names)
+
+
+def _split_parameters(raw: str) -> tuple[str, ...]:
+    values: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for char in raw:
+        if char in "<([{":
+            depth += 1
+        elif char in ">)]}" and depth > 0:
+            depth -= 1
+        if char == "," and depth == 0:
+            values.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    if current:
+        values.append("".join(current))
+    return tuple(values)
+
+
+def _member_visibility(modifiers: tuple[str, ...], *, default: str) -> str:
+    for value in ("public", "protected", "private"):
+        if value in modifiers:
+            return value
+    return default
+
+
+def _java_visibility(modifiers: tuple[str, ...]) -> str:
+    return _member_visibility(modifiers, default="package")
