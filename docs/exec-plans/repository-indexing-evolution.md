@@ -8,7 +8,7 @@ owner: implementation
 
 Evolve repository indexing in small, independently validated deliveries without coupling repository acquisition, canonical knowledge extraction, Solr persistence, or future graph projection.
 
-The user validates and approves each part before implementation proceeds to the next one. No pull request is required during this staged work.
+Each part is validated before implementation advances to the next one. No pull request is required during this staged work.
 
 ## Architectural invariant
 
@@ -21,70 +21,40 @@ RepositoryIndexer
       ↓
 KnowledgeDocument[]
       ↓
-backend projections (Solr now, Graph later)
+backend projections
+   ↙          ↘
+ Solr         Graph (future)
 ```
 
-Repository-specific transports and credentials must not leak into `RepositoryIndexer`. Solr remains a projection, not the canonical source of truth.
+Repository-specific transports and credentials must not leak into `RepositoryIndexer`. Solr remains a rebuildable projection, not the canonical source of truth.
 
 ## Delivery sequence
 
 | Part | Scope | Status |
 |---|---|---|
 | 1 | Repository source abstraction + local workspace materialization | validated |
-| 2 | Git-aware incremental discovery with safe full-scan fallback | implemented, awaiting validation |
-| 3 | Structural symbol extractors for priority languages | planned |
+| 2 | Git-aware incremental discovery + targeted Solr persistence | implemented, awaiting final validation |
+| 3 | Structural extractors for priority languages | planned |
 | 4 | Knowledge-type-aware structural chunking | planned |
-| 5 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
-| 6 | Operational CLI: status, inspect and dry-run | planned |
-| 7 | Multi-repository indexing orchestration | planned |
+| 5 | Rich structural `KnowledgeDocument` evidence contract | planned |
+| 6 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
+| 7 | Operational CLI: status, inspect and dry-run | planned |
+| 8 | Multi-repository indexing orchestration | planned |
 
-Later candidates, after Part 7 validation: remote provider adapters/credentials, queue workers, event transport/Kafka, hybrid retrieval/embeddings and graph projection.
+Later candidates, after Part 8 validation: remote provider adapters/credentials, workers/queue, Kafka/event transport, hybrid retrieval/embeddings and graph projection.
 
 ## Part 1 — Repository source abstraction
 
 ### Contract
 
-Introduce backend-neutral acquisition contracts:
+Introduced backend-neutral acquisition contracts:
 
-- `RepositorySourceRequest`: source plus optional repository/branch/revision overrides;
-- `MaterializedRepository`: canonical local workspace plus resolved identity metadata;
-- `RepositorySourceProvider`: protocol that materializes a source as a local repository snapshot;
-- `LocalWorkspaceSourceProvider`: default provider for the current workspace.
+- `RepositorySourceRequest`;
+- `MaterializedRepository`;
+- `RepositorySourceProvider`;
+- `LocalWorkspaceSourceProvider`.
 
-The source provider owns source acquisition/identity observation. The indexer continues to own deterministic scanning, classification, chunking, provenance, diff calculation and telemetry.
-
-### Compatibility
-
-Existing commands remain valid:
-
-```bash
-agentsorch-solr index
-agentsorch-solr index --workspace /path/to/repo
-agentsorch-solr sync --workspace /path/to/repo
-agentsorch-solr rebuild --workspace /path/to/repo
-```
-
-Explicit overrides remain valid:
-
-```bash
-agentsorch-solr index \
-  --workspace /path/to/repo \
-  --repository owner/repository \
-  --branch main \
-  --revision abc123
-```
-
-Direct `RepositoryIndexer.index(Path)` callers are intentionally untouched in Part 1. The operational Solr CLI is the first consumer of the source-provider boundary.
-
-### Acceptance criteria
-
-- local workspace is resolved strictly and must be a directory;
-- HTTPS, SSH URL and scp-style Git origin identities normalize to `owner/repository`;
-- explicit repository/branch/revision overrides win over observed Git metadata;
-- CLI `index`, `sync` and `rebuild` materialize the workspace before constructing the indexer;
-- no repository-specific GitHub/Azure credential logic is introduced;
-- existing indexing semantics and Solr snapshot safety remain unchanged;
-- unit tests cover materialization, identity normalization, overrides and invalid workspace handling.
+The source provider owns acquisition and identity observation. The indexer owns deterministic scanning, classification, chunking, provenance, diff calculation and telemetry.
 
 ### Validation record
 
@@ -95,102 +65,192 @@ Validated manually on 2026-08-19:
 - explicit NeuroTrack workspace indexed successfully as `oalangomes/NeuroTrack_MS`;
 - existing multi-repository Solr collection behavior remained intact.
 
-## Part 2 — Git-aware incremental discovery
+## Part 2 — Git-aware incremental indexing
 
-### Contract
+### Discovery contract
 
-Introduce a conservative Git delta layer outside `RepositoryIndexer`:
+`GitRepositoryChangeDetector` proves whether the previous snapshot can safely use a Git delta:
 
-- `GitRepositoryChangeDetector` proves whether the previous snapshot revision can be safely compared with current `HEAD`;
-- committed changes from `previous_revision..HEAD` are combined with current staged/unstaged changes and untracked files;
-- adds/modifications/type changes target only current paths for re-indexing;
-- deletes and rename-old paths become explicit removals;
+- previous revision must exist locally;
+- configured current revision must equal `HEAD`;
+- previous revision must equal or be an ancestor of current `HEAD`;
+- committed changes are combined with staged/unstaged changes and untracked files;
+- deletes and rename-old paths become removals;
 - rename-new paths are indexed normally;
-- divergent history, unavailable revisions, invalid paths, Git failures or unsafe targeted scans fall back to the existing full repository scan;
-- `RepositoryIndexer.index(Path)` remains unchanged and remains the full-scan canonical fallback.
+- invalid paths, unavailable history or ambiguous Git state force full scan.
 
-The optimized path reconstructs the complete canonical corpus from persisted unchanged documents plus newly indexed changed paths before Solr publishes a replacement snapshot. Solr therefore still validates document count and corpus checksum against a complete `RepositoryIndexResult`.
+`RepositoryIndexer.index(Path)` remains the canonical full-scan fallback.
 
-### Observable result
+### Part 2.1 — targeted Solr persistence
 
-`agentsorch-solr index` and `sync` add discovery diagnostics to their JSON result:
+A proven Git delta must not pay the cost of a complete Solr backup and complete post-write re-read.
 
-```json
-{
-  "discovery": {
-    "mode": "git-delta",
-    "reason": "safe_git_delta",
-    "changed_paths": 1,
-    "removed_paths": 0,
-    "targeted_paths": 1
-  },
-  "indexing_duration_ms": 12,
-  "noop": false
-}
+The optimized path now:
+
+```text
+snapshot
+   ↓
+Git delta proof
+   ↓
+changed paths only
+   ↓
+load previous canonical corpus once
+   ↓
+rebuild complete in-memory corpus
+   ↓
+backup only affected previous documents
+   ↓
+upsert/delete affected IDs
+   ↓
+write snapshot
+   ↓
+validate affected IDs + repository count + snapshot
 ```
 
-A safe clean same-revision run is an actual no-op: it does not mutate Solr and reports `noop: true`.
+The no-op path is resolved before `load_documents()`, so an unchanged repository reads only its snapshot plus Git state.
 
-Fallback remains explicit:
+The targeted persistence contract relies on the existing repository writer invariant: one active index writer per repository projection. Full-scan/rebuild paths keep complete Solr validation and rollback semantics.
 
-```json
-{
-  "discovery": {
-    "mode": "full-scan",
-    "reason": "history_not_ancestor"
-  }
-}
-```
+Rollback of a targeted delta restores:
 
-### Acceptance criteria
+- documents overwritten by the delta;
+- documents removed by the delta;
+- absence of newly-added IDs;
+- previous repository document count;
+- previous active snapshot.
 
-- previous Git revision must exist locally;
-- current configured revision must equal Git `HEAD`;
-- previous revision must be the current revision or an ancestor of current `HEAD`;
-- committed, staged/unstaged, untracked, deleted and renamed paths are accounted for;
-- unsupported/ambiguous Git status or unsafe path forces full scan;
-- changed files outside the configured indexing include/exclude policy are not indexed;
-- the complete corpus is reconstructed before Solr snapshot publication;
-- clean same-revision synchronization performs no Solr mutation;
-- direct rebuild continues to force the existing full scan;
-- focused unit tests cover committed delta, dirty delta, deletion, fallback and no-op behavior.
+### Validation already recorded
 
-### Manual validation
+Manual Part 2 discovery validation on 2026-08-19:
 
-Update the branch and run:
+- focused tests: `14 passed`;
+- Ruff clean after lint correction;
+- AgentsOrchNext delta from `7b0e45d...` to `54d03ba...` detected exactly 5 targeted paths;
+- targeted repository indexing took `79 ms` before Solr lifecycle persistence;
+- immediate same-revision rerun reported `targeted_paths=0`, `noop=true`, `duration_ms=0` and `indexing_duration_ms=0`.
+
+### Final Part 2 validation
+
+After pulling Part 2.1:
 
 ```bash
 git pull
-pytest -q tests/test_repository_incremental.py tests/test_repository_sources.py tests/test_solr_cli.py
+pytest -q \
+  tests/test_repository_incremental.py \
+  tests/test_repository_incremental_persistence.py \
+  tests/test_repository_sources.py \
+  tests/test_solr_cli.py
 ruff check src tests
-mypy src/agentsorch/repository_incremental.py src/agentsorch/repository_sources.py src/agentsorch/solr_cli.py
+mypy \
+  src/agentsorch/repository_incremental.py \
+  src/agentsorch/repository_incremental_persistence.py \
+  src/agentsorch/repository_sources.py \
+  src/agentsorch/solr_cli.py
 ```
 
-Then run the unchanged repository twice:
+Run a real delta:
 
 ```bash
 agentsorch-solr index
+```
+
+Then immediately rerun unchanged:
+
+```bash
 agentsorch-solr index
 ```
 
-Expected second result:
+Expected unchanged result:
 
 ```text
 discovery.mode = git-delta
 targeted_paths = 0
 noop = true
+duration_ms = 0
+indexing_duration_ms = 0
 ```
 
-Then modify one indexed source file without committing and run again. Expected:
+For a changed repository, storage `duration_ms` should be materially lower than the previous full-projection lifecycle baseline while preserving the resulting snapshot and corpus.
 
-```text
-discovery.mode = git-delta
-changed_paths = 1
-noop = false
+## Part 3 — Structural extractors
+
+Implement structural extraction for priority languages, beginning with the languages most useful to current repositories. Extraction must be deterministic and must fall back safely when parsing fails.
+
+The extractor contract must already anticipate Part 5 and expose facts such as declarations, qualified symbols, imports, annotations/decorators and relation candidates rather than only symbol names.
+
+## Part 4 — Structural chunking
+
+Chunk according to the kind of knowledge instead of applying line windows universally.
+
+Examples:
+
+- source code: class/function/method boundaries;
+- Markdown: heading hierarchy;
+- JSON/YAML: structural keys/objects where practical;
+- XML/configuration: relevant structural nodes;
+- unsupported content: deterministic line-based fallback.
+
+## Part 5 — Rich structural KnowledgeDocument
+
+Promote observed repository structure into an explicit evidence contract.
+
+Target shape includes evidence such as:
+
+```json
+{
+  "symbol": {
+    "name": "OrderService",
+    "qualified_name": "com.example.orders.OrderService",
+    "kind": "class",
+    "visibility": "public"
+  },
+  "structure": {
+    "module": "orders",
+    "package": "com.example.orders",
+    "imports": [],
+    "exports": [],
+    "annotations": [],
+    "decorators": []
+  },
+  "behavior": {
+    "methods": [],
+    "routes": [],
+    "events_produced": [],
+    "events_consumed": [],
+    "config_keys": []
+  },
+  "relations": {
+    "references": [],
+    "dependencies": [],
+    "calls": []
+  }
+}
 ```
 
-Finally restore/commit the workspace and repeat against another indexed repository such as NeuroTrack. The result must preserve repository document counts/checksums while reducing targeted indexing work.
+The indexer records observable evidence; it does not manufacture architectural conclusions. For example, `OrderService imports PaymentClient` is indexable evidence, while `OrderService belongs to the Checkout domain` requires an explicit source or a later reasoning layer.
+
+This contract should be suitable for both Solr retrieval and a future graph projection without recrawling the repository.
+
+## Part 6 — Repository indexing policy
+
+Introduce `.agentsorch/indexing.yaml` for repository-specific include/exclude rules, limits, structural extractor options and knowledge-type policy without repository-name hardcoding.
+
+## Part 7 — Operational CLI
+
+Add operational visibility such as:
+
+- `status`;
+- `inspect`;
+- `dry-run`.
+
+The CLI should expose snapshot state, repository identity, document counts, knowledge-type distribution and planned mutations before execution.
+
+## Part 8 — Multi-repository orchestration
+
+Support declarative indexing of multiple repositories while preserving repository identity and collection-by-purpose boundaries.
+
+The orchestration layer may materialize repositories sequentially or concurrently, but each repository continues through the same canonical indexing pipeline and writer-safety rules.
 
 ## Gate to Part 3
 
-Do not start Part 3 until Part 2 is tested and explicitly approved. Part 3 introduces structural symbol extractors for priority languages without changing the Git delta or Solr lifecycle contracts validated here.
+Do not start Part 3 until Part 2.1 is tested and explicitly approved. Part 3 must be designed for the richer Part 5 evidence contract so structural extraction is not implemented twice.
