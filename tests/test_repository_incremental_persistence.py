@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from agentsorch.knowledge_search import KnowledgeSearchError
+from agentsorch.repository_incremental import GitDeltaPlan
+from agentsorch.repository_incremental_persistence import (
+    TargetedGitAwareSolrSynchronizer,
+    targeted_incremental_sync,
+)
+from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.solr import (
+    SOLR_PROJECTION_VERSION,
+    SolrDocumentMapper,
+    SolrIndexSnapshot,
+    SolrIndexStore,
+    SolrSettings,
+    corpus_checksum,
+)
+
+
+class MemoryTransport:
+    def __init__(self) -> None:
+        self.documents: dict[str, dict[str, object]] = {}
+        self.get_calls: list[tuple[str, dict[str, object]]] = []
+        self.fail_next_commit = False
+
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        normalized = dict(params or {})
+        self.get_calls.append((path, normalized))
+        if path != "select":
+            raise AssertionError(f"unexpected GET path: {path}")
+        docs = [copy.deepcopy(item) for item in self.documents.values()]
+        filters = normalized.get("fq", [])
+        if isinstance(filters, str):
+            filters = [filters]
+        for raw_filter in cast(list[str], filters):
+            if raw_filter == "record_kind:snapshot":
+                docs = [item for item in docs if item.get("record_kind") == "snapshot"]
+            elif raw_filter == "record_kind:knowledge":
+                docs = [item for item in docs if item.get("record_kind") == "knowledge"]
+            elif raw_filter.startswith("{!term f=repository}"):
+                repository = raw_filter.removeprefix("{!term f=repository}")
+                docs = [item for item in docs if item.get("repository") == repository]
+            elif raw_filter.startswith("{!terms f=id}"):
+                ids = set(raw_filter.removeprefix("{!terms f=id}").split(","))
+                docs = [item for item in docs if str(item.get("id")) in ids]
+            else:
+                raise AssertionError(f"unexpected filter: {raw_filter}")
+        docs.sort(key=lambda item: str(item["id"]))
+        start = int(cast(int, normalized.get("start", 0)))
+        rows = int(cast(int, normalized.get("rows", 10)))
+        return {
+            "response": {
+                "numFound": len(docs),
+                "docs": docs[start : start + rows],
+            }
+        }
+
+    def post(
+        self,
+        path: str,
+        payload: object,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        assert path == "update"
+        if isinstance(payload, list):
+            for raw_item in payload:
+                item = cast(dict[str, object], raw_item)
+                self.documents[str(item["id"])] = copy.deepcopy(item)
+        elif isinstance(payload, dict) and "delete" in payload:
+            delete = payload["delete"]
+            assert isinstance(delete, list)
+            for raw_item in delete:
+                item = cast(dict[str, object], raw_item)
+                self.documents.pop(str(item["id"]), None)
+        elif isinstance(payload, dict) and "commit" in payload:
+            if self.fail_next_commit:
+                self.fail_next_commit = False
+                raise KnowledgeSearchError(
+                    "injected commit failure",
+                    category="index_update_failure",
+                )
+        else:
+            raise AssertionError(f"unexpected update payload: {payload!r}")
+        return {"responseHeader": {"status": 0}}
+
+
+def _store(transport: MemoryTransport) -> SolrIndexStore:
+    return SolrIndexStore(
+        transport,
+        SolrSettings(url="http://solr.test/solr", collection="knowledge"),
+        clock=lambda: "2026-08-19T17:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+
+
+def _index_pair(tmp_path: Path) -> tuple[object, object]:
+    (tmp_path / "a.py").write_text("def first():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("def second():\n    return 2\n", encoding="utf-8")
+    first = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    ).index(tmp_path)
+    (tmp_path / "a.py").write_text("def first():\n    return 10\n", encoding="utf-8")
+    (tmp_path / "b.py").unlink()
+    (tmp_path / "c.py").write_text("def third():\n    return 3\n", encoding="utf-8")
+    second = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-b")
+    ).index(tmp_path, previous_documents=first.documents)
+    return first, second
+
+
+def _seed(
+    transport: MemoryTransport,
+    first: object,
+) -> SolrIndexSnapshot:
+    result = cast("RepositoryIndexResult", first)
+    mapper = SolrDocumentMapper()
+    for document in result.documents:
+        transport.documents[document.id] = mapper.to_solr(document)
+    snapshot = SolrIndexSnapshot(
+        repository=result.repository,
+        branch=result.branch,
+        revision=result.revision,
+        corpus_checksum=corpus_checksum(result.documents),
+        document_count=len(result.documents),
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T16:00:00+00:00",
+    )
+    transport.documents[snapshot.id] = snapshot.to_solr()
+    return snapshot
+
+
+def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None:
+    snapshot = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum="checksum",
+        document_count=2422,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T16:00:00+00:00",
+    )
+
+    class SnapshotOnlyStore:
+        def load_snapshot(self, repository: str) -> SolrIndexSnapshot:
+            assert repository == "example/repo"
+            return snapshot
+
+        def load_documents(self, repository: str) -> object:
+            pytest.fail("no-op must not load the repository corpus")
+
+    class NoopDetector:
+        def plan(
+            self,
+            workspace: Path,
+            *,
+            previous_revision: str | None,
+            current_revision: str | None,
+        ) -> GitDeltaPlan:
+            return GitDeltaPlan(
+                mode="git-delta",
+                base_revision=previous_revision,
+                current_revision=current_revision,
+            )
+
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    )
+    synchronizer = TargetedGitAwareSolrSynchronizer(
+        cast(SolrIndexStore, SnapshotOnlyStore()),
+        indexer,
+        detector=NoopDetector(),  # type: ignore[arg-type]
+    )
+
+    outcome = synchronizer.sync(tmp_path)
+
+    assert outcome.noop is True
+    assert outcome.storage.unchanged == 2422
+    assert outcome.storage.duration_ms == 0
+
+
+def test_targeted_delta_validates_only_mutated_ids_count_and_snapshot(tmp_path: Path) -> None:
+    first_raw, second_raw = _index_pair(tmp_path)
+    first = cast("RepositoryIndexResult", first_raw)
+    second = cast("RepositoryIndexResult", second_raw)
+    transport = MemoryTransport()
+    snapshot = _seed(transport, first)
+    store = _store(transport)
+    transport.get_calls.clear()
+
+    result = targeted_incremental_sync(
+        store,
+        second,
+        previous_documents=first.documents,
+        previous_snapshot=snapshot,
+    )
+
+    assert result.added == len(second.changes.added)
+    assert result.updated == len(second.changes.updated)
+    assert result.deleted == len(second.changes.removed)
+    assert store.load_snapshot("example/repo").revision == "rev-b"
+    assert store.load_documents("example/repo") == second.documents
+
+    validation_calls = [params for path, params in transport.get_calls if path == "select"]
+    assert any(params.get("rows") == 0 for params in validation_calls)
+    assert any(
+        any(str(item).startswith("{!terms f=id}") for item in cast(list[object], params.get("fq", [])))
+        for params in validation_calls
+    )
+
+
+def test_targeted_delta_failure_restores_previous_projection(tmp_path: Path) -> None:
+    first_raw, second_raw = _index_pair(tmp_path)
+    first = cast("RepositoryIndexResult", first_raw)
+    second = cast("RepositoryIndexResult", second_raw)
+    transport = MemoryTransport()
+    snapshot = _seed(transport, first)
+    store = _store(transport)
+    before = copy.deepcopy(transport.documents)
+    transport.fail_next_commit = True
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        targeted_incremental_sync(
+            store,
+            second,
+            previous_documents=first.documents,
+            previous_snapshot=snapshot,
+        )
+
+    assert failed.value.category == "index_update_failure"
+    assert failed.value.metadata["rollback"] == "succeeded"
+    assert transport.documents == before
