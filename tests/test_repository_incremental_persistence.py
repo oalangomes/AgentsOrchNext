@@ -13,7 +13,11 @@ from agentsorch.repository_incremental_persistence import (
     TargetedGitAwareSolrSynchronizer,
     targeted_incremental_sync,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_indexing import (
+    RepositoryIndexConfig,
+    RepositoryIndexer,
+    RepositoryIndexResult,
+)
 from agentsorch.solr import (
     SOLR_PROJECTION_VERSION,
     SolrDocumentMapper,
@@ -104,7 +108,7 @@ def _store(transport: MemoryTransport) -> SolrIndexStore:
     )
 
 
-def _index_pair(tmp_path: Path) -> tuple[object, object]:
+def _index_pair(tmp_path: Path) -> tuple[RepositoryIndexResult, RepositoryIndexResult]:
     (tmp_path / "a.py").write_text("def first():\n    return 1\n", encoding="utf-8")
     (tmp_path / "b.py").write_text("def second():\n    return 2\n", encoding="utf-8")
     first = RepositoryIndexer(
@@ -121,18 +125,17 @@ def _index_pair(tmp_path: Path) -> tuple[object, object]:
 
 def _seed(
     transport: MemoryTransport,
-    first: object,
+    first: RepositoryIndexResult,
 ) -> SolrIndexSnapshot:
-    result = cast("RepositoryIndexResult", first)
     mapper = SolrDocumentMapper()
-    for document in result.documents:
+    for document in first.documents:
         transport.documents[document.id] = mapper.to_solr(document)
     snapshot = SolrIndexSnapshot(
-        repository=result.repository,
-        branch=result.branch,
-        revision=result.revision,
-        corpus_checksum=corpus_checksum(result.documents),
-        document_count=len(result.documents),
+        repository=first.repository,
+        branch=first.branch,
+        revision=first.revision,
+        corpus_checksum=corpus_checksum(first.documents),
+        document_count=len(first.documents),
         projection_version=SOLR_PROJECTION_VERSION,
         indexed_at="2026-08-19T16:00:00+00:00",
     )
@@ -190,9 +193,7 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
 
 
 def test_targeted_delta_validates_only_mutated_ids_count_and_snapshot(tmp_path: Path) -> None:
-    first_raw, second_raw = _index_pair(tmp_path)
-    first = cast("RepositoryIndexResult", first_raw)
-    second = cast("RepositoryIndexResult", second_raw)
+    first, second = _index_pair(tmp_path)
     transport = MemoryTransport()
     snapshot = _seed(transport, first)
     store = _store(transport)
@@ -220,9 +221,7 @@ def test_targeted_delta_validates_only_mutated_ids_count_and_snapshot(tmp_path: 
 
 
 def test_targeted_delta_failure_restores_previous_projection(tmp_path: Path) -> None:
-    first_raw, second_raw = _index_pair(tmp_path)
-    first = cast("RepositoryIndexResult", first_raw)
-    second = cast("RepositoryIndexResult", second_raw)
+    first, second = _index_pair(tmp_path)
     transport = MemoryTransport()
     snapshot = _seed(transport, first)
     store = _store(transport)
