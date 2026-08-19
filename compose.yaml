@@ -6,7 +6,7 @@ services:
       - agentsorch-knowledge
       - /opt/agentsorch-configset
     ports:
-      - "8983:8983"
+      - "${SOLR_PORT:-8983}:8983"
     volumes:
       - solr-data:/var/solr
       - ./infra/solr/configset:/opt/agentsorch-configset:ro
