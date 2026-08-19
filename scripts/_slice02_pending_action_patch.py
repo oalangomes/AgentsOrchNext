@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1]
+path = ROOT / "src/agentsorch/lifecycle_state.py"
+text = path.read_text(encoding="utf-8")
+
+validator_anchor = '''            if unknown:\n                raise StateConflictError(f"Decision evidence is not governed: {unknown!r}")\n\n        if event.type == "lifecycle.started":\n'''
+validator_replacement = '''            if unknown:\n                raise StateConflictError(f"Decision evidence is not governed: {unknown!r}")\n\n        def validate_pending_action_created(action: Mapping[str, object]) -> None:\n            if state_schema_version < 5:\n                return\n            action_type = str(action.get("type", ""))\n            common_required = {"id", "type", "status", "stage_instance_id"}\n            if action_type == "human_input":\n                required = common_required | {"context_need_id"}\n                allowed = required | {"resolved_by"}\n                string_fields = ("id", "stage_instance_id", "context_need_id")\n            elif action_type == "human_decision":\n                required = common_required | {"candidate_statement", "evidence_refs"}\n                allowed = required | {"resolved_by"}\n                string_fields = ("id", "stage_instance_id", "candidate_statement")\n            else:\n                raise StateConflictError(f"unsupported PendingAction type: {action_type!r}")\n\n            missing = tuple(sorted(required - set(action)))\n            if missing:\n                raise StateConflictError(\n                    f"v5 PendingAction missing required fields: {missing!r}"\n                )\n            unexpected = tuple(sorted(set(action) - allowed))\n            if unexpected:\n                raise StateConflictError(\n                    f"v5 PendingAction has unexpected fields: {unexpected!r}"\n                )\n            if str(action.get("status", "")) != "open":\n                raise StateConflictError("pending.action.created requires open status")\n            if "resolved_by" in action:\n                raise StateConflictError("open PendingAction must not declare resolved_by")\n            for field in string_fields:\n                if not str(action.get(field, "")).strip():\n                    label = (\n                        "candidate_statement"\n                        if field == "candidate_statement"\n                        else f"{field}"\n                    )\n                    raise StateConflictError(\n                        f"v5 PendingAction {label} must not be empty"\n                    )\n            if action_type == "human_decision":\n                evidence = action.get("evidence_refs")\n                if not isinstance(evidence, (list, tuple)):\n                    raise StateConflictError(\n                        "v5 human_decision PendingAction evidence_refs must be an array"\n                    )\n                refs = tuple(str(item) for item in evidence)\n                if len(refs) != len(set(refs)):\n                    raise StateConflictError("PendingAction evidence refs must be unique")\n\n        if event.type == "lifecycle.started":\n'''
+if text.count(validator_anchor) != 1:
+    raise SystemExit(f"validator anchor mismatch: {text.count(validator_anchor)}")
+text = text.replace(validator_anchor, validator_replacement, 1)
+
+pending_anchor = '''        elif event.type == "pending.action.created":\n            pending_actions = _append_unique_mapping(\n                pending_actions, _mapping(event.payload.get("pending_action", {})), key="id"\n            )\n'''
+pending_replacement = '''        elif event.type == "pending.action.created":\n            pending_action = _mapping(event.payload.get("pending_action", {}))\n            validate_pending_action_created(pending_action)\n            pending_actions = _append_unique_mapping(\n                pending_actions, pending_action, key="id"\n            )\n'''
+if text.count(pending_anchor) != 1:
+    raise SystemExit(f"pending.action.created anchor mismatch: {text.count(pending_anchor)}")
+text = text.replace(pending_anchor, pending_replacement, 1)
+
+path.write_text(text, encoding="utf-8")
