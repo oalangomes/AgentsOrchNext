@@ -9,6 +9,7 @@ snapshot established by the previous indexing deliveries.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -86,6 +87,11 @@ def prepare_repository_index_runtime(
         ),
         symbol_extractors=extractors,
     )
+    if policy.enabled_extractors is not None:
+        # RepositoryIndexer keeps a legacy Python fallback when callers do not
+        # provide a registry. A repository policy is an explicit registry, so
+        # it must be authoritative even when Python is intentionally disabled.
+        indexer.symbol_extractors = dict(extractors)
     return RepositoryIndexRuntime(
         workspace=root,
         repository=repository,
@@ -405,6 +411,6 @@ def _full_scan_mapping(
     }
 
 
-def _distribution(values: object) -> dict[str, int]:
-    counter = Counter(str(value) for value in values)  # type: ignore[arg-type]
+def _distribution(values: Iterable[object]) -> dict[str, int]:
+    counter = Counter(str(value) for value in values)
     return {key: counter[key] for key in sorted(counter)}
