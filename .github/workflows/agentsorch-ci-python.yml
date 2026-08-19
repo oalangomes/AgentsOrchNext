@@ -62,6 +62,7 @@ jobs:
     env:
       SOLR_PORT: '18983'
       SOLR_URL: http://localhost:18983/solr
+      SOLR_COLLECTION: agentsorch-ci
     steps:
       - uses: actions/checkout@v5
       - name: Show selected runner
@@ -70,6 +71,7 @@ jobs:
           echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
+          echo "Solr collection: $SOLR_COLLECTION"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
