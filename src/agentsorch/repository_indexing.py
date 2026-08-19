@@ -84,7 +84,7 @@ class KnowledgeDocument:
     evidence: KnowledgeEvidence = field(default_factory=KnowledgeEvidence)
 
     def __post_init__(self) -> None:
-        """Hydrate evidence from projection-v2 metadata on Solr round trips."""
+        """Hydrate evidence from legacy projection metadata on backend round trips."""
 
         raw_evidence = self.metadata.get("evidence")
         if self.evidence == KnowledgeEvidence() and isinstance(raw_evidence, Mapping):
