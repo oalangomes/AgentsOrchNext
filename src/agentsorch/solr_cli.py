@@ -14,6 +14,7 @@ from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, Sear
 from agentsorch.repository_incremental_persistence import TargetedGitAwareSolrSynchronizer
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
+from agentsorch.repository_structure import default_structural_symbol_extractors
 from agentsorch.solr import (
     SolrBackend,
     SolrIndexStore,
@@ -248,7 +249,8 @@ def _sync(
                     repository=materialized.repository,
                     branch=materialized.branch,
                     revision=materialized.revision,
-                )
+                ),
+                symbol_extractors=default_structural_symbol_extractors(),
             )
             store = _store(settings)
             if rebuild:
