@@ -32,6 +32,7 @@ class MemoryTransport:
     def __init__(self) -> None:
         self.documents: dict[str, dict[str, object]] = {}
         self.get_calls: list[tuple[str, dict[str, object]]] = []
+        self.post_calls: list[tuple[str, object, dict[str, object]]] = []
         self.fail_next_commit = False
 
     def get(
@@ -76,6 +77,8 @@ class MemoryTransport:
         payload: object,
         params: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
+        normalized = dict(params or {})
+        self.post_calls.append((path, copy.deepcopy(payload), normalized))
         assert path == "update"
         if isinstance(payload, list):
             for raw_item in payload:
@@ -190,6 +193,47 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
     assert outcome.noop is True
     assert outcome.storage.unchanged == 2422
     assert outcome.storage.duration_ms == 0
+
+
+def test_dirty_path_without_corpus_changes_skips_solr_mutation(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def stable():\n    return True\n", encoding="utf-8")
+    first = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    ).index(tmp_path)
+    transport = MemoryTransport()
+    snapshot = _seed(transport, first)
+    transport.post_calls.clear()
+    (tmp_path / "notes.bin").write_bytes(b"not indexable")
+
+    class NonCorpusDetector:
+        def plan(
+            self,
+            workspace: Path,
+            *,
+            previous_revision: str | None,
+            current_revision: str | None,
+        ) -> GitDeltaPlan:
+            return GitDeltaPlan(
+                mode="git-delta",
+                base_revision=previous_revision,
+                current_revision=current_revision,
+                changed_paths=("notes.bin",),
+            )
+
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
+    )
+    outcome = TargetedGitAwareSolrSynchronizer(
+        _store(transport),
+        indexer,
+        detector=NonCorpusDetector(),  # type: ignore[arg-type]
+    ).sync(tmp_path)
+
+    assert outcome.noop is True
+    assert outcome.storage.snapshot == snapshot
+    assert outcome.storage.duration_ms == 0
+    assert outcome.storage.unchanged == len(first.documents)
+    assert transport.post_calls == []
 
 
 def test_targeted_delta_validates_only_mutated_ids_count_and_snapshot(tmp_path: Path) -> None:
