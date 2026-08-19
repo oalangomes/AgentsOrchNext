@@ -71,7 +71,7 @@ def test_typescript_structure_extracts_imports_exports_classes_methods_and_funct
         "export async function dispatch(event: string) {\n"
         "  return event;\n"
         "}\n\n"
-        "export const normalize = (value: string): string => value.trim();\n"
+        "export const normalize = (value: string) => value.trim();\n"
     )
     extractor = JavaScriptTypeScriptStructuralExtractor("typescript")
 
