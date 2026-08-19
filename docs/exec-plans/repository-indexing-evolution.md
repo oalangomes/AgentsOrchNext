@@ -39,7 +39,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 5 | Rich structural `KnowledgeDocument` evidence contract | validated |
 | 5.1 | Structural-aware Solr exact-identifier ranking | validated |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | validated |
-| 7 | Operational CLI: status, inspect and dry-run | planned |
+| 7 | Operational CLI: status, inspect and dry-run | implemented, awaiting validation |
 | 8 | Multi-repository indexing orchestration | planned |
 
 Later candidates, after the staged path is complete: searchable structural-evidence projection fields, remote provider adapters/credentials, workers/queue, Kafka/event transport, hybrid retrieval/embeddings and graph projection.
@@ -242,23 +242,64 @@ extractors:
 Validated manually on 2026-08-19:
 
 - focused tests, Ruff and mypy passed;
-- isolated temporary-policy test selected exactly `javascript` and `typescript` when configured, proving extractor filtering does not leak default languages;
+- isolated policy parsing selected exactly `javascript` and `typescript` when configured;
 - a temporary NeuroTrack policy with chunking `120/20` produced indexing fingerprint `sha256:d34fbd75a9cb334b153b7f470feeee6fa3893b18bd42374a0b17a3f710fb8524`, proving corpus-affecting policy changes enter the existing indexing contract naturally;
 - the temporary policy was removed before Solr synchronization, avoiding an intentional rebuild;
 - with no repository policy present, unchanged NeuroTrack returned `mode=incremental`, `discovery.mode=git-delta`, `reason=safe_git_delta`, `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`, `unchanged=7163`;
 - persisted corpus checksum remained `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`;
 - persisted indexing fingerprint remained exactly `sha256:452269f2e21e666aefbb11c67ca2c762a3457c0df1b14eef20e2d62d1ae77c63`, proving Part 6 is backward-compatible when no policy is configured.
 
-Part 6 is technically validated. Do not begin Part 7 until the staged workflow explicitly advances to it.
+During Part 7 integration, a latent runtime mismatch was found: `RepositoryIndexer` preserves a legacy Python extractor fallback even when an explicit registry is supplied. The canonical repository runtime now treats `extractors.enabled` as authoritative and removes that implicit fallback when the policy explicitly selects languages. A dedicated regression test protects this behavior; repositories without an explicit extractor list preserve the legacy/default behavior and fingerprint.
 
 ## Part 7 — Operational CLI
 
-Add operational visibility such as `status`, `inspect` and `dry-run`, exposing snapshot state, repository identity, document counts, knowledge-type distribution, active indexing fingerprint/config policy and planned mutations before execution.
+Part 7 adds three read-oriented commands over the existing indexing runtime:
+
+```text
+agentsorch-solr status
+agentsorch-solr inspect
+agentsorch-solr dry-run
+```
+
+### Contract
+
+`status` is intentionally cheap. It resolves the materialized repository, repository-local policy, active extractor registry and current indexing fingerprint, loads the active snapshot, compares fingerprints, and runs Git delta discovery. It does not load the complete persisted corpus merely to report freshness.
+
+`inspect` extends `status` by loading the persisted canonical documents and reporting distributions by knowledge type, language and technical role. It exposes both the requested policy and the effective extractor registry used by the indexer.
+
+`dry-run` calculates the same canonical delta/full-rebuild decision used by indexing but never calls Solr update/commit paths. It reports:
+
+- incremental vs full-rebuild mode;
+- no-op state and reason;
+- actual changed/removed path values in addition to counts;
+- added/updated/deleted/unchanged counts;
+- number of documents that would be upserted;
+- resulting document count;
+- whether repository replacement is required;
+- current snapshot and resolved indexing policy;
+- indexing telemetry when canonical indexing is required.
+
+The dry-run path reuses `GitRepositoryChangeDetector`, `GitAwareSolrSynchronizer` delta calculation, `RepositoryIndexer`, repository policy and indexing fingerprint. It does not define a parallel change detector or diff model.
+
+### Validation gate
+
+Focused tests must prove:
+
+- explicit extractor policy is reflected by the effective runtime registry;
+- clean same-snapshot `status` reports `ready` without Solr mutation;
+- `inspect` reports persisted knowledge-type/language/technical-role distributions;
+- targeted `dry-run` reports the expected canonical update without any Solr write;
+- missing-snapshot `dry-run` reports a full rebuild without any Solr write;
+- CLI commands are registered and route through the same materialized repository/runtime preparation path;
+- Ruff and focused mypy are clean;
+- real NeuroTrack `status` reports the existing 7163-document snapshot as ready;
+- real NeuroTrack `inspect` reports 7163 persisted documents and distributions;
+- real NeuroTrack `dry-run` reports `noop=true` and zero planned mutations without changing `snapshot_indexed_at`.
 
 ## Part 8 — Multi-repository orchestration
 
 Support declarative indexing of multiple repositories while preserving repository identity, bounded execution, failure isolation and collection-by-purpose boundaries.
 
-## Gate to Part 7
+## Gate to Part 8
 
-Part 7 may begin only after Part 6 validation is accepted. It must expose the canonical source, policy, discovery and snapshot state already owned by Parts 1–6 rather than creating a separate operational truth.
+Do not begin Part 8 until Part 7 operational commands are validated against the real NeuroTrack snapshot and dry-run non-mutation is explicitly proven.
