@@ -260,20 +260,28 @@ def _sync(
             store = bind_indexing_contract_store(_store(settings), indexer)
             if rebuild:
                 result = SolrKnowledgeIndex(store, indexer).rebuild(materialized.workspace)
-                return _sync_mapping(result.to_mapping(), result.snapshot)
+                return _sync_mapping(
+                    result.to_mapping(),
+                    getattr(result, "snapshot", None),
+                )
             outcome = TargetedGitAwareSolrSynchronizer(store, indexer).sync(
                 materialized.workspace
             )
-            return _sync_mapping(outcome.to_mapping(), outcome.storage.snapshot)
+            storage = getattr(outcome, "storage", None)
+            return _sync_mapping(
+                outcome.to_mapping(),
+                getattr(storage, "snapshot", None),
+            )
 
     _run(operation)
 
 
 def _sync_mapping(
     payload: dict[str, object],
-    snapshot: SolrIndexSnapshot,
+    snapshot: object,
 ) -> dict[str, object]:
-    payload["snapshot"] = snapshot_mapping(snapshot)
+    if isinstance(snapshot, SolrIndexSnapshot):
+        payload["snapshot"] = snapshot_mapping(snapshot)
     return payload
 
 
