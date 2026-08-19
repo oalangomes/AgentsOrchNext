@@ -34,8 +34,8 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 |---|---|---|
 | 1 | Repository source abstraction + local workspace materialization | validated |
 | 2 | Git-aware incremental discovery + targeted Solr persistence | validated |
-| 3 | Structural extractors for priority languages | functionally validated; 3.1 fingerprint gate awaiting validation |
-| 4 | Knowledge-type-aware structural chunking | planned |
+| 3 | Structural extractors for priority languages + indexing contract fingerprint | validated |
+| 4 | Knowledge-type-aware structural chunking | implemented, awaiting validation |
 | 5 | Rich structural `KnowledgeDocument` evidence contract | planned |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
 | 7 | Operational CLI: status, inspect and dry-run | planned |
@@ -111,43 +111,24 @@ The no-op path is resolved before `load_documents()`, so an unchanged repository
 
 The targeted persistence contract relies on the existing repository writer invariant: one active index writer per repository projection. Full-scan/rebuild paths keep complete Solr validation and rollback semantics.
 
-Rollback of a targeted delta restores:
-
-- documents overwritten by the delta;
-- documents removed by the delta;
-- absence of newly-added IDs;
-- previous repository document count;
-- previous active snapshot.
+Rollback of a targeted delta restores overwritten/removed documents, absence of newly-added IDs, previous document count and the previous active snapshot.
 
 ### Part 2.2 — semantic no-op after Git delta
 
 A changed Git path does not necessarily mean the canonical knowledge corpus changed. After targeted re-indexing, if there are zero added, updated or removed `KnowledgeDocument`s and the active snapshot already represents the same revision/branch, synchronization returns a true no-op and does not commit or revalidate Solr.
-
-```text
-Git path changed
-      ↓
-re-index affected path
-      ↓
-canonical corpus unchanged
-      ↓
-same snapshot revision
-      ↓
-NO-OP
-```
 
 ### Validation record
 
 Validated manually on 2026-08-19:
 
 - focused Part 2 suite: `18 passed`;
-- Ruff: clean;
-- focused mypy: no issues in the four Part 2 source files;
+- Ruff clean;
+- focused mypy clean;
 - first Git-aware delta baseline: about `30.5 s` end-to-end with `79 ms` indexing;
-- targeted persistence reduced subsequent real deltas to about `6.8 s` and then `5.7 s`, with indexing remaining around `75–78 ms`;
-- same-revision path with no canonical corpus mutation returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=55`;
-- snapshot/document count remained stable through the no-op path.
+- targeted persistence reduced real deltas to about `6.8 s` and then `5.7 s`;
+- same-revision path with no canonical corpus mutation returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=55`.
 
-Part 2 is approved and closed for this staged evolution. Further Solr transport tuning is not part of the current gate.
+Part 2 is approved and closed for this staged evolution.
 
 ## Part 3 — Structural extractors
 
@@ -155,17 +136,15 @@ Part 2 is approved and closed for this staged evolution. Further Solr transport 
 
 Introduce rich, deterministic source-structure extraction for the highest-value current languages without coupling the structural contract to Solr or to one repository.
 
-Priority languages for this delivery:
+Priority languages:
 
-- Python — AgentsOrch and Python tooling;
-- TypeScript/JavaScript — Node/NeuroTrack-style repositories;
-- Java — SAP Commerce and enterprise Java repositories.
+- Python;
+- TypeScript/JavaScript;
+- Java.
 
-Other languages remain compatible with the existing registry and line-based fallback until their extractor is added.
+Other languages remain compatible with the registry and line-based fallback until an extractor is added.
 
 ### Rich extractor contract
-
-Part 3 introduces two layers:
 
 ```text
 SourceStructure
@@ -180,66 +159,23 @@ SourceStructure
      └─ non-overlapping spans safe for current chunking
 ```
 
-`StructuralSymbolSpan` extends the existing `SymbolSpan` contract with directly observed facts:
+`StructuralSymbolSpan` adds directly observed facts such as qualified name, visibility, container, signature, parameters, modifiers, annotations and decorators.
 
-```text
-name
-symbol_type
-line_start / line_end
-qualified_name
-visibility
-container
-signature
-parameters
-modifiers
-annotations
-decorators
-```
-
-The separation between `symbols` and `chunk_symbols` is deliberate. A class and its methods overlap in source ranges; methods are valuable evidence for Part 5, but feeding both into the current chunker would duplicate content. The current indexer therefore consumes only non-overlapping `chunk_symbols`, while the richer `SourceStructure.symbols` remains available for the later evidence projection.
-
-Imports are already explicit relation/dependency candidates. Part 5 may promote them, along with additional observable behavior such as calls/routes/events/config references, into the canonical evidence shape without changing the language registry contract.
+The separation between `symbols` and `chunk_symbols` prevents duplicate content when a class contains methods. Nested members remain available for Part 5 evidence while current source chunks remain non-overlapping.
 
 ### Language behavior
 
-Python uses the standard-library AST and observes modules, imports, explicit `__all__`, top-level classes/functions, class methods, decorators, async modifiers, parameters and qualified names.
-
-TypeScript/JavaScript uses a deterministic lightweight lexical extractor that masks comments/literals, proves brace depth, and observes ES imports, `require()`/dynamic import sources, explicit exports, class/interface/enum declarations, class methods/constructors, named functions, common arrow-function declarations, decorators, visibility/modifiers and parameters where syntactically observable.
-
-Java observes package, imports, top-level class/interface/enum/record declarations, annotations, modifiers/visibility, constructors, methods, parameters and qualified names.
-
-These extractors are intentionally evidence extractors, not full compilers or type inference engines. Unsupported or malformed syntax must degrade safely rather than fabricate structure.
-
-### Operational integration
-
-`agentsorch-solr index`, `sync` and `rebuild` construct their `RepositoryIndexer` with `default_structural_symbol_extractors()`.
-
-The existing Git-aware incremental layer preserves the configured extractor registry when it creates a targeted delta indexer, so changed Java/TypeScript/JavaScript files receive the same structural behavior as full indexing.
-
-### Functional validation record
-
-Validated manually on 2026-08-19:
-
-- structural test suite: `7 passed`;
-- Ruff clean after the declaration-suffix lint correction;
-- focused mypy previously green for all Part 3 source files;
-- real NeuroTrack `src/modules/user/services/userService.js` extraction correctly observed the `UserServiceError` class, constructor, exported async functions, parameters, imports, exports and qualified names;
-- NeuroTrack full rebuild migrated the projection from `2422` to `4744` structural documents with corpus checksum `835c7d512c16ac3fb919a6e05ebf47ea60b2e5c9f581b0af487327ad554046cd`;
-- immediate post-rebuild incremental run returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`.
-
-That last validation exposed a lifecycle gap: an unchanged repository revision could incorrectly accept a snapshot produced by older indexing semantics. This is addressed before Part 4 as Part 3.1.
+Python uses the standard-library AST. TypeScript/JavaScript uses deterministic lexical analysis with comment/literal masking and brace-depth proof. Java observes package/import/type/member declarations conservatively. These are evidence extractors, not compilers or type inference engines.
 
 ### Part 3.1 — indexing contract fingerprint
 
-Repository revision and projection schema version are not sufficient to prove that a stored corpus is current. The active snapshot now also records a canonical indexing fingerprint.
-
-The fingerprint is derived from:
+Repository revision and Solr projection version are not sufficient to prove that a stored corpus is current. The active snapshot also records a canonical indexing fingerprint derived from:
 
 - explicit indexing contract version;
-- corpus-producing `RepositoryIndexConfig` values, excluding repository/branch/revision identity;
-- configured language extractor registry and extractor contract versions.
+- corpus-producing `RepositoryIndexConfig` values except repository/branch/revision identity;
+- language extractor registry and extractor contract versions.
 
-The fingerprint is persisted atomically with the snapshot inside the already-existing stored `canonical_payload` field, so Solr schema v2 does not require migration.
+The fingerprint is persisted atomically inside the existing snapshot `canonical_payload`, so Solr schema v2 does not require migration.
 
 ```text
 same Git HEAD
@@ -249,18 +185,88 @@ indexing fingerprint equal?
     └─ no  → full canonical rebuild
 ```
 
-Legacy snapshots without the fingerprint remain readable but are considered stale. Their first `index`/`sync` under the new runtime performs one full rebuild and writes the current fingerprint; subsequent unchanged runs return to the fast no-op path.
+Legacy snapshots without fingerprint remain readable but stale and are rebuilt once.
 
-Semantic implementation changes not otherwise represented in config/extractor identity must bump `INDEXING_CONTRACT_VERSION`. Part 4 must bump this version because structural chunking changes corpus semantics. Part 6 repository policy will naturally participate in the fingerprint through `RepositoryIndexConfig`.
+### Validation record
 
-### Part 3.1 validation gate
+Part 3 and 3.1 were validated manually on 2026-08-19:
+
+- structural suite passed;
+- final focused Part 3/3.1 pytest gate passed;
+- Ruff clean;
+- focused mypy clean;
+- real NeuroTrack `src/modules/user/services/userService.js` extraction correctly observed the `UserServiceError` class, constructor, exported async functions, parameters, imports, exports and qualified names;
+- NeuroTrack full rebuild migrated from `2422` to `4744` structural documents with corpus checksum `835c7d512c16ac3fb919a6e05ebf47ea60b2e5c9f581b0af487327ad554046cd`;
+- fingerprinted snapshot persisted `sha256:356d1179b2797ac299e760c2067e14343f9731b98c3f55cb5044165ef9782133`;
+- subsequent unchanged NeuroTrack index returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`, `unchanged=4744`.
+
+Part 3 is approved and closed for this staged evolution.
+
+## Part 4 — Knowledge-type-aware structural chunking
+
+### Goal
+
+Stop applying one universal line-window strategy to every repository artifact. Choose chunk boundaries from observable structure when a format supports a conservative deterministic proof, and retain line windows as the fallback.
+
+```text
+source
+  ↓ classify
+knowledge_type + language
+  ├─ code/tests      → safe source-symbol boundaries
+  ├─ Markdown        → heading sections
+  ├─ JSON            → top-level object members
+  ├─ YAML            → documents + top-level keys
+  ├─ XML             → direct root-child elements
+  └─ unsupported     → line windows
+```
+
+### Contract
+
+`repository_knowledge_chunking.py` introduces backend-neutral `KnowledgeChunk` values with:
+
+- stable structural discriminator;
+- exact chunk content;
+- line start/end provenance;
+- observable `strategy`.
+
+`RepositoryIndexer` routes documentation/configuration artifacts through `chunks_for_knowledge()`. Code and tests continue through language symbol extractors validated in Part 3. Every emitted `KnowledgeDocument` now records `metadata.chunk_strategy` without changing the public `KnowledgeDocument` schema.
+
+Supported strategies in this delivery:
+
+- `source-symbol` / `source-lines` for code and tests;
+- `markdown-heading` and `markdown-preamble`;
+- `json-key` and `json-object` envelope chunks;
+- `yaml-key` and `yaml-document`;
+- `xml-element` and `xml-envelope`;
+- `lines` fallback.
+
+Structural ranges larger than `max_chunk_lines` are segmented deterministically using the existing overlap rule inside that structural unit.
+
+### Safety and fallback rules
+
+- Markdown structure is accepted only from ATX headings;
+- JSON must parse successfully and expose unambiguous top-level member start lines;
+- YAML uses conservative unindented top-level-key/document boundaries and never infers nested semantics;
+- XML uses lexical stack proof, rejects DTD/DOCTYPE structural parsing, and falls back on malformed/ambiguous structure;
+- unsupported formats and failed structural proof remain indexable through deterministic line chunks;
+- no new runtime dependency is introduced.
+
+Tests remain source-structural where the registered extractor provides safe declaration spans. Framework-specific semantics such as arbitrary JavaScript `describe()`/`it()` calls are intentionally not fabricated in this part.
+
+### Indexing contract
+
+Part 4 changes corpus semantics, therefore `INDEXING_CONTRACT_VERSION` is bumped from `1` to `2`. Existing Part 3 snapshots must rebuild automatically once even when Git HEAD has not changed.
+
+### Validation gate
 
 ```bash
 git pull
 
 pytest -q \
-  tests/test_repository_index_contract.py \
+  tests/test_repository_knowledge_chunking.py \
+  tests/test_repository_indexing.py \
   tests/test_repository_structure.py \
+  tests/test_repository_index_contract.py \
   tests/test_repository_incremental.py \
   tests/test_repository_incremental_persistence.py \
   tests/test_solr_cli.py
@@ -268,8 +274,10 @@ pytest -q \
 ruff check src tests
 
 mypy \
-  src/agentsorch/repository_index_contract.py \
+  src/agentsorch/repository_knowledge_chunking.py \
+  src/agentsorch/repository_indexing.py \
   src/agentsorch/repository_structure.py \
+  src/agentsorch/repository_index_contract.py \
   src/agentsorch/repository_incremental.py \
   src/agentsorch/repository_incremental_persistence.py \
   src/agentsorch/solr_cli.py
@@ -282,19 +290,9 @@ agentsorch-solr index --workspace ~/projetos/GitHub/NeuroTrack_MS
 agentsorch-solr index --workspace ~/projetos/GitHub/NeuroTrack_MS
 ```
 
-Because the current manually rebuilt NeuroTrack snapshot predates Part 3.1, the first run should report a full-scan/full-rebuild reason `indexing_contract_changed` and expose `snapshot.indexing_fingerprint`. The second run should return `noop=true` with the same fingerprint.
+The first run should report `indexing_contract_changed` and rebuild because the contract version changed. The new fingerprint must differ from the Part 3 fingerprint. The second unchanged run must return `noop=true` with the same new fingerprint.
 
-## Part 4 — Structural chunking
-
-Chunk according to the kind of knowledge instead of applying line windows universally.
-
-Examples:
-
-- source code: class/function/method boundaries;
-- Markdown: heading hierarchy;
-- JSON/YAML: structural keys/objects where practical;
-- XML/configuration: relevant structural nodes;
-- unsupported content: deterministic line-based fallback.
+For content-level validation, inspect representative Markdown/JSON/YAML artifacts and confirm their `chunk_strategy`/discriminators follow structural boundaries rather than arbitrary 160-line windows.
 
 ## Part 5 — Rich structural KnowledgeDocument
 
@@ -335,7 +333,7 @@ Target shape includes evidence such as:
 
 The indexer records observable evidence; it does not manufacture architectural conclusions. For example, `OrderService imports PaymentClient` is indexable evidence, while `OrderService belongs to the Checkout domain` requires an explicit source or a later reasoning layer.
 
-This contract should be suitable for both Solr retrieval and a future graph projection without recrawling the repository.
+This contract should be suitable for Solr retrieval and a future graph projection without recrawling the repository.
 
 ## Part 6 — Repository indexing policy
 
@@ -343,20 +341,12 @@ Introduce `.agentsorch/indexing.yaml` for repository-specific include/exclude ru
 
 ## Part 7 — Operational CLI
 
-Add operational visibility such as:
-
-- `status`;
-- `inspect`;
-- `dry-run`.
-
-The CLI should expose snapshot state, repository identity, document counts, knowledge-type distribution and planned mutations before execution.
+Add operational visibility such as `status`, `inspect` and `dry-run`, exposing snapshot state, repository identity, document counts, knowledge-type distribution and planned mutations before execution.
 
 ## Part 8 — Multi-repository orchestration
 
 Support declarative indexing of multiple repositories while preserving repository identity and collection-by-purpose boundaries.
 
-The orchestration layer may materialize repositories sequentially or concurrently, but each repository continues through the same canonical indexing pipeline and writer-safety rules.
+## Gate to Part 5
 
-## Gate to Part 4
-
-Do not start Part 4 until Part 3.1 is tested and explicitly approved. Part 4 consumes the structural contracts established here but must not collapse nested evidence into duplicated chunks.
+Do not start Part 5 until Part 4 is tested and explicitly approved. Part 5 enriches the canonical document/evidence contract but must consume the structural extraction/chunking already established rather than introducing a second parser stack.
