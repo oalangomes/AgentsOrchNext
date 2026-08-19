@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 import agentsorch.lifecycle_state as lifecycle_state_module
-from agentsorch.contracts import ExecutionResult
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     Gap,

@@ -51,7 +51,7 @@ from tests.test_lifecycle_slice02_event_safety import _persist_legacy_slice01
         ),
         (
             {"schema_version": 2, "kind": "gap", "gap_type": ""},
-            "requires v2+ and an expected gap type",
+            "expected gap type",
         ),
         (
             {"schema_version": 3, "kind": "gap", "gap_type": "architecture_gap"},

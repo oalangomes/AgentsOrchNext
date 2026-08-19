@@ -677,13 +677,11 @@ class ConfiguredLifecycleRuntime:
                 return Slice01AdvanceResult(admission=admission, state=existing)
         target_state_schema_version = 5 if self.catalog.executable_stage_refs else 4
         if self.catalog.executable_stage_refs and (repository.directory / "demand.json").is_file():
-            pinned = repository.pinned_lifecycle()
-            if pinned.checksum != self.catalog.lifecycle.checksum:
-                repository.migrate_lifecycle_definition(
-                    lifecycle=self.catalog.lifecycle,
-                    run_id=run_id,
-                    target_state_schema_version=target_state_schema_version,
-                )
+            repository.migrate_lifecycle_definition(
+                lifecycle=self.catalog.lifecycle,
+                run_id=run_id,
+                target_state_schema_version=target_state_schema_version,
+            )
         state = repository.ensure(
             demand=demand,
             lifecycle=self.catalog.lifecycle,
