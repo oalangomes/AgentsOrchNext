@@ -499,6 +499,56 @@ class DemandStateReducer:
             if unknown:
                 raise StateConflictError(f"Decision evidence is not governed: {unknown!r}")
 
+        def validate_pending_action_created(action: Mapping[str, object]) -> None:
+            if state_schema_version < 5:
+                return
+            action_type = str(action.get("type", ""))
+            common_required = {"id", "type", "status", "stage_instance_id"}
+            if action_type == "human_input":
+                required = common_required | {"context_need_id"}
+                allowed = required | {"resolved_by"}
+                string_fields = ("id", "stage_instance_id", "context_need_id")
+            elif action_type == "human_decision":
+                required = common_required | {"candidate_statement", "evidence_refs"}
+                allowed = required | {"resolved_by"}
+                string_fields = ("id", "stage_instance_id", "candidate_statement")
+            else:
+                raise StateConflictError(f"unsupported PendingAction type: {action_type!r}")
+
+            missing = tuple(sorted(required - set(action)))
+            if missing:
+                raise StateConflictError(
+                    f"v5 PendingAction missing required fields: {missing!r}"
+                )
+            unexpected = tuple(sorted(set(action) - allowed))
+            if unexpected:
+                raise StateConflictError(
+                    f"v5 PendingAction has unexpected fields: {unexpected!r}"
+                )
+            if str(action.get("status", "")) != "open":
+                raise StateConflictError("pending.action.created requires open status")
+            if "resolved_by" in action:
+                raise StateConflictError("open PendingAction must not declare resolved_by")
+            for field in string_fields:
+                if not str(action.get(field, "")).strip():
+                    label = (
+                        "candidate_statement"
+                        if field == "candidate_statement"
+                        else f"{field}"
+                    )
+                    raise StateConflictError(
+                        f"v5 PendingAction {label} must not be empty"
+                    )
+            if action_type == "human_decision":
+                evidence = action.get("evidence_refs")
+                if not isinstance(evidence, (list, tuple)):
+                    raise StateConflictError(
+                        "v5 human_decision PendingAction evidence_refs must be an array"
+                    )
+                refs = tuple(str(item) for item in evidence)
+                if len(refs) != len(set(refs)):
+                    raise StateConflictError("PendingAction evidence refs must be unique")
+
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
         elif event.type == "lifecycle.definition.migrated":
@@ -748,8 +798,10 @@ class DemandStateReducer:
                 {"status": str(event.payload["status"]), "evidence_refs": event.payload.get("evidence_refs", [])},
             )
         elif event.type == "pending.action.created":
+            pending_action = _mapping(event.payload.get("pending_action", {}))
+            validate_pending_action_created(pending_action)
             pending_actions = _append_unique_mapping(
-                pending_actions, _mapping(event.payload.get("pending_action", {})), key="id"
+                pending_actions, pending_action, key="id"
             )
         elif event.type == "pending.action.resolved":
             pending_actions = _replace_mapping_by_id(
