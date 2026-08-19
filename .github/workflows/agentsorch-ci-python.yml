@@ -5,16 +5,39 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: Runner mode
+        required: false
+        default: default
+        type: choice
+        options:
+          - default
+          - self-force
+          - self
+          - self-skip
 
 jobs:
+  route-runner:
+    uses: ./.github/workflows/runner-routing.yml
+    with:
+      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
+      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self --force') }}
+      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
+      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip') }}
+    secrets: inherit
+
   core:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    needs: route-runner
+    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     steps:
       - uses: actions/checkout@v5
+      - name: Show selected runner
+        shell: bash
+        run: |
+          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
+          echo "Runner: ${{ runner.name }}"
+          echo "OS: ${{ runner.os }}"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -25,10 +48,8 @@ jobs:
       - name: Mypy core
         run: mypy src/agentsorch
       - name: Tests and coverage
-        if: matrix.os == 'ubuntu-latest'
         run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-      - name: Windows core contract tests
-        if: matrix.os == 'windows-latest'
+      - name: Core contract tests
         run: pytest -q tests/test_lifecycle_canonical.py tests/test_lifecycle_slice0.py tests/test_architecture_contracts.py tests/test_completed_adrs.py
       - name: Build package
         run: python -m build
@@ -36,9 +57,21 @@ jobs:
         run: python -c "from pathlib import Path; import agentsorch; root=Path(agentsorch.__file__).parent; assert (root/'defaults/context-profiles/developer.json').is_file(); assert (root/'defaults/executors/codex.json').is_file(); assert (root/'defaults/executors/github-copilot.json').is_file(); assert (root/'defaults/context-providers/local-semantic-code.json').is_file(); assert (root/'defaults/context-providers/solr-knowledge.json').is_file(); assert (root/'defaults/context-providers/local.json').is_file()"
 
   solr-integration:
-    runs-on: ubuntu-latest
+    needs: route-runner
+    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    env:
+      SOLR_PORT: '18983'
+      SOLR_URL: http://localhost:18983/solr
+      SOLR_COLLECTION: agentsorch-ci
     steps:
       - uses: actions/checkout@v5
+      - name: Show selected runner
+        shell: bash
+        run: |
+          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
+          echo "Runner: ${{ runner.name }}"
+          echo "OS: ${{ runner.os }}"
+          echo "Solr collection: $SOLR_COLLECTION"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
