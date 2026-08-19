@@ -14,6 +14,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from agentsorch.knowledge_search import KnowledgeSearchError
+from agentsorch.repository_index_contract import (
+    bind_indexing_contract_store,
+    indexing_contract_fingerprint,
+    snapshot_indexing_fingerprint,
+)
 from agentsorch.repository_indexing import (
     DocumentUpdate,
     KnowledgeDocument,
@@ -164,8 +169,9 @@ class GitAwareSolrSynchronizer:
         detector: GitRepositoryChangeDetector | None = None,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.store = store
         self.indexer = indexer
+        self.indexing_fingerprint = indexing_contract_fingerprint(indexer)
+        self.store = bind_indexing_contract_store(store, indexer)
         self.detector = detector or GitRepositoryChangeDetector()
         self.timer = timer
 
@@ -173,7 +179,6 @@ class GitAwareSolrSynchronizer:
         repository = self.indexer.resolve_repository_identity(workspace)
         try:
             snapshot = self.store.load_snapshot(repository)
-            previous = self.store.load_documents(snapshot.repository)
         except KnowledgeSearchError as exc:
             if exc.category not in {
                 "snapshot_missing",
@@ -181,13 +186,28 @@ class GitAwareSolrSynchronizer:
                 "response_parsing_failure",
             }:
                 raise
-            started = self.timer()
-            result = self.indexer.index(workspace)
-            storage = self.store.full_rebuild(result)
-            return RepositorySyncOutcome(
-                storage=storage,
-                discovery=_full_scan(None, result.revision, f"snapshot_{exc.category}"),
-                indexing_duration_ms=max(0, round((self.timer() - started) * 1_000)),
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=None,
+                reason=f"snapshot_{exc.category}",
+            )
+
+        if snapshot_indexing_fingerprint(snapshot) != self.indexing_fingerprint:
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="indexing_contract_changed",
+            )
+
+        try:
+            previous = self.store.load_documents(snapshot.repository)
+        except KnowledgeSearchError as exc:
+            if exc.category not in {"schema_mismatch", "response_parsing_failure"}:
+                raise
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason=f"documents_{exc.category}",
             )
 
         current_revision = self.indexer.config.revision
@@ -242,6 +262,22 @@ class GitAwareSolrSynchronizer:
             storage=storage,
             discovery=plan,
             indexing_duration_ms=indexing_duration_ms,
+        )
+
+    def _full_rebuild_outcome(
+        self,
+        workspace: Path,
+        *,
+        previous_revision: str | None,
+        reason: str,
+    ) -> RepositorySyncOutcome:
+        started = self.timer()
+        result = self.indexer.index(workspace)
+        storage = self.store.full_rebuild(result)
+        return RepositorySyncOutcome(
+            storage=storage,
+            discovery=_full_scan(previous_revision, result.revision, reason),
+            indexing_duration_ms=max(0, round((self.timer() - started) * 1_000)),
         )
 
     def _index_delta(
