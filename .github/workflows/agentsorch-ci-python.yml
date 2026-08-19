@@ -59,6 +59,9 @@ jobs:
   solr-integration:
     needs: route-runner
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    env:
+      SOLR_PORT: '18983'
+      SOLR_URL: http://localhost:18983/solr
     steps:
       - uses: actions/checkout@v5
       - name: Show selected runner
