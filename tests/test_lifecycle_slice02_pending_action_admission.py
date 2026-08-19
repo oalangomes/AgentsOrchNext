@@ -153,7 +153,7 @@ def test_v5_human_decision_pending_action_accepts_canonical_shape(tmp_path: Path
 
 
 def test_v4_pending_action_admission_remains_backward_compatible(tmp_path: Path) -> None:
-    repository, raw_state = _ready_v5_repository(tmp_path)
+    _, raw_state = _ready_v5_repository(tmp_path)
     state = replace(raw_state, state_schema_version=4).with_checksum()
     legacy_action = {
         "id": "legacy-action",
