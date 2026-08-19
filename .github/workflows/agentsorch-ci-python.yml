@@ -37,6 +37,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+
           path = Path('scripts/_slice02_final_review_patch.py')
           text = path.read_text(encoding='utf-8')
           start = text.index('# 2. Reducer must reject a Decision whose evidence is not already governed.')
@@ -61,6 +62,7 @@ jobs:
           python scripts/_slice02_final_review_patch.py
           python - <<'PY'
           from pathlib import Path
+
           runtime = Path('src/agentsorch/lifecycle_slice01.py')
           text = runtime.read_text(encoding='utf-8')
           old = 'reasons = tuple(sorted(set((*reasons, "composite_unsatisfiable"))))'
@@ -69,13 +71,52 @@ jobs:
               raise SystemExit(f'expected one composite lint target, got {text.count(old)}')
           runtime.write_text(text.replace(old, new, 1), encoding='utf-8')
 
+          event_test = Path('tests/test_lifecycle_slice02_event_safety.py')
+          text = event_test.read_text(encoding='utf-8')
+          old = 'match="outside producer StageInstance lineage"'
+          new = 'match="artifact proposal contract is not a configured Stage output"'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one ownership-message target, got {text.count(old)}')
+          event_test.write_text(text.replace(old, new, 1), encoding='utf-8')
+
           test = Path('tests/test_lifecycle_slice02_final_review.py')
           text = test.read_text(encoding='utf-8')
           old = 'source = (ROOT := Path(__file__).parents[1]) / "src" / "agentsorch" / "lifecycle_slice01.py"'
           new = 'source = Path(__file__).parents[1] / "src" / "agentsorch" / "lifecycle_slice01.py"'
           if text.count(old) != 1:
               raise SystemExit(f'expected one test lint target, got {text.count(old)}')
-          test.write_text(text.replace(old, new, 1), encoding='utf-8')
+          text = text.replace(old, new, 1)
+
+          import_anchor = 'import pytest\n\n'
+          if text.count(import_anchor) != 1:
+              raise SystemExit('unexpected pytest import layout')
+          text = text.replace(import_anchor, 'import pytest\nfrom jsonschema import ValidationError\n\n', 1)
+
+          schema_raise = 'with pytest.raises(ValueError):\n        validate_canonical_contract('
+          if text.count(schema_raise) != 2:
+              raise SystemExit(f'expected two schema exception targets, got {text.count(schema_raise)}')
+          text = text.replace(
+              schema_raise,
+              'with pytest.raises(ValidationError):\n        validate_canonical_contract(',
+          )
+
+          old_signature = 'def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(tmp_path: Path) -> None:\n'
+          new_signature = 'def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(\n    tmp_path: Path, request: pytest.FixtureRequest\n) -> None:\n'
+          if text.count(old_signature) != 1:
+              raise SystemExit('alternate vocabulary test signature not found exactly once')
+          text = text.replace(old_signature, new_signature, 1)
+          old_pack = '    pack = tmp_path / "alternate-pack"\n    shutil.copytree(PACK, pack)\n'
+          new_pack = (
+              '    pack = Path(__file__).parents[1] / f".slice02-alt-{tmp_path.name}"\n'
+              '    if pack.exists():\n'
+              '        shutil.rmtree(pack)\n'
+              '    request.addfinalizer(lambda: shutil.rmtree(pack, ignore_errors=True))\n'
+              '    shutil.copytree(PACK, pack)\n'
+          )
+          if text.count(old_pack) != 1:
+              raise SystemExit('alternate vocabulary pack setup not found exactly once')
+          text = text.replace(old_pack, new_pack, 1)
+          test.write_text(text, encoding='utf-8')
           PY
       - name: Diff check
         run: git diff --check
@@ -108,6 +149,18 @@ jobs:
           if total < 85.10:
               raise SystemExit(f'coverage regression: {total:.4f}% < 85.10%')
           PY
+      - name: Real Solr integration on hosted runner
+        env:
+          SOLR_PORT: '18983'
+          SOLR_URL: http://localhost:18983/solr
+          SOLR_COLLECTION: agentsorch-ci
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait
+          agentsorch-solr bootstrap
+          AGENTSORCH_SOLR_INTEGRATION=1 pytest -q -m solr_integration
       - name: Build
         run: python -m build
       - name: Repository guidance
