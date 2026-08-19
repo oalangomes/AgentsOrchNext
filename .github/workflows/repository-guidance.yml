@@ -5,15 +5,39 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: Runner mode
+        required: false
+        default: default
+        type: choice
+        options:
+          - default
+          - self-force
+          - self
+          - self-skip
 
 jobs:
+  route-runner:
+    uses: ./.github/workflows/runner-routing.yml
+    with:
+      runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
+      has_self_force: ${{ contains(github.event.pull_request.labels.*.name, 'Self --force') }}
+      has_self: ${{ contains(github.event.pull_request.labels.*.name, 'Self') }}
+      has_self_skip: ${{ contains(github.event.pull_request.labels.*.name, 'Self --skip') }}
+    secrets: inherit
+
   guidance:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    needs: route-runner
+    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     steps:
       - uses: actions/checkout@v5
+      - name: Show selected runner
+        shell: bash
+        run: |
+          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
+          echo "Runner: ${{ runner.name }}"
+          echo "OS: ${{ runner.os }}"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
