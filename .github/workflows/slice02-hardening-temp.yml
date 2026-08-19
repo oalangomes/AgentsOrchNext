@@ -35,6 +35,28 @@ jobs:
           PY
       - name: Apply hardening patch
         run: python scripts/_slice02_finalize.py
+      - name: Apply type and Decision idempotence hardening
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('src/agentsorch/lifecycle_slice01.py')
+          text = path.read_text(encoding='utf-8')
+          old = '''            try:\n                candidate = state.current_applicable_stage_instance(stage_ref, "")\n            except ValueError:\n                continue\n            if candidate.status in {"ready", "blocked"}:\n                runnable.append(candidate)'''
+          new = '''            try:\n                stage_candidate = state.current_applicable_stage_instance(stage_ref, "")\n            except ValueError:\n                continue\n            if stage_candidate.status in {"ready", "blocked"}:\n                runnable.append(stage_candidate)'''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one stage candidate block, got {text.count(old)}')
+          text = text.replace(old, new, 1)
+          old = '''            selected_outcome = "completed"\n            governing_gates = (terminal_gate,)\n        else:\n            governing_gates = outcome_gates'''
+          new = '''            selected_outcome = "completed"\n            governing_gates: tuple[GateEvaluation, ...] = (terminal_gate,)\n        else:\n            governing_gates = outcome_gates'''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one governing gate block, got {text.count(old)}')
+          text = text.replace(old, new, 1)
+          old = '''            action_id = stable_id(\n                "pending-action",\n                {"stage": stage.id, "type": "human_decision", "statement": statement},\n            )\n            action = {'''
+          new = '''            action_id = stable_id(\n                "pending-action",\n                {"stage": stage.id, "type": "human_decision", "statement": statement},\n            )\n            if any(\n                item.get("id") == action_id and item.get("status") == "resolved"\n                for item in state.pending_actions\n            ):\n                continue\n            action = {'''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one decision action block, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Install
         run: python -m pip install -e '.[dev]'
       - name: Ruff equivalent comprehension fix
