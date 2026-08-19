@@ -4,7 +4,7 @@ This directory configures OpenCode for **developing AgentsOrchNext itself**.
 It is development tooling, not AgentsOrch product/runtime configuration.
 
 OpenCode consumes the repository root `AGENTS.md` natively. The detailed shared
-workflow remains in `CODEX_RULES.md`; this directory only maps that existing
+workflow remains in `CODEX_RULES.md`; this directory maps that existing
 repository-owned guidance onto OpenCode-native development helpers.
 
 ## Compatibility baseline
@@ -14,6 +14,12 @@ OpenCode 1.0.190 discovers that path, while current OpenCode also accepts it.
 Do not move these files to the newer plural-only-looking `.opencode/agents/`
 layout without deliberately changing the supported development baseline.
 
+Repository commands intentionally live under `.opencode/command/` (singular).
+OpenCode 1.0.190 loads `command/**/*.md` and treats plural `commands/` as an
+invalid compatibility directory. Current OpenCode documentation may show the
+newer plural layout; do not migrate while 1.0.190 remains the repository
+baseline.
+
 The agent files use both the older `tools:` enable/disable map and the supported
 permission controls needed by this harness. They avoid pinning a model/provider
 and avoid depending on newer fine-grained permission keys where the same safety
@@ -21,7 +27,7 @@ property can be expressed compatibly.
 
 Current OpenCode can discover project skills from `.opencode/skills/`. Older
 OpenCode versions may not expose that project skill discovery consistently, so
-every agent also has an explicit fallback: read
+every architecture-sensitive agent also has an explicit fallback: read
 `skills/agentsorch-architecture-guardian/SKILL.md` directly and apply the same
 PRECHECK/REVIEW contract.
 
@@ -29,6 +35,7 @@ The canonical skill under `skills/` remains the source of truth either way.
 
 ## Development agents
 
+- `agent/agentsorch-discover.md` — read-only canonical contract discovery;
 - `agent/agentsorch-precheck.md` — read-only architecture/task PRECHECK;
 - `agent/agentsorch-implement.md` — primary implementation mode with edits
   enabled while shell/network are bounded or approval-gated;
@@ -38,6 +45,70 @@ The canonical skill under `skills/` remains the source of truth either way.
 The agents deliberately do not pin a model or provider. Model/provider selection
 belongs to the developer's OpenCode environment and must not become repository
 architecture.
+
+## Slash commands
+
+For repeatable workflows, compatibility-baseline project commands live under
+`.opencode/command/`:
+
+- `/agentsorch-discover <task>` — produce the Contract Discovery Report;
+- `/agentsorch-precheck <task>` — run canonical Architecture Guardian PRECHECK;
+- `/agentsorch-implement <task>` — implement one prechecked slice;
+- `/agentsorch-audit <scope>` — audit a diff/branch/task without editing.
+
+These commands intentionally do not pin a model. Select the desired model in the
+OpenCode environment (for example through `/models`) before running them.
+
+## Contract Discovery Gate
+
+Architecture-sensitive implementation must not begin from an ADR noun and infer
+new Python types from memory. Before the first edit, the developer/model must map:
+
+`concept -> canonical symbol -> owner file -> current consumer`
+
+and, when relevant:
+
+`configuration -> loader/parser -> schema/model -> bootstrap tests`.
+
+The discovery step also checks for Python import collisions such as a new
+`executors/__init__.py` shadowing an existing `executors.py` module. If a required
+canonical owner cannot be located, the correct result is an architecture gap,
+not a newly invented replacement contract.
+
+## Evidence discipline
+
+Behavioral acceptance criteria require behavioral proof. The harness rejects as
+insufficient evidence:
+
+- `assert True`;
+- comment-only or empty tests;
+- existence-only checks for behavior requirements;
+- constructing an object without asserting observable semantics;
+- verifiers that count files/markers and then declare behavioral ACs complete;
+- avoidable skips where a fake, injected runner or temporary workspace could
+  provide deterministic proof.
+
+Negative requirements must prove the forbidden side effect did not happen.
+
+## Model strategy
+
+AgentsOrchNext is architecture-heavy enough that one model tier should not be
+used for every step.
+
+Recommended operating policy:
+
+- **discovery / PRECHECK / architecture AUDIT:** use the strongest reasoning and
+  tool-calling model you are willing to pay for;
+- **material implementation:** use a strong coding model, preferably after a
+  discovery/precheck handoff exists;
+- **mechanical refactors, grep-driven edits, formatting and focused tests:** a
+  cheaper or local coding model is appropriate;
+- **high-risk review:** when practical, use a different strong model family from
+  the implementation model to reduce correlated mistakes.
+
+Do not encode current vendor/model names into repository architecture. The model
+market changes faster than this repository's contracts; use OpenCode's current
+`/models` catalogue and developer-local configuration.
 
 ## Development skill bridge
 
@@ -69,10 +140,15 @@ AgentsOrch governed OpenCode execution configuration
 
 ## Workflow
 
-For material changes:
+For material architecture/runtime changes:
 
-1. use `agentsorch-precheck` or the canonical Architecture Guardian in PRECHECK;
-2. perform the scoped change with `agentsorch-implement`;
-3. use `agentsorch-audit` / the canonical guardian REVIEW contract;
-4. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
-5. keep the PR `AC -> test(s) -> evidence/file` matrix current.
+1. run `/agentsorch-discover <task>`;
+2. run `/agentsorch-precheck <task>` and resolve every blocker;
+3. perform the scoped change with `/agentsorch-implement <task>`;
+4. run `/agentsorch-audit <scope>`;
+5. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+6. keep the PR `AC -> test(s) -> evidence/file` matrix current.
+
+For a truly small mechanical change, discovery/precheck can be proportionate,
+but canonical ownership and namespace-collision checks still apply before
+introducing new domain types or Python packages.

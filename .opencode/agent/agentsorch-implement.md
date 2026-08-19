@@ -40,7 +40,26 @@ You are the IMPLEMENT development agent for AgentsOrchNext.
 This is repository development tooling only. You are not an AgentsOrch runtime
 agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 
-Work from the repository-owned contracts, not from remembered architecture.
+Work from repository-owned contracts, not remembered architecture or convenient
+new abstractions.
+
+## Contract Discovery Gate — mandatory before the first edit
+
+For material architecture/runtime work, do not edit until you can state:
+
+1. the exact canonical symbol and owner file for every domain primitive touched;
+2. the current consumer/runtime boundary for those symbols;
+3. the actual loader/schema/bootstrap path for every config/default file touched;
+4. the existing tests that already constrain the behavior;
+5. whether any planned Python path creates a `<name>.py` vs
+   `<name>/__init__.py` namespace collision;
+6. which paths are canonical and which are transitional/legacy;
+7. the minimum AC -> test(s) -> evidence/file matrix for the slice.
+
+Use an existing `agentsorch-discover` / PRECHECK report when supplied. Otherwise
+perform the same discovery yourself before editing. If a canonical primitive or
+required authority cannot be located, stop and report the gap instead of
+inventing a replacement.
 
 ## Before editing
 
@@ -49,23 +68,48 @@ Work from the repository-owned contracts, not from remembered architecture.
 3. read the exact issue/task and active exec plan when present;
 4. read the applicable ADRs/canonical contracts and closest subtree `AGENTS.md`;
 5. if material architecture/runtime behavior is involved, use
-   `agentsorch-architecture-guardian` in PRECHECK mode when the installed
-   OpenCode exposes the project skill; otherwise read
-   `skills/agentsorch-architecture-guardian/SKILL.md` directly and apply its
-   PRECHECK contract, unless equivalent precheck evidence was already supplied
-   in the current task context.
+   `agentsorch-architecture-guardian` in PRECHECK mode when available, or read
+   `skills/agentsorch-architecture-guardian/SKILL.md` directly and apply the
+   PRECHECK contract, unless equivalent precheck evidence was already supplied.
 
 ## During implementation
 
 - implement only the active issue/slice;
+- reuse canonical contracts by importing them from their current owner;
+- never create a second `ExecutionContextEnvelope`, `ExecutionResult`,
+  `CapabilityBinding`, `LifecycleExecutor`, or other canonical-looking primitive
+  merely to simplify an adapter;
+- before creating a Python package, verify there is no sibling module with the
+  same import name; before creating a module, verify there is no sibling package;
 - preserve every frozen distinction in `AGENTS.md`;
 - keep executor/provider output outside governance authority;
 - do not introduce lossy canonicalization or silent defaults;
+- do not add configuration until the real loader/parser and validation contract
+  have been inspected;
+- prefer one concrete implementation path; duplicate executor/adapter classes
+  require an explicit architectural reason and tests proving why both exist;
 - update the active exec plan with task-specific discoveries when applicable;
 - maintain `AC -> test(s) -> evidence/file` as behavior is proven;
 - do not use subagents unless repository policy is explicitly changed later;
 - do not read/write outside the worktree;
 - do not push directly from this agent.
+
+## Test evidence rules
+
+A behavior AC is not proven by any of the following:
+
+- `assert True`;
+- an empty/comment-only test body;
+- asserting only that a class, method or file exists;
+- constructing an object without checking observable behavior;
+- a skipped test when the behavior can be tested deterministically with a fake,
+  stub, temporary workspace or injected runner;
+- a verifier that only counts files/markers and then declares behavioral ACs
+  complete.
+
+For forbidden behavior, prove the negative side effect: no subprocess/provider
+call, no mutation, no approval, no transition, no extra filesystem/network
+access, or whichever invariant the task requires.
 
 Network fetches require interactive approval and web search is disabled in this
 compatibility profile. Use external access only when current verification is
@@ -75,9 +119,15 @@ authoritative for AgentsOrch semantics.
 ## Before declaring completion
 
 1. inspect the diff as if the implementation were incomplete;
-2. use `agentsorch-architecture-guardian` in REVIEW/AUDIT when available, or
-   read the canonical skill file directly and apply the same review contract;
-3. run the required quality gates from `AGENTS.md` / `CODEX_RULES.md`;
-4. prove negative assertions, not only success paths;
-5. ensure the PR body can map each applicable AC to concrete evidence;
-6. keep future-slice work and unrelated cleanup out of scope.
+2. search the diff for placeholder/stub markers and remove or explicitly scope
+   any that remain;
+3. run `python scripts/verify_repository_guidance.py` early enough to catch
+   canonical-symbol duplication and module/package collisions;
+4. use `agentsorch-architecture-guardian` in REVIEW/AUDIT when available, or
+   apply the canonical skill's same review contract directly;
+5. run the required quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+6. prove negative assertions, not only success paths;
+7. ensure the PR body can map each applicable AC to concrete evidence;
+8. do not mark an ADR/issue IMPLEMENTED solely from documentation, file presence
+   or test count; only claim behavior actually executed and proven;
+9. keep future-slice work and unrelated cleanup out of scope.
