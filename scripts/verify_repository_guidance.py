@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +53,21 @@ REQUIRED_FILES = {
     ".opencode/README.md": (
         "development tooling",
         "Compatibility baseline",
+        "Contract Discovery Gate",
         ".opencode/agent/",
+        ".opencode/command/",
         "ADR 0026",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".opencode/agent/agentsorch-discover.md": (
+        "mode: subagent",
+        "tools:",
+        "edit: false",
+        "task: false",
+        "websearch: false",
+        "edit: deny",
+        "external_directory: deny",
+        "Contract Discovery Report",
     ),
     ".opencode/agent/agentsorch-precheck.md": (
         "mode: subagent",
@@ -64,6 +77,7 @@ REQUIRED_FILES = {
         "websearch: false",
         "edit: deny",
         "external_directory: deny",
+        "Contract Discovery Report",
         "skills/agentsorch-architecture-guardian/SKILL.md",
     ),
     ".opencode/agent/agentsorch-implement.md": (
@@ -74,6 +88,8 @@ REQUIRED_FILES = {
         "websearch: false",
         "external_directory: deny",
         '"git push*": deny',
+        "Contract Discovery Gate",
+        "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
     ),
     ".opencode/agent/agentsorch-audit.md": (
@@ -84,7 +100,29 @@ REQUIRED_FILES = {
         "websearch: false",
         "edit: deny",
         "external_directory: deny",
+        "duplicate canonical class definitions",
+        "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".opencode/command/agentsorch-discover.md": (
+        "agent: agentsorch-discover",
+        "$ARGUMENTS",
+        "Contract Discovery Report",
+    ),
+    ".opencode/command/agentsorch-precheck.md": (
+        "agent: agentsorch-precheck",
+        "$ARGUMENTS",
+        "PRECHECK",
+    ),
+    ".opencode/command/agentsorch-implement.md": (
+        "agent: agentsorch-implement",
+        "$ARGUMENTS",
+        "Contract Discovery Gate",
+    ),
+    ".opencode/command/agentsorch-audit.md": (
+        "agent: agentsorch-audit",
+        "$ARGUMENTS",
+        "Architecture Guardian",
     ),
     ".opencode/skills/agentsorch-architecture-guardian/SKILL.md": (
         "name: agentsorch-architecture-guardian",
@@ -94,14 +132,23 @@ REQUIRED_FILES = {
 }
 
 OPENCODE_AGENT_PATHS = (
+    ".opencode/agent/agentsorch-discover.md",
     ".opencode/agent/agentsorch-precheck.md",
     ".opencode/agent/agentsorch-implement.md",
     ".opencode/agent/agentsorch-audit.md",
 )
 
 READ_ONLY_OPENCODE_AGENTS = (
+    ".opencode/agent/agentsorch-discover.md",
     ".opencode/agent/agentsorch-precheck.md",
     ".opencode/agent/agentsorch-audit.md",
+)
+
+OPENCODE_COMMAND_PATHS = (
+    ".opencode/command/agentsorch-discover.md",
+    ".opencode/command/agentsorch-precheck.md",
+    ".opencode/command/agentsorch-implement.md",
+    ".opencode/command/agentsorch-audit.md",
 )
 
 FORBIDDEN_RUNTIME_REFERENCES = (
@@ -109,11 +156,20 @@ FORBIDDEN_RUNTIME_REFERENCES = (
     "docs/exec-plans",
     "CODEX_RULES.md",
     ".opencode/agent/agentsorch-",
+    ".opencode/command/agentsorch-",
     ".opencode/skills/agentsorch-architecture-guardian",
+    "agentsorch-discover",
     "agentsorch-precheck",
     "agentsorch-implement",
     "agentsorch-audit",
 )
+
+CANONICAL_CLASS_OWNERS = {
+    "ExecutionContextEnvelope": "src/agentsorch/lifecycle.py",
+    "CapabilityBinding": "src/agentsorch/lifecycle.py",
+    "LifecycleExecutor": "src/agentsorch/lifecycle_runtime.py",
+    "ExecutionResult": "src/agentsorch/contracts.py",
+}
 
 
 def _fail(message: str, failures: list[str]) -> None:
@@ -141,6 +197,14 @@ def verify_opencode_harness(failures: list[str]) -> None:
             failures,
         )
 
+    plural_command_dir = ROOT / ".opencode" / "commands"
+    if plural_command_dir.exists():
+        _fail(
+            ".opencode/commands/ must not exist: compatibility baseline uses "
+            ".opencode/command/ for OpenCode 1.0.190",
+            failures,
+        )
+
     for relative_path in OPENCODE_AGENT_PATHS:
         path = ROOT / relative_path
         if not path.is_file():
@@ -158,11 +222,17 @@ def verify_opencode_harness(failures: list[str]) -> None:
             _fail(f"{relative_path}: web search must remain disabled", failures)
         if "external_directory: deny" not in content:
             _fail(f"{relative_path}: external directory access must remain denied", failures)
-        if "skills/agentsorch-architecture-guardian/SKILL.md" not in content:
-            _fail(
-                f"{relative_path}: missing canonical Architecture Guardian fallback",
-                failures,
-            )
+
+    for relative_path in OPENCODE_COMMAND_PATHS:
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("model:"):
+                _fail(
+                    f"{relative_path}: repository OpenCode command must not pin model/provider",
+                    failures,
+                )
 
     for relative_path in READ_ONLY_OPENCODE_AGENTS:
         path = ROOT / relative_path
@@ -173,6 +243,21 @@ def verify_opencode_harness(failures: list[str]) -> None:
             _fail(f"{relative_path}: review agent tools must remain read-only", failures)
         if "edit: deny" not in content:
             _fail(f"{relative_path}: review agent permission must deny edits", failures)
+
+    for relative_path in (
+        ".opencode/agent/agentsorch-precheck.md",
+        ".opencode/agent/agentsorch-implement.md",
+        ".opencode/agent/agentsorch-audit.md",
+    ):
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8")
+        if "skills/agentsorch-architecture-guardian/SKILL.md" not in content:
+            _fail(
+                f"{relative_path}: missing canonical Architecture Guardian fallback",
+                failures,
+            )
 
     skill_path = ROOT / ".opencode/skills/agentsorch-architecture-guardian/SKILL.md"
     if skill_path.is_file():
@@ -198,11 +283,67 @@ def verify_runtime_boundary(failures: list[str]) -> None:
                 )
 
 
+def verify_python_namespace_collisions(failures: list[str]) -> None:
+    runtime_root = ROOT / "src" / "agentsorch"
+    directories = [runtime_root, *sorted(path for path in runtime_root.rglob("*") if path.is_dir())]
+    for directory in directories:
+        module_names = {
+            path.stem
+            for path in directory.glob("*.py")
+            if path.name != "__init__.py"
+        }
+        package_names = {
+            path.name
+            for path in directory.iterdir()
+            if path.is_dir() and (path / "__init__.py").is_file()
+        }
+        for name in sorted(module_names & package_names):
+            relative = directory.relative_to(ROOT)
+            _fail(
+                f"python namespace collision under {relative}: both {name}.py and "
+                f"{name}/__init__.py exist",
+                failures,
+            )
+
+
+def verify_canonical_class_ownership(failures: list[str]) -> None:
+    runtime_root = ROOT / "src" / "agentsorch"
+    found: dict[str, list[str]] = {name: [] for name in CANONICAL_CLASS_OWNERS}
+
+    for path in runtime_root.rglob("*.py"):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except SyntaxError as exc:
+            _fail(f"cannot inspect canonical ownership; syntax error in {path}: {exc}", failures)
+            continue
+        relative = path.relative_to(ROOT).as_posix()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and node.name in found:
+                found[node.name].append(relative)
+
+    for class_name, expected_owner in CANONICAL_CLASS_OWNERS.items():
+        owners = sorted(set(found[class_name]))
+        if expected_owner not in owners:
+            _fail(
+                f"canonical class {class_name} missing from expected owner {expected_owner}; "
+                f"found={owners}",
+                failures,
+            )
+        unexpected = [owner for owner in owners if owner != expected_owner]
+        for owner in unexpected:
+            _fail(
+                f"canonical class {class_name} redefined outside {expected_owner}: {owner}",
+                failures,
+            )
+
+
 def main() -> int:
     failures: list[str] = []
     verify_required_files(failures)
     verify_opencode_harness(failures)
     verify_runtime_boundary(failures)
+    verify_python_namespace_collisions(failures)
+    verify_canonical_class_ownership(failures)
 
     if failures:
         print("Repository guidance verification failed:")

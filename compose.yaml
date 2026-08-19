@@ -3,10 +3,10 @@ services:
     image: solr:9.10.1
     command:
       - solr-precreate
-      - agentsorch-knowledge
+      - ${SOLR_COLLECTION:-agentsorch-knowledge}
       - /opt/agentsorch-configset
     ports:
-      - "8983:8983"
+      - "${SOLR_PORT:-8983}:8983"
     volumes:
       - solr-data:/var/solr
       - ./infra/solr/configset:/opt/agentsorch-configset:ro
@@ -15,7 +15,7 @@ services:
         - CMD-SHELL
         - >-
           curl --fail --silent --show-error
-          'http://localhost:8983/solr/agentsorch-knowledge/admin/ping?wt=json'
+          'http://localhost:8983/solr/${SOLR_COLLECTION:-agentsorch-knowledge}/admin/ping?wt=json'
           >/dev/null
       interval: 5s
       timeout: 3s
