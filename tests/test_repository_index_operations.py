@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Mapping
+
+from agentsorch.knowledge_search import KnowledgeSearchError
+from agentsorch.repository_incremental import GitDeltaPlan
+from agentsorch.repository_index_contract import IndexContractSolrIndexStore, IndexContractSolrSnapshot
+from agentsorch.repository_index_operations import (
+    dry_run_repository_index,
+    inspect_repository_index,
+    prepare_repository_index_runtime,
+    repository_index_status,
+)
+from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_structure import default_structural_symbol_extractors
+from agentsorch.solr import SolrSettings
+
+
+class NoWriteTransport:
+    def __init__(self) -> None:
+        self.posts = 0
+
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        raise AssertionError(f"unexpected Solr GET {path} {params}")
+
+    def post(
+        self,
+        path: str,
+        payload: object,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        self.posts += 1
+        raise AssertionError(f"dry-run attempted Solr write {path} {params} {payload}")
+
+
+class FixtureStore(IndexContractSolrIndexStore):
+    def __init__(
+        self,
+        snapshot: IndexContractSolrSnapshot | None,
+        documents: tuple[object, ...] = (),
+    ) -> None:
+        self.transport_fixture = NoWriteTransport()
+        super().__init__(self.transport_fixture, SolrSettings())
+        self.snapshot_fixture = snapshot
+        self.documents_fixture = documents
+
+    def load_snapshot(self, repository: str) -> IndexContractSolrSnapshot:
+        if self.snapshot_fixture is None:
+            raise KnowledgeSearchError(
+                "missing",
+                category="snapshot_missing",
+                metadata={"repository": repository},
+            )
+        assert repository == self.snapshot_fixture.repository
+        return self.snapshot_fixture
+
+    def load_documents(self, repository: str) -> tuple[object, ...]:
+        assert self.snapshot_fixture is not None
+        assert repository == self.snapshot_fixture.repository
+        return self.documents_fixture
+
+
+class FixtureDetector:
+    def __init__(self, plan: GitDeltaPlan) -> None:
+        self.plan_fixture = plan
+
+    def plan(
+        self,
+        workspace: Path,
+        *,
+        previous_revision: str | None,
+        current_revision: str | None,
+    ) -> GitDeltaPlan:
+        del workspace, previous_revision, current_revision
+        return self.plan_fixture
+
+
+def _snapshot(
+    *,
+    fingerprint: str,
+    revision: str,
+    document_count: int,
+) -> IndexContractSolrSnapshot:
+    return IndexContractSolrSnapshot(
+        repository="acme/widgets",
+        branch="main",
+        revision=revision,
+        corpus_checksum="fixture",
+        document_count=document_count,
+        projection_version="2",
+        indexed_at="2026-08-19T00:00:00+00:00",
+        indexing_fingerprint=fingerprint,
+    )
+
+
+def test_runtime_honors_explicit_extractor_selection(tmp_path: Path) -> None:
+    policy_path = tmp_path / ".agentsorch/indexing.yaml"
+    policy_path.parent.mkdir(parents=True)
+    policy_path.write_text(
+        """
+version: 1
+extractors:
+  enabled:
+    - javascript
+    - typescript
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-a",
+    )
+
+    assert tuple(sorted(runtime.indexer.symbol_extractors)) == (
+        "javascript",
+        "typescript",
+    )
+
+
+def test_status_is_cheap_and_reports_clean_same_snapshot(tmp_path: Path) -> None:
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-a",
+    )
+    snapshot = _snapshot(
+        fingerprint=runtime.fingerprint,
+        revision="rev-a",
+        document_count=42,
+    )
+    store = FixtureStore(snapshot)
+    detector = FixtureDetector(
+        GitDeltaPlan(
+            mode="git-delta",
+            base_revision="rev-a",
+            current_revision="rev-a",
+        )
+    )
+
+    payload = repository_index_status(store, runtime, detector=detector)  # type: ignore[arg-type]
+
+    assert payload["state"] == "ready"
+    assert payload["reason"] == "up_to_date"
+    assert payload["sync_mode"] == "incremental"
+    assert payload["snapshot_fingerprint_matches"] is True
+    assert payload["discovery"] == {
+        "mode": "git-delta",
+        "reason": "safe_git_delta",
+        "base_revision": "rev-a",
+        "current_revision": "rev-a",
+        "changed_paths": 0,
+        "removed_paths": 0,
+        "targeted_paths": 0,
+        "changed_path_values": [],
+        "removed_path_values": [],
+    }
+    assert store.transport_fixture.posts == 0
+
+
+def test_inspect_adds_persisted_document_distributions(tmp_path: Path) -> None:
+    (tmp_path / "service.py").write_text("def run():\n    return True\n", encoding="utf-8")
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-a",
+    )
+    documents = runtime.indexer.index(tmp_path).documents
+    snapshot = _snapshot(
+        fingerprint=runtime.fingerprint,
+        revision="rev-a",
+        document_count=len(documents),
+    )
+    store = FixtureStore(snapshot, documents)
+    detector = FixtureDetector(
+        GitDeltaPlan(
+            mode="git-delta",
+            base_revision="rev-a",
+            current_revision="rev-a",
+        )
+    )
+
+    payload = inspect_repository_index(store, runtime, detector=detector)  # type: ignore[arg-type]
+    distribution = payload["documents"]
+
+    assert isinstance(distribution, dict)
+    assert distribution["persisted_count"] == len(documents)
+    assert distribution["knowledge_types"] == {"implementation": len(documents)}
+    assert distribution["languages"] == {"python": len(documents)}
+    assert store.transport_fixture.posts == 0
+
+
+def test_dry_run_calculates_targeted_update_without_solr_writes(tmp_path: Path) -> None:
+    source = tmp_path / "service.py"
+    source.write_text("def run():\n    return 1\n", encoding="utf-8")
+    previous_indexer = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="acme/widgets",
+            branch="main",
+            revision="rev-a",
+        ),
+        symbol_extractors=default_structural_symbol_extractors(),
+    )
+    previous = previous_indexer.index(tmp_path).documents
+
+    source.write_text("def run():\n    return 2\n", encoding="utf-8")
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-b",
+    )
+    snapshot = _snapshot(
+        fingerprint=runtime.fingerprint,
+        revision="rev-a",
+        document_count=len(previous),
+    )
+    store = FixtureStore(snapshot, previous)
+    detector = FixtureDetector(
+        GitDeltaPlan(
+            mode="git-delta",
+            base_revision="rev-a",
+            current_revision="rev-b",
+            changed_paths=("service.py",),
+        )
+    )
+
+    payload = dry_run_repository_index(store, runtime, detector=detector)  # type: ignore[arg-type]
+    mutations = payload["planned_mutations"]
+
+    assert payload["mode"] == "incremental"
+    assert payload["noop"] is False
+    assert payload["discovery"]["changed_path_values"] == ["service.py"]  # type: ignore[index]
+    assert isinstance(mutations, dict)
+    assert mutations["updated"] == 1
+    assert mutations["added"] == 0
+    assert mutations["deleted"] == 0
+    assert mutations["upsert_documents"] == 1
+    assert mutations["replace_repository"] is False
+    assert store.transport_fixture.posts == 0
+
+
+def test_dry_run_without_snapshot_plans_full_rebuild_without_write(tmp_path: Path) -> None:
+    (tmp_path / "service.py").write_text("value = 1\n", encoding="utf-8")
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-a",
+    )
+    store = FixtureStore(None)
+
+    payload = dry_run_repository_index(store, runtime)
+    mutations = payload["planned_mutations"]
+
+    assert payload["mode"] == "full_rebuild"
+    assert payload["reason"] == "snapshot_snapshot_missing"
+    assert isinstance(mutations, dict)
+    assert mutations["replace_repository"] is True
+    assert mutations["upsert_documents"] == mutations["resulting_document_count"]
+    assert store.transport_fixture.posts == 0
