@@ -114,6 +114,16 @@ class Decision:
     status: str = "accepted"
     created_at: str = field(default_factory=utc_now)
 
+    def __post_init__(self) -> None:
+        if not self.statement.strip():
+            raise ValueError("Decision statement must not be empty")
+        if not self.made_by.strip():
+            raise ValueError("Decision made_by must not be empty")
+        if self.status not in {"accepted", "rejected"}:
+            raise ValueError("Decision status must be accepted or rejected")
+        if len(self.evidence_refs) != len(set(self.evidence_refs)):
+            raise ValueError("Decision evidence refs must be unique")
+
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> Decision:
         return cls(
