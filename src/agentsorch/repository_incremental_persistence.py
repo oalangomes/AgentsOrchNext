@@ -11,6 +11,7 @@ from agentsorch.repository_incremental import (
     GitAwareSolrSynchronizer,
     RepositorySyncOutcome,
 )
+from agentsorch.repository_index_contract import snapshot_indexing_fingerprint
 from agentsorch.repository_indexing import KnowledgeDocument, RepositoryIndexResult
 from agentsorch.solr import (
     SolrIndexSnapshot,
@@ -41,6 +42,13 @@ class TargetedGitAwareSolrSynchronizer(GitAwareSolrSynchronizer):
             }:
                 raise
             return super().sync(workspace)
+
+        if snapshot_indexing_fingerprint(snapshot) != self.indexing_fingerprint:
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="indexing_contract_changed",
+            )
 
         plan = self.detector.plan(
             workspace,
