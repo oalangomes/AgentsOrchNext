@@ -1,95 +1,15 @@
-from __future__ import annotations
-
-import json
-import re
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def replace_once(path: Path, old: str, new: str) -> None:
-    text = path.read_text(encoding="utf-8")
-    count = text.count(old)
-    if count != 1:
-        raise RuntimeError(f"{path}: expected exactly one match, got {count}: {old[:80]!r}")
-    path.write_text(text.replace(old, new, 1), encoding="utf-8")
-
-
-# 1. Decision invariants belong to the canonical primitive, not only the convenience API.
-contracts = ROOT / "src/agentsorch/contracts.py"
-replace_once(
-    contracts,
-    '''class Decision:\n    id: str\n    statement: str\n    made_by: str\n    evidence_refs: tuple[str, ...] = ()\n    status: str = "accepted"\n    created_at: str = field(default_factory=utc_now)\n\n    @classmethod\n''',
-    '''class Decision:\n    id: str\n    statement: str\n    made_by: str\n    evidence_refs: tuple[str, ...] = ()\n    status: str = "accepted"\n    created_at: str = field(default_factory=utc_now)\n\n    def __post_init__(self) -> None:\n        if not self.id.strip():\n            raise ValueError("Decision id must be non-empty")\n        if not self.statement.strip():\n            raise ValueError("Decision statement must be non-empty")\n        if not self.made_by.strip():\n            raise ValueError("Decision made_by must be non-empty")\n        if self.status not in {"accepted", "rejected"}:\n            raise ValueError("Decision status must be accepted or rejected")\n        if any(not ref.strip() for ref in self.evidence_refs):\n            raise ValueError("Decision evidence refs must be non-empty")\n        if len(self.evidence_refs) != len(set(self.evidence_refs)):\n            raise ValueError("Decision evidence refs must be unique")\n\n    @classmethod\n''',
-)
-
-# 2. Reducer must reject a Decision whose evidence is not already governed.
-state_path = ROOT / "src/agentsorch/lifecycle_state.py"
-state_text = state_path.read_text(encoding="utf-8")
-pattern = re.compile(
-    r'(elif event\.type == "pending\.decision\.resolved":.*?'
-    r'decision = Decision\.from_mapping\(_mapping\(event\.payload\.get\("decision", \{\}\)\)\)\n)'
-    r'(\s+decisions = _append_unique_mapping\(decisions, decision\.to_mapping\(\), key="id"\))',
-    re.DOTALL,
-)
-match = pattern.search(state_text)
-if match is None:
-    raise RuntimeError("pending.decision.resolved reducer block not found")
-insert = '''            governed_decision_evidence = {\n                str(item["id"])\n                for item in source_refs\n                if item.get("id")\n            }\n            governed_decision_evidence.update(approved)\n            governed_decision_evidence.update(\n                str(item["id"]) for item in human_inputs if item.get("id")\n            )\n            governed_decision_evidence.update(\n                str(item["id"]) for item in decisions if item.get("id")\n            )\n            for view in context_views:\n                governed_decision_evidence.update(_string_tuple(view.get("evidence_refs", [])))\n            unknown_decision_evidence = sorted(\n                set(decision.evidence_refs) - governed_decision_evidence\n            )\n            if unknown_decision_evidence:\n                raise StateConflictError(\n                    "Decision references evidence that is not governed: "\n                    + ",".join(unknown_decision_evidence)\n                )\n'''
-state_text = state_text[: match.start()] + match.group(1) + insert + match.group(2) + state_text[match.end() :]
-
-# 3. Replay must re-apply config-aware singleton Artifact lineage policy. This keeps the
-# pure reducer generic enough for future cardinality=many while making corrupted event
-# histories fail closed for configured singleton outputs.
-old_replay = '''        return self.reducer.replay(initial, events)\n'''
-new_replay = '''        state = initial\n        for event in events:\n            if event.type == "artifact.proposed" and state.state_schema_version >= 5:\n                self._validate_artifact_proposal_policy(state, event.payload)\n            state = self.reducer.reduce(state, event)\n        return state\n'''
-if state_text.count(old_replay) != 1:
-    raise RuntimeError(
-        f"lifecycle_state.py: expected one repository replay return, got {state_text.count(old_replay)}"
-    )
-state_text = state_text.replace(old_replay, new_replay, 1)
-state_path.write_text(state_text, encoding="utf-8")
-
-# 4. CanonicalDemandState v5 nested records must be at least as strict as the
-# canonical Gap/Decision primitives they embed.
-schema_path = ROOT / "docs/schemas/v5/canonical-demand-state.schema.json"
-schema = json.loads(schema_path.read_text(encoding="utf-8"))
-defs = schema["$defs"]
-
-gap = defs["gap_ref"]
-gap_props = gap["properties"]
-gap_props["id"]["minLength"] = 1
-gap_props["type"]["minLength"] = 1
-gap_props["origin_stage_instance_ref"]["minLength"] = 1
-gap_props["affected_scope_refs"]["uniqueItems"] = True
-gap_props["evidence_refs"]["uniqueItems"] = True
-gap_props["causation_ref"]["minLength"] = 1
-
-decision = defs["decision_ref"]
-decision_props = decision["properties"]
-decision_props["id"]["minLength"] = 1
-decision_props["statement"]["minLength"] = 1
-decision_props["made_by"]["minLength"] = 1
-decision_props["evidence_refs"]["uniqueItems"] = True
-decision_props["status"] = {"enum": ["accepted", "rejected"]}
-decision_props["created_at"]["minLength"] = 1
-schema_path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-# 5. Add final review Harness: reducer/event authority, nested schema strictness,
-# alternate-vocabulary behavior, and explicit at_least diagnostics.
-test_path = ROOT / "tests/test_lifecycle_slice02_final_review.py"
-test_path.write_text(r'''"""Final independent-review regressions for Slice 02 governance boundaries."""
+"""Final independent-review regressions for Slice 02 governance boundaries."""
 
 from __future__ import annotations
 
-import copy
 import shutil
 from pathlib import Path
 
 import pytest
+from jsonschema import ValidationError
 
 from agentsorch.contracts import Decision, ExecutionResult
-from agentsorch.lifecycle import ArtifactCandidate, GateDefinition
+from agentsorch.lifecycle import ArtifactCandidate
 from agentsorch.lifecycle_canonical import to_canonical_demand_state, validate_canonical_contract
 from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime, LifecycleConfigurationCatalog
 from agentsorch.lifecycle_state import DemandEvent, DemandRepository, DemandStateReducer
@@ -113,8 +33,8 @@ from tests.test_lifecycle_slice02 import (
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"statement": ""}, "statement must be non-empty"),
-        ({"made_by": ""}, "made_by must be non-empty"),
+        ({"statement": ""}, "statement must not be empty"),
+        ({"made_by": ""}, "made_by must not be empty"),
         ({"status": "invented"}, "status must be accepted or rejected"),
         ({"evidence_refs": ("evidence-a", "evidence-a")}, "evidence refs must be unique"),
     ],
@@ -249,7 +169,7 @@ def test_cds_v5_embedded_gap_preserves_gap_v1_strictness(
     }
     gap[field] = value
     mapping["gap_refs"] = [gap]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
 
 
@@ -276,7 +196,7 @@ def test_cds_v5_embedded_decision_preserves_decision_strictness(
     }
     decision[field] = value
     mapping["decision_refs"] = [decision]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
 
 
@@ -322,8 +242,13 @@ def _alternate_functional_result() -> ExecutionResult:
     )
 
 
-def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(tmp_path: Path) -> None:
-    pack = tmp_path / "alternate-pack"
+def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    pack = Path(__file__).parents[1] / f".slice02-alt-{tmp_path.name}"
+    if pack.exists():
+        shutil.rmtree(pack)
+    request.addfinalizer(lambda: shutil.rmtree(pack, ignore_errors=True))
     shutil.copytree(PACK, pack)
 
     # Keep payload semantics/schemas, change only organization vocabulary and routing ids.
@@ -394,11 +319,8 @@ def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(tmp_pat
 
 def test_at_least_unsatisfiable_is_auditable_in_gate_evaluation(tmp_path: Path) -> None:
     # The generic implementation must surface the ADR-0017 diagnostic, not merely return FAIL.
-    source = (ROOT := Path(__file__).parents[1]) / "src" / "agentsorch" / "lifecycle_slice01.py"
+    source = Path(__file__).parents[1] / "src" / "agentsorch" / "lifecycle_slice01.py"
     text = source.read_text(encoding="utf-8")
     assert '"composite_unsatisfiable"' in text
     assert '"threshold": threshold' in text
     assert '"reachable": reachable' in text
-''', encoding="utf-8")
-
-print("Slice 02 final review patch applied")

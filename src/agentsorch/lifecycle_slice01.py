@@ -1846,7 +1846,7 @@ class ConfiguredLifecycleRuntime:
                     threshold = gate.threshold or 1
                     reachable = sum(item != "FAIL" for item in child_outcomes)
                     if reachable < threshold:
-                        reasons = tuple(sorted(set((*reasons, "composite_unsatisfiable"))))
+                        reasons = tuple(sorted({*reasons, "composite_unsatisfiable"}))
                         diagnostics = (*diagnostics, {
                             "code": "composite_unsatisfiable",
                             "threshold": threshold,

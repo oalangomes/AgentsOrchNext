@@ -1654,7 +1654,12 @@ class DemandRepository:
             lifecycle_instance=instance,
             state_schema_version=state_schema_version,
         )
-        return self.reducer.replay(initial, events)
+        state = initial
+        for event in events:
+            if event.type == "artifact.proposed" and state.state_schema_version >= 5:
+                self._validate_artifact_proposal_policy(state, event.payload)
+            state = self.reducer.reduce(state, event)
+        return state
 
     def import_legacy_run(
         self,

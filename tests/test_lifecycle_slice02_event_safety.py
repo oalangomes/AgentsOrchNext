@@ -194,7 +194,7 @@ def test_artifact_cannot_supersede_same_contract_from_unrelated_stage(tmp_path: 
     )
     before_events = repository.events.read_all()
 
-    with pytest.raises(StateConflictError, match="outside producer StageInstance lineage"):
+    with pytest.raises(StateConflictError, match="artifact proposal contract is not a configured Stage output"):
         repository.append(
             event_type="artifact.proposed",
             payload={"artifact": rogue.to_mapping()},
