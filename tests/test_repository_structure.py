@@ -101,6 +101,18 @@ def test_typescript_structure_extracts_imports_exports_classes_methods_and_funct
     assert normalize.symbol_type == "function"
 
 
+def test_typescript_declaration_file_does_not_leak_d_suffix_into_module() -> None:
+    extractor = JavaScriptTypeScriptStructuralExtractor("typescript")
+
+    structure = extractor.extract_structure(
+        "export function parse(value: string): string;\n",
+        path="src/types/parser.d.ts",
+    )
+
+    assert structure.module == "types.parser"
+    assert structure.chunk_symbols[0].qualified_name == "types.parser.parse"
+
+
 def test_java_structure_extracts_package_imports_annotations_type_and_methods() -> None:
     content = (
         "package com.vivo.checkout.payment;\n\n"
