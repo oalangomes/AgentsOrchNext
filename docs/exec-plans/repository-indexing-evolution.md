@@ -37,7 +37,8 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 3 | Structural extractors for priority languages + indexing contract fingerprint | validated |
 | 4 | Knowledge-type-aware structural chunking | validated |
 | 5 | Rich structural `KnowledgeDocument` evidence contract | validated |
-| 6 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
+| 5.1 | Structural-aware Solr exact-identifier ranking | validated |
+| 6 | Declarative `.agentsorch/indexing.yaml` repository policy | implemented, awaiting validation |
 | 7 | Operational CLI: status, inspect and dry-run | planned |
 | 8 | Multi-repository indexing orchestration | planned |
 
@@ -135,26 +136,10 @@ Part 5 promotes the already-observed repository structure into a backend-neutral
 KnowledgeDocument
 └─ evidence: KnowledgeEvidence
    ├─ symbol
-   │  ├─ name / qualified_name / kind / visibility
-   │  ├─ container / signature / parameters
-   │  └─ modifiers / annotations / decorators
    ├─ structure
-   │  ├─ module / package / namespace
-   │  ├─ imports
-   │  └─ exports
    ├─ section
-   │  ├─ strategy
-   │  ├─ kind
-   │  └─ name
    ├─ behavior
-   │  ├─ methods
-   │  ├─ routes
-   │  ├─ events_produced / events_consumed
-   │  └─ config_keys
    └─ relations
-      ├─ dependencies
-      ├─ references
-      └─ calls
 ```
 
 Only directly observed facts are populated. Imports become dependency evidence; class members become method evidence; JSON/YAML structural keys become config-key evidence; Markdown headings and XML elements become section evidence. Calls, routes, events and references remain empty until dedicated extractors can prove them.
@@ -167,31 +152,94 @@ Part 5 bumped `INDEXING_CONTRACT_VERSION` to `3`.
 
 Validated manually on 2026-08-19:
 
-- focused Part 5 + regression suite passed after the backend-neutral guard caught and removed a projection-specific backend name from the canonical indexing module;
-- final gate: `110` tests total with the initial run at `109 passed / 1 guardrail failure`, followed by green rerun;
+- focused Part 5 + regression suite passed;
 - Ruff clean;
 - focused mypy clean;
-- real NeuroTrack `getUserSubscription` evidence observed:
-  - qualified symbol `modules.user.services.userService.getUserSubscription`;
-  - public/exported async function semantics;
-  - parameters `userId` and `options`;
-  - module `modules.user.services.userService`;
-  - seven concrete imports/dependencies including internal aliases, relative source, `mongoose` and `validator`;
-  - complete observed export list;
-  - no fabricated calls/routes/events/references;
+- real NeuroTrack `getUserSubscription` evidence observed qualified symbol, async/export semantics, parameters, module, imports/dependencies and exports without fabricated calls/routes/events/references;
 - unchanged NeuroTrack Git revision correctly triggered `indexing_contract_changed` and a full rebuild;
-- document count remained exactly `7163`, proving evidence enrichment did not alter chunk boundaries;
-- corpus checksum remained exactly `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`, proving chunk content remained unchanged;
+- document count remained exactly `7163`;
+- corpus checksum remained `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`;
 - new indexing fingerprint persisted as `sha256:452269f2e21e666aefbb11c67ca2c762a3457c0df1b14eef20e2d62d1ae77c63`;
 - immediate second index returned `noop=true`, `duration_ms=0`, `indexing_duration_ms=0`, `unchanged=7163`.
 
-Part 5 is technically validated. Do not begin Part 6 until the staged workflow explicitly advances to it.
+## Part 5.1 — Structural-aware exact ranking
+
+Direct Solr validation showed the indexed declaration of `getUserSubscription` was structurally correct but ranked below short re-export/import/test mentions because `content_identifiers_exact^14` had more authority than `symbols^10`.
+
+The query planner already keeps `semantic`/`hint` fields separate from structural `exact`/`reference` fields, so the fix remained declarative: the Solr knowledge provider now uses `symbols^50`. Benchmark 006 mirrors that value explicitly.
+
+### Validation record
+
+Validated manually on 2026-08-19:
+
+- focused tests and Ruff passed;
+- `getUserSubscription` definition moved from rank `#6` to rank `#1`;
+- declaration score rose to `173.44162` while the previous re-export stayed at `61.376625`;
+- semantic channels remain isolated from symbol authority by the typed query mapping;
+- no reindex, schema migration or projection-version bump was required.
 
 ## Part 6 — Repository indexing policy
 
-Introduce `.agentsorch/indexing.yaml` for repository-specific include/exclude rules, limits, structural extractor options and knowledge-type policy without repository-name hardcoding.
+Part 6 introduces `.agentsorch/indexing.yaml` as repository-local canonical indexing policy. It is loaded from the materialized workspace before `RepositoryIndexer` construction, so local and future remote repository sources share the same behavior.
 
-The configuration must remain declarative, enter the indexing fingerprint naturally and preserve safe defaults/fallbacks.
+Supported v1 policy shape:
+
+```yaml
+version: 1
+
+selection:
+  include:
+    - "*.graphql"
+  exclude:
+    - "fixtures"
+  replace_default_includes: false
+
+limits:
+  max_files: 1000
+  max_file_bytes: 1000000
+  max_total_bytes: 32000000
+
+chunking:
+  max_lines: 160
+  overlap_lines: 20
+
+classification:
+  replace_defaults: false
+  rules:
+    - pattern: "contracts/**"
+      knowledge_type: "contract"
+
+technical_roles:
+  replace_defaults: false
+  rules:
+    - token: "UseCase"
+      role: "use_case"
+
+extractors:
+  enabled:
+    - python
+    - javascript
+    - typescript
+    - java
+```
+
+### Contract
+
+- absent policy resolves to the exact pre-Part-6 defaults;
+- custom `selection.include` extends default includes unless `replace_default_includes: true`;
+- custom excludes always extend canonical safety exclusions and cannot silently re-enable `.git`, `.agentsorch`, dependency/build/cache directories;
+- classification and technical-role rules are prepended to defaults so repository-local first-match rules can override generic behavior; each rule set can explicitly replace defaults;
+- `extractors.enabled` selects the structural extractor registry from Part 3; unsupported languages fail closed;
+- unsupported keys, versions, malformed types and invalid chunk/limit combinations fail explicitly as `index_policy_invalid` in the Solr CLI;
+- policy does not contain repository identity, source-provider credentials or backend configuration;
+- resolved `RepositoryIndexConfig` values already participate in the indexing fingerprint;
+- enabled extractor selection already participates through the extractor-registry fingerprint;
+- therefore no policy checksum, parallel version state or Solr schema change is introduced;
+- a repository with no policy keeps the same fingerprint and must not rebuild merely because Part 6 code exists.
+
+### Validation gate
+
+Run focused tests/static checks, then index an unchanged repository without `.agentsorch/indexing.yaml`; it must remain a true no-op with the existing fingerprint. A temporary policy change should alter `indexing_contract_fingerprint()` before any Solr mutation, proving policy semantics are naturally governed by the existing contract.
 
 ## Part 7 — Operational CLI
 
@@ -201,6 +249,6 @@ Add operational visibility such as `status`, `inspect` and `dry-run`, exposing s
 
 Support declarative indexing of multiple repositories while preserving repository identity, bounded execution, failure isolation and collection-by-purpose boundaries.
 
-## Gate to Part 6
+## Gate to Part 7
 
-Part 6 may begin only after Part 5 validation is accepted. It must configure the indexing behavior already established in Parts 1–5 rather than creating repository-specific code paths or a parallel indexing runtime.
+Do not begin Part 7 until Part 6 policy parsing, fingerprint behavior and real unchanged-repository compatibility are explicitly validated.
