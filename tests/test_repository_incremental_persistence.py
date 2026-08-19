@@ -13,6 +13,11 @@ from agentsorch.repository_incremental_persistence import (
     TargetedGitAwareSolrSynchronizer,
     targeted_incremental_sync,
 )
+from agentsorch.repository_index_contract import (
+    IndexContractSolrSnapshot,
+    bind_indexing_contract_store,
+    indexing_contract_fingerprint,
+)
 from agentsorch.repository_indexing import (
     RepositoryIndexConfig,
     RepositoryIndexer,
@@ -23,6 +28,7 @@ from agentsorch.solr import (
     SolrDocumentMapper,
     SolrIndexSnapshot,
     SolrIndexStore,
+    SolrIndexSyncResult,
     SolrSettings,
     corpus_checksum,
 )
@@ -102,27 +108,34 @@ class MemoryTransport:
         return {"responseHeader": {"status": 0}}
 
 
+def _indexer(revision: str = "rev-a") -> RepositoryIndexer:
+    return RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", branch="main", revision=revision)
+    )
+
+
+def _fingerprint() -> str:
+    return indexing_contract_fingerprint(_indexer())
+
+
 def _store(transport: MemoryTransport) -> SolrIndexStore:
-    return SolrIndexStore(
+    base = SolrIndexStore(
         transport,
         SolrSettings(url="http://solr.test/solr", collection="knowledge"),
         clock=lambda: "2026-08-19T17:00:00+00:00",
         timer=lambda: 1.0,
     )
+    return bind_indexing_contract_store(base, _indexer())
 
 
 def _index_pair(tmp_path: Path) -> tuple[RepositoryIndexResult, RepositoryIndexResult]:
     (tmp_path / "a.py").write_text("def first():\n    return 1\n", encoding="utf-8")
     (tmp_path / "b.py").write_text("def second():\n    return 2\n", encoding="utf-8")
-    first = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
-    ).index(tmp_path)
+    first = _indexer("rev-a").index(tmp_path)
     (tmp_path / "a.py").write_text("def first():\n    return 10\n", encoding="utf-8")
     (tmp_path / "b.py").unlink()
     (tmp_path / "c.py").write_text("def third():\n    return 3\n", encoding="utf-8")
-    second = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-b")
-    ).index(tmp_path, previous_documents=first.documents)
+    second = _indexer("rev-b").index(tmp_path, previous_documents=first.documents)
     return first, second
 
 
@@ -133,7 +146,7 @@ def _seed(
     mapper = SolrDocumentMapper()
     for document in first.documents:
         transport.documents[document.id] = mapper.to_solr(document)
-    snapshot = SolrIndexSnapshot(
+    snapshot = IndexContractSolrSnapshot(
         repository=first.repository,
         branch=first.branch,
         revision=first.revision,
@@ -141,13 +154,14 @@ def _seed(
         document_count=len(first.documents),
         projection_version=SOLR_PROJECTION_VERSION,
         indexed_at="2026-08-19T16:00:00+00:00",
+        indexing_fingerprint=_fingerprint(),
     )
     transport.documents[snapshot.id] = snapshot.to_solr()
     return snapshot
 
 
 def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None:
-    snapshot = SolrIndexSnapshot(
+    snapshot = IndexContractSolrSnapshot(
         repository="example/repo",
         branch="main",
         revision="rev-a",
@@ -155,6 +169,7 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
         document_count=2422,
         projection_version=SOLR_PROJECTION_VERSION,
         indexed_at="2026-08-19T16:00:00+00:00",
+        indexing_fingerprint=_fingerprint(),
     )
 
     class SnapshotOnlyStore:
@@ -179,12 +194,9 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
                 current_revision=current_revision,
             )
 
-    indexer = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
-    )
     synchronizer = TargetedGitAwareSolrSynchronizer(
         cast(SolrIndexStore, SnapshotOnlyStore()),
-        indexer,
+        _indexer(),
         detector=NoopDetector(),  # type: ignore[arg-type]
     )
 
@@ -195,11 +207,71 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
     assert outcome.storage.duration_ms == 0
 
 
+def test_indexing_contract_mismatch_forces_rebuild_before_loading_corpus(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.py").write_text("def stable():\n    return True\n", encoding="utf-8")
+    indexer = _indexer()
+    stale = IndexContractSolrSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum="old",
+        document_count=10,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T16:00:00+00:00",
+        indexing_fingerprint="sha256:stale",
+    )
+
+    class StaleContractStore:
+        def load_snapshot(self, repository: str) -> SolrIndexSnapshot:
+            assert repository == "example/repo"
+            return stale
+
+        def load_documents(self, repository: str) -> object:
+            pytest.fail("stale indexing contract must rebuild before loading old corpus")
+
+        def full_rebuild(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
+            snapshot = IndexContractSolrSnapshot(
+                repository=result.repository,
+                branch=result.branch,
+                revision=result.revision,
+                corpus_checksum=corpus_checksum(result.documents),
+                document_count=len(result.documents),
+                projection_version=SOLR_PROJECTION_VERSION,
+                indexed_at="2026-08-19T17:00:00+00:00",
+                indexing_fingerprint=indexing_contract_fingerprint(indexer),
+            )
+            return SolrIndexSyncResult(
+                mode="full_rebuild",
+                snapshot=snapshot,
+                added=len(result.documents),
+                updated=0,
+                deleted=0,
+                unchanged=0,
+                duration_ms=1,
+            )
+
+    outcome = TargetedGitAwareSolrSynchronizer(
+        cast(SolrIndexStore, StaleContractStore()),
+        indexer,
+    ).sync(tmp_path)
+
+    assert outcome.noop is False
+    assert outcome.discovery.mode == "full-scan"
+    assert outcome.discovery.reason == "indexing_contract_changed"
+    assert outcome.discovery.base_revision == "rev-a"
+    assert outcome.storage.mode == "full_rebuild"
+    assert outcome.storage.snapshot.document_count == 1
+    assert (
+        getattr(outcome.storage.snapshot, "indexing_fingerprint", None)
+        == indexing_contract_fingerprint(indexer)
+    )
+
+
 def test_dirty_path_without_corpus_changes_skips_solr_mutation(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("def stable():\n    return True\n", encoding="utf-8")
-    first = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
-    ).index(tmp_path)
+    first = _indexer().index(tmp_path)
     transport = MemoryTransport()
     snapshot = _seed(transport, first)
     transport.post_calls.clear()
@@ -220,9 +292,7 @@ def test_dirty_path_without_corpus_changes_skips_solr_mutation(tmp_path: Path) -
                 changed_paths=("notes.bin",),
             )
 
-    indexer = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", branch="main", revision="rev-a")
-    )
+    indexer = _indexer()
     outcome = TargetedGitAwareSolrSynchronizer(
         _store(transport),
         indexer,
