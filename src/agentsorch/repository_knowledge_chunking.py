@@ -1,8 +1,8 @@
 """Deterministic structural chunking for non-code repository knowledge.
 
-Code/test source chunking remains driven by language symbol extractors.  This
+Code/test source chunking remains driven by language symbol extractors. This
 module handles documentation and configuration formats where structural units
-come from headings, top-level keys, documents, or XML child elements.  Every
+come from headings, top-level keys, documents, or XML child elements. Every
 strategy degrades to deterministic line windows when structure cannot be
 proven safely.
 """
@@ -14,7 +14,6 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
-from typing import Iterable
 
 
 _MARKDOWN_HEADING = re.compile(r"^(?: {0,3})(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
@@ -64,10 +63,11 @@ def chunks_for_knowledge(
             chunks = _xml_chunks(content, max_lines=max_lines, overlap=overlap)
             if chunks:
                 return chunks
+    lines = content.splitlines(keepends=True)
     return _line_chunks(
-        content.splitlines(keepends=True),
+        lines,
         1,
-        len(content.splitlines(keepends=True)),
+        len(lines),
         max_lines=max_lines,
         overlap=overlap,
         prefix="lines",
@@ -193,18 +193,17 @@ def _json_chunks(
             )
         )
 
-    if closing_line <= len(lines):
-        chunks.extend(
-            _line_chunks(
-                lines,
-                closing_line,
-                len(lines),
-                max_lines=max_lines,
-                overlap=overlap,
-                prefix="json:object:closing",
-                strategy="json-object",
-            )
+    chunks.extend(
+        _line_chunks(
+            lines,
+            closing_line,
+            len(lines),
+            max_lines=max_lines,
+            overlap=overlap,
+            prefix="json:object:closing",
+            strategy="json-object",
         )
+    )
     return tuple(chunks)
 
 
@@ -235,6 +234,17 @@ def _yaml_chunks(
             if key:
                 keys.append((number, key))
         if not keys:
+            chunks.extend(
+                _line_chunks(
+                    lines,
+                    first,
+                    last,
+                    max_lines=max_lines,
+                    overlap=overlap,
+                    prefix=f"yaml:document:{document_index}:fallback",
+                    strategy="yaml-document",
+                )
+            )
             continue
         found_key = True
         if keys[0][0] > first:
@@ -455,8 +465,7 @@ def _xml_direct_child_ranges(content: str) -> tuple[tuple[int, int, str], ...]:
     active: tuple[str, int] | None = None
     ranges: list[tuple[int, int, str]] = []
     for match in _XML_TOKEN.finditer(content):
-        token = match.group(0)
-        stripped = token.lstrip()
+        stripped = match.group(0).lstrip()
         if stripped.startswith(("<!--", "<![CDATA[", "<?", "<!")):
             continue
         name_match = _XML_NAME.match(stripped)
