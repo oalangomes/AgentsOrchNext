@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import cast
 
@@ -75,7 +76,7 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
         return payload
 
     @classmethod
-    def from_solr(cls, value: dict[str, object]) -> IndexContractSolrSnapshot:
+    def from_solr(cls, value: Mapping[str, object]) -> IndexContractSolrSnapshot:
         base = SolrIndexSnapshot.from_solr(value)
         fingerprint: str | None = None
         raw_payload = value.get("canonical_payload")
