@@ -32,11 +32,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Apply final-review patch
+      - name: Align and apply final-review patch
         shell: bash
         run: |
-          sed -i '/^import copy$/d' scripts/_slice02_final_review_patch.py
-          sed -i 's/from agentsorch.lifecycle import ArtifactCandidate, GateDefinition/from agentsorch.lifecycle import ArtifactCandidate/' scripts/_slice02_final_review_patch.py
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('scripts/_slice02_final_review_patch.py')
+          text = path.read_text(encoding='utf-8')
+          start = text.index('# 2. Reducer must reject a Decision whose evidence is not already governed.')
+          end = text.index('# 3. Replay must re-apply config-aware singleton Artifact lineage policy.')
+          text = text[:start] + text[end:]
+          text = text.replace('import re\n', '')
+          text = text.replace('import copy\n', '')
+          text = text.replace(
+              'from agentsorch.lifecycle import ArtifactCandidate, GateDefinition',
+              'from agentsorch.lifecycle import ArtifactCandidate',
+          )
+          path.write_text(text, encoding='utf-8')
+          PY
           python scripts/_slice02_final_review_patch.py
       - name: Diff check
         run: git diff --check
