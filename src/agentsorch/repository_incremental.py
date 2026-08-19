@@ -222,10 +222,12 @@ class GitAwareSolrSynchronizer:
 
         started = self.timer()
         if plan.mode == "git-delta":
-            result = self._index_delta(workspace, previous, plan)
-            if result is None:
+            delta_result = self._index_delta(workspace, previous, plan)
+            if delta_result is None:
                 plan = replace(plan, mode="full-scan", reason="delta_scan_unsafe")
                 result = self.indexer.index(workspace, previous_documents=previous)
+            else:
+                result = delta_result
         else:
             result = self.indexer.index(workspace, previous_documents=previous)
 
