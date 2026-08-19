@@ -59,6 +59,24 @@ jobs:
           path.write_text(text, encoding='utf-8')
           PY
           python scripts/_slice02_final_review_patch.py
+          python - <<'PY'
+          from pathlib import Path
+          runtime = Path('src/agentsorch/lifecycle_slice01.py')
+          text = runtime.read_text(encoding='utf-8')
+          old = 'reasons = tuple(sorted(set((*reasons, "composite_unsatisfiable"))))'
+          new = 'reasons = tuple(sorted({*reasons, "composite_unsatisfiable"}))'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one composite lint target, got {text.count(old)}')
+          runtime.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          test = Path('tests/test_lifecycle_slice02_final_review.py')
+          text = test.read_text(encoding='utf-8')
+          old = 'source = (ROOT := Path(__file__).parents[1]) / "src" / "agentsorch" / "lifecycle_slice01.py"'
+          new = 'source = Path(__file__).parents[1] / "src" / "agentsorch" / "lifecycle_slice01.py"'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one test lint target, got {text.count(old)}')
+          test.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Diff check
         run: git diff --check
       - name: Install
