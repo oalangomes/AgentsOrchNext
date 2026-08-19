@@ -12,11 +12,16 @@ import click
 
 from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
 from agentsorch.repository_incremental_persistence import TargetedGitAwareSolrSynchronizer
+from agentsorch.repository_index_contract import (
+    bind_indexing_contract_store,
+    snapshot_mapping,
+)
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
 from agentsorch.repository_structure import default_structural_symbol_extractors
 from agentsorch.solr import (
     SolrBackend,
+    SolrIndexSnapshot,
     SolrIndexStore,
     SolrKnowledgeIndex,
     SolrSettings,
@@ -252,16 +257,24 @@ def _sync(
                 ),
                 symbol_extractors=default_structural_symbol_extractors(),
             )
-            store = _store(settings)
+            store = bind_indexing_contract_store(_store(settings), indexer)
             if rebuild:
-                return SolrKnowledgeIndex(store, indexer).rebuild(
-                    materialized.workspace
-                ).to_mapping()
-            return TargetedGitAwareSolrSynchronizer(store, indexer).sync(
+                result = SolrKnowledgeIndex(store, indexer).rebuild(materialized.workspace)
+                return _sync_mapping(result.to_mapping(), result.snapshot)
+            outcome = TargetedGitAwareSolrSynchronizer(store, indexer).sync(
                 materialized.workspace
-            ).to_mapping()
+            )
+            return _sync_mapping(outcome.to_mapping(), outcome.storage.snapshot)
 
     _run(operation)
+
+
+def _sync_mapping(
+    payload: dict[str, object],
+    snapshot: SolrIndexSnapshot,
+) -> dict[str, object]:
+    payload["snapshot"] = snapshot_mapping(snapshot)
+    return payload
 
 
 def _store(settings: SolrSettings) -> SolrIndexStore:
