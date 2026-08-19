@@ -55,28 +55,17 @@ class TargetedGitAwareSolrSynchronizer(GitAwareSolrSynchronizer):
             and snapshot.revision == plan.current_revision
             and (current_branch is None or snapshot.branch == current_branch)
         ):
-            return RepositorySyncOutcome(
-                storage=SolrIndexSyncResult(
-                    mode="incremental",
-                    snapshot=snapshot,
-                    added=0,
-                    updated=0,
-                    deleted=0,
-                    unchanged=snapshot.document_count,
-                    duration_ms=0,
-                ),
-                discovery=plan,
-                indexing_duration_ms=0,
-                noop=True,
-            )
+            return _noop_outcome(snapshot, plan, indexing_duration_ms=0)
 
         previous = self.store.load_documents(snapshot.repository)
         indexing_started = self.timer()
         if plan.mode == "git-delta":
-            result = self._index_delta(workspace, previous, plan)
-            if result is None:
+            delta_result = self._index_delta(workspace, previous, plan)
+            if delta_result is None:
                 plan = replace(plan, mode="full-scan", reason="delta_scan_unsafe")
                 result = self.indexer.index(workspace, previous_documents=previous)
+            else:
+                result = delta_result
         else:
             result = self.indexer.index(workspace, previous_documents=previous)
 
@@ -86,6 +75,18 @@ class TargetedGitAwareSolrSynchronizer(GitAwareSolrSynchronizer):
                 category="snapshot_revision_mismatch",
             )
         indexing_duration_ms = max(0, round((self.timer() - indexing_started) * 1_000))
+
+        if (
+            plan.mode == "git-delta"
+            and not _has_corpus_changes(result)
+            and snapshot.revision == result.revision
+            and (result.branch is None or snapshot.branch == result.branch)
+        ):
+            return _noop_outcome(
+                snapshot,
+                plan,
+                indexing_duration_ms=indexing_duration_ms,
+            )
 
         if plan.mode == "git-delta":
             storage = targeted_incremental_sync(
@@ -101,6 +102,38 @@ class TargetedGitAwareSolrSynchronizer(GitAwareSolrSynchronizer):
             discovery=plan,
             indexing_duration_ms=indexing_duration_ms,
         )
+
+
+def _noop_outcome(
+    snapshot: SolrIndexSnapshot,
+    plan: object,
+    *,
+    indexing_duration_ms: int,
+) -> RepositorySyncOutcome:
+    from agentsorch.repository_incremental import GitDeltaPlan
+
+    discovery = plan
+    if not isinstance(discovery, GitDeltaPlan):
+        raise TypeError("repository no-op requires a GitDeltaPlan")
+    return RepositorySyncOutcome(
+        storage=SolrIndexSyncResult(
+            mode="incremental",
+            snapshot=snapshot,
+            added=0,
+            updated=0,
+            deleted=0,
+            unchanged=snapshot.document_count,
+            duration_ms=0,
+        ),
+        discovery=discovery,
+        indexing_duration_ms=indexing_duration_ms,
+        noop=True,
+    )
+
+
+def _has_corpus_changes(result: RepositoryIndexResult) -> bool:
+    changes = result.changes
+    return bool(changes.added or changes.updated or changes.removed)
 
 
 def targeted_incremental_sync(
