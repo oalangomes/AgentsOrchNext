@@ -8,7 +8,7 @@ and event semantics remain empty until a dedicated extractor can prove them.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
