@@ -32,6 +32,8 @@ context_providers:
         collection: ${SOLR_COLLECTION}
         projection_version: "2"
         diagnostic_candidate_window: ${BENCHMARK_DIAGNOSTIC_WINDOW}
+        field_boosts:
+          symbols: 50
 
 query_planning:
   translation:
