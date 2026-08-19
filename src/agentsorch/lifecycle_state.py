@@ -14,6 +14,7 @@ from typing import Self
 from agentsorch.contracts import Decision, Demand, content_checksum, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
+    Gap,
     GateEvaluation,
     LifecycleDefinition,
     LifecycleInstance,
@@ -547,12 +548,20 @@ class DemandStateReducer:
             artifacts = _replace_artifact_status(artifacts, artifact_id, "superseded")
             approved = tuple(item for item in approved if item != artifact_id)
         elif event.type == "gap.recorded":
-            gap = _mapping(event.payload.get("gap", {}))
-            if not gap.get("id") or gap.get("status") != "open":
+            gap = Gap.from_mapping(_mapping(event.payload.get("gap", {})))
+            if gap.status != "open":
                 raise ValueError("gap.recorded requires a canonical open Gap")
-            gaps = _append_unique_mapping(gaps, gap, key="id")
+            gaps = _append_unique_mapping(gaps, gap.to_mapping(), key="id")
         elif event.type == "gap.resolved":
-            gaps = _replace_mapping_by_id(gaps, str(event.payload["gap_id"]), {"status": "resolved"})
+            gap_id = str(event.payload["gap_id"])
+            existing_gap = next(
+                (item for item in gaps if str(item.get("id", "")) == gap_id),
+                None,
+            )
+            if existing_gap is None:
+                raise ValueError(f"unknown governed reference: {gap_id}")
+            resolved_gap = Gap.from_mapping(existing_gap).with_status("resolved")
+            gaps = _replace_mapping_by_id(gaps, gap_id, resolved_gap.to_mapping())
         elif event.type == "gate.evaluated":
             gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
             gates = _append_gate(gates, gate)

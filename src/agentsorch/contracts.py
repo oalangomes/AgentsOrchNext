@@ -126,7 +126,7 @@ class Decision:
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        return {**asdict(self), "evidence_refs": list(self.evidence_refs)}
 
 
 @dataclass(frozen=True)

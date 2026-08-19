@@ -1212,6 +1212,27 @@ class Gap:
             checksum=content_checksum(canonical),
         )
 
+    def _canonical_payload(self, *, status: str | None = None) -> dict[str, object]:
+        effective_status = self.status if status is None else status
+        if effective_status not in {"open", "resolved"}:
+            raise ValueError("Gap status must be open or resolved")
+        return {
+            "type": self.type,
+            "origin_stage_instance_ref": self.origin_stage_instance_ref,
+            "affected_scope_refs": list(self.affected_scope_refs),
+            "evidence_refs": list(self.evidence_refs),
+            "status": effective_status,
+            "provenance": self.provenance,
+            "causation_ref": self.causation_ref,
+        }
+
+    def with_status(self, status: str) -> Gap:
+        canonical = self._canonical_payload(status=status)
+        return replace(self, status=status, checksum=content_checksum(canonical))
+
+    def checksum_is_valid(self) -> bool:
+        return self.checksum == content_checksum(self._canonical_payload())
+
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> Gap:
         gap = cls(
@@ -1225,6 +1246,8 @@ class Gap:
         )
         if gap.schema_version != 1 or gap.status not in {"open", "resolved"} or not gap.evidence_refs:
             raise ValueError("invalid Gap mapping")
+        if not gap.checksum_is_valid():
+            raise ValueError("Gap checksum mismatch")
         return gap
 
     def to_mapping(self) -> dict[str, object]:

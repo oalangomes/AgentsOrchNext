@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agentsorch.lifecycle import Gap
 from agentsorch.lifecycle_canonical import (
     from_canonical_stage_definition,
     to_canonical_stage_definition,
@@ -32,6 +33,8 @@ def test_resolved_gap_remains_auditable_and_replays_without_external_effects(
     gap_state = _advance(runtime, resolver, executor, run_id="run-gap-resolution")
     assert gap_state.state is not None
     gap_id = str(gap_state.state.gap_refs[0]["id"])
+    open_checksum = str(gap_state.state.gap_refs[0]["checksum"])
+    assert Gap.from_mapping(gap_state.state.gap_refs[0]).checksum_is_valid()
     calls = (executor.calls, provider.calls)
 
     resolved = runtime.resolve_gap(
@@ -43,11 +46,14 @@ def test_resolved_gap_remains_auditable_and_replays_without_external_effects(
     assert len(resolved.gap_refs) == 1
     assert resolved.gap_refs[0]["id"] == gap_id
     assert resolved.gap_refs[0]["status"] == "resolved"
+    assert resolved.gap_refs[0]["checksum"] != open_checksum
+    assert Gap.from_mapping(resolved.gap_refs[0]).checksum_is_valid()
     assert (executor.calls, provider.calls) == calls
 
     replayed = DemandRepository(tmp_path, _demand().id).replay()
     assert replayed.gap_refs == resolved.gap_refs
     assert replayed.gap_refs[0]["status"] == "resolved"
+    assert Gap.from_mapping(replayed.gap_refs[0]).checksum_is_valid()
     assert replayed.semantic_checksum == resolved.semantic_checksum
     assert (executor.calls, provider.calls) == calls
 
