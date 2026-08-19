@@ -21,8 +21,36 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Normalize closeout script
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('scripts/_slice02_docs_finalize.py')
+          text = path.read_text(encoding='utf-8')
+          old = 'plan.write_text(text.rstrip() + final + "\\n", encoding="utf-8")'
+          new = 'plan.write_text(text.rstrip() + final.rstrip() + "\\n", encoding="utf-8")'
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one EOF writer, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Finalize docs
         run: python scripts/_slice02_docs_finalize.py
+      - name: Record exact skip evidence
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('docs/exec-plans/issue-41-slice-02.md')
+          text = path.read_text(encoding='utf-8')
+          old = '''The single skipped test is reported separately by the final `pytest -rs` evidence
+run; no Slice 02 AC is skipped, xfailed, TODO or placeholder-backed.'''
+          new = '''The single skipped test is `tests/test_solr_integration.py:29`, which requires
+`AGENTSORCH_SOLR_INTEGRATION=1` and a running local Solr service. It is an existing
+optional integration boundary; no Slice 02 AC is skipped, xfailed, TODO or
+placeholder-backed.'''
+          if text.count(old) != 1:
+              raise SystemExit(f'expected one skip paragraph, got {text.count(old)}')
+          path.write_text(text.replace(old, new, 1), encoding='utf-8')
+          PY
       - name: Install and report exact skip
         run: |
           python -m pip install -e '.[dev]'
