@@ -30,8 +30,8 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 
 | Part | Scope | Status |
 |---|---|---|
-| 1 | Repository source abstraction + local workspace materialization | implemented, awaiting validation |
-| 2 | Git-aware incremental discovery with safe full-scan fallback | planned |
+| 1 | Repository source abstraction + local workspace materialization | validated |
+| 2 | Git-aware incremental discovery with safe full-scan fallback | implemented, awaiting validation |
 | 3 | Structural symbol extractors for priority languages | planned |
 | 4 | Knowledge-type-aware structural chunking | planned |
 | 5 | Declarative `.agentsorch/indexing.yaml` repository policy | planned |
@@ -86,24 +86,111 @@ Direct `RepositoryIndexer.index(Path)` callers are intentionally untouched in Pa
 - existing indexing semantics and Solr snapshot safety remain unchanged;
 - unit tests cover materialization, identity normalization, overrides and invalid workspace handling.
 
+### Validation record
+
+Validated manually on 2026-08-19:
+
+- focused tests: `9 passed`;
+- current AgentsOrchNext workspace indexed successfully as `oalangomes/AgentsOrchNext`;
+- explicit NeuroTrack workspace indexed successfully as `oalangomes/NeuroTrack_MS`;
+- existing multi-repository Solr collection behavior remained intact.
+
+## Part 2 — Git-aware incremental discovery
+
+### Contract
+
+Introduce a conservative Git delta layer outside `RepositoryIndexer`:
+
+- `GitRepositoryChangeDetector` proves whether the previous snapshot revision can be safely compared with current `HEAD`;
+- committed changes from `previous_revision..HEAD` are combined with current staged/unstaged changes and untracked files;
+- adds/modifications/type changes target only current paths for re-indexing;
+- deletes and rename-old paths become explicit removals;
+- rename-new paths are indexed normally;
+- divergent history, unavailable revisions, invalid paths, Git failures or unsafe targeted scans fall back to the existing full repository scan;
+- `RepositoryIndexer.index(Path)` remains unchanged and remains the full-scan canonical fallback.
+
+The optimized path reconstructs the complete canonical corpus from persisted unchanged documents plus newly indexed changed paths before Solr publishes a replacement snapshot. Solr therefore still validates document count and corpus checksum against a complete `RepositoryIndexResult`.
+
+### Observable result
+
+`agentsorch-solr index` and `sync` add discovery diagnostics to their JSON result:
+
+```json
+{
+  "discovery": {
+    "mode": "git-delta",
+    "reason": "safe_git_delta",
+    "changed_paths": 1,
+    "removed_paths": 0,
+    "targeted_paths": 1
+  },
+  "indexing_duration_ms": 12,
+  "noop": false
+}
+```
+
+A safe clean same-revision run is an actual no-op: it does not mutate Solr and reports `noop: true`.
+
+Fallback remains explicit:
+
+```json
+{
+  "discovery": {
+    "mode": "full-scan",
+    "reason": "history_not_ancestor"
+  }
+}
+```
+
+### Acceptance criteria
+
+- previous Git revision must exist locally;
+- current configured revision must equal Git `HEAD`;
+- previous revision must be the current revision or an ancestor of current `HEAD`;
+- committed, staged/unstaged, untracked, deleted and renamed paths are accounted for;
+- unsupported/ambiguous Git status or unsafe path forces full scan;
+- changed files outside the configured indexing include/exclude policy are not indexed;
+- the complete corpus is reconstructed before Solr snapshot publication;
+- clean same-revision synchronization performs no Solr mutation;
+- direct rebuild continues to force the existing full scan;
+- focused unit tests cover committed delta, dirty delta, deletion, fallback and no-op behavior.
+
 ### Manual validation
 
-From an existing repository with Solr running:
+Update the branch and run:
+
+```bash
+git pull
+pytest -q tests/test_repository_incremental.py tests/test_repository_sources.py tests/test_solr_cli.py
+ruff check src tests
+mypy src/agentsorch/repository_incremental.py src/agentsorch/repository_sources.py src/agentsorch/solr_cli.py
+```
+
+Then run the unchanged repository twice:
 
 ```bash
 agentsorch-solr index
+agentsorch-solr index
 ```
 
-Expected: the same repository identity and indexing result as before this part.
+Expected second result:
 
-Then verify an explicit workspace:
-
-```bash
-agentsorch-solr index --workspace /path/to/another/repository
+```text
+discovery.mode = git-delta
+targeted_paths = 0
+noop = true
 ```
 
-Expected: the materialized repository is indexed into the configured Solr collection without requiring source-specific logic in `RepositoryIndexer`.
+Then modify one indexed source file without committing and run again. Expected:
 
-## Gate to Part 2
+```text
+discovery.mode = git-delta
+changed_paths = 1
+noop = false
+```
 
-Do not start Part 2 until Part 1 is tested and explicitly approved. Part 2 may then use the materialized repository's Git revision to calculate changed paths and avoid full corpus discovery when safety conditions permit.
+Finally restore/commit the workspace and repeat against another indexed repository such as NeuroTrack. The result must preserve repository document counts/checksums while reducing targeted indexing work.
+
+## Gate to Part 3
+
+Do not start Part 3 until Part 2 is tested and explicitly approved. Part 3 introduces structural symbol extractors for priority languages without changing the Git delta or Solr lifecycle contracts validated here.
