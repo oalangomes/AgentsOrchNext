@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -304,7 +303,7 @@ def _load_documents_by_ids(
     if not ids:
         return ()
     documents: list[KnowledgeDocument] = []
-    batch_size = max(1, store.settings.batch_size)
+    batch_size = min(50, max(1, store.settings.batch_size))
     for offset in range(0, len(ids), batch_size):
         batch = ids[offset : offset + batch_size]
         response = store._select(
