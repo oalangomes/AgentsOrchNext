@@ -16,14 +16,22 @@ from agentsorch.repository_index_contract import (
     bind_indexing_contract_store,
     snapshot_mapping,
 )
+from agentsorch.repository_index_operations import (
+    RepositoryIndexRuntime,
+    dry_run_repository_index,
+    inspect_repository_index,
+    prepare_repository_index_runtime,
+    repository_index_status,
+)
 from agentsorch.repository_index_policy import (
     INDEXING_POLICY_PATH,
     RepositoryIndexPolicyError,
-    load_repository_index_policy,
 )
-from agentsorch.repository_indexing import RepositoryIndexer
-from agentsorch.repository_sources import LocalWorkspaceSourceProvider, RepositorySourceRequest
-from agentsorch.repository_structure import default_structural_symbol_extractors
+from agentsorch.repository_sources import (
+    LocalWorkspaceSourceProvider,
+    MaterializedRepository,
+    RepositorySourceRequest,
+)
 from agentsorch.solr import (
     SolrBackend,
     SolrIndexSnapshot,
@@ -35,6 +43,7 @@ from agentsorch.solr import (
 
 
 _CommandFunction = TypeVar("_CommandFunction", bound=Callable[..., Any])
+_RepositoryOperation = Callable[[SolrIndexStore, RepositoryIndexRuntime], object]
 
 
 def _environment_default(name: str, fallback: str) -> str:
@@ -159,6 +168,72 @@ def rebuild_command(
     _sync(settings, workspace, repository, branch, revision, rebuild=True)
 
 
+@main.command("status")
+@_index_options
+@click.pass_obj
+def status_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Show current repository, policy, snapshot and likely sync strategy."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        repository_index_status,
+    )
+
+
+@main.command("inspect")
+@_index_options
+@click.pass_obj
+def inspect_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Inspect resolved policy and persisted knowledge distributions."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        inspect_repository_index,
+    )
+
+
+@main.command("dry-run")
+@_index_options
+@click.pass_obj
+def dry_run_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Plan the next indexing mutation without writing to Solr."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        dry_run_repository_index,
+    )
+
+
 @main.command("search")
 @click.argument("query")
 @click.option("--exact", "exact_terms", multiple=True)
@@ -236,6 +311,29 @@ def reset_command(
     _run(operation)
 
 
+def _repository_operation(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+    operation: _RepositoryOperation,
+) -> None:
+    def execute() -> object:
+        provider = LocalWorkspaceSourceProvider()
+        request = RepositorySourceRequest(
+            source=workspace,
+            repository=repository,
+            branch=branch,
+            revision=revision,
+        )
+        with provider.materialize(request) as materialized:
+            runtime = _prepare_runtime(materialized)
+            return operation(_store(settings), runtime)
+
+    _run(execute)
+
+
 def _sync(
     settings: SolrSettings,
     workspace: Path,
@@ -254,35 +352,17 @@ def _sync(
             revision=revision,
         )
         with provider.materialize(request) as materialized:
-            try:
-                policy = load_repository_index_policy(materialized.workspace)
-                extractors = policy.select_extractors(
-                    default_structural_symbol_extractors()
-                )
-            except RepositoryIndexPolicyError as exc:
-                raise KnowledgeSearchError(
-                    str(exc),
-                    category="index_policy_invalid",
-                    metadata={
-                        "policy_path": str(materialized.workspace / INDEXING_POLICY_PATH)
-                    },
-                ) from exc
-            indexer = RepositoryIndexer(
-                policy.config_for(
-                    repository=materialized.repository,
-                    branch=materialized.branch,
-                    revision=materialized.revision,
-                ),
-                symbol_extractors=extractors,
-            )
-            store = bind_indexing_contract_store(_store(settings), indexer)
+            runtime = _prepare_runtime(materialized)
+            store = bind_indexing_contract_store(_store(settings), runtime.indexer)
             if rebuild:
-                result = SolrKnowledgeIndex(store, indexer).rebuild(materialized.workspace)
+                result = SolrKnowledgeIndex(store, runtime.indexer).rebuild(
+                    materialized.workspace
+                )
                 return _sync_mapping(
                     result.to_mapping(),
                     getattr(result, "snapshot", None),
                 )
-            outcome = TargetedGitAwareSolrSynchronizer(store, indexer).sync(
+            outcome = TargetedGitAwareSolrSynchronizer(store, runtime.indexer).sync(
                 materialized.workspace
             )
             storage = getattr(outcome, "storage", None)
@@ -292,6 +372,24 @@ def _sync(
             )
 
     _run(operation)
+
+
+def _prepare_runtime(materialized: MaterializedRepository) -> RepositoryIndexRuntime:
+    try:
+        return prepare_repository_index_runtime(
+            materialized.workspace,
+            repository=materialized.repository,
+            branch=materialized.branch,
+            revision=materialized.revision,
+        )
+    except RepositoryIndexPolicyError as exc:
+        raise KnowledgeSearchError(
+            str(exc),
+            category="index_policy_invalid",
+            metadata={
+                "policy_path": str(materialized.workspace / INDEXING_POLICY_PATH)
+            },
+        ) from exc
 
 
 def _sync_mapping(
