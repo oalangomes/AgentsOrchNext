@@ -1468,12 +1468,20 @@ class ConfiguredLifecycleRuntime:
         state: CanonicalDemandState, stage: StageInstance, contract_ref: str
     ) -> dict[str, object] | None:
         current = state.current_applicable_artifact_refs(stage.id, contract_ref)
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current singleton artifacts for {stage.id!r}/{contract_ref!r}"
+            )
         if current:
             return current[0]
         prior_id = stage.supersedes_stage_instance_ref
         while prior_id is not None:
             prior_stage = state.stage(prior_id)
             prior = state.current_applicable_artifact_refs(prior_stage.id, contract_ref)
+            if len(prior) > 1:
+                raise CurrentApplicabilityConflictError(
+                    f"multiple historical singleton artifacts for {prior_stage.id!r}/{contract_ref!r}"
+                )
             if prior:
                 return prior[0]
             prior_id = prior_stage.supersedes_stage_instance_ref
@@ -1754,7 +1762,7 @@ class ConfiguredLifecycleRuntime:
                 continue
             prior = (
                 self._predecessor_artifact_ref(state, stage, ref)
-                if state.state_schema_version >= 5
+                if state.state_schema_version >= 5 and output.cardinality == "singleton"
                 else None
             )
             revision = (
