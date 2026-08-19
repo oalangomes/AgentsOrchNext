@@ -7,6 +7,10 @@ from agentsorch.repository_incremental import (
     GitAwareSolrSynchronizer,
     GitRepositoryChangeDetector,
 )
+from agentsorch.repository_index_contract import (
+    IndexContractSolrSnapshot,
+    indexing_contract_fingerprint,
+)
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.solr import SolrIndexSnapshot, SolrIndexSyncResult
 
@@ -144,7 +148,7 @@ def test_git_aware_sync_is_true_noop_for_clean_same_revision(tmp_path: Path) -> 
     )
     indexer = RepositoryIndexer(config)
     previous = indexer.index(tmp_path).documents
-    snapshot = SolrIndexSnapshot(
+    snapshot = IndexContractSolrSnapshot(
         repository="acme/widgets",
         branch="main",
         revision=head,
@@ -152,6 +156,7 @@ def test_git_aware_sync_is_true_noop_for_clean_same_revision(tmp_path: Path) -> 
         document_count=len(previous),
         projection_version="2",
         indexed_at="before",
+        indexing_fingerprint=indexing_contract_fingerprint(indexer),
     )
     store = FixtureStore(snapshot, previous)
 
@@ -179,7 +184,10 @@ def test_git_aware_sync_reindexes_only_changed_paths_and_deletes_removed(
     (tmp_path / "a.py").write_text("a = 2\n", encoding="utf-8")
     (tmp_path / "b.py").unlink()
     head = _commit(tmp_path, "change one and remove one")
-    snapshot = SolrIndexSnapshot(
+    current_indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="acme/widgets", branch="main", revision=head)
+    )
+    snapshot = IndexContractSolrSnapshot(
         repository="acme/widgets",
         branch="main",
         revision=base,
@@ -187,11 +195,9 @@ def test_git_aware_sync_reindexes_only_changed_paths_and_deletes_removed(
         document_count=len(previous),
         projection_version="2",
         indexed_at="before",
+        indexing_fingerprint=indexing_contract_fingerprint(current_indexer),
     )
     store = FixtureStore(snapshot, previous)
-    current_indexer = RepositoryIndexer(
-        RepositoryIndexConfig(repository="acme/widgets", branch="main", revision=head)
-    )
 
     outcome = GitAwareSolrSynchronizer(store, current_indexer).sync(tmp_path)  # type: ignore[arg-type]
 
