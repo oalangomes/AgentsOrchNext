@@ -34,6 +34,14 @@ These are per-contract versions, not a requirement that every canonical schema
 advance to v5. Existing v1-v4 readers remain supported according to their
 individual compatibility contracts.
 
+## Replay validation
+
+The Slice 02 Engineering Harness verifies deterministic replay of StageInstance
+lineage, Artifact revisions/supersession, transition and correction counters,
+Gap open/resolved state and Decision/PendingAction refs. Gap status changes
+recompute their canonical checksum, and replay performs no executor/provider or
+human-action side effects.
+
 ## Slice boundary
 
 Slice 02 may execute/revisit Solution Definition and Functional Design. It stops
