@@ -627,7 +627,12 @@ def _module_from_path(path: str | None) -> str | None:
     if not path:
         return None
     pure = PurePosixPath(path)
-    without_suffix = pure.with_suffix("")
+    raw = pure.as_posix()
+    if raw.endswith(".d.ts") or raw.endswith(".d.tsx"):
+        declaration_suffix = ".d.tsx" if raw.endswith(".d.tsx") else ".d.ts"
+        without_suffix = PurePosixPath(raw[: -len(declaration_suffix)])
+    else:
+        without_suffix = pure.with_suffix("")
     parts = tuple(part for part in without_suffix.parts if part not in {".", "src"})
     return ".".join(parts) or None
 
