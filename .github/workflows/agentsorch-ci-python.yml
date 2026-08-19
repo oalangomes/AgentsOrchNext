@@ -75,6 +75,7 @@ jobs:
       - name: Apply guarded event-sourcing patch
         run: |
           sed -i '/from agentsorch.contracts import ExecutionResult/d' tests/test_lifecycle_slice02_event_safety.py
+          sed -i 's/requires v2+ and an expected gap type/requires v2\\+ and an expected gap type/' tests/test_lifecycle_slice02_contract_safety_matrix.py
           python scripts/patch_slice02_review4.py
       - name: Diff check
         run: git diff --check
@@ -83,7 +84,7 @@ jobs:
       - name: Mypy
         run: mypy src/agentsorch
       - name: Focused event and lifecycle regressions
-        run: pytest -q tests/test_lifecycle_slice02_event_safety.py tests/test_lifecycle_slice02_review_regressions.py tests/test_lifecycle_slice02_replay_contracts.py tests/test_lifecycle_slice02_guardrails.py tests/test_lifecycle_slice02.py tests/test_lifecycle_slice01.py
+        run: pytest -q tests/test_lifecycle_slice02_event_safety.py tests/test_lifecycle_slice02_contract_safety_matrix.py tests/test_lifecycle_slice02_review_regressions.py tests/test_lifecycle_slice02_replay_contracts.py tests/test_lifecycle_slice02_guardrails.py tests/test_lifecycle_slice02.py tests/test_lifecycle_slice01.py
       - name: Full suite and coverage
         run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
       - name: Enforce non-regressed coverage
