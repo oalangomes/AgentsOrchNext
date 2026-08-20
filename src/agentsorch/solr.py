@@ -24,6 +24,7 @@ from agentsorch.knowledge_search import (
 )
 from agentsorch.knowledge_search import SearchScope as KnowledgeSearchScope
 from agentsorch.query_planning import QuerySignal
+from agentsorch.repository_evidence import KnowledgeEvidence
 from agentsorch.repository_indexing import (
     KnowledgeDocument,
     KnowledgeProvenance,
@@ -580,6 +581,22 @@ class SolrDocumentMapper:
             metadata = data.get("metadata", {})
             if not isinstance(metadata, dict):
                 raise TypeError("metadata must be an object")
+
+            raw_evidence: object | None
+            if "evidence" in data:
+                raw_evidence = data["evidence"]
+            else:
+                raw_evidence = metadata.get("evidence")
+
+            if raw_evidence is not None and not isinstance(raw_evidence, Mapping):
+                raise TypeError("evidence must be an object")
+
+            evidence = (
+                KnowledgeEvidence.from_mapping(raw_evidence)
+                if isinstance(raw_evidence, Mapping)
+                else KnowledgeEvidence()
+            )
+
             return KnowledgeDocument(
                 id=str(data["id"]),
                 source_type=str(data["source_type"]),
@@ -604,6 +621,7 @@ class SolrDocumentMapper:
                 provenance=provenance,
                 metadata=cast(dict[str, object], metadata),
                 indexed_at=str(data["indexed_at"]),
+                evidence=evidence,
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise KnowledgeSearchError(
