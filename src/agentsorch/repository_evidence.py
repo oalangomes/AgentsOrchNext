@@ -78,7 +78,7 @@ class StructureEvidence:
 
     @property
     def import_sources(self) -> tuple[str, ...]:
-        """Return dependency-compatible source values without losing typed bindings."""
+        """Return distinct import sources while retaining rich binding evidence."""
 
         return tuple(dict.fromkeys(item.source for item in self.imports if item.source))
 
@@ -313,9 +313,8 @@ def extract_source_structure(
         return None
     method = cast(_ExtractStructure, raw)
     structure = method(content, path=path)
-    typed_imports = extract_import_evidence(structure.language, content)
-    if not typed_imports and structure.imports:
-        typed_imports = tuple(ImportEvidence.legacy(item) for item in structure.imports)
+    observed = extract_import_evidence(structure.language, content)
+    typed_imports = _complete_import_evidence(structure.imports, observed)
     return _EnrichedStructureObservation(
         language=structure.language,
         module=structure.module,
@@ -340,6 +339,7 @@ def build_knowledge_evidence(
 
     symbol = _symbol_evidence(primary_symbol)
     file_structure = StructureEvidence()
+    dependencies: tuple[str, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
     if structure is not None:
         file_structure = StructureEvidence(
@@ -349,6 +349,7 @@ def build_knowledge_evidence(
             imports=structure.typed_imports,
             exports=_ordered_unique(structure.exports),
         )
+        dependencies = _ordered_unique(structure.imports)
         if symbol is not None:
             methods = tuple(
                 observed
@@ -372,7 +373,7 @@ def build_knowledge_evidence(
         structure=file_structure,
         section=section,
         behavior=BehaviorEvidence(methods=methods, config_keys=config_keys),
-        relations=RelationEvidence(dependencies=file_structure.import_sources),
+        relations=RelationEvidence(dependencies=dependencies),
     )
 
 
@@ -430,6 +431,22 @@ def _section_evidence(strategy: str, discriminator: str) -> SectionEvidence | No
     return None
 
 
+def _complete_import_evidence(
+    raw_sources: tuple[str, ...],
+    observed: tuple[ImportEvidence, ...],
+) -> tuple[ImportEvidence, ...]:
+    """Keep raw dependency coverage when a typed parser cannot prove a binding."""
+
+    values = list(observed)
+    covered_sources = {item.source for item in observed}
+    values.extend(
+        ImportEvidence.legacy(source)
+        for source in raw_sources
+        if source not in covered_sources
+    )
+    return tuple(values)
+
+
 def _import_evidence(value: object) -> tuple[ImportEvidence, ...]:
     if isinstance(value, str):
         return (ImportEvidence.legacy(value),)
@@ -438,7 +455,7 @@ def _import_evidence(value: object) -> tuple[ImportEvidence, ...]:
     imports: list[ImportEvidence] = []
     for item in value:
         if isinstance(item, Mapping):
-            imports.append(ImportEvidence.from_mapping(dict(item)))
+            imports.append(ImportEvidence.from_mapping(item))
         elif isinstance(item, str):
             imports.append(ImportEvidence.legacy(item))
     return tuple(imports)
