@@ -676,6 +676,8 @@ class RepositoryIndexer:
             primary_symbol=chunk.symbols[0] if chunk.symbols else None,
             discriminator=chunk.discriminator,
             strategy=chunk.strategy,
+            chunk_content=chunk.content,
+            chunk_line_start=chunk.line_start,
         )
         return KnowledgeDocument(
             id=_stable_id("kdoc", chunk_ref),
