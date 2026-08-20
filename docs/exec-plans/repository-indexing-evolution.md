@@ -39,7 +39,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 5 | Rich structural `KnowledgeDocument` evidence contract | validated |
 | 5.1 | Structural-aware Solr exact-identifier ranking | validated |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | validated |
-| 7 | Operational CLI: status, inspect and dry-run | implemented, awaiting validation |
+| 7 | Operational CLI: status, inspect and dry-run | validated |
 | 8 | Multi-repository indexing orchestration | planned |
 
 Later candidates, after the staged path is complete: searchable structural-evidence projection fields, remote provider adapters/credentials, workers/queue, Kafka/event transport, hybrid retrieval/embeddings and graph projection.
@@ -281,20 +281,21 @@ agentsorch-solr dry-run
 
 The dry-run path reuses `GitRepositoryChangeDetector`, `GitAwareSolrSynchronizer` delta calculation, `RepositoryIndexer`, repository policy and indexing fingerprint. It does not define a parallel change detector or diff model.
 
-### Validation gate
+### Validation record
 
-Focused tests must prove:
+Validated manually on 2026-08-19:
 
-- explicit extractor policy is reflected by the effective runtime registry;
-- clean same-snapshot `status` reports `ready` without Solr mutation;
-- `inspect` reports persisted knowledge-type/language/technical-role distributions;
-- targeted `dry-run` reports the expected canonical update without any Solr write;
-- missing-snapshot `dry-run` reports a full rebuild without any Solr write;
-- CLI commands are registered and route through the same materialized repository/runtime preparation path;
-- Ruff and focused mypy are clean;
-- real NeuroTrack `status` reports the existing 7163-document snapshot as ready;
-- real NeuroTrack `inspect` reports 7163 persisted documents and distributions;
-- real NeuroTrack `dry-run` reports `noop=true` and zero planned mutations without changing `snapshot_indexed_at`.
+- focused operational/regression tests passed after aligning the inspect test with the canonical `code` knowledge type;
+- Ruff was clean after two mechanical test-only fixes;
+- focused mypy was clean after explicitly narrowing the optional `_index_delta()` result;
+- real NeuroTrack `status` reported `state=ready`, `reason=up_to_date`, `sync_mode=incremental`, `discovery.mode=git-delta`, zero changed/removed/targeted paths and `snapshot_fingerprint_matches=true`;
+- real NeuroTrack `inspect` loaded exactly `7163` persisted documents with knowledge-type distribution `code=2751`, `configuration=422`, `documentation=3269`, `tests=721`;
+- language distribution was `javascript=3464`, `markdown=2629`, `json=920`, `yaml=135`, `shell=8`, `unknown=4`, `properties=2`, `dockerfile=1`;
+- technical-role distribution totaled the full corpus and included `service=847`, `test=721`, `configuration=454`, `script=430`, `controller=364`, `process=184`, `model=66`, with `unclassified=4002` remaining explicitly observable rather than inferred;
+- real NeuroTrack `dry-run` reported `mode=incremental`, `noop=true`, `reason=up_to_date`, `added=0`, `updated=0`, `deleted=0`, `upsert_documents=0`, `unchanged=7163`, `resulting_document_count=7163`, `replace_repository=false`;
+- the snapshot before/through/after the read-oriented commands remained unchanged at revision `74ce3244956a65baed61f1dae6f498cb2be4f3b7`, checksum `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`, indexing fingerprint `sha256:452269f2e21e666aefbb11c67ca2c762a3457c0df1b14eef20e2d62d1ae77c63`, and `snapshot_indexed_at=2026-08-19T20:46:37.941624+00:00`, proving dry-run non-mutation against the real Solr projection.
+
+Part 7 is technically validated. Do not begin Part 8 until the staged workflow explicitly advances to it.
 
 ## Part 8 — Multi-repository orchestration
 
@@ -302,4 +303,4 @@ Support declarative indexing of multiple repositories while preserving repositor
 
 ## Gate to Part 8
 
-Do not begin Part 8 until Part 7 operational commands are validated against the real NeuroTrack snapshot and dry-run non-mutation is explicitly proven.
+Part 8 may begin only after Part 7 validation is accepted. It must orchestrate the existing source → policy → indexer → projection pipeline rather than introducing repository-specific indexing implementations or bypassing the operational contracts established by Part 7.
