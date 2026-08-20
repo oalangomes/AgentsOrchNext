@@ -27,6 +27,13 @@ from agentsorch.repository_index_policy import (
     INDEXING_POLICY_PATH,
     RepositoryIndexPolicyError,
 )
+from agentsorch.repository_orchestration import (
+    MAX_CONCURRENCY,
+    PreparedRepositoryTarget,
+    RepositoryOrchestrationError,
+    load_repository_orchestration_manifest,
+    orchestrate_repository_indexes,
+)
 from agentsorch.repository_sources import (
     LocalWorkspaceSourceProvider,
     MaterializedRepository,
@@ -234,6 +241,82 @@ def dry_run_command(
     )
 
 
+@main.command("orchestrate")
+@click.option(
+    "--manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    required=True,
+)
+@click.option("--dry-run", is_flag=True, help="Plan every repository without Solr writes.")
+@click.option(
+    "--max-concurrency",
+    type=click.IntRange(1, MAX_CONCURRENCY),
+    default=None,
+    help="Override the manifest concurrency bound for this execution.",
+)
+@click.pass_obj
+def orchestrate_command(
+    settings: SolrSettings,
+    manifest: Path,
+    dry_run: bool,
+    max_concurrency: int | None,
+) -> None:
+    """Synchronize a declarative set of repository projections by purpose."""
+
+    def operation() -> dict[str, object]:
+        try:
+            orchestration = load_repository_orchestration_manifest(manifest)
+        except RepositoryOrchestrationError as exc:
+            raise KnowledgeSearchError(
+                str(exc),
+                category="orchestration_invalid",
+                metadata={"manifest": str(manifest)},
+            ) from exc
+
+        for purpose in orchestration.purposes.values():
+            try:
+                _settings_for_collection(settings, purpose.collection)
+            except KnowledgeSearchError as exc:
+                raise KnowledgeSearchError(
+                    f"invalid collection for purpose {purpose.name!r}: {exc}",
+                    category="orchestration_invalid",
+                    metadata={
+                        "manifest": str(orchestration.path),
+                        "purpose": purpose.name,
+                        "collection": purpose.collection,
+                    },
+                ) from exc
+
+        def run_target(item: PreparedRepositoryTarget) -> object:
+            target_settings = _settings_for_collection(
+                settings,
+                item.purpose.collection,
+            )
+            store = _store(target_settings)
+            if dry_run:
+                return dry_run_repository_index(store, item.runtime)
+            bound = bind_indexing_contract_store(store, item.runtime.indexer)
+            outcome = TargetedGitAwareSolrSynchronizer(
+                bound,
+                item.runtime.indexer,
+            ).sync(item.materialized.workspace)
+            storage = getattr(outcome, "storage", None)
+            return _sync_mapping(
+                outcome.to_mapping(),
+                getattr(storage, "snapshot", None),
+            )
+
+        payload = orchestrate_repository_indexes(
+            orchestration,
+            runner=run_target,
+            max_concurrency=max_concurrency,
+        )
+        payload["operation"] = "dry-run" if dry_run else "sync"
+        return payload
+
+    _run(operation)
+
+
 @main.command("search")
 @click.argument("query")
 @click.option("--exact", "exact_terms", multiple=True)
@@ -390,6 +473,24 @@ def _prepare_runtime(materialized: MaterializedRepository) -> RepositoryIndexRun
                 "policy_path": str(materialized.workspace / INDEXING_POLICY_PATH)
             },
         ) from exc
+
+
+def _settings_for_collection(
+    settings: SolrSettings,
+    collection: str,
+) -> SolrSettings:
+    return SolrSettings.from_mapping(
+        {
+            "url": settings.url,
+            "collection": collection,
+            "timeout_seconds": settings.timeout_seconds,
+            "projection_version": settings.projection_version,
+            "field_boosts": settings.field_boosts,
+            "signal_type_boosts": settings.signal_type_boosts,
+            "batch_size": settings.batch_size,
+            "diagnostic_candidate_window": settings.diagnostic_candidate_window,
+        }
+    )
 
 
 def _sync_mapping(
