@@ -12,6 +12,7 @@ from agentsorch.repository_evidence import (
     StructureEvidence,
     SymbolEvidence,
 )
+from agentsorch.repository_framework import EventEvidence, RouteEvidence
 from agentsorch.repository_imports import ImportEvidence
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.repository_references import ReferenceEvidence
@@ -74,7 +75,28 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
                     parameters=("userId",),
                 ),
             ),
-            routes=("GET /orders",),
+            routes=(
+                RouteEvidence(
+                    source_symbol="orders.OrderService.findHistory",
+                    http_method="GET",
+                    path="/orders",
+                    framework="spring-mvc",
+                    mechanism="@GetMapping",
+                    line=20,
+                    resolution="framework_syntax",
+                ),
+            ),
+            events_produced=(
+                EventEvidence(
+                    source_symbol="orders.OrderService.findHistory",
+                    name="order.created",
+                    direction="produced",
+                    framework="spring-kafka",
+                    mechanism="KafkaTemplate.send",
+                    line=25,
+                    resolution="framework_syntax",
+                ),
+            ),
             config_keys=("orders.enabled",),
         ),
         relations=RelationEvidence(
@@ -109,13 +131,18 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
     assert restored == evidence
 
 
-def test_legacy_string_relations_remain_hydratable_without_guessing() -> None:
+def test_legacy_string_evidence_remains_hydratable_without_guessing() -> None:
     evidence = KnowledgeEvidence.from_mapping(
         {
             "structure": {
                 "module": "orders",
                 "imports": ["./OrderRepository.js"],
                 "exports": ["OrderService"],
+            },
+            "behavior": {
+                "routes": ["GET /orders"],
+                "events_produced": ["order.created"],
+                "events_consumed": ["order.commands"],
             },
             "relations": {
                 "references": ["OrderRepository"],
@@ -133,6 +160,13 @@ def test_legacy_string_relations_remain_hydratable_without_guessing() -> None:
         ),
     )
     assert evidence.structure.import_sources == ("./OrderRepository.js",)
+    assert evidence.behavior.routes == (RouteEvidence.legacy("GET /orders"),)
+    assert evidence.behavior.events_produced == (
+        EventEvidence.legacy("order.created", direction="produced"),
+    )
+    assert evidence.behavior.events_consumed == (
+        EventEvidence.legacy("order.commands", direction="consumed"),
+    )
     assert evidence.relations.references == (
         ReferenceEvidence.legacy("OrderRepository"),
     )
@@ -300,6 +334,56 @@ def test_typescript_document_keeps_unresolved_receiver_call_as_syntax_evidence(
     )
 
 
+def test_express_source_line_chunk_promotes_route_behavior(tmp_path: Path) -> None:
+    target = tmp_path / "src/modules/medication/routes/index.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import express from 'express';\n"
+        "import controller from '../controllers/medicationController.js';\n\n"
+        "const router = express.Router();\n\n"
+        "router.get(\n"
+        "  '/occurrences',\n"
+        "  controller.getOccurrences\n"
+        ");\n"
+        "router.post('/:id/usage', controller.recordUsage);\n",
+        encoding="utf-8",
+    )
+
+    documents = [
+        item
+        for item in _indexer().index(tmp_path).documents
+        if item.path.endswith("src/modules/medication/routes/index.js")
+    ]
+    routes = tuple(
+        route
+        for document in documents
+        for route in document.evidence.behavior.routes
+    )
+
+    assert routes == (
+        RouteEvidence(
+            source_symbol="modules.medication.routes.index",
+            http_method="GET",
+            path="/occurrences",
+            framework="express",
+            mechanism="router.get",
+            line=6,
+            resolution="framework_pattern",
+        ),
+        RouteEvidence(
+            source_symbol="modules.medication.routes.index",
+            http_method="POST",
+            path="/:id/usage",
+            framework="express",
+            mechanism="router.post",
+            line=10,
+            resolution="framework_pattern",
+        ),
+    )
+    assert all(document.evidence.relations.references == () for document in documents)
+    assert all(document.evidence.relations.calls == () for document in documents)
+
+
 def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
     tmp_path: Path,
 ) -> None:
@@ -414,6 +498,37 @@ def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -
             "kind": "member_call",
             "line": 5,
             "resolution": "import_binding",
+        }
+    ]
+    assert restored.evidence == document.evidence
+    assert restored == document
+
+
+def test_solr_projection_v2_preserves_framework_behavior(tmp_path: Path) -> None:
+    target = tmp_path / "src/routes.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import express from 'express';\n"
+        "const router = express.Router();\n"
+        "router.get('/health', handler);\n",
+        encoding="utf-8",
+    )
+    document = next(iter(_indexer().index(tmp_path).documents))
+    mapper = SolrDocumentMapper()
+
+    projected = mapper.to_solr(document)
+    restored = mapper.from_solr(projected)
+    payload = json.loads(str(projected["canonical_payload"]))
+
+    assert payload["evidence"]["behavior"]["routes"] == [
+        {
+            "source_symbol": "routes",
+            "http_method": "GET",
+            "path": "/health",
+            "framework": "express",
+            "mechanism": "router.get",
+            "line": 3,
+            "resolution": "framework_pattern",
         }
     ]
     assert restored.evidence == document.evidence
