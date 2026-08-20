@@ -22,11 +22,12 @@ from agentsorch.repository_index_operations import (
 )
 from agentsorch.repository_index_policy import RepositoryIndexPolicyError
 from agentsorch.repository_orchestration_manifest import (
-    MAX_CONCURRENCY,
-    RepositoryOrchestrationError,
+    MAX_CONCURRENCY as MAX_CONCURRENCY,
+    RepositoryOrchestrationError as RepositoryOrchestrationError,
     RepositoryOrchestrationManifest,
     RepositoryPurpose,
     RepositoryTarget,
+    load_repository_orchestration_manifest as load_repository_orchestration_manifest,
 )
 from agentsorch.repository_sources import (
     LocalWorkspaceSourceProvider,
