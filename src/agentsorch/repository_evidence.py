@@ -1,8 +1,8 @@
 """Typed observable evidence carried by canonical repository knowledge documents.
 
 The indexer records only facts directly observed from source structure or from the
-chosen structural chunk. Framework route and event semantics remain empty until
-a dedicated semantic extractor can prove them.
+chosen structural chunk. Framework semantics are promoted only when dedicated,
+fail-closed extractors can prove them from syntax and supporting imports.
 """
 
 from __future__ import annotations
@@ -13,6 +13,13 @@ from dataclasses import dataclass, field
 from typing import Protocol, cast
 
 from agentsorch.repository_calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.repository_framework import (
+    BehaviorScope,
+    EventEvidence,
+    FrameworkEvidence,
+    RouteEvidence,
+    extract_framework_evidence,
+)
 from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
 from agentsorch.repository_references import ReferenceEvidence, extract_reference_evidence
 
@@ -126,20 +133,20 @@ class SectionEvidence:
 
 @dataclass(frozen=True)
 class BehaviorEvidence:
-    """Behavioral facts that have direct declaration-level provenance."""
+    """Behavioral facts with declaration or framework-level provenance."""
 
     methods: tuple[SymbolEvidence, ...] = ()
-    routes: tuple[str, ...] = ()
-    events_produced: tuple[str, ...] = ()
-    events_consumed: tuple[str, ...] = ()
+    routes: tuple[RouteEvidence, ...] = ()
+    events_produced: tuple[EventEvidence, ...] = ()
+    events_consumed: tuple[EventEvidence, ...] = ()
     config_keys: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "methods": [item.to_mapping() for item in self.methods],
-            "routes": list(self.routes),
-            "events_produced": list(self.events_produced),
-            "events_consumed": list(self.events_consumed),
+            "routes": [item.to_mapping() for item in self.routes],
+            "events_produced": [item.to_mapping() for item in self.events_produced],
+            "events_consumed": [item.to_mapping() for item in self.events_consumed],
             "config_keys": list(self.config_keys),
         }
 
@@ -153,9 +160,15 @@ class BehaviorEvidence:
                     methods.append(SymbolEvidence.from_mapping(item))
         return cls(
             methods=tuple(methods),
-            routes=_strings(value.get("routes")),
-            events_produced=_strings(value.get("events_produced")),
-            events_consumed=_strings(value.get("events_consumed")),
+            routes=_route_evidence(value.get("routes")),
+            events_produced=_event_evidence(
+                value.get("events_produced"),
+                direction="produced",
+            ),
+            events_consumed=_event_evidence(
+                value.get("events_consumed"),
+                direction="consumed",
+            ),
             config_keys=_strings(value.get("config_keys")),
         )
 
@@ -364,6 +377,8 @@ def build_knowledge_evidence(
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
+    framework = FrameworkEvidence()
+
     if structure is not None:
         file_structure = StructureEvidence(
             module=structure.module,
@@ -384,33 +399,61 @@ def build_knowledge_evidence(
                 )
                 if observed is not None
             )
-            if chunk_content:
-                source_symbol = symbol.qualified_name or symbol.name
+
+        if chunk_content:
+            source_symbol = (
+                symbol.qualified_name or symbol.name
+                if symbol is not None
+                else structure.module or structure.package or structure.namespace
+            )
+            behavior_scopes = tuple(
+                BehaviorScope(
+                    source_symbol=(
+                        method.qualified_name
+                        or (
+                            f"{source_symbol}.{method.name}"
+                            if source_symbol
+                            else method.name
+                        )
+                    ),
+                    line_start=method.line_start,
+                    line_end=method.line_end,
+                )
+                for method in methods
+            )
+            framework = extract_framework_evidence(
+                structure.language,
+                chunk_content,
+                structure.typed_imports,
+                source_symbol=source_symbol,
+                line_start=chunk_line_start,
+                scopes=behavior_scopes,
+            )
+
+            if symbol is not None:
+                relation_symbol = symbol.qualified_name or symbol.name
                 references = extract_reference_evidence(
                     structure.language,
                     chunk_content,
                     structure.typed_imports,
-                    source_symbol=source_symbol,
+                    source_symbol=relation_symbol,
                     line_start=chunk_line_start,
                 )
-                scopes = tuple(
+                call_scopes = tuple(
                     CallScope(
-                        source_symbol=(
-                            method.qualified_name
-                            or f"{source_symbol}.{method.name}"
-                        ),
-                        line_start=method.line_start,
-                        line_end=method.line_end,
+                        source_symbol=item.source_symbol,
+                        line_start=item.line_start,
+                        line_end=item.line_end,
                     )
-                    for method in methods
+                    for item in behavior_scopes
                 )
                 calls = extract_call_evidence(
                     structure.language,
                     chunk_content,
                     structure.typed_imports,
-                    source_symbol=source_symbol,
+                    source_symbol=relation_symbol,
                     line_start=chunk_line_start,
-                    scopes=scopes,
+                    scopes=call_scopes,
                 )
 
     section = _section_evidence(strategy, discriminator)
@@ -423,7 +466,13 @@ def build_knowledge_evidence(
         symbol=symbol,
         structure=file_structure,
         section=section,
-        behavior=BehaviorEvidence(methods=methods, config_keys=config_keys),
+        behavior=BehaviorEvidence(
+            methods=methods,
+            routes=framework.routes,
+            events_produced=framework.events_produced,
+            events_consumed=framework.events_consumed,
+            config_keys=config_keys,
+        ),
         relations=RelationEvidence(
             dependencies=dependencies,
             references=references,
@@ -514,6 +563,38 @@ def _import_evidence(value: object) -> tuple[ImportEvidence, ...]:
         elif isinstance(item, str):
             imports.append(ImportEvidence.legacy(item))
     return tuple(imports)
+
+
+def _route_evidence(value: object) -> tuple[RouteEvidence, ...]:
+    if isinstance(value, str):
+        return (RouteEvidence.legacy(value),)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    routes: list[RouteEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            routes.append(RouteEvidence.from_mapping(item))
+        elif isinstance(item, str):
+            routes.append(RouteEvidence.legacy(item))
+    return tuple(routes)
+
+
+def _event_evidence(
+    value: object,
+    *,
+    direction: str,
+) -> tuple[EventEvidence, ...]:
+    if isinstance(value, str):
+        return (EventEvidence.legacy(value, direction=direction),)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    events: list[EventEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            events.append(EventEvidence.from_mapping(item))
+        elif isinstance(item, str):
+            events.append(EventEvidence.legacy(item, direction=direction))
+    return tuple(events)
 
 
 def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
