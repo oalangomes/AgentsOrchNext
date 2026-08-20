@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution 9.4: framework behavior evidence
 
-status: implemented, awaiting validation
+status: validated
 branch: feat/repository-indexing-evolution
 owner: implementation
 
@@ -297,6 +297,18 @@ framework hardcoding inside the indexer, and silent loss of old route/event payl
 
 ## Validation evidence recorded
 
+### Static/focused gates — passed
+
+Reported green on 2026-08-20:
+
+- focused `pytest` suite covering framework/evidence/call/reference/import/structure/index-contract behavior;
+- Ruff for the new/modified 9.4 source and tests;
+- focused mypy for the framework/evidence/call/reference/import/index-contract/indexing path.
+
+Exact test counts are intentionally not reconstructed here because only the green
+result, not the individual command output/counts, was captured in the validation
+conversation.
+
 ### Real NeuroTrack dry-run — passed
 
 Observed on 2026-08-20:
@@ -321,7 +333,7 @@ as Parts 9.1–9.3.
 
 ### Real NeuroTrack Express inspection — semantic gate passed
 
-The current local working-copy revision of
+The current local checked-out revision of
 `src/modules/medication/routes/index.js` was clean according to `git status --short`
 and contains route literals including `/occurrences`, `//usages`,
 `//usages/reschedule`, `//usage` and `/` in the inspected source. The direct 9.4
@@ -344,25 +356,13 @@ The route at line 145 legitimately appears in both overlapping source documents
 (`1-160` and `141-192`). That duplication reflects Part 4 chunk overlap and is not a
 framework-extraction mutation.
 
-## Validation gate
+## Validation conclusion
 
-9.4 is not validated until:
+Part 9.4 is validated.
 
-1. focused framework/evidence/import/reference/call/structure tests pass;
-2. Ruff is clean for new/modified source and tests;
-3. focused mypy is clean;
-4. NeuroTrack dry-run reports `indexing_contract_changed` for contract v7;
-5. resulting document count remains `7163` unless an independently explained source
-   change occurred;
-6. real Express route registry documents expose typed routes with correct absolute
-   line provenance;
-7. service chunks that do not declare framework behavior remain empty;
-8. dry-run remains in the same practical performance order as the validated
-   ~4–5 second 9.1–9.3 baseline.
-
-Gates 4, 5, 6 and 8 are now proven by real NeuroTrack execution. Gate 7 has focused
-regression coverage but still belongs to the pending executable test suite. Gates
-1–3 remain pending until local pytest/Ruff/mypy evidence is recorded.
+All required evidence classes are covered: focused tests, static analysis, contract
+migration behavior, real-repository semantic inspection, unchanged corpus
+cardinality, absolute provenance, fail-closed behavior and practical runtime.
 
 ## Explicit non-goals
 
