@@ -130,7 +130,10 @@ def test_git_provider_can_pin_previous_revision_after_remote_advances(tmp_path: 
         assert (materialized.workspace / "service.py").read_text(encoding="utf-8") == "value = 1\n"
 
 
-def test_git_manifest_uses_url_and_orchestration_materializes_provider(tmp_path: Path) -> None:
+def test_git_manifest_uses_default_provider_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     remote, _, revision = _remote_fixture(tmp_path)
     manifest_path = tmp_path / "repositories.yaml"
     manifest_path.write_text(
@@ -156,8 +159,7 @@ repositories:
     manifest = load_repository_orchestration_manifest(manifest_path)
     assert manifest.repositories[0].provider == "git"
     assert manifest.repositories[0].source == str(remote)
-
-    provider = GitRepositorySourceProvider(cache_root=tmp_path / "cache")
+    monkeypatch.setenv("AGENTSORCH_REPOSITORY_CACHE", str(tmp_path / "cache"))
 
     def runner(item: object) -> object:
         assert item.materialized.provider == "git"  # type: ignore[attr-defined]
@@ -168,7 +170,6 @@ repositories:
     payload = orchestrate_repository_indexes(
         manifest,
         runner=runner,  # type: ignore[arg-type]
-        providers={"git": provider},
     )
 
     assert payload["status"] == "succeeded"
