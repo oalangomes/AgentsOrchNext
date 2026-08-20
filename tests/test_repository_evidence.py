@@ -13,6 +13,7 @@ from agentsorch.repository_evidence import (
 )
 from agentsorch.repository_imports import ImportEvidence
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_references import ReferenceEvidence
 from agentsorch.repository_structure import default_structural_symbol_extractors
 from agentsorch.solr import SolrDocumentMapper
 
@@ -77,7 +78,17 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
         ),
         relations=RelationEvidence(
             dependencies=("./OrderRepository.js",),
-            references=("OrderRepository",),
+            references=(
+                ReferenceEvidence(
+                    source_symbol="orders.OrderService",
+                    name="OrderRepository",
+                    target="OrderRepository",
+                    source="./OrderRepository.js",
+                    kind="identifier",
+                    line=20,
+                    resolution="import_binding",
+                ),
+            ),
             calls=("OrderRepository.findHistory",),
         ),
     )
@@ -87,14 +98,15 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
     assert restored == evidence
 
 
-def test_legacy_string_imports_remain_hydratable_without_invented_facts() -> None:
+def test_legacy_string_imports_and_references_remain_hydratable_without_guessing() -> None:
     evidence = KnowledgeEvidence.from_mapping(
         {
             "structure": {
                 "module": "orders",
                 "imports": ["./OrderRepository.js"],
                 "exports": ["OrderService"],
-            }
+            },
+            "relations": {"references": ["OrderRepository"]},
         }
     )
 
@@ -107,9 +119,14 @@ def test_legacy_string_imports_remain_hydratable_without_invented_facts() -> Non
         ),
     )
     assert evidence.structure.import_sources == ("./OrderRepository.js",)
+    assert evidence.relations.references == (
+        ReferenceEvidence.legacy("OrderRepository"),
+    )
 
 
-def test_node_source_document_carries_observed_structure_and_methods(tmp_path: Path) -> None:
+def test_node_source_document_carries_observed_structure_methods_and_chunk_references(
+    tmp_path: Path,
+) -> None:
     target = tmp_path / "src/modules/user/services/userService.js"
     target.parent.mkdir(parents=True)
     target.write_text(
@@ -132,6 +149,12 @@ def test_node_source_document_carries_observed_structure_and_methods(tmp_path: P
         for item in result.documents
         if item.evidence.symbol is not None
         and item.evidence.symbol.name == "UserServiceError"
+    )
+    get_by_id = next(
+        item
+        for item in result.documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "getById"
     )
     evidence = error_document.evidence
 
@@ -156,10 +179,25 @@ def test_node_source_document_carries_observed_structure_and_methods(tmp_path: P
     assert evidence.behavior.routes == ()
     assert evidence.behavior.events_produced == ()
     assert evidence.behavior.events_consumed == ()
+    assert evidence.relations.references == ()
     assert evidence.relations.calls == ()
+    assert get_by_id.evidence.relations.references == (
+        ReferenceEvidence(
+            source_symbol="modules.user.services.userService.getById",
+            name="User",
+            target="User",
+            source="../models/user.js",
+            kind="identifier",
+            line=11,
+            resolution="import_binding",
+        ),
+    )
+    assert get_by_id.evidence.relations.calls == ()
 
 
-def test_typescript_document_promotes_named_import_binding_and_alias(tmp_path: Path) -> None:
+def test_typescript_document_promotes_import_binding_and_chunk_references(
+    tmp_path: Path,
+) -> None:
     target = tmp_path / "src/medication/MedicationService.ts"
     target.parent.mkdir(parents=True)
     target.write_text(
@@ -200,7 +238,26 @@ def test_typescript_document_promotes_named_import_binding_and_alias(tmp_path: P
         "./MedicationRepository",
         "./types",
     )
-    assert document.evidence.relations.references == ()
+    assert document.evidence.relations.references == (
+        ReferenceEvidence(
+            source_symbol="medication.MedicationService",
+            name="Repository",
+            target="MedicationRepository",
+            source="./MedicationRepository",
+            kind="identifier",
+            line=5,
+            resolution="import_binding",
+        ),
+        ReferenceEvidence(
+            source_symbol="medication.MedicationService",
+            name="UserId",
+            target="UserId",
+            source="./types",
+            kind="identifier",
+            line=6,
+            resolution="import_binding",
+        ),
+    )
     assert document.evidence.relations.calls == ()
 
 
@@ -228,6 +285,17 @@ def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
         ImportEvidence.legacy("./audit.js"),
     )
     assert document.evidence.relations.dependencies == ("./audit.js", "./user.js")
+    assert document.evidence.relations.references == (
+        ReferenceEvidence(
+            source_symbol="example.run",
+            name="User",
+            target="User",
+            source="./user.js",
+            kind="identifier",
+            line=3,
+            resolution="import_binding",
+        ),
+    )
 
 
 def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> None:
@@ -284,6 +352,17 @@ def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -
             "alias": None,
             "kind": "module",
             "line": 1,
+        }
+    ]
+    assert payload["evidence"]["relations"]["references"] == [
+        {
+            "source_symbol": "PaymentService",
+            "name": "payments",
+            "target": "payments.gateway",
+            "source": "payments.gateway",
+            "kind": "identifier",
+            "line": 5,
+            "resolution": "import_binding",
         }
     ]
     assert restored.evidence == document.evidence
