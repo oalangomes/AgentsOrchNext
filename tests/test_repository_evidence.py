@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from agentsorch.repository_calls import CallEvidence
 from agentsorch.repository_evidence import (
     BehaviorEvidence,
     KnowledgeEvidence,
@@ -89,7 +90,17 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
                     resolution="import_binding",
                 ),
             ),
-            calls=("OrderRepository.findHistory",),
+            calls=(
+                CallEvidence(
+                    source_symbol="orders.OrderService.findHistory",
+                    callee="OrderRepository.findHistory",
+                    target="OrderRepository.findHistory",
+                    source="./OrderRepository.js",
+                    kind="member_call",
+                    line=22,
+                    resolution="import_binding",
+                ),
+            ),
         ),
     )
 
@@ -98,7 +109,7 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
     assert restored == evidence
 
 
-def test_legacy_string_imports_and_references_remain_hydratable_without_guessing() -> None:
+def test_legacy_string_relations_remain_hydratable_without_guessing() -> None:
     evidence = KnowledgeEvidence.from_mapping(
         {
             "structure": {
@@ -106,7 +117,10 @@ def test_legacy_string_imports_and_references_remain_hydratable_without_guessing
                 "imports": ["./OrderRepository.js"],
                 "exports": ["OrderService"],
             },
-            "relations": {"references": ["OrderRepository"]},
+            "relations": {
+                "references": ["OrderRepository"],
+                "calls": ["OrderRepository.findHistory"],
+            },
         }
     )
 
@@ -122,9 +136,12 @@ def test_legacy_string_imports_and_references_remain_hydratable_without_guessing
     assert evidence.relations.references == (
         ReferenceEvidence.legacy("OrderRepository"),
     )
+    assert evidence.relations.calls == (
+        CallEvidence.legacy("OrderRepository.findHistory"),
+    )
 
 
-def test_node_source_document_carries_observed_structure_methods_and_chunk_references(
+def test_node_source_document_carries_observed_structure_methods_and_chunk_relations(
     tmp_path: Path,
 ) -> None:
     target = tmp_path / "src/modules/user/services/userService.js"
@@ -192,10 +209,20 @@ def test_node_source_document_carries_observed_structure_methods_and_chunk_refer
             resolution="import_binding",
         ),
     )
-    assert get_by_id.evidence.relations.calls == ()
+    assert get_by_id.evidence.relations.calls == (
+        CallEvidence(
+            source_symbol="modules.user.services.userService.getById",
+            callee="User.findById",
+            target="User.findById",
+            source="../models/user.js",
+            kind="member_call",
+            line=11,
+            resolution="import_binding",
+        ),
+    )
 
 
-def test_typescript_document_promotes_import_binding_and_chunk_references(
+def test_typescript_document_keeps_unresolved_receiver_call_as_syntax_evidence(
     tmp_path: Path,
 ) -> None:
     target = tmp_path / "src/medication/MedicationService.ts"
@@ -258,7 +285,19 @@ def test_typescript_document_promotes_import_binding_and_chunk_references(
             resolution="import_binding",
         ),
     )
-    assert document.evidence.relations.calls == ()
+    assert document.evidence.relations.calls == (
+        CallEvidence(
+            source_symbol=(
+                "medication.MedicationService.MedicationService.getMedicationHistory"
+            ),
+            callee="this.repository.findHistory",
+            target="this.repository.findHistory",
+            source=None,
+            kind="member_call",
+            line=7,
+            resolution="syntax",
+        ),
+    )
 
 
 def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
@@ -296,6 +335,7 @@ def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
             resolution="import_binding",
         ),
     )
+    assert document.evidence.relations.calls == ()
 
 
 def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> None:
@@ -361,6 +401,17 @@ def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -
             "target": "payments.gateway",
             "source": "payments.gateway",
             "kind": "identifier",
+            "line": 5,
+            "resolution": "import_binding",
+        }
+    ]
+    assert payload["evidence"]["relations"]["calls"] == [
+        {
+            "source_symbol": "PaymentService.PaymentService.charge",
+            "callee": "payments.gateway.charge",
+            "target": "payments.gateway.charge",
+            "source": "payments.gateway",
+            "kind": "member_call",
             "line": 5,
             "resolution": "import_binding",
         }
