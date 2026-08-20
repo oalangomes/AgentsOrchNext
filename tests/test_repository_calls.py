@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+from agentsorch.repository_calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.repository_imports import ImportEvidence
+
+
+def test_javascript_member_calls_resolve_imported_roots() -> None:
+    imports = (
+        ImportEvidence(name="mongoose", source="mongoose", kind="default", line=1),
+        ImportEvidence(name="User", source="../models/user.js", kind="default", line=2),
+    )
+    content = (
+        "export const getById = async (id) => {\n"
+        "  if (!mongoose.Types.ObjectId.isValid(id)) return null;\n"
+        "  return User.findById(id);\n"
+        "};\n"
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="modules.user.services.userService.getById",
+        line_start=43,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="modules.user.services.userService.getById",
+            callee="mongoose.Types.ObjectId.isValid",
+            target="mongoose.Types.ObjectId.isValid",
+            source="mongoose",
+            kind="member_call",
+            line=44,
+            resolution="import_binding",
+        ),
+        CallEvidence(
+            source_symbol="modules.user.services.userService.getById",
+            callee="User.findById",
+            target="User.findById",
+            source="../models/user.js",
+            kind="member_call",
+            line=45,
+            resolution="import_binding",
+        ),
+    )
+
+
+def test_named_import_direct_call_is_resolved_without_reference_conversion() -> None:
+    imports = (
+        ImportEvidence(
+            name="getUserByEmail",
+            source="../models/user.js",
+            kind="named",
+            line=1,
+        ),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "export const find = (email) => getUserByEmail(email);\n",
+        imports,
+        source_symbol="find",
+        line_start=20,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="find",
+            callee="getUserByEmail",
+            target="getUserByEmail",
+            source="../models/user.js",
+            kind="direct_call",
+            line=20,
+            resolution="import_binding",
+        ),
+    )
+
+
+def test_typescript_alias_resolves_target_and_nested_method_scope() -> None:
+    imports = (
+        ImportEvidence(
+            name="MedicationRepository",
+            source="./MedicationRepository",
+            alias="Repository",
+            kind="named",
+            line=1,
+        ),
+    )
+    content = (
+        "export class MedicationService {\n"
+        "  async getMedicationHistory(userId: string) {\n"
+        "    return Repository.findHistory(userId);\n"
+        "  }\n"
+        "}\n"
+    )
+
+    calls = extract_call_evidence(
+        "typescript",
+        content,
+        imports,
+        source_symbol="medication.MedicationService",
+        line_start=10,
+        scopes=(
+            CallScope(
+                source_symbol="medication.MedicationService.getMedicationHistory",
+                line_start=11,
+                line_end=13,
+            ),
+        ),
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="medication.MedicationService.getMedicationHistory",
+            callee="Repository.findHistory",
+            target="MedicationRepository.findHistory",
+            source="./MedicationRepository",
+            kind="member_call",
+            line=12,
+            resolution="import_binding",
+        ),
+    )
+
+
+def test_unresolved_member_call_is_kept_as_syntax_evidence() -> None:
+    content = (
+        "export class MedicationService {\n"
+        "  async getMedicationHistory(userId) {\n"
+        "    return this.repository.findHistory(userId);\n"
+        "  }\n"
+        "}\n"
+    )
+
+    calls = extract_call_evidence(
+        "typescript",
+        content,
+        (),
+        source_symbol="MedicationService",
+        line_start=30,
+        scopes=(
+            CallScope(
+                source_symbol="MedicationService.getMedicationHistory",
+                line_start=31,
+                line_end=33,
+            ),
+        ),
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="MedicationService.getMedicationHistory",
+            callee="this.repository.findHistory",
+            target="this.repository.findHistory",
+            source=None,
+            kind="member_call",
+            line=32,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_python_alias_call_resolves_module_target_and_unresolved_self_call() -> None:
+    imports = (
+        ImportEvidence(
+            name="payments.gateway",
+            source="payments.gateway",
+            alias="gateway",
+            kind="module",
+            line=1,
+        ),
+    )
+    content = (
+        "def charge(order_id):\n"
+        "    gateway.charge(order_id)\n"
+        "    return self.repository.save(order_id)\n"
+    )
+
+    calls = extract_call_evidence(
+        "python",
+        content,
+        imports,
+        source_symbol="payments.PaymentService.charge",
+        line_start=20,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="payments.PaymentService.charge",
+            callee="gateway.charge",
+            target="payments.gateway.charge",
+            source="payments.gateway",
+            kind="member_call",
+            line=21,
+            resolution="import_binding",
+        ),
+        CallEvidence(
+            source_symbol="payments.PaymentService.charge",
+            callee="self.repository.save",
+            target="self.repository.save",
+            source=None,
+            kind="member_call",
+            line=22,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_java_static_direct_and_type_constructor_calls_are_resolved() -> None:
+    imports = (
+        ImportEvidence(
+            name="MedicationRepository",
+            source="com.vivo.medication.MedicationRepository",
+            kind="type",
+            line=1,
+        ),
+        ImportEvidence(
+            name="requireNonNull",
+            source="java.util.Objects.requireNonNull",
+            kind="static",
+            line=2,
+        ),
+    )
+    content = (
+        "MedicationRepository repository = new MedicationRepository();\n"
+        "requireNonNull(repository);\n"
+    )
+
+    calls = extract_call_evidence(
+        "java",
+        content,
+        imports,
+        source_symbol="com.vivo.MedicationService.create",
+        line_start=50,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="com.vivo.MedicationService.create",
+            callee="MedicationRepository",
+            target="MedicationRepository",
+            source="com.vivo.medication.MedicationRepository",
+            kind="constructor_call",
+            line=50,
+            resolution="import_binding",
+        ),
+        CallEvidence(
+            source_symbol="com.vivo.MedicationService.create",
+            callee="requireNonNull",
+            target="java.util.Objects.requireNonNull",
+            source="java.util.Objects.requireNonNull",
+            kind="direct_call",
+            line=51,
+            resolution="import_binding",
+        ),
+    )
+
+
+def test_comments_strings_annotations_and_unresolved_direct_calls_fail_closed() -> None:
+    imports = (
+        ImportEvidence(name="User", source="./user", kind="default", line=1),
+    )
+    content = (
+        "@User()\n"
+        "const text = 'User.findById()';\n"
+        "// User.findById()\n"
+        "helper();\n"
+    )
+
+    assert (
+        extract_call_evidence(
+            "javascript",
+            content,
+            imports,
+            source_symbol="run",
+            line_start=1,
+        )
+        == ()
+    )
+
+
+def test_type_only_and_ambiguous_imports_do_not_claim_resolved_calls() -> None:
+    imports = (
+        ImportEvidence(name="User", source="./one", kind="named", line=1),
+        ImportEvidence(name="User", source="./two", kind="named", line=2),
+        ImportEvidence(name="Factory", source="./types", kind="type-default", line=3),
+    )
+
+    calls = extract_call_evidence(
+        "typescript",
+        "User.find();\nFactory.create();\n",
+        imports,
+        source_symbol="run",
+        line_start=10,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="run",
+            callee="User.find",
+            target="User.find",
+            source=None,
+            kind="member_call",
+            line=10,
+            resolution="syntax",
+        ),
+        CallEvidence(
+            source_symbol="run",
+            callee="Factory.create",
+            target="Factory.create",
+            source=None,
+            kind="member_call",
+            line=11,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_call_evidence_legacy_mapping_does_not_invent_provenance() -> None:
+    evidence = CallEvidence.legacy("OrderRepository.findHistory")
+
+    assert CallEvidence.from_mapping(evidence.to_mapping()) == evidence
+    assert evidence.source_symbol is None
+    assert evidence.source is None
+    assert evidence.line is None
+    assert evidence.resolution == "legacy"

@@ -1,0 +1,42 @@
+version: 1
+max_concurrency: 4
+
+# A purpose owns one projection boundary. Collections must be distinct across
+# purposes and must already exist with the AgentsOrch Solr schema.
+purposes:
+  engineering-code:
+    projection:
+      backend: solr
+      collection: agentsorch-code
+
+  sap-commerce:
+    projection:
+      backend: solr
+      collection: agentsorch-sap-commerce
+
+repositories:
+  # Canonical remote snapshot. Authentication is provided by the ambient Git
+  # credential helper / SSH agent; credentials must not be embedded in the URL.
+  - name: application-a
+    purpose: engineering-code
+    repository: acme/application-a
+    branch: main
+    source:
+      provider: git
+      url: https://github.com/acme/application-a.git
+
+  # Developer working copy. Dirty/staged files remain visible in this mode.
+  - name: commerce-platform
+    purpose: sap-commerce
+    source:
+      provider: local-workspace
+      path: /absolute/path/to/commerce-platform
+
+  # Disabled targets remain visible in orchestration output but are not
+  # materialized or executed.
+  - name: later-repository
+    enabled: false
+    purpose: engineering-code
+    source:
+      provider: local-workspace
+      path: /absolute/path/to/later-repository

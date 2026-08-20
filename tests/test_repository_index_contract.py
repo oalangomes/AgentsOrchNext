@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+from agentsorch.repository_index_contract import (
+    IndexContractSolrSnapshot,
+    indexing_contract_fingerprint,
+)
+from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_structure import default_structural_symbol_extractors
+from agentsorch.solr import SOLR_PROJECTION_VERSION, SolrIndexSnapshot
+
+
+def _indexer(**overrides: object) -> RepositoryIndexer:
+    values: dict[str, object] = {
+        "repository": "example/repo",
+        "branch": "main",
+        "revision": "rev-a",
+    }
+    values.update(overrides)
+    return RepositoryIndexer(
+        RepositoryIndexConfig(**values),  # type: ignore[arg-type]
+        symbol_extractors=default_structural_symbol_extractors(),
+    )
+
+
+def test_fingerprint_ignores_repository_observation_identity() -> None:
+    first = indexing_contract_fingerprint(_indexer())
+    second = indexing_contract_fingerprint(
+        _indexer(repository="another/repo", branch="feature", revision="rev-b")
+    )
+
+    assert first == second
+
+
+def test_fingerprint_changes_when_corpus_policy_changes() -> None:
+    baseline = indexing_contract_fingerprint(_indexer())
+    changed_chunking = indexing_contract_fingerprint(_indexer(max_chunk_lines=80))
+    changed_excludes = indexing_contract_fingerprint(
+        _indexer(exclude_patterns=("node_modules", "generated", "vendor"))
+    )
+
+    assert changed_chunking != baseline
+    assert changed_excludes != baseline
+    assert changed_chunking != changed_excludes
+
+
+def test_snapshot_round_trip_preserves_indexing_fingerprint() -> None:
+    snapshot = IndexContractSolrSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum="corpus",
+        document_count=42,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T18:00:00+00:00",
+        indexing_fingerprint="sha256:fingerprint",
+    )
+
+    restored = IndexContractSolrSnapshot.from_solr(snapshot.to_solr())
+
+    assert restored == snapshot
+    assert restored.to_mapping()["indexing_fingerprint"] == "sha256:fingerprint"
+    assert "canonical_payload" not in restored.to_mapping()
+
+
+def test_legacy_snapshot_without_fingerprint_is_readable_but_stale() -> None:
+    legacy = SolrIndexSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum="corpus",
+        document_count=42,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T18:00:00+00:00",
+    )
+
+    restored = IndexContractSolrSnapshot.from_solr(legacy.to_solr())
+
+    assert restored.repository == legacy.repository
+    assert restored.revision == legacy.revision
+    assert restored.indexing_fingerprint is None

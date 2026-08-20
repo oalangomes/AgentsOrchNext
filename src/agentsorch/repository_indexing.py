@@ -10,12 +10,19 @@ import subprocess
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.parse import quote, urlparse
 
+from agentsorch.repository_evidence import (
+    KnowledgeEvidence,
+    _StructureObservation,
+    build_knowledge_evidence,
+    extract_source_structure,
+)
+from agentsorch.repository_knowledge_chunking import chunks_for_knowledge
 from agentsorch.safe_repository_scan import SafeScanResult, SafeSource, scan_repository_text
 
 
@@ -51,7 +58,7 @@ class KnowledgeProvenance:
 
 @dataclass(frozen=True)
 class KnowledgeDocument:
-    """A canonical searchable unit, independent of any index backend."""
+    """A canonical searchable unit with backend-neutral observable evidence."""
 
     id: str
     source_type: str
@@ -74,6 +81,22 @@ class KnowledgeDocument:
     provenance: KnowledgeProvenance
     metadata: dict[str, object]
     indexed_at: str
+    evidence: KnowledgeEvidence = field(default_factory=KnowledgeEvidence)
+
+    def __post_init__(self) -> None:
+        """Hydrate legacy evidence and normalize metadata to the current contract."""
+
+        raw_evidence = self.metadata.get("evidence")
+        if self.evidence == KnowledgeEvidence() and isinstance(raw_evidence, Mapping):
+            object.__setattr__(
+                self,
+                "evidence",
+                KnowledgeEvidence.from_mapping(raw_evidence),
+            )
+        if "evidence" in self.metadata:
+            metadata = dict(self.metadata)
+            metadata.pop("evidence", None)
+            object.__setattr__(self, "metadata", metadata)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -96,6 +119,7 @@ class KnowledgeDocument:
             "line_end": self.line_end,
             "checksum": self.checksum,
             "provenance": self.provenance.to_mapping(),
+            "evidence": self.evidence.to_mapping(),
             "metadata": dict(self.metadata),
             "indexed_at": self.indexed_at,
         }
@@ -453,6 +477,7 @@ class _Chunk:
     line_start: int
     line_end: int
     symbols: tuple[SymbolSpan, ...]
+    strategy: str = "source-lines"
 
 
 class RepositoryIndexer:
@@ -561,16 +586,43 @@ class RepositoryIndexer:
         indexed_at: str,
     ) -> tuple[KnowledgeDocument, ...]:
         language = _detect_language(source.relative)
-        extractor = self.symbol_extractors.get(language or "")
-        symbols = extractor.extract(source.content) if extractor is not None else ()
-        chunks = _chunks(
-            source.content,
-            symbols=symbols,
-            max_lines=self.config.max_chunk_lines,
-            overlap=self.config.chunk_overlap_lines,
-        )
-        source_ref = _source_ref(repository, source.relative)
         knowledge_type = _classify(source.relative, self.config.classification_rules)
+        extractor = self.symbol_extractors.get(language or "")
+        structure = extract_source_structure(
+            extractor,
+            source.content,
+            path=source.relative,
+        )
+        if structure is not None:
+            symbols = cast(tuple[SymbolSpan, ...], structure.chunk_symbols)
+        else:
+            symbols = extractor.extract(source.content) if extractor is not None else ()
+        if knowledge_type in {"code", "tests"}:
+            chunks = _chunks(
+                source.content,
+                symbols=symbols,
+                max_lines=self.config.max_chunk_lines,
+                overlap=self.config.chunk_overlap_lines,
+            )
+        else:
+            chunks = tuple(
+                _Chunk(
+                    discriminator=item.discriminator,
+                    content=item.content,
+                    line_start=item.line_start,
+                    line_end=item.line_end,
+                    symbols=(),
+                    strategy=item.strategy,
+                )
+                for item in chunks_for_knowledge(
+                    source.content,
+                    language=language,
+                    knowledge_type=knowledge_type,
+                    max_lines=self.config.max_chunk_lines,
+                    overlap=self.config.chunk_overlap_lines,
+                )
+            )
+        source_ref = _source_ref(repository, source.relative)
         return tuple(
             self._document(
                 source,
@@ -583,6 +635,7 @@ class RepositoryIndexer:
                 knowledge_type=knowledge_type,
                 indexed_at=indexed_at,
                 extractor=extractor,
+                structure=structure,
             )
             for chunk in chunks
         )
@@ -600,6 +653,7 @@ class RepositoryIndexer:
         knowledge_type: str,
         indexed_at: str,
         extractor: SymbolExtractor | None,
+        structure: _StructureObservation | None,
     ) -> KnowledgeDocument:
         chunk_ref = f"{source_ref}#{quote(chunk.discriminator, safe=':=,-')}"
         symbols = tuple(item.name for item in chunk.symbols)
@@ -620,6 +674,14 @@ class RepositoryIndexer:
             line_start=chunk.line_start,
             line_end=chunk.line_end,
             source_checksum=source.checksum,
+        )
+        evidence = build_knowledge_evidence(
+            structure,
+            primary_symbol=chunk.symbols[0] if chunk.symbols else None,
+            discriminator=chunk.discriminator,
+            strategy=chunk.strategy,
+            chunk_content=chunk.content,
+            chunk_line_start=chunk.line_start,
         )
         return KnowledgeDocument(
             id=_stable_id("kdoc", chunk_ref),
@@ -643,11 +705,13 @@ class RepositoryIndexer:
             provenance=provenance,
             metadata={
                 "chunk_discriminator": chunk.discriminator,
+                "chunk_strategy": chunk.strategy,
                 "source_checksum": source.checksum,
                 "source_size_bytes": source.size_bytes,
                 "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
             },
             indexed_at=indexed_at,
+            evidence=evidence,
         )
 
 
@@ -745,6 +809,7 @@ def _line_chunks(
                     line_start=start,
                     line_end=end,
                     symbols=(symbol,) if symbol is not None else (),
+                    strategy="source-symbol" if symbol is not None else "source-lines",
                 )
             )
         if end >= last:

@@ -11,9 +11,37 @@ from typing import Any, TypeVar
 import click
 
 from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.repository_incremental_persistence import TargetedGitAwareSolrSynchronizer
+from agentsorch.repository_index_contract import (
+    bind_indexing_contract_store,
+    snapshot_mapping,
+)
+from agentsorch.repository_index_operations import (
+    RepositoryIndexRuntime,
+    dry_run_repository_index,
+    inspect_repository_index,
+    prepare_repository_index_runtime,
+    repository_index_status,
+)
+from agentsorch.repository_index_policy import (
+    INDEXING_POLICY_PATH,
+    RepositoryIndexPolicyError,
+)
+from agentsorch.repository_orchestration import (
+    MAX_CONCURRENCY,
+    PreparedRepositoryTarget,
+    RepositoryOrchestrationError,
+    load_repository_orchestration_manifest,
+    orchestrate_repository_indexes,
+)
+from agentsorch.repository_sources import (
+    LocalWorkspaceSourceProvider,
+    MaterializedRepository,
+    RepositorySourceRequest,
+)
 from agentsorch.solr import (
     SolrBackend,
+    SolrIndexSnapshot,
     SolrIndexStore,
     SolrKnowledgeIndex,
     SolrSettings,
@@ -22,6 +50,7 @@ from agentsorch.solr import (
 
 
 _CommandFunction = TypeVar("_CommandFunction", bound=Callable[..., Any])
+_RepositoryOperation = Callable[[SolrIndexStore, RepositoryIndexRuntime], object]
 
 
 def _environment_default(name: str, fallback: str) -> str:
@@ -146,6 +175,148 @@ def rebuild_command(
     _sync(settings, workspace, repository, branch, revision, rebuild=True)
 
 
+@main.command("status")
+@_index_options
+@click.pass_obj
+def status_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Show current repository, policy, snapshot and likely sync strategy."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        repository_index_status,
+    )
+
+
+@main.command("inspect")
+@_index_options
+@click.pass_obj
+def inspect_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Inspect resolved policy and persisted knowledge distributions."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        inspect_repository_index,
+    )
+
+
+@main.command("dry-run")
+@_index_options
+@click.pass_obj
+def dry_run_command(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+) -> None:
+    """Plan the next indexing mutation without writing to Solr."""
+
+    _repository_operation(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        dry_run_repository_index,
+    )
+
+
+@main.command("orchestrate")
+@click.option(
+    "--manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    required=True,
+)
+@click.option("--dry-run", is_flag=True, help="Plan every repository without Solr writes.")
+@click.option(
+    "--max-concurrency",
+    type=click.IntRange(1, MAX_CONCURRENCY),
+    default=None,
+    help="Override the manifest concurrency bound for this execution.",
+)
+@click.pass_obj
+def orchestrate_command(
+    settings: SolrSettings,
+    manifest: Path,
+    dry_run: bool,
+    max_concurrency: int | None,
+) -> None:
+    """Synchronize a declarative set of repository projections by purpose."""
+
+    def operation() -> dict[str, object]:
+        try:
+            orchestration = load_repository_orchestration_manifest(manifest)
+        except RepositoryOrchestrationError as exc:
+            raise KnowledgeSearchError(
+                str(exc),
+                category="orchestration_invalid",
+                metadata={"manifest": str(manifest)},
+            ) from exc
+
+        for purpose in orchestration.purposes.values():
+            try:
+                _settings_for_collection(settings, purpose.collection)
+            except KnowledgeSearchError as exc:
+                raise KnowledgeSearchError(
+                    f"invalid collection for purpose {purpose.name!r}: {exc}",
+                    category="orchestration_invalid",
+                    metadata={
+                        "manifest": str(orchestration.path),
+                        "purpose": purpose.name,
+                        "collection": purpose.collection,
+                    },
+                ) from exc
+
+        def run_target(item: PreparedRepositoryTarget) -> object:
+            target_settings = _settings_for_collection(
+                settings,
+                item.purpose.collection,
+            )
+            store = _store(target_settings)
+            if dry_run:
+                return dry_run_repository_index(store, item.runtime)
+            bound = bind_indexing_contract_store(store, item.runtime.indexer)
+            outcome = TargetedGitAwareSolrSynchronizer(
+                bound,
+                item.runtime.indexer,
+            ).sync(item.materialized.workspace)
+            storage = getattr(outcome, "storage", None)
+            return _sync_mapping(
+                outcome.to_mapping(),
+                getattr(storage, "snapshot", None),
+            )
+
+        payload = orchestrate_repository_indexes(
+            orchestration,
+            runner=run_target,
+            max_concurrency=max_concurrency,
+        )
+        payload["operation"] = "dry-run" if dry_run else "sync"
+        return payload
+
+    _run_orchestration(operation)
+
+
 @main.command("search")
 @click.argument("query")
 @click.option("--exact", "exact_terms", multiple=True)
@@ -223,6 +394,29 @@ def reset_command(
     _run(operation)
 
 
+def _repository_operation(
+    settings: SolrSettings,
+    workspace: Path,
+    repository: str | None,
+    branch: str | None,
+    revision: str | None,
+    operation: _RepositoryOperation,
+) -> None:
+    def execute() -> object:
+        provider = LocalWorkspaceSourceProvider()
+        request = RepositorySourceRequest(
+            source=workspace,
+            repository=repository,
+            branch=branch,
+            revision=revision,
+        )
+        with provider.materialize(request) as materialized:
+            runtime = _prepare_runtime(materialized)
+            return operation(_store(settings), runtime)
+
+    _run(execute)
+
+
 def _sync(
     settings: SolrSettings,
     workspace: Path,
@@ -233,18 +427,79 @@ def _sync(
     rebuild: bool,
 ) -> None:
     def operation() -> dict[str, object]:
-        indexer = RepositoryIndexer(
-            RepositoryIndexConfig(
-                repository=repository,
-                branch=branch,
-                revision=revision,
-            )
+        provider = LocalWorkspaceSourceProvider()
+        request = RepositorySourceRequest(
+            source=workspace,
+            repository=repository,
+            branch=branch,
+            revision=revision,
         )
-        lifecycle = SolrKnowledgeIndex(_store(settings), indexer)
-        result = lifecycle.rebuild(workspace) if rebuild else lifecycle.sync(workspace)
-        return result.to_mapping()
+        with provider.materialize(request) as materialized:
+            runtime = _prepare_runtime(materialized)
+            store = bind_indexing_contract_store(_store(settings), runtime.indexer)
+            if rebuild:
+                result = SolrKnowledgeIndex(store, runtime.indexer).rebuild(
+                    materialized.workspace
+                )
+                return _sync_mapping(
+                    result.to_mapping(),
+                    getattr(result, "snapshot", None),
+                )
+            outcome = TargetedGitAwareSolrSynchronizer(store, runtime.indexer).sync(
+                materialized.workspace
+            )
+            storage = getattr(outcome, "storage", None)
+            return _sync_mapping(
+                outcome.to_mapping(),
+                getattr(storage, "snapshot", None),
+            )
 
     _run(operation)
+
+
+def _prepare_runtime(materialized: MaterializedRepository) -> RepositoryIndexRuntime:
+    try:
+        return prepare_repository_index_runtime(
+            materialized.workspace,
+            repository=materialized.repository,
+            branch=materialized.branch,
+            revision=materialized.revision,
+        )
+    except RepositoryIndexPolicyError as exc:
+        raise KnowledgeSearchError(
+            str(exc),
+            category="index_policy_invalid",
+            metadata={
+                "policy_path": str(materialized.workspace / INDEXING_POLICY_PATH)
+            },
+        ) from exc
+
+
+def _settings_for_collection(
+    settings: SolrSettings,
+    collection: str,
+) -> SolrSettings:
+    return SolrSettings.from_mapping(
+        {
+            "url": settings.url,
+            "collection": collection,
+            "timeout_seconds": settings.timeout_seconds,
+            "projection_version": settings.projection_version,
+            "field_boosts": settings.field_boosts,
+            "signal_type_boosts": settings.signal_type_boosts,
+            "batch_size": settings.batch_size,
+            "diagnostic_candidate_window": settings.diagnostic_candidate_window,
+        }
+    )
+
+
+def _sync_mapping(
+    payload: dict[str, object],
+    snapshot: object,
+) -> dict[str, object]:
+    if isinstance(snapshot, SolrIndexSnapshot):
+        payload["snapshot"] = snapshot_mapping(snapshot)
+    return payload
 
 
 def _store(settings: SolrSettings) -> SolrIndexStore:
@@ -258,6 +513,17 @@ def _run(operation: Callable[[], object]) -> None:
         details = f" metadata={json.dumps(exc.metadata, sort_keys=True)}" if exc.metadata else ""
         raise click.ClickException(f"{exc.category}: {exc}{details}") from exc
     click.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
+def _run_orchestration(operation: Callable[[], object]) -> None:
+    try:
+        result = operation()
+    except KnowledgeSearchError as exc:
+        details = f" metadata={json.dumps(exc.metadata, sort_keys=True)}" if exc.metadata else ""
+        raise click.ClickException(f"{exc.category}: {exc}{details}") from exc
+    click.echo(json.dumps(result, indent=2, sort_keys=True))
+    if isinstance(result, dict) and result.get("status") in {"failed", "partial_failure"}:
+        raise click.exceptions.Exit(1)
 
 
 if __name__ == "__main__":

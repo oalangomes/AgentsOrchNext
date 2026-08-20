@@ -12,6 +12,7 @@ from agentsorch.knowledge_search import (
     KnowledgeSearchResponse,
     SearchScope,
 )
+from agentsorch.repository_indexing import RepositoryIndexer
 from agentsorch.solr_cli import main
 
 
@@ -114,6 +115,9 @@ def test_index_and_rebuild_select_the_expected_lifecycle_operation(
             return SimpleNamespace(to_mapping=lambda: {"mode": "full_rebuild"})
 
     monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FixtureStore())  # type: ignore[attr-defined]
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "agentsorch.solr_cli.TargetedGitAwareSolrSynchronizer", FixtureLifecycle
+    )
     monkeypatch.setattr("agentsorch.solr_cli.SolrKnowledgeIndex", FixtureLifecycle)  # type: ignore[attr-defined]
     runner = CliRunner()
 
@@ -127,6 +131,80 @@ def test_index_and_rebuild_select_the_expected_lifecycle_operation(
         "full_rebuild",
     ]
     assert modes == [f"sync:{tmp_path}", f"rebuild:{tmp_path}"]
+
+
+def test_index_loads_repository_policy_before_building_indexer(
+    monkeypatch: object,
+    tmp_path: Path,
+) -> None:
+    policy_path = tmp_path / ".agentsorch/indexing.yaml"
+    policy_path.parent.mkdir(parents=True)
+    policy_path.write_text(
+        """
+version: 1
+limits:
+  max_files: 17
+chunking:
+  max_lines: 40
+  overlap_lines: 5
+extractors:
+  enabled:
+    - javascript
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    class FixtureLifecycle:
+        def __init__(self, store: object, indexer: RepositoryIndexer) -> None:
+            captured["indexer"] = indexer
+
+        def sync(self, workspace: Path) -> object:
+            return SimpleNamespace(to_mapping=lambda: {"mode": "incremental"})
+
+    monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: FixtureStore())  # type: ignore[attr-defined]
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "agentsorch.solr_cli.TargetedGitAwareSolrSynchronizer", FixtureLifecycle
+    )
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "index",
+            "--workspace",
+            str(tmp_path),
+            "--repository",
+            "example/repo",
+        ],
+    )
+
+    assert result.exit_code == 0
+    indexer = cast(RepositoryIndexer, captured["indexer"])
+    assert indexer.config.repository == "example/repo"
+    assert indexer.config.max_files == 17
+    assert indexer.config.max_chunk_lines == 40
+    assert indexer.config.chunk_overlap_lines == 5
+    assert "javascript" in indexer.symbol_extractors
+    assert "typescript" not in indexer.symbol_extractors
+    assert "java" not in indexer.symbol_extractors
+
+
+def test_index_reports_invalid_repository_policy_without_touching_solr(
+    tmp_path: Path,
+) -> None:
+    policy_path = tmp_path / ".agentsorch/indexing.yaml"
+    policy_path.parent.mkdir(parents=True)
+    policy_path.write_text("version: 99\n", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        main,
+        ["index", "--workspace", str(tmp_path), "--repository", "example/repo"],
+    )
+
+    assert result.exit_code == 1
+    assert "index_policy_invalid" in result.output
+    assert "unsupported indexing policy version" in result.output
 
 
 def test_cli_reports_stable_solr_error_category(monkeypatch: object) -> None:
@@ -144,4 +222,4 @@ def test_cli_reports_stable_solr_error_category(monkeypatch: object) -> None:
 
     assert result.exit_code == 1
     assert "unavailable: service unavailable" in result.output
-    assert '"operation": "ping"' in result.output
+    assert '\"operation\": \"ping\"' in result.output

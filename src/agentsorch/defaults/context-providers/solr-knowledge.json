@@ -21,7 +21,7 @@
       "field_boosts": {
         "identifiers_exact": 12,
         "content_identifiers_exact": 14,
-        "symbols": 10,
+        "symbols": 50,
         "filename_exact": 8,
         "path_text": 3,
         "technical_role": 2,
