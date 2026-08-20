@@ -113,7 +113,8 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
     occupied: list[tuple[int, int]] = []
 
     from_pattern = re.compile(
-        r"(?ms)^[ \t]*import\s+(?P<type>type\s+)?(?P<clause>.*?)\s+from\s+"
+        r"(?ms)^[ \t]*import\s+(?P<type>type\s+)?"
+        r"(?P<clause>(?:[^;\n{}]+|\{[^}]*\})+?)\s+from\s+"
         r"(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?"
     )
     for match in from_pattern.finditer(content):
