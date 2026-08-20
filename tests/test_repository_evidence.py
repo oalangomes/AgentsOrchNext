@@ -150,7 +150,7 @@ def test_node_source_document_carries_observed_structure_and_methods(tmp_path: P
     )
     assert evidence.structure.import_sources == ("mongoose", "../models/user.js")
     assert set(evidence.structure.exports) == {"UserServiceError", "getById"}
-    assert evidence.relations.dependencies == evidence.structure.import_sources
+    assert evidence.relations.dependencies == ("../models/user.js", "mongoose")
     assert [method.name for method in evidence.behavior.methods] == ["constructor"]
     assert evidence.behavior.methods[0].parameters == ("code",)
     assert evidence.behavior.routes == ()
@@ -202,6 +202,32 @@ def test_typescript_document_promotes_named_import_binding_and_alias(tmp_path: P
     )
     assert document.evidence.relations.references == ()
     assert document.evidence.relations.calls == ()
+
+
+def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "src/example.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import User from './user.js';\n"
+        "const { audit } = require('./audit.js');\n"
+        "export const run = () => audit(User);\n",
+        encoding="utf-8",
+    )
+
+    document = next(
+        item
+        for item in _indexer().index(tmp_path).documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "run"
+    )
+
+    assert document.evidence.structure.imports == (
+        ImportEvidence(name="User", source="./user.js", kind="default", line=1),
+        ImportEvidence.legacy("./audit.js"),
+    )
+    assert document.evidence.relations.dependencies == ("./audit.js", "./user.js")
 
 
 def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> None:
