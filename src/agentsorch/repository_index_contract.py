@@ -24,7 +24,7 @@ from agentsorch.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "4"
+INDEXING_CONTRACT_VERSION = "5"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
