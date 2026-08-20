@@ -1,6 +1,6 @@
 # Final report — Repository indexing and repository knowledge evolution
 
-status: current cycle complete through Part 9.4.1; Part 8 formal validation remains open
+status: current cycle fully validated through Part 9.4.1
 branch: feat/repository-indexing-evolution
 date: 2026-08-20
 scope: Parts 1–9.4.1
@@ -48,6 +48,12 @@ a first-class top-level field while the legacy duplicate `metadata.evidence` sha
 is removed from newly produced documents. Legacy payloads remain readable, Solr
 projection stays at version `2`, and the indexing contract advances to version `8`.
 
+Part 8 formal validation also completed the multi-repository orchestration gate. The
+same single-repository lifecycle is now proven to compose across repositories with
+duplicate-writer prevention, bounded concurrency, per-collection serialization,
+failure isolation, governed CLI exit semantics and a real zero-write orchestration
+dry-run against the persisted Solr collection.
+
 ## Current delivery status
 
 | Part | Capability | Status |
@@ -60,7 +66,7 @@ projection stays at version `2`, and the indexing contract advances to version `
 | 5.1 | Structural-aware exact-symbol Solr ranking | validated |
 | 6 | Declarative `.agentsorch/indexing.yaml` | validated |
 | 7 | `status`, `inspect`, `dry-run` operational CLI | validated |
-| 8 | Multi-repository orchestration | implemented; formal validation record still open |
+| 8 | Multi-repository orchestration | validated |
 | 8.1 | Git-backed repository source | validated |
 | 9.1 | Typed import evidence | validated |
 | 9.2 | Typed reference evidence | validated |
@@ -68,11 +74,9 @@ projection stays at version `2`, and the indexing contract advances to version `
 | 9.4 | Typed framework route/event evidence | validated |
 | 9.4.1 | Canonical evidence payload normalization | validated |
 
-The only intentionally visible carry-over in this cycle is the formal Part 8
-validation record. Multi-repository behavior has been exercised, including isolated
-failure handling, but the main exec plan still lacks the separately recorded real
-multi-repository dry-run/non-mutation proof required to mark Part 8 formally
-`validated`.
+There is no remaining staged validation carry-over in this repository-indexing cycle.
+The next work should begin only after a separate architecture decision chooses which
+new capability family to introduce.
 
 ## What the architecture can represent now
 
@@ -464,10 +468,51 @@ Each document retains repository identity and provenance. The manifest owns purp
 and collection routing. Duplicate writers for the same `(collection, repository)`
 are rejected before execution.
 
-Part 8 implementation already supports bounded concurrency, failure isolation,
-disabled targets, collection serialization where required and aggregate result
-states. The formal validation record remains the one unfinished administrative gate
-of this evolution cycle.
+Part 8 is formally validated. The orchestrator preserves the existing single-repository
+runtime while adding bounded global concurrency, one active runner per collection,
+failure isolation, disabled-target handling and aggregate result semantics.
+
+### Part 8 formal validation
+
+The focused regression suite closed all manifest, duplicate-writer, scheduling,
+failure-isolation and CLI exit-code gates:
+
+```text
+pytest: 24 passed in 0.39s
+Ruff:   All checks passed
+mypy:   Success: no issues found in 5 source files
+git diff --check: passed
+Architecture Guardian audit: PASS
+```
+
+The final mypy-only production cleanup aligned the lock constructor with its declared
+`_thread.LockType` by using `_thread.allocate_lock()`. No scheduler behavior or
+mutual-exclusion semantics changed.
+
+A real `orchestrate --dry-run` used both `oalangomes/AgentsOrchNext` and
+`oalangomes/NeuroTrack_MS` against the existing `agentsorch-knowledge` collection.
+The aggregate run succeeded with exit code `0`, global concurrency `2` and
+per-collection concurrency `1`.
+
+AgentsOrchNext planned a contract-driven full rebuild with `3423` upserts while
+NeuroTrack remained a `7163`-document incremental no-op. Despite the planned
+AgentsOrchNext replacement, persisted Solr state was unchanged:
+
+```text
+collection document count: 8889 → 8889
+update requests:           255 → 255
+cumulative adds:           42064 → 42064
+deletes by ID:             126 → 126
+deletes by query:          8 → 8
+commits:                   15 → 15
+auto commits:              0 → 0
+soft auto commits:         0 → 0
+```
+
+Both repository snapshots retained the same revision, checksum, document count,
+fingerprint, projection version, indexed timestamp and ready status before and after
+the dry-run. This proves that Part 8 composes Part 7 dry-run semantics across multiple
+repositories without introducing a second persistence path.
 
 ## Graph readiness assessment
 
@@ -589,26 +634,29 @@ High-value future extractors include:
 These should be implemented as pluggable semantic extractors/packs over the same
 canonical evidence architecture, not as SAP conditionals inside `RepositoryIndexer`.
 
-## Recommended next decision gate
+## Recommended next architecture decision gate
 
-Do not immediately add Neo4j, Kafka and SAP semantics in one movement.
+The repository-indexing evolution is now fully validated. Do not immediately add
+Neo4j, Kafka and SAP semantics in one movement.
 
-The next architecture decision should choose one of two controlled paths:
+The next decision should choose one controlled capability family and measure its value
+against the canonical evidence contract already established.
 
-### Path A — close Part 8 formal validation first
-
-Record the real multi-repository dry-run and prove snapshot non-mutation explicitly.
-This would allow the complete repository-indexing evolution plan to be marked fully
-validated before beginning another capability family.
-
-### Path B — begin the SAP semantic pack
+### Path A — begin the SAP semantic pack
 
 Use one representative SAP Commerce custom extension as the calibration corpus and
 implement only the first high-value extractors, preferably `extensioninfo.xml`,
 `items.xml` and Spring XML, measuring which relations materially improve retrieval.
 
-Graph persistence should follow only after the canonical SAP/general relationships
-needed for traversal are sufficiently stable.
+### Path B — introduce a Graph projection
+
+Project only already-proven canonical relationships first. Preserve provenance and
+resolution strength and avoid using the graph to invent missing runtime/type facts.
+The graph should remain a replaceable projection over canonical repository knowledge,
+not a new source of truth.
+
+Kafka/event transport remains a later operational concern and should not be introduced
+merely because the indexing model now supports multiple repositories.
 
 ## Closure assessment
 
@@ -620,6 +668,11 @@ semantic relationships with explicit provenance and confidence/resolution semant
 Part 9.4.1 also removed the remaining duplicate semantic representation from newly
 persisted canonical payloads, so the current contract is both semantically richer and
 cleaner to store/transport than the validated v7 representation.
+
+Part 8 completes the operational composition proof: multiple repositories can share
+a governed orchestration layer without duplicating the canonical indexer or Solr
+persistence lifecycle, and dry-run remains demonstrably zero-write across that
+composition.
 
 The core design remains intentionally conservative:
 
