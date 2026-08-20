@@ -314,7 +314,7 @@ def orchestrate_command(
         payload["operation"] = "dry-run" if dry_run else "sync"
         return payload
 
-    _run(operation)
+    _run_orchestration(operation)
 
 
 @main.command("search")
@@ -513,6 +513,17 @@ def _run(operation: Callable[[], object]) -> None:
         details = f" metadata={json.dumps(exc.metadata, sort_keys=True)}" if exc.metadata else ""
         raise click.ClickException(f"{exc.category}: {exc}{details}") from exc
     click.echo(json.dumps(result, indent=2, sort_keys=True))
+
+
+def _run_orchestration(operation: Callable[[], object]) -> None:
+    try:
+        result = operation()
+    except KnowledgeSearchError as exc:
+        details = f" metadata={json.dumps(exc.metadata, sort_keys=True)}" if exc.metadata else ""
+        raise click.ClickException(f"{exc.category}: {exc}{details}") from exc
+    click.echo(json.dumps(result, indent=2, sort_keys=True))
+    if isinstance(result, dict) and result.get("status") in {"failed", "partial_failure"}:
+        raise click.exceptions.Exit(1)
 
 
 if __name__ == "__main__":
