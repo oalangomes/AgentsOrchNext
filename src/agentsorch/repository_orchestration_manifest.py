@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -22,7 +23,7 @@ _ALLOWED_PROJECTION_KEYS = frozenset({"backend", "collection"})
 _ALLOWED_REPOSITORY_KEYS = frozenset(
     {"name", "source", "purpose", "repository", "branch", "revision", "enabled"}
 )
-_ALLOWED_SOURCE_KEYS = frozenset({"provider", "path"})
+_ALLOWED_SOURCE_KEYS = frozenset({"provider", "path", "url"})
 
 
 class RepositoryOrchestrationError(ValueError):
@@ -46,7 +47,7 @@ class RepositoryPurpose:
 class RepositoryTarget:
     name: str
     provider: str
-    source: Path
+    source: str | Path
     purpose: str
     repository: str | None = None
     branch: str | None = None
@@ -202,15 +203,18 @@ def _repositories(
         source = _mapping(item.get("source"), f"{context}.source")
         _reject_unknown_keys(source, _ALLOWED_SOURCE_KEYS, context=f"{context}.source")
         provider = _required_string(source, "provider", f"{context}.source")
-        source_path = Path(_required_string(source, "path", f"{context}.source")).expanduser()
-        if not source_path.is_absolute():
-            source_path = (manifest_path.parent / source_path).resolve()
+        source_value = _source_value(
+            source,
+            provider=provider,
+            manifest_path=manifest_path,
+            context=f"{context}.source",
+        )
         enabled = _boolean(item.get("enabled", True), f"{context}.enabled")
         result.append(
             RepositoryTarget(
                 name=name,
                 provider=provider,
-                source=source_path,
+                source=source_value,
                 purpose=purpose,
                 repository=_optional_string(item.get("repository"), f"{context}.repository"),
                 branch=_optional_string(item.get("branch"), f"{context}.branch"),
@@ -219,6 +223,62 @@ def _repositories(
             )
         )
     return tuple(result)
+
+
+def _source_value(
+    source: Mapping[str, object],
+    *,
+    provider: str,
+    manifest_path: Path,
+    context: str,
+) -> str | Path:
+    raw_path = source.get("path")
+    raw_url = source.get("url")
+    has_path = raw_path is not None
+    has_url = raw_url is not None
+
+    if provider == "local-workspace":
+        if has_url:
+            raise RepositoryOrchestrationError(
+                f"{context} local-workspace source uses 'path', not 'url'"
+            )
+        path_value = _required_string(source, "path", context)
+        path = Path(path_value).expanduser()
+        if not path.is_absolute():
+            path = (manifest_path.parent / path).resolve()
+        return path
+
+    if provider == "git":
+        if has_path:
+            raise RepositoryOrchestrationError(
+                f"{context} git source uses 'url', not 'path'"
+            )
+        url = _required_string(source, "url", context)
+        _validate_git_url(url, context=context)
+        return url
+
+    if has_path == has_url:
+        raise RepositoryOrchestrationError(
+            f"{context} requires exactly one of 'path' or 'url'"
+        )
+    if has_path:
+        path_value = _required_string(source, "path", context)
+        path = Path(path_value).expanduser()
+        if not path.is_absolute():
+            path = (manifest_path.parent / path).resolve()
+        return path
+    return _required_string(source, "url", context)
+
+
+def _validate_git_url(value: str, *, context: str) -> None:
+    if "://" not in value:
+        return
+    parsed = urlsplit(value)
+    if parsed.scheme in {"http", "https"} and parsed.username is not None:
+        raise RepositoryOrchestrationError(
+            f"{context}.url must not embed HTTP credentials; use Git credential helpers "
+            "or the runtime credential environment"
+        )
 
 
 def _validate_manifest_uniqueness(
