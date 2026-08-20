@@ -265,15 +265,32 @@ class _RawStructureObservation(Protocol):
 
 
 class _StructureObservation(Protocol):
-    language: str
-    module: str | None
-    package: str | None
-    namespace: str | None
-    imports: tuple[str, ...]
-    typed_imports: tuple[ImportEvidence, ...]
-    exports: tuple[str, ...]
-    symbols: tuple[_SymbolObservation, ...]
-    chunk_symbols: tuple[_SymbolObservation, ...]
+    @property
+    def language(self) -> str: ...
+
+    @property
+    def module(self) -> str | None: ...
+
+    @property
+    def package(self) -> str | None: ...
+
+    @property
+    def namespace(self) -> str | None: ...
+
+    @property
+    def imports(self) -> tuple[str, ...]: ...
+
+    @property
+    def typed_imports(self) -> tuple[ImportEvidence, ...]: ...
+
+    @property
+    def exports(self) -> tuple[str, ...]: ...
+
+    @property
+    def symbols(self) -> tuple[_SymbolObservation, ...]: ...
+
+    @property
+    def chunk_symbols(self) -> tuple[_SymbolObservation, ...]: ...
 
 
 @dataclass(frozen=True)
