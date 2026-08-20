@@ -14,13 +14,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 
-_JS_STATIC_FROM = re.compile(
-    r"^import\s+(?P<type>type\s+)?(?P<clause>.+?)\s+from\s+"
-    r"(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?\s*$"
-)
-_JS_SIDE_EFFECT = re.compile(
-    r"^import\s+(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?\s*$"
-)
 _JS_STATIC_START = re.compile(r"^import(?:\s|[\"'])")
 _JS_REQUIRE = re.compile(
     r"(?m)^[ \t]*(?:(?:const|let|var)\s+"
@@ -131,21 +124,11 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
     values: list[ImportEvidence] = []
 
     for statement, line in _javascript_static_import_statements(content):
-        match = _JS_STATIC_FROM.fullmatch(statement)
-        if match is not None:
-            values.extend(
-                _javascript_clause(
-                    match.group("clause").strip(),
-                    source=match.group("source"),
-                    line=line,
-                    type_only=bool(match.group("type")),
-                )
-            )
+        parsed = _parse_javascript_static_import(statement)
+        if parsed is None:
             continue
-
-        side_effect = _JS_SIDE_EFFECT.fullmatch(statement)
-        if side_effect is not None:
-            source = side_effect.group("source")
+        clause, source, type_only = parsed
+        if clause is None:
             values.append(
                 ImportEvidence(
                     name=source,
@@ -154,6 +137,15 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
                     line=line,
                 )
             )
+            continue
+        values.extend(
+            _javascript_clause(
+                clause,
+                source=source,
+                line=line,
+                type_only=type_only,
+            )
+        )
 
     newline_offsets = tuple(index for index, char in enumerate(content) if char == "\n")
     for require in _JS_REQUIRE.finditer(content):
@@ -182,16 +174,11 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
 
 
 def _javascript_static_import_statements(content: str) -> Iterator[tuple[str, int]]:
-    """Scan static import declarations once, without cross-file regex backtracking.
-
-    Multiline static imports are accumulated only from their starting ``import``
-    line until the declaration can be parsed or a terminating semicolon is seen.
-    A new static-import start also resets an unfinished malformed declaration, so
-    one broken import cannot consume the remainder of the source file.
-    """
+    """Scan static imports once without regex backtracking across the source file."""
 
     parts: list[str] = []
     start_line = 0
+    saw_from = False
     for line_number, raw_line in enumerate(content.splitlines(), start=1):
         stripped = raw_line.strip()
         static_start = bool(_JS_STATIC_START.match(stripped)) and not stripped.startswith(
@@ -203,24 +190,74 @@ def _javascript_static_import_statements(content: str) -> Iterator[tuple[str, in
                 continue
             parts = [stripped]
             start_line = line_number
+            saw_from = _contains_from_token(stripped)
         elif static_start:
             parts = [stripped]
             start_line = line_number
+            saw_from = _contains_from_token(stripped)
         else:
             parts.append(stripped)
+            saw_from = saw_from or _contains_from_token(stripped)
 
-        statement = " ".join(part for part in parts if part)
-        if _JS_STATIC_FROM.fullmatch(statement) is not None or _JS_SIDE_EFFECT.fullmatch(
-            statement
-        ) is not None:
-            yield statement, start_line
+        if len(parts) == 1 and _parse_javascript_static_import(stripped) is not None:
+            yield stripped, start_line
             parts = []
             start_line = 0
+            saw_from = False
             continue
 
-        if ";" in stripped:
-            parts = []
-            start_line = 0
+        likely_complete = ";" in stripped or (
+            saw_from and ("\"" in stripped or "'" in stripped)
+        )
+        if not likely_complete:
+            continue
+
+        statement = " ".join(part for part in parts if part)
+        if _parse_javascript_static_import(statement) is not None:
+            yield statement, start_line
+        parts = []
+        start_line = 0
+        saw_from = False
+
+
+def _parse_javascript_static_import(
+    statement: str,
+) -> tuple[str | None, str, bool] | None:
+    text = statement.strip()
+    if text.endswith(";"):
+        text = text[:-1].rstrip()
+    if not text.startswith("import "):
+        return None
+
+    body = text.removeprefix("import ").strip()
+    side_effect_source = _quoted_module_source(body)
+    if side_effect_source is not None:
+        return None, side_effect_source, False
+
+    type_only = False
+    if body.startswith("type "):
+        type_only = True
+        body = body.removeprefix("type ").strip()
+
+    separator = body.rfind(" from ")
+    if separator < 0:
+        return None
+    clause = body[:separator].strip()
+    source = _quoted_module_source(body[separator + len(" from ") :].strip())
+    if not clause or source is None:
+        return None
+    return clause, source, type_only
+
+
+def _quoted_module_source(value: str) -> str | None:
+    if len(value) < 2 or value[0] not in {"'", '"'} or value[-1] != value[0]:
+        return None
+    source = value[1:-1]
+    return source if source else None
+
+
+def _contains_from_token(value: str) -> bool:
+    return bool(re.search(r"(?:^|\s)from(?:\s|$)", value))
 
 
 def _javascript_clause(
