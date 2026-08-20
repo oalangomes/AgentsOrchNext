@@ -11,6 +11,7 @@ from agentsorch.repository_evidence import (
     StructureEvidence,
     SymbolEvidence,
 )
+from agentsorch.repository_imports import ImportEvidence
 from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.repository_structure import default_structural_symbol_extractors
 from agentsorch.solr import SolrDocumentMapper
@@ -46,7 +47,14 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
         ),
         structure=StructureEvidence(
             module="orders",
-            imports=("./OrderRepository.js",),
+            imports=(
+                ImportEvidence(
+                    name="OrderRepository",
+                    source="./OrderRepository.js",
+                    kind="default",
+                    line=1,
+                ),
+            ),
             exports=("OrderService",),
         ),
         section=SectionEvidence(
@@ -79,6 +87,28 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
     assert restored == evidence
 
 
+def test_legacy_string_imports_remain_hydratable_without_invented_facts() -> None:
+    evidence = KnowledgeEvidence.from_mapping(
+        {
+            "structure": {
+                "module": "orders",
+                "imports": ["./OrderRepository.js"],
+                "exports": ["OrderService"],
+            }
+        }
+    )
+
+    assert evidence.structure.imports == (
+        ImportEvidence(
+            name="./OrderRepository.js",
+            source="./OrderRepository.js",
+            kind="legacy",
+            line=None,
+        ),
+    )
+    assert evidence.structure.import_sources == ("./OrderRepository.js",)
+
+
 def test_node_source_document_carries_observed_structure_and_methods(tmp_path: Path) -> None:
     target = tmp_path / "src/modules/user/services/userService.js"
     target.parent.mkdir(parents=True)
@@ -109,15 +139,69 @@ def test_node_source_document_carries_observed_structure_and_methods(tmp_path: P
     assert evidence.symbol.qualified_name == "modules.user.services.userService.UserServiceError"
     assert evidence.symbol.visibility == "public"
     assert evidence.structure.module == "modules.user.services.userService"
-    assert evidence.structure.imports == ("../models/user.js", "mongoose")
+    assert evidence.structure.imports == (
+        ImportEvidence(name="mongoose", source="mongoose", kind="default", line=1),
+        ImportEvidence(
+            name="User",
+            source="../models/user.js",
+            kind="default",
+            line=2,
+        ),
+    )
+    assert evidence.structure.import_sources == ("mongoose", "../models/user.js")
     assert set(evidence.structure.exports) == {"UserServiceError", "getById"}
-    assert evidence.relations.dependencies == evidence.structure.imports
+    assert evidence.relations.dependencies == evidence.structure.import_sources
     assert [method.name for method in evidence.behavior.methods] == ["constructor"]
     assert evidence.behavior.methods[0].parameters == ("code",)
     assert evidence.behavior.routes == ()
     assert evidence.behavior.events_produced == ()
     assert evidence.behavior.events_consumed == ()
     assert evidence.relations.calls == ()
+
+
+def test_typescript_document_promotes_named_import_binding_and_alias(tmp_path: Path) -> None:
+    target = tmp_path / "src/medication/MedicationService.ts"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import { MedicationRepository as Repository } from './MedicationRepository';\n"
+        "import type { UserId } from './types';\n\n"
+        "export class MedicationService {\n"
+        "  constructor(private repository: Repository) {}\n"
+        "  async getMedicationHistory(userId: UserId) {\n"
+        "    return this.repository.findHistory(userId);\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    document = next(
+        item
+        for item in _indexer().index(tmp_path).documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "MedicationService"
+    )
+
+    assert document.evidence.structure.imports == (
+        ImportEvidence(
+            name="MedicationRepository",
+            source="./MedicationRepository",
+            alias="Repository",
+            kind="named",
+            line=1,
+        ),
+        ImportEvidence(
+            name="UserId",
+            source="./types",
+            kind="type-named",
+            line=2,
+        ),
+    )
+    assert document.evidence.relations.dependencies == (
+        "./MedicationRepository",
+        "./types",
+    )
+    assert document.evidence.relations.references == ()
+    assert document.evidence.relations.calls == ()
 
 
 def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> None:
@@ -138,7 +222,11 @@ def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> 
         ("scripts",),
     ]
     assert all(item.evidence.section is not None for item in keyed)
-    assert all(item.evidence.section.kind == "config-key" for item in keyed if item.evidence.section)
+    assert all(
+        item.evidence.section.kind == "config-key"
+        for item in keyed
+        if item.evidence.section
+    )
 
 
 def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -> None:
@@ -163,5 +251,14 @@ def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -
     payload = json.loads(str(projected["canonical_payload"]))
 
     assert payload["evidence"] == document.evidence.to_mapping()
+    assert payload["evidence"]["structure"]["imports"] == [
+        {
+            "name": "payments.gateway",
+            "source": "payments.gateway",
+            "alias": None,
+            "kind": "module",
+            "line": 1,
+        }
+    ]
     assert restored.evidence == document.evidence
     assert restored == document
