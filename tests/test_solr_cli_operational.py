@@ -23,7 +23,7 @@ def test_status_inspect_and_dry_run_are_registered_repository_operations(
     ) -> None:
         del settings, repository, branch, revision
         assert workspace == tmp_path
-        operations.append(getattr(operation, "__name__"))
+        operations.append(operation.__name__)  # type: ignore[attr-defined]
 
     monkeypatch.setattr(  # type: ignore[attr-defined]
         "agentsorch.solr_cli._repository_operation",
