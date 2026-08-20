@@ -133,6 +133,11 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
         "completion_gate_refs": list(stage.completion_gate_refs),
         "allowed_outcomes": list(stage.allowed_outcomes),
     }
+    if stage.schema_version == 1:
+        if stage.fan_out_by is not None:
+            mapping["fan_out_by"] = stage.fan_out_by
+        if stage.join is not None:
+            mapping["join"] = stage.join
     if stage.schema_version in {2, 3, 4}:
         mapping["output_contracts"] = [item.to_mapping() for item in stage.output_contracts]
         mapping["max_correction_attempts"] = stage.max_correction_attempts
