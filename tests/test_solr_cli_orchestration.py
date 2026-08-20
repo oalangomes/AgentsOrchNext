@@ -51,6 +51,42 @@ repositories:
     assert payload["repositories"][0]["status"] == "skipped"
 
 
+def test_orchestrate_returns_nonzero_when_a_repository_fails_preparation(
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "repositories.yaml"
+    manifest.write_text(
+        """
+version: 1
+purposes:
+  code:
+    projection:
+      backend: solr
+      collection: agentsorch-code
+repositories:
+  - name: missing-repository
+    purpose: code
+    source:
+      provider: local-workspace
+      path: ./missing
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        main,
+        ["orchestrate", "--manifest", str(manifest), "--dry-run"],
+    )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["operation"] == "dry-run"
+    assert payload["status"] == "failed"
+    assert payload["summary"]["failed"] == 1
+    assert payload["repositories"][0]["phase"] == "prepare"
+
+
 def test_orchestrate_rejects_invalid_collection_before_execution(tmp_path: Path) -> None:
     manifest = tmp_path / "repositories.yaml"
     manifest.write_text(
