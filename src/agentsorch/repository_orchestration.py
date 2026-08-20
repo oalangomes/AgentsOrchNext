@@ -27,7 +27,6 @@ from agentsorch.repository_orchestration_manifest import (
     RepositoryOrchestrationManifest,
     RepositoryPurpose,
     RepositoryTarget,
-    load_repository_orchestration_manifest,
 )
 from agentsorch.repository_sources import (
     LocalWorkspaceSourceProvider,
