@@ -1,0 +1,85 @@
+name: Slice 02 final type parity
+
+on:
+  push:
+    branches: [feat/issue-41-slice-02]
+
+permissions:
+  contents: write
+
+jobs:
+  remediate:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: feat/issue-41-slice-02
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Apply final PendingAction type-parity hardening
+        run: python scripts/_slice02_pending_action_type_parity.py
+      - name: Diff check
+        run: git diff --check
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+      - name: Ruff
+        run: ruff check src tests
+      - name: Mypy
+        run: mypy src/agentsorch
+      - name: Focused Slice 02 regressions
+        run: >-
+          pytest -q
+          tests/test_lifecycle_slice02_pending_action_admission.py
+          tests/test_lifecycle_slice02_event_safety.py
+          tests/test_lifecycle_slice02_final_review.py
+          tests/test_lifecycle_slice02_final_review_hardening.py
+      - name: Full suite with branch coverage
+        run: |
+          set -o pipefail
+          pytest --cov=agentsorch --cov-branch --cov-report=term-missing --cov-report=json:/tmp/slice02-coverage.json -q | tee /tmp/slice02-pytest.log
+      - name: Core canonical contracts
+        run: pytest -q tests/test_lifecycle_canonical.py tests/test_lifecycle_slice0.py tests/test_architecture_contracts.py tests/test_completed_adrs.py
+      - name: Record exact final evidence
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          log = Path('/tmp/slice02-pytest.log').read_text(encoding='utf-8')
+          matches = re.findall(r'(?m)^.*\bpassed(?:, \d+ skipped)? in [^\n]+$', log)
+          if not matches:
+              raise SystemExit('could not parse pytest summary')
+          summary = matches[-1].strip()
+          coverage = float(json.loads(Path('/tmp/slice02-coverage.json').read_text())['totals']['percent_covered'])
+          if coverage < 85.10:
+              raise SystemExit(f'coverage regression: {coverage:.4f}% < 85.10%')
+          plan = Path('docs/exec-plans/issue-41-slice-02.md')
+          text = plan.read_text(encoding='utf-8')
+          if text.count('__FULL_SUITE_SUMMARY__') != 1 or text.count('__BRANCH_COVERAGE__') != 1:
+              raise SystemExit('final evidence placeholders missing or duplicated')
+          text = text.replace('__FULL_SUITE_SUMMARY__', summary, 1)
+          text = text.replace('__BRANCH_COVERAGE__', f'{coverage:.2f}%', 1)
+          plan.write_text(text, encoding='utf-8')
+          print(summary)
+          print(f'branch coverage: {coverage:.4f}%')
+          PY
+      - name: Build
+        run: python -m build
+      - name: Repository guidance
+        run: python scripts/verify_repository_guidance.py
+      - name: Remove remediation-only files
+        run: |
+          rm -f scripts/_slice02_pending_action_type_parity.py
+          rm -f .github/workflows/slice02-final-type-parity.yml
+          git diff --check
+      - name: Publish verified semantic fix
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'fix: enforce v5 PendingAction JSON type parity'
+          git push origin HEAD:feat/issue-41-slice-02
