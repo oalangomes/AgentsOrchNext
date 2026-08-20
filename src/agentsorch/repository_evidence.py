@@ -1,8 +1,8 @@
 """Typed observable evidence carried by canonical repository knowledge documents.
 
 The indexer records only facts directly observed from source structure or from the
-chosen structural chunk. Architectural conclusions, call graphs, route semantics,
-and event semantics remain empty until a dedicated extractor can prove them.
+chosen structural chunk. Framework route and event semantics remain empty until
+a dedicated semantic extractor can prove them.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
+from agentsorch.repository_calls import CallEvidence, CallScope, extract_call_evidence
 from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
 from agentsorch.repository_references import ReferenceEvidence, extract_reference_evidence
 
@@ -165,13 +166,13 @@ class RelationEvidence:
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
-    calls: tuple[str, ...] = ()
+    calls: tuple[CallEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "dependencies": list(self.dependencies),
             "references": [item.to_mapping() for item in self.references],
-            "calls": list(self.calls),
+            "calls": [item.to_mapping() for item in self.calls],
         }
 
     @classmethod
@@ -179,7 +180,7 @@ class RelationEvidence:
         return cls(
             dependencies=_strings(value.get("dependencies")),
             references=_reference_evidence(value.get("references")),
-            calls=_strings(value.get("calls")),
+            calls=_call_evidence(value.get("calls")),
         )
 
 
@@ -361,6 +362,7 @@ def build_knowledge_evidence(
     file_structure = StructureEvidence()
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
+    calls: tuple[CallEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
     if structure is not None:
         file_structure = StructureEvidence(
@@ -383,12 +385,32 @@ def build_knowledge_evidence(
                 if observed is not None
             )
             if chunk_content:
+                source_symbol = symbol.qualified_name or symbol.name
                 references = extract_reference_evidence(
                     structure.language,
                     chunk_content,
                     structure.typed_imports,
-                    source_symbol=symbol.qualified_name or symbol.name,
+                    source_symbol=source_symbol,
                     line_start=chunk_line_start,
+                )
+                scopes = tuple(
+                    CallScope(
+                        source_symbol=(
+                            method.qualified_name
+                            or f"{source_symbol}.{method.name}"
+                        ),
+                        line_start=method.line_start,
+                        line_end=method.line_end,
+                    )
+                    for method in methods
+                )
+                calls = extract_call_evidence(
+                    structure.language,
+                    chunk_content,
+                    structure.typed_imports,
+                    source_symbol=source_symbol,
+                    line_start=chunk_line_start,
+                    scopes=scopes,
                 )
 
     section = _section_evidence(strategy, discriminator)
@@ -405,6 +427,7 @@ def build_knowledge_evidence(
         relations=RelationEvidence(
             dependencies=dependencies,
             references=references,
+            calls=calls,
         ),
     )
 
@@ -505,6 +528,20 @@ def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
         elif isinstance(item, str):
             references.append(ReferenceEvidence.legacy(item))
     return tuple(references)
+
+
+def _call_evidence(value: object) -> tuple[CallEvidence, ...]:
+    if isinstance(value, str):
+        return (CallEvidence.legacy(value),)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    calls: list[CallEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            calls.append(CallEvidence.from_mapping(item))
+        elif isinstance(item, str):
+            calls.append(CallEvidence.legacy(item))
+    return tuple(calls)
 
 
 def _attribute_string(value: object, name: str) -> str | None:
