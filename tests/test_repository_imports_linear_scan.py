@@ -63,3 +63,20 @@ def test_javascript_static_import_scan_recovers_after_malformed_import() -> None
         line=2_003,
     ) in imports
     assert all(item.name != "Broken" for item in imports)
+
+
+def test_javascript_multiline_dynamic_import_remains_observable() -> None:
+    content = (
+        "const feature = import(\n"
+        "  './feature.js'\n"
+        ");\n"
+    )
+
+    assert extract_import_evidence("javascript", content) == (
+        ImportEvidence(
+            name="./feature.js",
+            source="./feature.js",
+            kind="dynamic",
+            line=1,
+        ),
+    )
