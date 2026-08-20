@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor as StandardThreadPoolExecutor
 from pathlib import Path
-from threading import Event, Lock
+from threading import Barrier, Event, Lock
 
 import pytest
 
+from agentsorch import repository_orchestration
 from agentsorch.repository_orchestration import (
     RepositoryOrchestrationError,
     load_repository_orchestration_manifest,
@@ -77,6 +79,105 @@ repositories:
     )
 
     with pytest.raises(RepositoryOrchestrationError, match="distinct collection"):
+        load_repository_orchestration_manifest(manifest_path)
+
+
+def test_manifest_rejects_duplicate_target_names(tmp_path: Path) -> None:
+    manifest_path = _write_manifest(
+        tmp_path / "repositories.yaml",
+        """
+version: 1
+purposes:
+  code:
+    projection:
+      backend: solr
+      collection: agentsorch-code
+repositories:
+  - name: duplicate
+    purpose: code
+    source:
+      provider: local-workspace
+      path: ./repo-a
+  - name: duplicate
+    purpose: code
+    source:
+      provider: local-workspace
+      path: ./repo-b
+""",
+    )
+
+    with pytest.raises(RepositoryOrchestrationError, match="names must be unique"):
+        load_repository_orchestration_manifest(manifest_path)
+
+
+@pytest.mark.parametrize(
+    ("purpose_projection", "repository_purpose", "expected_error"),
+    [
+        ("projection:\n      backend: solr", "code", "requires non-empty 'collection'"),
+        (
+            "projection:\n      backend: solr\n      collection: agentsorch-code",
+            "unknown",
+            "references unknown purpose 'unknown'",
+        ),
+    ],
+)
+def test_manifest_requires_known_purpose_with_explicit_collection(
+    tmp_path: Path,
+    purpose_projection: str,
+    repository_purpose: str,
+    expected_error: str,
+) -> None:
+    manifest_path = _write_manifest(
+        tmp_path / "repositories.yaml",
+        f"""
+version: 1
+purposes:
+  code:
+    {purpose_projection}
+repositories:
+  - name: repo-a
+    purpose: {repository_purpose}
+    source:
+      provider: local-workspace
+      path: ./repo-a
+""",
+    )
+
+    with pytest.raises(RepositoryOrchestrationError, match=expected_error):
+        load_repository_orchestration_manifest(manifest_path)
+
+
+@pytest.mark.parametrize(
+    "purpose_line",
+    ["", "    purpose: ''"],
+    ids=("missing", "empty"),
+)
+def test_manifest_requires_non_empty_repository_purpose(
+    tmp_path: Path,
+    purpose_line: str,
+) -> None:
+    manifest_path = _write_manifest(
+        tmp_path / "repositories.yaml",
+        f"""
+version: 1
+purposes:
+  code:
+    projection:
+      backend: solr
+      collection: agentsorch-code
+repositories:
+  - name: repo-a
+{purpose_line}
+    source:
+      provider: local-workspace
+      path: ./repo-a
+""",
+    )
+
+    with pytest.raises(
+        RepositoryOrchestrationError,
+        match="requires non-empty 'purpose'",
+    ):
         load_repository_orchestration_manifest(manifest_path)
 
 
@@ -264,9 +365,97 @@ repositories:
 
     assert payload["status"] == "succeeded"
     assert max_global >= 2
+    assert max_global <= manifest.max_concurrency
     assert max_by_collection["agentsorch-code"] == 1
     assert max_by_collection["agentsorch-docs"] == 1
     assert payload["scheduling"] == {
         "global_concurrency": 3,
         "per_collection_concurrency": 1,
     }
+
+
+def test_execution_uses_the_global_concurrency_bound(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspaces = [_workspace(tmp_path, f"repo-{index}") for index in range(4)]
+    manifest_path = _write_manifest(
+        tmp_path / "repositories.yaml",
+        f"""
+version: 1
+max_concurrency: 2
+purposes:
+  purpose-0:
+    projection:
+      backend: solr
+      collection: agentsorch-0
+  purpose-1:
+    projection:
+      backend: solr
+      collection: agentsorch-1
+  purpose-2:
+    projection:
+      backend: solr
+      collection: agentsorch-2
+  purpose-3:
+    projection:
+      backend: solr
+      collection: agentsorch-3
+repositories:
+  - name: repo-0
+    purpose: purpose-0
+    source:
+      provider: local-workspace
+      path: {workspaces[0]}
+  - name: repo-1
+    purpose: purpose-1
+    source:
+      provider: local-workspace
+      path: {workspaces[1]}
+  - name: repo-2
+    purpose: purpose-2
+    source:
+      provider: local-workspace
+      path: {workspaces[2]}
+  - name: repo-3
+    purpose: purpose-3
+    source:
+      provider: local-workspace
+      path: {workspaces[3]}
+""",
+    )
+    manifest = load_repository_orchestration_manifest(manifest_path)
+    configured_workers: list[int] = []
+
+    class RecordingThreadPoolExecutor(StandardThreadPoolExecutor):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            configured_workers.append(int(kwargs["max_workers"]))
+            super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        repository_orchestration,
+        "ThreadPoolExecutor",
+        RecordingThreadPoolExecutor,
+    )
+    pair = Barrier(2)
+    guard = Lock()
+    active = 0
+    max_active = 0
+
+    def runner(item: object) -> object:
+        nonlocal active, max_active
+        with guard:
+            active += 1
+            max_active = max(max_active, active)
+        try:
+            pair.wait(timeout=2)
+            return {"name": item.target.name}  # type: ignore[attr-defined]
+        finally:
+            with guard:
+                active -= 1
+
+    payload = orchestrate_repository_indexes(manifest, runner=runner)  # type: ignore[arg-type]
+
+    assert payload["status"] == "succeeded"
+    assert configured_workers == [2]
+    assert max_active == 2

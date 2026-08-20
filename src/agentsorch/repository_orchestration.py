@@ -7,13 +7,12 @@ live separately in ``repository_orchestration_manifest``.
 
 from __future__ import annotations
 
-from _thread import LockType
+from _thread import LockType, allocate_lock
 from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 from dataclasses import dataclass
-from threading import Lock
 
 from agentsorch.knowledge_search import KnowledgeSearchError
 from agentsorch.repository_git_source import GitRepositorySourceProvider
@@ -158,7 +157,8 @@ def orchestrate_repository_indexes(
                 executable.append(item)
 
         collection_locks: dict[str, LockType] = {
-            collection: Lock() for collection in {item.purpose.collection for item in executable}
+            collection: allocate_lock()
+            for collection in {item.purpose.collection for item in executable}
         }
         with ThreadPoolExecutor(
             max_workers=concurrency,
