@@ -17,7 +17,7 @@ import yaml
 
 from agentsorch.context import ContextItem, ContextProjector
 from agentsorch.context_resolution import ContextResolutionReport, ContextResolver, EvidenceCandidate
-from agentsorch.contracts import CanonicalContextState, Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.contracts import CanonicalContextState, Decision, Demand, ExecutionResult, content_checksum, stable_id
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ArtifactContract,
@@ -25,6 +25,7 @@ from agentsorch.lifecycle import (
     EntryRequirement,
     ExecutionContextEnvelope,
     GateDefinition,
+    Gap,
     GateEvaluation,
     LifecycleDefinition,
     SourceArtifact,
@@ -36,7 +37,13 @@ from agentsorch.lifecycle import (
     ValidationReport,
 )
 from agentsorch.lifecycle_runtime import LifecycleExecutor
-from agentsorch.lifecycle_state import CanonicalDemandState, DemandMutationLock, DemandRepository
+from agentsorch.lifecycle_canonical import validate_canonical_contract
+from agentsorch.lifecycle_state import (
+    CanonicalDemandState,
+    CurrentApplicabilityConflictError,
+    DemandMutationLock,
+    DemandRepository,
+)
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, ExecutionPlan, PlanStep
 
 
@@ -390,6 +397,7 @@ class LifecycleConfigurationCatalog:
     contracts: tuple[ArtifactContract, ...]
     gates: tuple[GateDefinition, ...]
     bindings: tuple[CapabilityBinding, ...]
+    executable_stage_refs: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         self._unique("RoleProfile", tuple(item.ref for item in self.roles))
@@ -397,13 +405,17 @@ class LifecycleConfigurationCatalog:
         self._unique("ArtifactContract", tuple(f"{item.id}@{item.version}" for item in self.contracts))
         self._unique("GateDefinition", tuple(item.id for item in self.gates))
         self._unique("CapabilityBinding", tuple(item.id for item in self.bindings))
-        for stage in (self.lifecycle.stage(self.lifecycle.entry_stage),):
+        executable = self.executable_stage_refs or (self.lifecycle.entry_stage,)
+        for stage_ref in executable:
+            stage = self.lifecycle.stage(stage_ref)
             self.role(stage.role_profile_ref)
             self.policy(stage.execution_policy_ref)
             for output in stage.outputs:
                 self.contract(output)
-            for gate in stage.completion_gate_refs:
+            for gate in (*stage.completion_gate_refs, *(ref for refs in stage.outcome_gate_refs.values() for ref in refs)):
                 self.gate(gate)
+            for input_ref in stage.required_inputs:
+                self.contract(input_ref)
         for requirement in self.lifecycle.entry_requirements:
             self.contract(requirement.contract_ref)
         self._validate_composites()
@@ -468,7 +480,7 @@ class LifecycleConfigurationCatalog:
     def _validate_composites(self) -> None:
         graph: dict[str, tuple[str, ...]] = {}
         known_gates = {item.id for item in self.gates}
-        reachable = set(self.lifecycle.stage(self.lifecycle.entry_stage).completion_gate_refs)
+        reachable = {reference for stage_ref in (self.executable_stage_refs or (self.lifecycle.entry_stage,)) for reference in (*self.lifecycle.stage(stage_ref).completion_gate_refs, *(ref for refs in self.lifecycle.stage(stage_ref).outcome_gate_refs.values() for ref in refs))}
         pending = list(reachable)
         while pending:
             current = pending.pop()
@@ -510,18 +522,39 @@ class LifecycleConfigurationCatalog:
             visit(identifier)
 
     @classmethod
-    def from_reference_pack(cls, root: Path) -> LifecycleConfigurationCatalog:
+    def from_reference_pack(
+        cls, root: Path, *, executable_stage_refs: tuple[str, ...] = ()
+    ) -> LifecycleConfigurationCatalog:
         root = root.resolve()
         lifecycle_raw = _yaml_mapping(root / "lifecycle.yaml")
+        lifecycle_schema_version = int(str(lifecycle_raw.get("schema_version", 1)))
+        validate_canonical_contract(
+            "lifecycle-definition.schema.json",
+            lifecycle_raw,
+            version=lifecycle_schema_version,
+        )
         stages = tuple(
             StageDefinition.from_mapping(item)
             for item in _yaml_list(root / "stages" / "stages.yaml")
         )
         transitions = tuple(
-            TransitionDefinition(
-                from_stage_id=str(item["from"]), outcome=str(item["outcome"]),
-                target_stage_id=str(item["to"]) if str(item["to"]) not in {"completed", "failed", "cancelled"} else None,
-                terminal_status=str(item["to"]) if str(item["to"]) in {"completed", "failed", "cancelled"} else None,
+            TransitionDefinition.from_mapping(
+                {
+                    "from_stage_id": str(item["from"]),
+                    "outcome": str(item["outcome"]),
+                    **(
+                        {"target_stage_id": str(item["to"])}
+                        if str(item["to"]) not in {"completed", "failed", "cancelled"}
+                        else {"terminal_status": str(item["to"])}
+                    ),
+                    **({"schema_version": 2, "scope_strategy": str(item["scope_strategy"])}
+                       if item.get("schema_version") == 2 or item.get("scope_strategy") is not None
+                       else {}),
+                    **({"max_uses": int(str(item["max_uses"]))}
+                       if item.get("max_uses") is not None else {}),
+                    **({"preserve_scope": bool(item["preserve_scope"])}
+                       if item.get("preserve_scope") is not None else {}),
+                }
             )
             for item in _yaml_list_value(lifecycle_raw.get("transitions", []))
         )
@@ -541,6 +574,7 @@ class LifecycleConfigurationCatalog:
             contracts=tuple(_load_contract(path) for path in sorted((root / "artifact-contracts").glob("*.yaml"))),
             gates=tuple(GateDefinition.from_mapping(item) for item in _yaml_list(root / "gates" / "gates.yaml")),
             bindings=tuple(CapabilityBinding.from_mapping(item) for item in _yaml_list(root / "capability-bindings" / "bindings.yaml")),
+            executable_stage_refs=executable_stage_refs,
         )
 
 
@@ -623,46 +657,80 @@ class ConfiguredLifecycleRuntime:
         binding_availability: Mapping[str, bool],
         context_resolver: ContextResolver,
     ) -> Slice01AdvanceResult:
+        """Advance one current StageInstance through configured lifecycle semantics."""
         admission = self.admit(demand=demand, sources=sources)
         if admission.outcome != "PASS":
             return Slice01AdvanceResult(admission=admission, state=None)
         repository = DemandRepository(self.workspace, demand.id)
-        if (repository.directory / "demand.json").is_file():
+        if (
+            not self.catalog.executable_stage_refs
+            and (repository.directory / "demand.json").is_file()
+        ):
             existing = repository.current()
-            entry = next(
-                (item for item in existing.stage_instances if item.stage_id == self.catalog.lifecycle.entry_stage),
-                None,
-            )
+            try:
+                entry = existing.current_applicable_stage_instance(
+                    self.catalog.lifecycle.entry_stage, ""
+                )
+            except ValueError:
+                entry = None
             if entry is not None and entry.status == "completed":
                 return Slice01AdvanceResult(admission=admission, state=existing)
+        target_state_schema_version = 5 if self.catalog.executable_stage_refs else 4
+        if self.catalog.executable_stage_refs and (repository.directory / "demand.json").is_file():
+            repository.migrate_lifecycle_definition(
+                lifecycle=self.catalog.lifecycle,
+                run_id=run_id,
+                target_state_schema_version=target_state_schema_version,
+            )
         state = repository.ensure(
-            demand=demand, lifecycle=self.catalog.lifecycle, run_id=run_id, state_schema_version=4
+            demand=demand,
+            lifecycle=self.catalog.lifecycle,
+            run_id=run_id,
+            state_schema_version=target_state_schema_version,
         )
         for source in sources:
             state = repository.record_source(source, run_id=run_id)
         if not state.stage_instances:
-            initial = StageInstance.create(state.lifecycle_instance, self.catalog.lifecycle.entry_stage, visit=1)
-            state = repository.append(
-                event_type="stage.created", payload={"stage_instance": initial.to_mapping()}, run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=initial.id,
-                expected_state_version=state.state_version, expected_event_sequence=state.event_sequence,
+            initial = StageInstance.create(
+                state.lifecycle_instance,
+                self.catalog.lifecycle.entry_stage,
+                visit=1,
+                scope_ref="",
+                schema_version=2 if state.state_schema_version >= 5 else None,
             )
-        stage = next(
-            (
-                item
-                for item in state.stage_instances
-                if item.stage_id == self.catalog.lifecycle.entry_stage
-                and item.status in {"ready", "blocked"}
-            ),
-            None,
-        )
-        if stage is None:
+            state = repository.append(
+                event_type="stage.created", payload={"stage_instance": initial.to_mapping()},
+                run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=initial.id, expected_state_version=state.state_version,
+                expected_event_sequence=state.event_sequence,
+            )
+        runnable: list[StageInstance] = []
+        for stage_ref in self.catalog.executable_stage_refs or (self.catalog.lifecycle.entry_stage,):
+            try:
+                stage_candidate = state.current_applicable_stage_instance(stage_ref, "")
+            except ValueError:
+                continue
+            if stage_candidate.status in {"ready", "blocked"}:
+                runnable.append(stage_candidate)
+        if not runnable:
             return Slice01AdvanceResult(admission=admission, state=state)
+        if len(runnable) > 1:
+            raise CurrentApplicabilityConflictError("multiple runnable StageInstances inside one executable boundary")
+        stage = runnable[0]
         definition = self.catalog.lifecycle.stage(stage.stage_id)
         role = self.catalog.role(definition.role_profile_ref)
         blocked_with_pending_action = False
         if stage.status == "blocked":
-            active = [item for item in state.pending_actions if item.get("stage_instance_id") == stage.id and item.get("status") != "resolved"]
+            if self._blocked_is_terminal(state, stage.id):
+                return Slice01AdvanceResult(admission=admission, state=state)
+            active = [
+                item
+                for item in state.pending_actions
+                if item.get("stage_instance_id") == stage.id and item.get("status") != "resolved"
+            ]
+            non_human = [item for item in active if item.get("type") != "human_input"]
+            if non_human:
+                return Slice01AdvanceResult(admission=admission, state=state)
             human_by_need = {
                 str(item.get("context_need_id")): item for item in state.human_input_refs
             }
@@ -681,37 +749,77 @@ class ConfiguredLifecycleRuntime:
                     return Slice01AdvanceResult(admission=admission, state=state)
             else:
                 state = repository.append(
-                    event_type="stage.ready", payload={"stage_instance_id": stage.id, "reason": "block_recheck"}, run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id,
+                    event_type="stage.ready",
+                    payload={"stage_instance_id": stage.id, "reason": "block_recheck"},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
                 )
                 stage = state.stage(stage.id)
         state, needs, evidence = self._resolve_context(
-            repository=repository, state=state, demand=demand, stage=stage, definition=definition, role=role, sources=sources, run_id=run_id, context_resolver=context_resolver
+            repository=repository,
+            state=state,
+            demand=demand,
+            stage=stage,
+            definition=definition,
+            role=role,
+            sources=sources,
+            run_id=run_id,
+            context_resolver=context_resolver,
         )
-        required_unresolved = tuple(item for item in needs if item.requirement == "required" and item.status not in {"satisfied", "waived"})
+        required_unresolved = tuple(
+            item
+            for item in needs
+            if item.requirement == "required" and item.status not in {"satisfied", "waived"}
+        )
         if required_unresolved:
             for need in required_unresolved:
-                if not any(item.get("context_need_id") == need.id and item.get("status") != "resolved" for item in state.pending_actions):
-                    pending: dict[str, object] = {"id": stable_id("pending-action", {"need": need.id, "stage": stage.id}), "type": "human_input", "status": "open", "context_need_id": need.id, "stage_instance_id": stage.id}
-                    state = repository.append(event_type="pending.action.created", payload={"pending_action": pending}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=need.id)
+                if not any(
+                    item.get("context_need_id") == need.id and item.get("status") != "resolved"
+                    for item in state.pending_actions
+                ):
+                    pending: dict[str, object] = {
+                        "id": stable_id("pending-action", {"need": need.id, "stage": stage.id}),
+                        "type": "human_input",
+                        "status": "open",
+                        "context_need_id": need.id,
+                        "stage_instance_id": stage.id,
+                    }
+                    state = repository.append(
+                        event_type="pending.action.created",
+                        payload={"pending_action": pending},
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        causation_id=need.id,
+                    )
             if state.stage(stage.id).status != "blocked":
-                state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "unresolved_context"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+                state = repository.append(
+                    event_type="stage.blocked",
+                    payload={"stage_instance_id": stage.id, "reason": "unresolved_context"},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                )
             return Slice01AdvanceResult(admission=admission, state=state)
         satisfied_by_need = {
             need.id: need.evidence_refs[0]
             for need in needs
             if need.status == "satisfied" and need.evidence_refs
         }
-        for pending in state.pending_actions:
-            need_id = str(pending.get("context_need_id", ""))
+        for pending_action in state.pending_actions:
+            need_id = str(pending_action.get("context_need_id", ""))
             if (
-                pending.get("stage_instance_id") == stage.id
-                and pending.get("status") != "resolved"
+                pending_action.get("stage_instance_id") == stage.id
+                and pending_action.get("status") != "resolved"
                 and need_id in satisfied_by_need
             ):
                 state = repository.append(
                     event_type="pending.action.resolved",
-                    payload={"pending_action_id": pending["id"], "resolved_by": satisfied_by_need[need_id]},
+                    payload={
+                        "pending_action_id": pending_action["id"],
+                        "resolved_by": satisfied_by_need[need_id],
+                    },
                     run_id=run_id,
                     lifecycle_instance_id=state.lifecycle_instance.id,
                     stage_instance_id=stage.id,
@@ -747,37 +855,32 @@ class ConfiguredLifecycleRuntime:
         if selection.binding is None:
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": selection.reason}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
             return Slice01AdvanceResult(admission=admission, state=state)
+        contracts = self._contracts_for_execution(state, stage, definition)
         if self._correction_needed(state, stage.id):
             count = self._correction_count(state, stage.id)
             if definition.max_correction_attempts is None:
-                raise ValueError("configured Slice 01 stage requires correction policy")
+                raise ValueError("configured stage requires correction policy")
             if count >= definition.max_correction_attempts:
                 state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "correction_limit_exceeded"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
                 return Slice01AdvanceResult(admission=admission, state=state)
             state = repository.append(event_type="stage.correction.recorded", payload={"correction": {"stage_instance_id": stage.id, "count": count + 1}}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
         state = repository.claim_ready_stage(stage_instance_id=stage.id, run_id=run_id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence, lifecycle_instance_id=state.lifecycle_instance.id)
         execution = self._allocate_execution(state=state, stage=stage, run_id=run_id, binding=selection.binding)
-        contracts = tuple(self.catalog.contract(ref) for ref in definition.outputs)
+        governed_decisions = self._governed_decisions_for_stage(state, stage.id)
+        decision_constraints = tuple(
+            f"governed-decision:{item['id']}:{str(item['statement']).strip()}"
+            for item in governed_decisions
+        )
         envelope = ExecutionContextEnvelope.create(
             execution_id=str(execution["id"]), demand_id=demand.id, lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id, run_id=run_id, base_state_version=state.state_version,
             base_state_checksum=state.semantic_checksum, objective=f"Perform configured stage {definition.id}",
             capability_grants=policy.required_capabilities, source_artifact_refs=tuple(str(item["id"]) for item in state.source_artifact_refs),
             role_profile_ref=role.id, role_profile_version=role.version,
-            input_artifact_refs=tuple(
-                str(item["id"])
-                for item in state.source_artifact_refs
-                if f"{item.get('type')}@{item.get('contract_version')}" in definition.required_inputs
-            ) + tuple(
-                str(item["id"])
-                for item in state.artifact_refs
-                if item.get("status") == "approved"
-                and f"{item.get('contract_id')}@{item.get('contract_version')}" in definition.required_inputs
-            ),
-            required_input_contract_refs=definition.required_inputs,
+            input_artifact_refs=self._governed_input_artifact_refs(state, definition), required_input_contract_refs=definition.required_inputs,
             context_view_ref=context_view.id, context_view_checksum=context_view.checksum, effective_discovery=role.default_discovery,
-            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",),
-            provenance={"role_profile_ref": role.ref, "policy_ref": policy.id},
+            effective_constraints=decision_constraints,
+            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance={"role_profile_ref": role.ref, "policy_ref": policy.id, "decision_refs": [str(item["id"]) for item in governed_decisions]},
         )
         execution.update({"envelope_id": envelope.id, "envelope_checksum": envelope.checksum, "role_profile_ref": role.ref, "selection_reason": selection.reason})
         repository.write_execution_envelope_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution)
@@ -788,28 +891,322 @@ class ConfiguredLifecycleRuntime:
         if result.status != "succeeded":
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "execution_unsuccessful"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]))
             return Slice01AdvanceResult(admission=admission, state=state)
-        state, candidates, validations, proposal_errors = self._record_proposals(repository, state, stage, definition, contracts, result, run_id)
-        state, gates = self._evaluate_stage_gates(repository, state, stage, definition, candidates, validations, needs, sources, proposal_errors, run_id)
-        terminal_gate = gates[-1]
-        if terminal_gate.outcome == "NEEDS_REVISION":
-            state = repository.append(event_type="stage.ready", payload={"stage_instance_id": stage.id, "reason": "gate_needs_revision"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=terminal_gate.id)
+        state, decision_pending = self._record_decision_candidates(
+            repository, state, stage, result, run_id
+        )
+        if decision_pending:
+            if state.stage(stage.id).status != "blocked":
+                state = repository.append(
+                    event_type="stage.blocked",
+                    payload={"stage_instance_id": stage.id, "reason": "human_decision_required"},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=str(execution["id"]),
+                )
             return Slice01AdvanceResult(admission=admission, state=state)
-        if terminal_gate.outcome != "PASS":
-            state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": f"gate_{terminal_gate.outcome.lower()}"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=terminal_gate.id)
+        state, _, _, proposal_errors = self._record_proposals(
+            repository, state, stage, definition, contracts, result, run_id
+        )
+        state, gaps = self._record_gap_candidates(repository, state, stage, definition, result, run_id)
+        candidates = self._current_stage_candidates(repository, state, stage.id, definition)
+        validations = self._validation_reports(state)
+        state, completion_gates = self._evaluate_stage_gates(
+            repository,
+            state,
+            stage,
+            definition,
+            candidates,
+            validations,
+            needs,
+            sources,
+            proposal_errors,
+            run_id,
+            gate_refs=definition.completion_gate_refs,
+            gaps=gaps,
+        )
+        completion_result = _aggregate_all(tuple(item.outcome for item in completion_gates))
+        outcome_gate_results: dict[str, tuple[GateEvaluation, ...]] = {}
+        valid_outcomes: list[str] = []
+        if completion_result == "PASS":
+            valid_outcomes.append("completed")
+        for outcome_name, gate_refs in definition.outcome_gate_refs.items():
+            state, evaluations = self._evaluate_stage_gates(
+                repository,
+                state,
+                stage,
+                definition,
+                candidates,
+                validations,
+                needs,
+                sources,
+                (),
+                run_id,
+                gate_refs=gate_refs,
+                gaps=gaps,
+            )
+            outcome_gate_results[outcome_name] = evaluations
+            if evaluations and all(item.outcome == "PASS" for item in evaluations):
+                valid_outcomes.append(outcome_name)
+        if len(valid_outcomes) > 1:
+            state = repository.append(
+                event_type="stage.blocked",
+                payload={"stage_instance_id": stage.id, "reason": "ambiguous_stage_outcome"},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+            )
             return Slice01AdvanceResult(admission=admission, state=state)
-        for candidate in candidates:
-            if validations[candidate.id].valid:
-                state = repository.append(event_type="artifact.approved", payload={"artifact_id": candidate.id}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=terminal_gate.id)
-        outcome = StageOutcome.create(stage.id, "completed")
-        state = repository.append(event_type="stage.outcome.recorded", payload={"stage_outcome": outcome.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=terminal_gate.id)
-        transition = self.transition_resolver.resolve(lifecycle=self.catalog.lifecycle, stage_instance=state.stage(stage.id), stage_outcome=outcome, gate_evaluations=(terminal_gate,))
+        if valid_outcomes:
+            selected_outcome = valid_outcomes[0]
+            governing_gates = (
+                completion_gates
+                if selected_outcome == "completed"
+                else outcome_gate_results[selected_outcome]
+            )
+        else:
+            selected_outcome = None
+            if completion_result == "NEEDS_REVISION":
+                failing = next(
+                    item for item in completion_gates if item.outcome != "PASS"
+                )
+                state = repository.append(
+                    event_type="stage.ready",
+                    payload={"stage_instance_id": stage.id, "reason": "gate_needs_revision"},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=failing.id,
+                )
+                return Slice01AdvanceResult(admission=admission, state=state)
+            failing = next(
+                (item for item in completion_gates if item.outcome != "PASS"),
+                completion_gates[0],
+            )
+            state = repository.append(
+                event_type="stage.blocked",
+                payload={
+                    "stage_instance_id": stage.id,
+                    "reason": f"gate_{completion_result.lower()}",
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                causation_id=failing.id,
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
+
+        if selected_outcome == "completed":
+            for candidate in candidates:
+                validation = validations.get(candidate.id)
+                if (
+                    (state.state_schema_version < 5 or candidate.stage_instance_id == stage.id)
+                    and validation is not None
+                    and validation.valid
+                ):
+                    state = repository.append(
+                        event_type="artifact.approved",
+                        payload={"artifact_id": candidate.id},
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=str(execution["id"]),
+                        causation_id=governing_gates[0].id,
+                    )
+        if selected_outcome is None:
+            raise RuntimeError("stage outcome resolution invariant violated")
+        transition_definition = self.catalog.lifecycle.transition_for(stage.stage_id, selected_outcome)
+        used = self._transition_use_count(state, transition_definition.identity)
+        if transition_definition.max_uses is not None and used >= transition_definition.max_uses:
+            state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "lifecycle_loop_limit_exceeded"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+            return Slice01AdvanceResult(admission=admission, state=state)
+        outcome = StageOutcome.create(stage.id, selected_outcome)
+        state = repository.append(event_type="stage.outcome.recorded", payload={"stage_outcome": outcome.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=governing_gates[0].id)
+        if transition_definition.max_uses is not None:
+            state = repository.append(event_type="transition.use.recorded", payload={"transition_use": {"transition_definition_id": transition_definition.identity, "count": used + 1}}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=outcome.id)
+        transition = self.transition_resolver.resolve(lifecycle=self.catalog.lifecycle, stage_instance=state.stage(stage.id), stage_outcome=outcome, gate_evaluations=governing_gates)
         state = repository.append(event_type="transition.applied", payload={"transition": transition.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=outcome.id)
         if transition.terminal_status is not None:
             state = repository.append(event_type="lifecycle.terminated", payload={"status": transition.terminal_status}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=transition.id)
         else:
-            next_stage = StageInstance.create(state.lifecycle_instance, str(transition.target_stage_id), visit=1)
+            target_ref = str(transition.target_stage_id)
+            try:
+                prior = state.current_applicable_stage_instance(target_ref, "")
+            except ValueError:
+                prior = None
+            visit = max((item.visit for item in state.stage_instances if item.stage_id == target_ref and item.scope_ref == ""), default=0) + 1
+            next_stage = StageInstance.create(
+                state.lifecycle_instance,
+                target_ref,
+                visit=visit,
+                scope_ref="",
+                supersedes_stage_instance_ref=prior.id if prior is not None else None,
+                schema_version=2 if state.state_schema_version >= 5 else None,
+            )
             state = repository.append(event_type="stage.created", payload={"stage_instance": next_stage.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=next_stage.id, causation_id=transition.id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence)
         return Slice01AdvanceResult(admission=admission, state=state)
+
+    def _record_decision_candidates(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        result: ExecutionResult,
+        run_id: str,
+    ) -> tuple[CanonicalDemandState, bool]:
+        raw = result.outputs.get("decision_candidates", result.outputs.get("decision_candidate", []))
+        proposals = _mappings(raw) if isinstance(raw, (list, tuple)) else (_mapping(raw),)
+        execution_id = str(state.execution_refs[-1]["id"])
+        pending = False
+        for proposal in proposals:
+            if not proposal:
+                continue
+            statement = str(proposal.get("statement", "")).strip()
+            if not statement:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": "decision_candidate_statement_missing",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            evidence_refs = _strings(proposal.get("evidence_refs", []))
+            if len(evidence_refs) != len(set(evidence_refs)):
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": "decision_candidate_evidence_duplicate",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            action_id = stable_id(
+                "pending-action",
+                {"stage": stage.id, "type": "human_decision", "statement": statement},
+            )
+            if any(
+                item.get("id") == action_id and item.get("status") == "resolved"
+                for item in state.pending_actions
+            ):
+                continue
+            action = {
+                "id": action_id,
+                "type": "human_decision",
+                "status": "open",
+                "stage_instance_id": stage.id,
+                "candidate_statement": statement,
+                "evidence_refs": list(evidence_refs),
+            }
+            if not any(
+                item.get("id") == action_id and item.get("status") != "resolved"
+                for item in state.pending_actions
+            ):
+                state = repository.append(
+                    event_type="pending.action.created",
+                    payload={"pending_action": action},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+            pending = True
+        return state, pending
+
+    def record_decision(
+        self,
+        *,
+        demand_id: str,
+        run_id: str,
+        pending_action_id: str,
+        statement: str,
+        made_by: str,
+        evidence_refs: tuple[str, ...] = (),
+    ) -> CanonicalDemandState:
+        repository = DemandRepository(self.workspace, demand_id)
+        state = repository.current()
+        action = next(
+            (
+                item
+                for item in state.pending_actions
+                if item.get("id") == pending_action_id
+                and item.get("type") == "human_decision"
+                and item.get("status") == "open"
+            ),
+            None,
+        )
+        if action is None:
+            raise ValueError("unknown open human_decision PendingAction")
+        statement = statement.strip()
+        made_by = made_by.strip()
+        if not statement or not made_by:
+            raise ValueError("Decision requires non-empty statement and made_by")
+        if len(evidence_refs) != len(set(evidence_refs)):
+            raise ValueError("Decision evidence refs must be unique")
+        unknown = tuple(ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state))
+        if unknown:
+            raise ValueError(f"Decision evidence is not governed: {unknown!r}")
+        decision = Decision(
+            id=stable_id(
+                "decision",
+                {
+                    "pending_action_id": pending_action_id,
+                    "statement": statement,
+                    "made_by": made_by,
+                    "evidence_refs": list(evidence_refs),
+                },
+            ),
+            statement=statement,
+            made_by=made_by,
+            evidence_refs=evidence_refs,
+        )
+        stage_instance_id = str(action["stage_instance_id"])
+        return repository.append(
+            event_type="pending.decision.resolved",
+            payload={"pending_action_id": pending_action_id, "decision": decision.to_mapping()},
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage_instance_id,
+            causation_id=pending_action_id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+        )
+
+    def resolve_gap(
+        self, *, demand_id: str, run_id: str, gap_id: str, resolved_by_ref: str
+    ) -> CanonicalDemandState:
+        repository = DemandRepository(self.workspace, demand_id)
+        state = repository.current()
+        gap = next(
+            (item for item in state.gap_refs if item.get("id") == gap_id and item.get("status") == "open"),
+            None,
+        )
+        if gap is None:
+            raise ValueError("unknown open Gap")
+        resolved_by_ref = resolved_by_ref.strip()
+        if resolved_by_ref not in self._governed_evidence_refs(state):
+            raise ValueError("Gap resolution causation is not governed")
+        return repository.append(
+            event_type="gap.resolved",
+            payload={"gap_id": gap_id},
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=str(gap["origin_stage_instance_ref"]),
+            causation_id=resolved_by_ref,
+        )
 
     def record_human_input(self, *, demand_id: str, run_id: str, context_need_id: str, content: str, source_ref: str, provenance: Mapping[str, object]) -> CanonicalDemandState:
         repository = DemandRepository(self.workspace, demand_id)
@@ -920,7 +1317,17 @@ class ConfiguredLifecycleRuntime:
                 )
                 satisfied = coverage is not None and coverage.missing == 0
             new_status = "satisfied" if satisfied else "unresolved"
-            evidence_refs = tuple(item.id for item in resolved)
+            supporting = tuple(
+                item
+                for item in resolved
+                if item.knowledge_type == need.kind
+                and self._satisfies(context_resolver, need, (item,))
+            )
+            evidence_refs = tuple(
+                item.id for item in (supporting if satisfied else resolved)
+            )
+            if satisfied and not evidence_refs:
+                raise RuntimeError("satisfied ContextNeed lacks qualifying governed evidence")
             causation = evidence_refs[0] if evidence_refs else stage.id
             state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=causation)
             needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
@@ -990,6 +1397,306 @@ class ConfiguredLifecycleRuntime:
     def _correction_needed(state: CanonicalDemandState, stage_id: str) -> bool:
         return any(item.stage_instance_id == stage_id and item.outcome == "NEEDS_REVISION" for item in state.gate_evaluations)
 
+    def _blocked_is_terminal(self, state: CanonicalDemandState, stage_id: str) -> bool:
+        repository = DemandRepository(self.workspace, state.demand_id)
+        reasons = [
+            str(event.payload.get("reason", ""))
+            for event in repository.events.read_all()
+            if event.type == "stage.blocked" and event.stage_instance_id == stage_id
+        ]
+        return bool(reasons and reasons[-1] in {"correction_limit_exceeded", "lifecycle_loop_limit_exceeded"})
+
+    def _contracts_for_execution(
+        self, state: CanonicalDemandState, stage: StageInstance, definition: StageDefinition
+    ) -> tuple[ArtifactContract, ...]:
+        if not self._correction_needed(state, stage.id):
+            return tuple(self.catalog.contract(ref) for ref in definition.outputs)
+        validations = self._validation_reports(state)
+        required: list[ArtifactContract] = []
+        for output in definition.output_contracts:
+            current = state.current_applicable_artifact_refs(stage.id, output.contract_ref)
+            valid = (
+                len(current) == 1
+                and (report := validations.get(str(current[0].get("id")))) is not None
+                and report.valid
+            )
+            if not valid:
+                required.append(self.catalog.contract(output.contract_ref))
+        if required:
+            return tuple(required)
+
+        implicated: list[ArtifactContract] = []
+        for gate in reversed(state.gate_evaluations):
+            if gate.stage_instance_id != stage.id or gate.outcome != "NEEDS_REVISION":
+                continue
+            rendered = " ".join(gate.reasons)
+            for output in definition.output_contracts:
+                if output.contract_ref in rendered and all(
+                    item.id != self.catalog.contract(output.contract_ref).id for item in implicated
+                ):
+                    implicated.append(self.catalog.contract(output.contract_ref))
+        if implicated:
+            return tuple(implicated)
+        return tuple(self.catalog.contract(ref) for ref in definition.outputs)
+
+    def _governed_input_artifact_refs(
+        self, state: CanonicalDemandState, definition: StageDefinition
+    ) -> tuple[str, ...]:
+        result: list[str] = []
+        for source in state.source_artifact_refs:
+            ref = f"{source.get('type')}@{source.get('contract_version')}"
+            if ref in definition.required_inputs:
+                result.append(str(source["id"]))
+        for required_ref in definition.required_inputs:
+            for producer in self.catalog.lifecycle.stages:
+                if required_ref not in producer.outputs:
+                    continue
+                try:
+                    producer_stage = state.current_applicable_stage_instance(producer.id, "")
+                except ValueError:
+                    continue
+                current = state.current_applicable_artifact_refs(producer_stage.id, required_ref)
+                approved = tuple(item for item in current if item.get("status") == "approved")
+                if len(approved) > 1:
+                    raise ValueError(f"multiple current approved artifacts for {required_ref}")
+                if approved:
+                    result.append(str(approved[0]["id"]))
+        return tuple(sorted(set(result)))
+
+    @staticmethod
+    def _predecessor_artifact_ref(
+        state: CanonicalDemandState, stage: StageInstance, contract_ref: str
+    ) -> dict[str, object] | None:
+        current = state.current_applicable_artifact_refs(stage.id, contract_ref)
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current singleton artifacts for {stage.id!r}/{contract_ref!r}"
+            )
+        if current:
+            return current[0]
+        prior_id = stage.supersedes_stage_instance_ref
+        while prior_id is not None:
+            prior_stage = state.stage(prior_id)
+            prior = state.current_applicable_artifact_refs(prior_stage.id, contract_ref)
+            if len(prior) > 1:
+                raise CurrentApplicabilityConflictError(
+                    f"multiple historical singleton artifacts for {prior_stage.id!r}/{contract_ref!r}"
+                )
+            if prior:
+                return prior[0]
+            prior_id = prior_stage.supersedes_stage_instance_ref
+        return None
+
+    @staticmethod
+    def _validation_reports(state: CanonicalDemandState) -> dict[str, ValidationReport]:
+        reports = (ValidationReport.from_mapping(item) for item in state.validation_refs)
+        return {report.artifact_id: report for report in reports}
+
+    @staticmethod
+    def _transition_use_count(state: CanonicalDemandState, definition_id: str) -> int:
+        item = next((item for item in state.transition_uses if item.get("transition_definition_id") == definition_id), None)
+        return int(str(item.get("count", 0))) if item is not None else 0
+
+    def _current_stage_candidates(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage_instance_id: str,
+        definition: StageDefinition,
+    ) -> tuple[ArtifactCandidate, ...]:
+        if state.state_schema_version < 5:
+            wanted = {
+                str(item["id"])
+                for item in state.artifact_refs
+                if item.get("status") != "superseded"
+                and f"{item.get('contract_id')}@{item.get('contract_version')}" in definition.outputs
+            }
+            wanted.update(
+                str(item["id"])
+                for item in state.artifact_refs
+                if item.get("status") == "approved"
+                and f"{item.get('contract_id')}@{item.get('contract_version')}" in definition.required_inputs
+            )
+        else:
+            wanted = set(self._governed_input_artifact_refs(state, definition))
+            for output in definition.outputs:
+                wanted.update(
+                    str(item["id"])
+                    for item in state.current_applicable_artifact_refs(stage_instance_id, output)
+                )
+        candidates: dict[str, ArtifactCandidate] = {}
+        for event in repository.events.read_all():
+            if event.type == "artifact.proposed":
+                candidate = ArtifactCandidate.from_mapping(
+                    _mapping(event.payload.get("artifact", {}))
+                )
+                if candidate.id in wanted:
+                    candidates[candidate.id] = candidate
+        return tuple(candidates[identifier] for identifier in sorted(candidates))
+
+    @staticmethod
+    def _governed_decisions_for_stage(
+        state: CanonicalDemandState, stage_id: str
+    ) -> tuple[dict[str, object], ...]:
+        decisions = {
+            str(item.get("id")): item
+            for item in state.decision_refs
+            if item.get("id")
+        }
+        selected: list[dict[str, object]] = []
+        for action in state.pending_actions:
+            if (
+                action.get("stage_instance_id") != stage_id
+                or action.get("type") != "human_decision"
+                or action.get("status") != "resolved"
+            ):
+                continue
+            decision_id = str(action.get("resolved_by", ""))
+            decision = decisions.get(decision_id)
+            if decision is None:
+                raise ValueError(
+                    "resolved human_decision PendingAction references unknown Decision"
+                )
+            if str(decision.get("status", "accepted")) != "accepted":
+                continue
+            if not str(decision.get("statement", "")).strip():
+                raise ValueError("governed Decision statement is empty")
+            selected.append(decision)
+        return tuple(sorted(selected, key=lambda item: str(item.get("id", ""))))
+
+    @staticmethod
+    def _governed_evidence_refs(state: CanonicalDemandState) -> frozenset[str]:
+        refs = {str(item["id"]) for item in state.source_artifact_refs if item.get("id")}
+        refs.update(state.approved_artifact_ids)
+        refs.update(str(item["id"]) for item in state.human_input_refs if item.get("id"))
+        refs.update(str(item["id"]) for item in state.decision_refs if item.get("id"))
+        for view in state.context_view_refs:
+            refs.update(_strings(view.get("evidence_refs", [])))
+        return frozenset(refs)
+
+    def _configured_gap_outcome_for_type(
+        self, definition: StageDefinition, gap_type: str
+    ) -> str | None:
+        matches = tuple(
+            outcome
+            for outcome, gate_refs in definition.outcome_gate_refs.items()
+            if any(
+                self.catalog.gate(ref).kind == "gap"
+                and self.catalog.gate(ref).gap_type == gap_type
+                for ref in gate_refs
+            )
+        )
+        if len(matches) > 1:
+            raise ValueError(f"Gap type maps to multiple outcomes: {gap_type!r}")
+        return matches[0] if matches else None
+
+    def _record_gap_candidates(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+        result: ExecutionResult,
+        run_id: str,
+    ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
+        raw = result.outputs.get("gap_candidates", result.outputs.get("gap_candidate", []))
+        proposals = _mappings(raw) if isinstance(raw, (list, tuple)) else (_mapping(raw),)
+        execution_id = str(state.execution_refs[-1]["id"])
+        for proposal in proposals:
+            if not proposal:
+                continue
+            evidence_refs = _strings(proposal.get("evidence_refs", []))
+            gap_type = str(proposal.get("type", "")).strip()
+            affected_scope_refs = _strings(proposal.get("affected_scope_refs", []))
+            configured_outcome = self._configured_gap_outcome_for_type(definition, gap_type)
+            if configured_outcome is None:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": f"gap_type_not_configured:{gap_type}",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            transition_definition = self.catalog.lifecycle.transition_for(
+                stage.stage_id, configured_outcome
+            )
+            if transition_definition.scope_strategy == "unscoped" and affected_scope_refs:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": "gap_scope_not_allowed:unscoped",
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            unknown_evidence = tuple(
+                ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state)
+            )
+            if unknown_evidence:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": "gap_evidence_not_governed:" + ",".join(unknown_evidence),
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
+                )
+                continue
+            try:
+                gap = Gap.create(
+                    type=gap_type,
+                    origin_stage_instance_ref=stage.id,
+                    affected_scope_refs=affected_scope_refs,
+                    evidence_refs=evidence_refs,
+                    provenance=_mapping(proposal.get("provenance", {})),
+                    causation_ref=execution_id,
+                )
+            except ValueError as exc:
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={"execution_id": execution_id, "diagnostic": f"gap_candidate_invalid:{exc}", "output_checksum": content_checksum(proposal)},
+                    run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id, execution_id=execution_id, causation_id=execution_id,
+                )
+                continue
+            state = repository.append(
+                event_type="gap.recorded", payload={"gap": gap.to_mapping()}, run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id,
+                execution_id=execution_id, causation_id=execution_id,
+            )
+        return state, tuple(Gap.from_mapping(item) for item in state.gap_refs if item.get("status") == "open")
+
+    def _configured_gap_outcome(
+        self, definition: StageDefinition, gaps: tuple[Gap, ...]
+    ) -> str | None:
+        for outcome, gate_refs in definition.outcome_gate_refs.items():
+            expected_types = {
+                self.catalog.gate(ref).gap_type
+                for ref in gate_refs
+                if self.catalog.gate(ref).kind == "gap"
+            }
+            if any(gap.type in expected_types for gap in gaps):
+                return outcome
+        return None
+
     def _record_proposals(
         self,
         repository: DemandRepository,
@@ -1035,30 +1742,63 @@ class ConfiguredLifecycleRuntime:
                     causation_id=execution_id,
                 )
                 continue
-            else:
-                candidate = ArtifactCandidate.create(execution_id=execution_id, contract=contract, payload=_mapping(proposal.get("payload", {})), provenance=_mapping(proposal.get("provenance", {})), relations=_mappings(proposal.get("relations", [])))
-                counts[ref] = counts.get(ref, 0) + 1
-                if contract.provenance_required and not candidate.provenance:
-                    errors.append(f"provenance_missing:{ref}")
-                invalid_relation_types = sorted(
-                    {
-                        str(relation.get("type", ""))
-                        for relation in candidate.relations
-                        if str(relation.get("type", "")) not in contract.relation_kinds
-                    }
+            output = definition.output_contract(ref)
+            if output.cardinality == "singleton" and counts.get(ref, 0) >= 1:
+                diagnostic = f"duplicate_singleton_output:{ref}"
+                errors.append(diagnostic)
+                state = repository.append(
+                    event_type="execution.output.rejected",
+                    payload={
+                        "execution_id": execution_id,
+                        "diagnostic": diagnostic,
+                        "output_checksum": content_checksum(proposal),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                    causation_id=execution_id,
                 )
-                errors.extend(
-                    f"relation_type_not_allowed:{ref}:{relation_type}"
-                    for relation_type in invalid_relation_types
-                )
+                continue
+            prior = (
+                self._predecessor_artifact_ref(state, stage, ref)
+                if state.state_schema_version >= 5 and output.cardinality == "singleton"
+                else None
+            )
+            revision = (
+                int(str(prior.get("artifact_revision", 1))) + 1
+                if prior is not None
+                else 1
+            )
+            candidate = ArtifactCandidate.create(
+                execution_id=execution_id, contract=contract, payload=_mapping(proposal.get("payload", {})),
+                provenance=_mapping(proposal.get("provenance", {})), relations=_mappings(proposal.get("relations", [])),
+                stage_instance_id=stage.id if state.state_schema_version >= 5 else "",
+                artifact_revision=revision, supersedes_artifact_ref=str(prior["id"]) if prior is not None else None,
+            )
+            counts[ref] = counts.get(ref, 0) + 1
+            if contract.provenance_required and not candidate.provenance:
+                errors.append(f"provenance_missing:{ref}")
+            invalid_relation_types = sorted(
+                {
+                    str(relation.get("type", ""))
+                    for relation in candidate.relations
+                    if str(relation.get("type", "")) not in contract.relation_kinds
+                }
+            )
+            errors.extend(
+                f"relation_type_not_allowed:{ref}:{relation_type}"
+                for relation_type in invalid_relation_types
+            )
             candidates.append(candidate)
             state = repository.append(event_type="artifact.proposed", payload={"artifact": candidate.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=execution_id, causation_id=execution_id)
-        for output in definition.output_contracts:
-            count = counts.get(output.contract_ref, 0)
+            if candidate.supersedes_artifact_ref is not None:
+                state = repository.append(event_type="artifact.superseded", payload={"artifact_id": candidate.supersedes_artifact_ref}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=execution_id, causation_id=candidate.id)
+        for contract in contracts:
+            ref = f"{contract.id}@{contract.version}"
+            count = counts.get(ref, 0)
             if count == 0:
-                errors.append(f"required_output_missing:{output.contract_ref}")
-            if output.cardinality == "singleton" and count > 1:
-                errors.append(f"duplicate_singleton_output:{output.contract_ref}")
+                errors.append(f"required_output_missing:{ref}")
         validations: dict[str, ValidationReport] = {}
         for candidate in candidates:
             contract = expected.get(f"{candidate.contract_id}@{candidate.contract_version}")
@@ -1081,6 +1821,9 @@ class ConfiguredLifecycleRuntime:
         sources: tuple[SourceArtifact, ...],
         proposal_errors: tuple[str, ...],
         run_id: str,
+        *,
+        gate_refs: tuple[str, ...],
+        gaps: tuple[Gap, ...] = (),
     ) -> tuple[CanonicalDemandState, tuple[GateEvaluation, ...]]:
         evaluated: dict[str, GateEvaluation] = {}
 
@@ -1091,13 +1834,64 @@ class ConfiguredLifecycleRuntime:
             if gate.kind == "composite":
                 children = tuple(evaluate(child) for child in gate.input_refs)
                 reasons = tuple(reason for child in children for reason in child.reasons)
-                if identifier in definition.completion_gate_refs:
+                applies_completion_errors = identifier in gate_refs and identifier in definition.completion_gate_refs
+                if applies_completion_errors:
                     reasons = tuple(sorted(set(reasons + proposal_errors)))
-                outcome = "NEEDS_REVISION" if proposal_errors and identifier in definition.completion_gate_refs else _aggregate_all(tuple(item.outcome for item in children))
-                value = GateEvaluation.create(gate=gate, stage_instance_id=stage.id, outcome=outcome, reasons=reasons, child_evaluation_ids=tuple(item.id for item in children), evaluated_input_refs=gate.input_refs, diagnostics=tuple({"child_id": item.id, "outcome": item.outcome} for item in children))
+                child_outcomes = tuple(item.outcome for item in children)
+                outcome = "NEEDS_REVISION" if proposal_errors and applies_completion_errors else _aggregate_gate(gate, child_outcomes)
+                diagnostics: tuple[dict[str, object], ...] = tuple(
+                    {"child_id": item.id, "outcome": item.outcome} for item in children
+                )
+                if gate.aggregation == "at_least":
+                    threshold = gate.threshold or 1
+                    reachable = sum(item != "FAIL" for item in child_outcomes)
+                    if reachable < threshold:
+                        reasons = tuple(sorted({*reasons, "composite_unsatisfiable"}))
+                        diagnostics = (*diagnostics, {
+                            "code": "composite_unsatisfiable",
+                            "threshold": threshold,
+                            "reachable": reachable,
+                            "child_count": len(children),
+                        })
+                value = GateEvaluation.create(
+                    gate=gate, stage_instance_id=stage.id, outcome=outcome, reasons=reasons,
+                    child_evaluation_ids=tuple(item.id for item in children), evaluated_input_refs=gate.input_refs,
+                    diagnostics=diagnostics,
+                )
             elif gate.kind == "context":
                 unresolved = tuple(item.id for item in needs if item.requirement == "required" and item.status not in {"satisfied", "waived"})
                 value = GateEvaluation.create(gate=gate, stage_instance_id=stage.id, outcome="BLOCKED" if unresolved else "PASS", reasons=unresolved, evaluated_input_refs=gate.input_refs)
+            elif gate.kind == "gap":
+                supporting_refs = {
+                    evidence_ref
+                    for need in needs
+                    if need.status == "satisfied"
+                    and need.kind in gate.evidence_need_kinds
+                    for evidence_ref in need.evidence_refs
+                }
+                matching = tuple(
+                    gap for gap in gaps
+                    if gap.type == gate.gap_type
+                    and gap.origin_stage_instance_ref == stage.id
+                    and gap.status == "open"
+                    and gap.evidence_refs
+                    and set(gap.evidence_refs).issubset(supporting_refs)
+                )
+                value = GateEvaluation.create(
+                    gate=gate,
+                    stage_instance_id=stage.id,
+                    outcome="PASS" if matching else "NEEDS_REVISION",
+                    reasons=() if matching else (f"gap_missing_or_insufficient_evidence:{gate.gap_type}",),
+                    evaluated_input_refs=tuple(gap.id for gap in matching),
+                    diagnostics=tuple(
+                        {
+                            "gap_id": gap.id,
+                            "type": gap.type,
+                            "evidence_need_kinds": list(gate.evidence_need_kinds),
+                        }
+                        for gap in matching
+                    ),
+                )
             else:
                 referenced = tuple(self.catalog.contract(ref) for ref in gate.input_refs)
                 traceable = tuple(item for item in referenced if item.traceability)
@@ -1113,12 +1907,11 @@ class ConfiguredLifecycleRuntime:
             evaluated[identifier] = value
             return value
 
-        values = tuple(evaluate(identifier) for identifier in definition.completion_gate_refs)
-        flattened = tuple(evaluated.values())
-        for value in flattened:
+        values = tuple(evaluate(identifier) for identifier in gate_refs)
+        for value in tuple(evaluated.values()):
             predecessors = value.child_evaluation_ids or tuple(candidate.id for candidate in candidates if f"{candidate.contract_id}@{candidate.contract_version}" in value.evaluated_input_refs)
             state = repository.append(event_type="gate.evaluated", payload={"gate_evaluation": value.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=predecessors[0] if predecessors else stage.id)
-        return state, flattened if len(values) == 1 else values
+        return state, values
 
     @staticmethod
     def _traceability_errors(contracts: tuple[ArtifactContract, ...], candidates: tuple[ArtifactCandidate, ...], sources: tuple[SourceArtifact, ...]) -> tuple[str, ...]:
@@ -1132,8 +1925,11 @@ class ConfiguredLifecycleRuntime:
                 continue
             rule = contract.traceability
             for path in _strings(rule.get("payload_reference_paths", [])):
-                source = sources_by_ref.get(str(rule.get("source_contract_ref", "")))
-                known = set(_path_values(source.content if source else {}, str(rule.get("source_identifier_path", ""))))
+                source_ref = str(rule.get("source_contract_ref", ""))
+                source = sources_by_ref.get(source_ref)
+                upstream = by_ref.get(source_ref)
+                governed_payload = source.content if source is not None else (upstream.payload if upstream is not None else {})
+                known = set(_path_values(governed_payload, str(rule.get("source_identifier_path", ""))))
                 values = set(_path_values(candidate.payload, path))
                 if not values or not values.issubset(known):
                     errors.append(f"traceability_payload_invalid:{contract.id}@{contract.version}")
@@ -1173,6 +1969,30 @@ def _path_values(value: object, path: str) -> tuple[str, ...]:
     for item in current:
         flattened.extend(item if isinstance(item, list) else [item])
     return tuple(str(item) for item in flattened if isinstance(item, (str, int)))
+
+
+def _aggregate_gate(gate: GateDefinition, outcomes: tuple[str, ...]) -> str:
+    if gate.aggregation == "all":
+        return _aggregate_all(outcomes)
+    passes = sum(item == "PASS" for item in outcomes)
+    if gate.aggregation == "any":
+        if passes:
+            return "PASS"
+        if any(item == "NEEDS_REVISION" for item in outcomes):
+            return "NEEDS_REVISION"
+        if any(item == "BLOCKED" for item in outcomes):
+            return "BLOCKED"
+        return "FAIL"
+    threshold = gate.threshold or 1
+    if passes >= threshold:
+        return "PASS"
+    revisions = sum(item == "NEEDS_REVISION" for item in outcomes)
+    blocked = sum(item == "BLOCKED" for item in outcomes)
+    if passes + revisions >= threshold:
+        return "NEEDS_REVISION"
+    if passes + revisions + blocked >= threshold:
+        return "BLOCKED"
+    return "FAIL"
 
 
 def _aggregate_all(outcomes: tuple[str, ...]) -> str:

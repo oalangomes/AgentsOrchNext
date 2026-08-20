@@ -1,6 +1,10 @@
-schema_version: 1
+schema_version: 2
 id: bdd-specification
 version: 1
 payload_schema: ../artifacts/bdd-specification.schema.json
 provenance_required: true
 relation_kinds: [verifies, traces-to]
+traceability:
+  source_contract_ref: functional-specification@1
+  source_identifier_path: "rules[].id"
+  payload_reference_paths: ["scenarios[].rule_ref"]

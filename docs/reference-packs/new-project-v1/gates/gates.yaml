@@ -3,7 +3,12 @@
 - {schema_version: 1, id: required-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
 - {schema_version: 1, id: solution-traceability-valid, kind: validation, aggregation: all, input_refs: [product-breakdown@1, high-level-solution@1]}
 - {schema_version: 1, id: solution-definition-ready, kind: composite, aggregation: all, input_refs: [product-breakdown-valid, high-level-solution-valid, required-context-satisfied, solution-traceability-valid]}
-- {schema_version: 1, id: functional-ready, kind: composite, aggregation: all, input_refs: [functional-specification@1, bdd-specification@1]}
+- {schema_version: 1, id: functional-specification-valid, kind: artifact, aggregation: all, input_refs: [functional-specification@1]}
+- {schema_version: 1, id: bdd-specification-valid, kind: artifact, aggregation: all, input_refs: [bdd-specification@1]}
+- {schema_version: 1, id: required-functional-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
+- {schema_version: 1, id: functional-traceability-valid, kind: validation, aggregation: all, input_refs: [functional-specification@1, bdd-specification@1]}
+- {schema_version: 1, id: functional-ready, kind: composite, aggregation: all, input_refs: [functional-specification-valid, bdd-specification-valid, required-functional-context-satisfied, functional-traceability-valid]}
+- {schema_version: 3, id: architecture-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: architecture_gap, evidence_need_kinds: [domain-rules]}
 - {schema_version: 1, id: technical-discovery-ready, kind: artifact, aggregation: all, input_refs: [technical-discovery@1]}
 - {schema_version: 1, id: implementation-unit-ready, kind: artifact, aggregation: all, input_refs: [implementation-unit-context@1]}
 - {schema_version: 1, id: implementation-ready, kind: validation, aggregation: all, input_refs: [implementation-result@1, configured-validations]}

@@ -11,9 +11,10 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from agentsorch.contracts import Demand, content_checksum, utc_now
+from agentsorch.contracts import Decision, Demand, content_checksum, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
+    Gap,
     GateEvaluation,
     LifecycleDefinition,
     LifecycleInstance,
@@ -26,9 +27,14 @@ from agentsorch.state import StateConflictError
 from agentsorch.file_lock import ProcessFileLock
 
 
+class CurrentApplicabilityConflictError(RuntimeError):
+    pass
+
+
 DEMAND_EVENT_TYPES = frozenset(
     {
         "lifecycle.started",
+        "lifecycle.definition.migrated",
         "run.started",
         "run.resumed",
         "source.artifact.recorded",
@@ -40,10 +46,14 @@ DEMAND_EVENT_TYPES = frozenset(
         "execution.output.rejected",
         "artifact.validated",
         "artifact.approved",
+        "artifact.superseded",
+        "gap.recorded",
+        "gap.resolved",
         "gate.evaluated",
         "stage.blocked",
         "stage.outcome.recorded",
         "transition.applied",
+        "transition.use.recorded",
         "lifecycle.terminated",
         "lifecycle.completed",
         "context.need.recorded",
@@ -51,6 +61,8 @@ DEMAND_EVENT_TYPES = frozenset(
         "pending.action.created",
         "pending.action.resolved",
         "human.input.recorded",
+        "decision.recorded",
+        "pending.decision.resolved",
         "context.view.recorded",
         "stage.correction.recorded",
         "legacy.run-event.imported",
@@ -227,8 +239,11 @@ class CanonicalDemandState:
     context_need_refs: tuple[dict[str, object], ...] = ()
     pending_actions: tuple[dict[str, object], ...] = ()
     human_input_refs: tuple[dict[str, object], ...] = ()
+    decision_refs: tuple[dict[str, object], ...] = ()
     context_view_refs: tuple[dict[str, object], ...] = ()
     correction_attempts: tuple[dict[str, object], ...] = ()
+    gap_refs: tuple[dict[str, object], ...] = ()
+    transition_uses: tuple[dict[str, object], ...] = ()
     implementation_units: tuple[dict[str, object], ...] = ()
     updated_at: str = ""
     checksum: str = ""
@@ -287,8 +302,11 @@ class CanonicalDemandState:
             context_need_refs=_mapping_tuple(data.get("context_need_refs", [])),
             pending_actions=_mapping_tuple(data.get("pending_actions", [])),
             human_input_refs=_mapping_tuple(data.get("human_input_refs", [])),
+            decision_refs=_mapping_tuple(data.get("decision_refs", [])),
             context_view_refs=_mapping_tuple(data.get("context_view_refs", [])),
             correction_attempts=_mapping_tuple(data.get("correction_attempts", [])),
+            gap_refs=_mapping_tuple(data.get("gap_refs", [])),
+            transition_uses=_mapping_tuple(data.get("transition_uses", [])),
             implementation_units=_mapping_tuple(data.get("implementation_units", [])),
             updated_at=str(data.get("updated_at", "")),
             checksum=str(data.get("checksum", "")),
@@ -329,7 +347,12 @@ class CanonicalDemandState:
                     "correction_attempts": list(self.correction_attempts),
                 }
             )
-        return data
+        if self.state_schema_version >= 5:
+            data.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses), "decision_refs": list(self.decision_refs)})
+            return data
+        if self.state_schema_version >= 4:
+            return data
+        return {key: value for key, value in data.items() if key not in {"context_need_refs", "pending_actions", "human_input_refs", "context_view_refs", "correction_attempts"}}
 
     def with_checksum(self) -> CanonicalDemandState:
         return replace(self, checksum=content_checksum(self.to_mapping(include_checksum=False)))
@@ -346,13 +369,7 @@ class CanonicalDemandState:
             "lifecycle_instance": lifecycle,
             "source_artifact_refs": list(self.source_artifact_refs),
             "stage_instances": [
-                {
-                    "id": item.id,
-                    "lifecycle_instance_id": item.lifecycle_instance_id,
-                    "stage_id": item.stage_id,
-                    "visit": item.visit,
-                    "status": item.status,
-                }
+                {key: value for key, value in item.to_mapping().items() if key != "created_at"}
                 for item in self.stage_instances
             ],
             "artifact_refs": list(self.artifact_refs),
@@ -375,7 +392,39 @@ class CanonicalDemandState:
                     "implementation_units": list(self.implementation_units),
                 }
             )
+        if self.state_schema_version >= 5:
+            semantic.update({"gap_refs": list(self.gap_refs), "transition_uses": list(self.transition_uses), "decision_refs": list(self.decision_refs)})
         return content_checksum(semantic)
+
+    def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
+        candidates = tuple(
+            item
+            for item in self.stage_instances
+            if item.stage_id == stage_ref and item.scope_ref == scope_ref
+        )
+        superseded = {
+            item.supersedes_stage_instance_ref
+            for item in candidates
+            if item.supersedes_stage_instance_ref
+        }
+        current = tuple(item for item in candidates if item.id not in superseded)
+        if not current:
+            raise ValueError(f"no current applicable stage for {stage_ref!r}/{scope_ref!r}")
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current applicable stages for {stage_ref!r}/{scope_ref!r}"
+            )
+        return current[0]
+
+    def current_applicable_artifact_refs(self, stage_instance_id: str, contract_ref: str) -> tuple[dict[str, object], ...]:
+        contract_id, contract_version = contract_ref.rsplit("@", 1)
+        return tuple(
+            item for item in self.artifact_refs
+            if item.get("stage_instance_id") == stage_instance_id
+            and item.get("contract_id") == contract_id
+            and str(item.get("contract_version")) == contract_version
+            and item.get("status") != "superseded"
+        )
 
     def stage(self, stage_id: str) -> StageInstance:
         for stage in self.stage_instances:
@@ -420,19 +469,115 @@ class DemandStateReducer:
         context_needs = state.context_need_refs
         pending_actions = state.pending_actions
         human_inputs = state.human_input_refs
+        decisions = state.decision_refs
         context_views = state.context_view_refs
         correction_attempts = state.correction_attempts
+        gaps = state.gap_refs
+        transition_uses = state.transition_uses
+        state_schema_version = state.state_schema_version
+
+        def validate_decision_evidence(decision: Decision) -> None:
+            governed = {
+                str(item["id"])
+                for item in source_refs
+                if item.get("id")
+            }
+            governed.update(approved)
+            governed.update(
+                str(item["id"])
+                for item in human_inputs
+                if item.get("id")
+            )
+            governed.update(
+                str(item["id"])
+                for item in decisions
+                if item.get("id")
+            )
+            for view in context_views:
+                governed.update(_string_tuple(view.get("evidence_refs", [])))
+            unknown = tuple(ref for ref in decision.evidence_refs if ref not in governed)
+            if unknown:
+                raise StateConflictError(f"Decision evidence is not governed: {unknown!r}")
+
+        def validate_pending_action_created(action: Mapping[str, object]) -> None:
+            if state_schema_version < 5:
+                return
+            action_type = str(action.get("type", ""))
+            common_required = {"id", "type", "status", "stage_instance_id"}
+            if action_type == "human_input":
+                required = common_required | {"context_need_id"}
+                allowed = required | {"resolved_by"}
+                string_fields = ("id", "stage_instance_id", "context_need_id")
+            elif action_type == "human_decision":
+                required = common_required | {"candidate_statement", "evidence_refs"}
+                allowed = required | {"resolved_by"}
+                string_fields = ("id", "stage_instance_id", "candidate_statement")
+            else:
+                raise StateConflictError(f"unsupported PendingAction type: {action_type!r}")
+
+            missing = tuple(sorted(required - set(action)))
+            if missing:
+                raise StateConflictError(
+                    f"v5 PendingAction missing required fields: {missing!r}"
+                )
+            unexpected = tuple(sorted(set(action) - allowed))
+            if unexpected:
+                raise StateConflictError(
+                    f"v5 PendingAction has unexpected fields: {unexpected!r}"
+                )
+            if str(action.get("status", "")) != "open":
+                raise StateConflictError("pending.action.created requires open status")
+            if "resolved_by" in action:
+                raise StateConflictError("open PendingAction must not declare resolved_by")
+            for field in string_fields:
+                value = action.get(field)
+                if not isinstance(value, str):
+                    raise StateConflictError(
+                        f"v5 PendingAction {field} must be a string"
+                    )
+                if not value.strip():
+                    raise StateConflictError(
+                        f"v5 PendingAction {field} must not be empty"
+                    )
+            if action_type == "human_decision":
+                evidence = action.get("evidence_refs")
+                if not isinstance(evidence, list):
+                    raise StateConflictError(
+                        "v5 human_decision PendingAction evidence_refs must be an array"
+                    )
+                if any(not isinstance(item, str) for item in evidence):
+                    raise StateConflictError(
+                        "v5 human_decision PendingAction evidence_refs must contain only strings"
+                    )
+                if len(evidence) != len(set(evidence)):
+                    raise StateConflictError("PendingAction evidence refs must be unique")
 
         if event.type == "lifecycle.started":
             lifecycle = replace(lifecycle, status="active")
+        elif event.type == "lifecycle.definition.migrated":
+            from_checksum = str(event.payload["from_definition_checksum"])
+            to_checksum = str(event.payload["to_definition_checksum"])
+            if lifecycle.definition_checksum not in {from_checksum, to_checksum}:
+                raise StateConflictError("lifecycle migration source checksum mismatch")
+            state_schema_version = int(str(event.payload["state_schema_version"]))
+            if state_schema_version != 5:
+                raise StateConflictError("unsupported lifecycle migration target state schema")
+            lifecycle = replace(
+                lifecycle,
+                definition_checksum=to_checksum,
+                definition_version=int(str(event.payload["definition_version"])),
+            )
+            stages = tuple(
+                StageInstance.from_mapping(item)
+                for item in _mapping_tuple(event.payload.get("stage_instances", []))
+            )
+            artifacts = _mapping_tuple(event.payload.get("artifact_refs", []))
             demand_status = "active"
         elif event.type in {"run.started", "run.resumed"}:
             run_ids = _append_unique_strings(run_ids, event.run_id)
         elif event.type == "source.artifact.recorded":
             source_ref = _mapping(event.payload.get("source_ref", {}))
             if not source_ref and event.payload.get("source_artifact") is not None:
-                # Historical events may contain the legacy inline source. New writers
-                # never emit it; reducing it only derives the governed reference.
                 source = SourceArtifact.from_mapping(
                     _mapping(event.payload.get("source_artifact", {}))
                 )
@@ -459,6 +604,34 @@ class DemandStateReducer:
             stage = StageInstance.from_mapping(_mapping(event.payload.get("stage_instance", {})))
             if any(item.id == stage.id for item in stages):
                 raise StateConflictError(f"stage instance already exists: {stage.id}")
+            if stage.lifecycle_instance_id != lifecycle.id:
+                raise StateConflictError("stage instance belongs to another lifecycle instance")
+            same_key = tuple(
+                item for item in stages
+                if item.stage_id == stage.stage_id and item.scope_ref == stage.scope_ref
+            )
+            if stage.supersedes_stage_instance_ref is None:
+                if same_key:
+                    raise StateConflictError("new stage lineage head must supersede the current head")
+                if stage.visit != 1:
+                    raise StateConflictError("first stage lineage occurrence must use visit=1")
+            else:
+                prior = next(
+                    (item for item in same_key if item.id == stage.supersedes_stage_instance_ref),
+                    None,
+                )
+                if prior is None:
+                    raise StateConflictError("superseded stage instance is not a governed same-key predecessor")
+                superseded_ids = {
+                    item.supersedes_stage_instance_ref
+                    for item in same_key
+                    if item.supersedes_stage_instance_ref
+                }
+                current = tuple(item for item in same_key if item.id not in superseded_ids)
+                if len(current) != 1 or current[0].id != prior.id:
+                    raise StateConflictError("stage revisit must supersede the unique current lineage head")
+                if stage.visit != prior.visit + 1:
+                    raise StateConflictError("stage revisit visit must increment the predecessor visit")
             stages = _append_stage(stages, stage)
         elif event.type == "stage.started":
             stage_id = str(event.payload["stage_instance_id"])
@@ -481,18 +654,74 @@ class DemandStateReducer:
             )
         elif event.type == "artifact.proposed":
             artifact = ArtifactCandidate.from_mapping(_mapping(event.payload.get("artifact", {})))
-            artifacts = _append_unique_mapping(
-                artifacts,
-                {
-                    "id": artifact.id,
-                    "execution_id": artifact.execution_id,
-                    "contract_id": artifact.contract_id,
-                    "contract_version": artifact.contract_version,
-                    "checksum": artifact.checksum,
-                    "status": "proposed",
-                },
-                key="id",
-            )
+            if state_schema_version >= 5:
+                if not artifact.stage_instance_id or not any(
+                    item.id == artifact.stage_instance_id for item in stages
+                ):
+                    raise StateConflictError("v5 artifact requires a governed producer StageInstance")
+                producer_stage = next(
+                    item for item in stages if item.id == artifact.stage_instance_id
+                )
+                if artifact.supersedes_artifact_ref is None:
+                    if artifact.artifact_revision != 1:
+                        raise StateConflictError("first artifact revision must be 1")
+                else:
+                    predecessor = next(
+                        (item for item in artifacts if item.get("id") == artifact.supersedes_artifact_ref),
+                        None,
+                    )
+                    if predecessor is None:
+                        raise StateConflictError("artifact supersession predecessor is not governed")
+                    if predecessor.get("status") == "superseded":
+                        raise StateConflictError("artifact supersession predecessor is already superseded")
+                    if any(
+                        item.get("supersedes_artifact_ref") == artifact.supersedes_artifact_ref
+                        for item in artifacts
+                    ):
+                        raise StateConflictError("artifact supersession would fork an existing lineage")
+                    if (
+                        predecessor.get("contract_id") != artifact.contract_id
+                        or int(str(predecessor.get("contract_version"))) != artifact.contract_version
+                    ):
+                        raise StateConflictError("artifact supersession must preserve contract identity")
+                    ancestor_ids: set[str] = set()
+                    ancestor_id = producer_stage.supersedes_stage_instance_ref
+                    while ancestor_id is not None:
+                        if ancestor_id in ancestor_ids:
+                            raise StateConflictError("artifact producer StageInstance lineage contains a cycle")
+                        ancestor_ids.add(ancestor_id)
+                        ancestor = next(
+                            (item for item in stages if item.id == ancestor_id),
+                            None,
+                        )
+                        if ancestor is None:
+                            raise StateConflictError("artifact producer StageInstance lineage is broken")
+                        ancestor_id = ancestor.supersedes_stage_instance_ref
+                    predecessor_stage_id = str(predecessor.get("stage_instance_id", ""))
+                    if predecessor_stage_id not in {producer_stage.id, *ancestor_ids}:
+                        raise StateConflictError(
+                            "artifact supersession predecessor is outside producer StageInstance lineage"
+                        )
+                    expected_revision = int(str(predecessor.get("artifact_revision", 1))) + 1
+                    if artifact.artifact_revision != expected_revision:
+                        raise StateConflictError("artifact revision must increment its predecessor")
+            artifact_ref: dict[str, object] = {
+                "id": artifact.id,
+                "execution_id": artifact.execution_id,
+                "contract_id": artifact.contract_id,
+                "contract_version": artifact.contract_version,
+                "checksum": artifact.checksum,
+                "status": "proposed",
+            }
+            if artifact.stage_instance_id or artifact.artifact_revision != 1 or artifact.supersedes_artifact_ref:
+                artifact_ref.update(
+                    {
+                        "stage_instance_id": artifact.stage_instance_id,
+                        "artifact_revision": artifact.artifact_revision,
+                        "supersedes_artifact_ref": artifact.supersedes_artifact_ref,
+                    }
+                )
+            artifacts = _append_unique_mapping(artifacts, artifact_ref, key="id")
         elif event.type == "artifact.validated":
             validation = _mapping(event.payload.get("validation", {}))
             validations = _append_unique_mapping(validations, validation, key="id")
@@ -504,6 +733,43 @@ class DemandStateReducer:
             artifact_id = str(event.payload["artifact_id"])
             approved = _append_unique_strings(approved, artifact_id)
             artifacts = _replace_artifact_status(artifacts, artifact_id, "approved")
+        elif event.type == "artifact.superseded":
+            artifact_id = str(event.payload["artifact_id"])
+            predecessor = next(
+                (item for item in artifacts if item.get("id") == artifact_id),
+                None,
+            )
+            replacement = next(
+                (
+                    item for item in artifacts
+                    if item.get("id") == event.causation_id
+                    and item.get("supersedes_artifact_ref") == artifact_id
+                ),
+                None,
+            )
+            if predecessor is None:
+                raise StateConflictError("cannot supersede an unknown Artifact")
+            if predecessor.get("status") == "superseded":
+                raise StateConflictError("Artifact is already superseded")
+            if replacement is None:
+                raise StateConflictError("artifact.superseded requires the causal replacement Artifact")
+            artifacts = _replace_artifact_status(artifacts, artifact_id, "superseded")
+            approved = tuple(item for item in approved if item != artifact_id)
+        elif event.type == "gap.recorded":
+            gap = Gap.from_mapping(_mapping(event.payload.get("gap", {})))
+            if gap.status != "open":
+                raise ValueError("gap.recorded requires a canonical open Gap")
+            gaps = _append_unique_mapping(gaps, gap.to_mapping(), key="id")
+        elif event.type == "gap.resolved":
+            gap_id = str(event.payload["gap_id"])
+            existing_gap = next(
+                (item for item in gaps if str(item.get("id", "")) == gap_id),
+                None,
+            )
+            if existing_gap is None:
+                raise ValueError(f"unknown governed reference: {gap_id}")
+            resolved_gap = Gap.from_mapping(existing_gap).with_status("resolved")
+            gaps = _replace_mapping_by_id(gaps, gap_id, resolved_gap.to_mapping())
         elif event.type == "gate.evaluated":
             gate = GateEvaluation.from_mapping(_mapping(event.payload.get("gate_evaluation", {})))
             gates = _append_gate(gates, gate)
@@ -518,6 +784,12 @@ class DemandStateReducer:
         elif event.type == "transition.applied":
             transition = Transition.from_mapping(_mapping(event.payload.get("transition", {})))
             transitions = _append_transition(transitions, transition)
+        elif event.type == "transition.use.recorded":
+            transition_uses = _replace_or_append_mapping_by_id(
+                transition_uses,
+                _mapping(event.payload.get("transition_use", {})),
+                key="transition_definition_id",
+            )
         elif event.type == "context.need.recorded":
             context_needs = _append_unique_mapping(
                 context_needs, _mapping(event.payload.get("context_need", {})), key="id"
@@ -529,8 +801,10 @@ class DemandStateReducer:
                 {"status": str(event.payload["status"]), "evidence_refs": event.payload.get("evidence_refs", [])},
             )
         elif event.type == "pending.action.created":
+            pending_action = _mapping(event.payload.get("pending_action", {}))
+            validate_pending_action_created(pending_action)
             pending_actions = _append_unique_mapping(
-                pending_actions, _mapping(event.payload.get("pending_action", {})), key="id"
+                pending_actions, pending_action, key="id"
             )
         elif event.type == "pending.action.resolved":
             pending_actions = _replace_mapping_by_id(
@@ -541,6 +815,32 @@ class DemandStateReducer:
         elif event.type == "human.input.recorded":
             human_inputs = _append_unique_mapping(
                 human_inputs, _mapping(event.payload.get("human_input", {})), key="id"
+            )
+        elif event.type == "decision.recorded":
+            decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
+            validate_decision_evidence(decision)
+            decisions = _append_unique_mapping(decisions, decision.to_mapping(), key="id")
+        elif event.type == "pending.decision.resolved":
+            pending_action_id = str(event.payload["pending_action_id"])
+            action = next(
+                (
+                    item for item in pending_actions
+                    if item.get("id") == pending_action_id
+                    and item.get("type") == "human_decision"
+                ),
+                None,
+            )
+            if action is None or action.get("status") != "open":
+                raise StateConflictError("human decision PendingAction is no longer open")
+            decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
+            if decision.status != "accepted":
+                raise StateConflictError("human decision PendingAction requires an accepted Decision")
+            validate_decision_evidence(decision)
+            decisions = _append_unique_mapping(decisions, decision.to_mapping(), key="id")
+            pending_actions = _replace_mapping_by_id(
+                pending_actions,
+                pending_action_id,
+                {"status": "resolved", "resolved_by": decision.id},
             )
         elif event.type == "context.view.recorded":
             context_views = _append_unique_mapping(
@@ -587,9 +887,13 @@ class DemandStateReducer:
             context_need_refs=context_needs,
             pending_actions=pending_actions,
             human_input_refs=human_inputs,
+            decision_refs=decisions,
             context_view_refs=context_views,
             correction_attempts=correction_attempts,
+            gap_refs=gaps,
+            transition_uses=transition_uses,
             implementation_units=state.implementation_units,
+            state_schema_version=state_schema_version,
         ).with_checksum()
 
     def replay(
@@ -638,6 +942,22 @@ class DemandEventStore:
                 causation_id=causation_id,
                 correlation_id=correlation_id,
             )
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event.to_mapping(), ensure_ascii=False, default=str) + "\n")
+            return event
+
+    def append_prebuilt(self, event: DemandEvent) -> DemandEvent:
+        """Persist an already validated event without changing its identity/timestamp."""
+
+        with self._lock:
+            events = self.read_all()
+            expected_sequence = len(events) + 1
+            if event.demand_id != self.demand_id:
+                raise StateConflictError("prebuilt event aggregate mismatch")
+            if event.sequence != expected_sequence:
+                raise StateConflictError(
+                    f"prebuilt event sequence conflict: expected {expected_sequence}, got {event.sequence}"
+                )
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(event.to_mapping(), ensure_ascii=False, default=str) + "\n")
             return event
@@ -841,7 +1161,7 @@ class DemandRepository:
             )
             self._append_locked(
                 event_type="lifecycle.started",
-                payload={},
+                payload={"state_schema_version": state_schema_version},
                 run_id=run_id,
                 lifecycle_instance_id=instance.id,
             )
@@ -867,6 +1187,125 @@ class DemandRepository:
                 lifecycle_instance_id=state.lifecycle_instance.id,
             )
         return self._current_locked()
+
+    def migrate_lifecycle_definition(
+        self,
+        *,
+        lifecycle: LifecycleDefinition,
+        run_id: str,
+        target_state_schema_version: int = 5,
+    ) -> CanonicalDemandState:
+        """Explicitly migrate one pinned, unexecuted-next-stage lifecycle evolution."""
+
+        with self._lock:
+            persisted = self._read_pinned_lifecycle()
+            state = self._current_locked()
+            if persisted.checksum == lifecycle.checksum:
+                if state.state_schema_version != target_state_schema_version:
+                    raise ValueError("matching lifecycle checksum cannot implicitly change state schema")
+                return state
+            if state.lifecycle_instance.definition_checksum == lifecycle.checksum:
+                migration = next(
+                    (
+                        event for event in reversed(self.events.read_all())
+                        if event.type == "lifecycle.definition.migrated"
+                        and event.payload.get("from_definition_checksum") == persisted.checksum
+                        and event.payload.get("to_definition_checksum") == lifecycle.checksum
+                        and int(str(event.payload.get("state_schema_version", 0)))
+                        == target_state_schema_version
+                    ),
+                    None,
+                )
+                if migration is None or state.state_schema_version != target_state_schema_version:
+                    raise StateConflictError("migrated lifecycle state lacks a governed migration event")
+                _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+                return self._current_locked()
+            if (
+                persisted.id != lifecycle.id
+                or persisted.version != lifecycle.version
+                or persisted.entry_stage != lifecycle.entry_stage
+                or persisted.entry_requirements != lifecycle.entry_requirements
+                or persisted.schema_version != 2
+                or lifecycle.schema_version != 3
+                or state.state_schema_version != 4
+                or target_state_schema_version != 5
+            ):
+                raise ValueError("lifecycle definition drift requires an explicit supported migration")
+            if {item.id for item in persisted.stages} != {item.id for item in lifecycle.stages}:
+                raise ValueError("lifecycle migration cannot add or remove stage identities")
+            old_routes = {
+                (item.from_stage_id, item.outcome): (item.target_stage_id, item.terminal_status)
+                for item in persisted.transitions
+            }
+            new_routes = {
+                (item.from_stage_id, item.outcome): (item.target_stage_id, item.terminal_status)
+                for item in lifecycle.transitions
+            }
+            if old_routes != new_routes:
+                raise ValueError("lifecycle migration cannot rewrite historical routing destinations")
+            for stage in state.stage_instances:
+                before = persisted.stage(stage.stage_id)
+                after = lifecycle.stage(stage.stage_id)
+                if before.to_mapping() == after.to_mapping():
+                    continue
+                was_executed = any(
+                    item.get("stage_instance_id") == stage.id for item in state.execution_refs
+                )
+                if was_executed or stage.status not in {"ready", "pending"}:
+                    raise ValueError("lifecycle migration cannot rewrite an already executed stage contract")
+
+            upgraded_stages = tuple(
+                {
+                    **item.to_mapping(),
+                    "schema_version": 2,
+                    "scope_ref": item.scope_ref,
+                    "supersedes_stage_instance_ref": item.supersedes_stage_instance_ref,
+                }
+                for item in state.stage_instances
+            )
+            artifact_stage_by_id: dict[str, str] = {}
+            for event in self.events.read_all():
+                if event.type != "artifact.proposed":
+                    continue
+                candidate = ArtifactCandidate.from_mapping(
+                    _mapping(event.payload.get("artifact", {}))
+                )
+                if not event.stage_instance_id:
+                    raise ValueError("historical artifact proposal lacks StageInstance causality")
+                artifact_stage_by_id[candidate.id] = event.stage_instance_id
+            upgraded_artifacts: list[dict[str, object]] = []
+            for item in state.artifact_refs:
+                artifact_id = str(item["id"])
+                stage_instance_id = str(item.get("stage_instance_id", "")) or artifact_stage_by_id.get(
+                    artifact_id, ""
+                )
+                if not stage_instance_id:
+                    raise ValueError("cannot migrate artifact without governed producer StageInstance")
+                upgraded_artifacts.append(
+                    {
+                        **item,
+                        "stage_instance_id": stage_instance_id,
+                        "artifact_revision": int(str(item.get("artifact_revision", 1))),
+                        "supersedes_artifact_ref": item.get("supersedes_artifact_ref"),
+                    }
+                )
+            self._append_locked(
+                event_type="lifecycle.definition.migrated",
+                payload={
+                    "from_definition_checksum": persisted.checksum,
+                    "to_definition_checksum": lifecycle.checksum,
+                    "definition_version": lifecycle.version,
+                    "state_schema_version": target_state_schema_version,
+                    "stage_instances": list(upgraded_stages),
+                    "artifact_refs": upgraded_artifacts,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                expected_state_version=state.state_version,
+                expected_event_sequence=state.event_sequence,
+            )
+            _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+            return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
         with self._lock:
@@ -965,6 +1404,59 @@ class DemandRepository:
                 expected_event_sequence=state.event_sequence,
             )
 
+    def _validate_artifact_proposal_policy(
+        self,
+        state: CanonicalDemandState,
+        payload: Mapping[str, object],
+    ) -> None:
+        artifact = ArtifactCandidate.from_mapping(_mapping(payload.get("artifact", {})))
+        if not artifact.stage_instance_id:
+            raise StateConflictError("v5 artifact requires a governed producer StageInstance")
+        stage = state.stage(artifact.stage_instance_id)
+        lifecycle = self._read_pinned_lifecycle()
+        definition = lifecycle.stage(stage.stage_id)
+        contract_ref = f"{artifact.contract_id}@{artifact.contract_version}"
+        if contract_ref not in definition.outputs:
+            raise StateConflictError("artifact proposal contract is not a configured Stage output")
+        if definition.schema_version == 1:
+            return
+        output = definition.output_contract(contract_ref)
+        if output.cardinality != "singleton":
+            return
+
+        current = state.current_applicable_artifact_refs(stage.id, contract_ref)
+        if len(current) > 1:
+            raise CurrentApplicabilityConflictError(
+                f"multiple current singleton artifacts for {stage.id!r}/{contract_ref!r}"
+            )
+        if not current:
+            ancestor_id = stage.supersedes_stage_instance_ref
+            while ancestor_id is not None:
+                ancestor = state.stage(ancestor_id)
+                prior = state.current_applicable_artifact_refs(ancestor.id, contract_ref)
+                if len(prior) > 1:
+                    raise CurrentApplicabilityConflictError(
+                        f"multiple historical singleton artifacts for {ancestor.id!r}/{contract_ref!r}"
+                    )
+                if prior:
+                    current = prior
+                    break
+                ancestor_id = ancestor.supersedes_stage_instance_ref
+
+        if not current:
+            if artifact.supersedes_artifact_ref is not None or artifact.artifact_revision != 1:
+                raise StateConflictError("first singleton artifact revision must be a root revision")
+            return
+
+        predecessor = current[0]
+        if artifact.supersedes_artifact_ref != predecessor.get("id"):
+            raise StateConflictError(
+                "new singleton artifact revision must supersede the unique current lineage predecessor"
+            )
+        expected_revision = int(str(predecessor.get("artifact_revision", 1))) + 1
+        if artifact.artifact_revision != expected_revision:
+            raise StateConflictError("singleton artifact revision must increment its predecessor")
+
     def _append_locked(
         self,
         *,
@@ -996,8 +1488,15 @@ class DemandRepository:
                 "demand event sequence conflict: "
                 f"expected {expected_event_sequence}, got {state.event_sequence}"
             )
+        persisted_events = self.events.read_all()
+        if len(persisted_events) != state.event_sequence:
+            raise StateConflictError("event stream and canonical state sequence diverged")
+        if event_type == "artifact.proposed" and state.state_schema_version >= 5:
+            self._validate_artifact_proposal_policy(state, payload)
         next_state_version = state.state_version + (1 if is_semantic_event(event_type) else 0)
-        event = self.events.append(
+        event = DemandEvent.create(
+            sequence=state.event_sequence + 1,
+            demand_id=self.demand_id,
             state_version=next_state_version,
             event_type=event_type,
             payload=payload,
@@ -1009,6 +1508,7 @@ class DemandRepository:
             correlation_id=correlation_id or run_id,
         )
         updated = self.reducer.reduce(state, event)
+        self.events.append_prebuilt(event)
         self.states.save(
             updated,
             expected_state_version=state.state_version,
@@ -1175,13 +1675,46 @@ class DemandRepository:
         instance = LifecycleInstance.from_mapping(
             _read_json_mapping(self.directory / "lifecycle-instance.json")
         )
-        lifecycle = self._read_pinned_lifecycle()
+        self._read_pinned_lifecycle()
+        events = self.events.read_all()
+        state_schema_version: int | None = None
+        started = next((event for event in events if event.type == "lifecycle.started"), None)
+        if started is not None and started.payload.get("state_schema_version") is not None:
+            state_schema_version = int(str(started.payload["state_schema_version"]))
+        elif self.states.current_path.is_file():
+            persisted_state = _read_json_mapping(self.states.current_path)
+            state_schema_version = int(str(persisted_state.get("state_schema_version", 3)))
+        else:
+            v5_types = {
+                "gap.recorded", "gap.resolved", "transition.use.recorded",
+                "decision.recorded", "pending.decision.resolved",
+                "lifecycle.definition.migrated",
+            }
+            v4_types = {
+                "context.need.recorded", "context.need.status.updated",
+                "pending.action.created", "pending.action.resolved",
+                "human.input.recorded", "context.view.recorded",
+                "stage.correction.recorded",
+            }
+            if any(event.type in v5_types for event in events):
+                state_schema_version = 5
+            elif any(event.type in v4_types for event in events):
+                state_schema_version = 4
+            else:
+                state_schema_version = 3
+        if state_schema_version not in {3, 4, 5}:
+            raise ValueError(f"unsupported replay state schema version: {state_schema_version}")
         initial = CanonicalDemandState.initial(
             demand=demand,
             lifecycle_instance=instance,
-            state_schema_version=4 if lifecycle.schema_version >= 2 else 3,
+            state_schema_version=state_schema_version,
         )
-        return self.reducer.replay(initial, self.events.read_all())
+        state = initial
+        for event in events:
+            if event.type == "artifact.proposed" and state.state_schema_version >= 5:
+                self._validate_artifact_proposal_policy(state, event.payload)
+            state = self.reducer.reduce(state, event)
+        return state
 
     def import_legacy_run(
         self,

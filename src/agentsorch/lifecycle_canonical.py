@@ -88,10 +88,10 @@ def from_canonical_capability_binding(mapping: Mapping[str, object]) -> Capabili
 
 
 def to_canonical_gate_definition(gate: GateDefinition) -> dict[str, object]:
-    """Serialize the gate's declared mechanism and governed inputs exactly."""
+    """Serialize the gate without erasing v2 Gap semantics."""
 
     canonical: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": gate.schema_version,
         "id": gate.id,
         "kind": gate.kind,
         "aggregation": gate.aggregation,
@@ -99,11 +99,19 @@ def to_canonical_gate_definition(gate: GateDefinition) -> dict[str, object]:
     }
     if gate.threshold is not None:
         canonical["threshold"] = gate.threshold
+    if gate.schema_version in {2, 3}:
+        canonical["gap_type"] = gate.gap_type
+    if gate.schema_version == 3:
+        canonical["evidence_need_kinds"] = list(gate.evidence_need_kinds)
+    validate_canonical_contract(
+        "gate-definition.schema.json", canonical, version=gate.schema_version
+    )
     return canonical
 
 
 def from_canonical_gate_definition(mapping: Mapping[str, object]) -> GateDefinition:
-    validate_canonical_contract("gate-definition.schema.json", mapping)
+    version = int(str(mapping.get("schema_version", 1)))
+    validate_canonical_contract("gate-definition.schema.json", mapping, version=version)
     return GateDefinition.from_mapping(mapping)
 
 
@@ -125,11 +133,13 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
         "completion_gate_refs": list(stage.completion_gate_refs),
         "allowed_outcomes": list(stage.allowed_outcomes),
     }
-    if stage.schema_version in {2, 3}:
+    if stage.schema_version in {2, 3, 4}:
         mapping["output_contracts"] = [item.to_mapping() for item in stage.output_contracts]
         mapping["max_correction_attempts"] = stage.max_correction_attempts
-    if stage.schema_version == 3:
+    if stage.schema_version in {3, 4}:
         mapping["context_need_kinds"] = list(stage.context_need_kinds)
+    if stage.schema_version == 4:
+        mapping["outcome_gate_refs"] = {outcome: list(refs) for outcome, refs in stage.outcome_gate_refs.items()}
     validate_canonical_contract("stage-definition.schema.json", mapping, version=stage.schema_version)
     return mapping
 
@@ -144,7 +154,7 @@ def read_canonical_stage_definition(mapping: Mapping[str, object]) -> dict[str, 
     """Read the frozen v1 stage contract without guessing unresolved semantics."""
 
     version = mapping.get("schema_version")
-    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3}:
+    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3, 4}:
         validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
         return dict(mapping)
     raise ValueError(f"unsupported canonical stage definition schema version: {version!r}")
@@ -234,7 +244,42 @@ def to_canonical_demand_state(
     _validate_demand_status(state.demand_status)
     for stage in state.stage_instances:
         _validate_stage_status(stage.status)
-    if state.state_schema_version >= 4:
+    if state.state_schema_version == 5:
+        return {
+            "schema_version": 5,
+            "state_schema_version": 5,
+            "demand_id": state.demand_id,
+            "lifecycle_instance": state.lifecycle_instance.to_mapping(),
+            "state_version": state.state_version,
+            "event_sequence": state.event_sequence,
+            "status": state.demand_status,
+            "run_ids": list(state.run_ids),
+            "source_artifact_refs": list(state.source_artifact_refs),
+            "stage_instances": [item.to_mapping() for item in state.stage_instances],
+            "execution_refs": list(state.execution_refs),
+            "artifact_refs": list(state.artifact_refs),
+            "validation_refs": list(state.validation_refs),
+            "approved_artifact_ids": list(state.approved_artifact_ids),
+            "gate_evaluations": [item.to_mapping() for item in state.gate_evaluations],
+            "stage_outcomes": [item.to_mapping() for item in state.stage_outcomes],
+            "transitions": [item.to_mapping() for item in state.transitions],
+            "legacy_event_refs": list(state.legacy_event_refs),
+            "legacy_receipt_refs": list(state.legacy_receipt_refs),
+            "implementation_units": list(state.implementation_units),
+            "context_need_refs": list(state.context_need_refs),
+            "pending_actions": list(state.pending_actions),
+            "human_input_refs": list(state.human_input_refs),
+            "decision_refs": list(state.decision_refs),
+            "context_view_refs": list(state.context_view_refs),
+            "correction_attempts": list(state.correction_attempts),
+            "gap_refs": list(state.gap_refs),
+            "transition_uses": list(state.transition_uses),
+            "updated_at": state.updated_at,
+            "checksum": state.checksum,
+            "semantic_checksum": state.semantic_checksum,
+            "last_event_sequence": last_event_sequence,
+        }
+    if state.state_schema_version == 4:
         return {
             "schema_version": 4,
             "state_schema_version": 4,
@@ -337,11 +382,14 @@ def read_canonical_demand_state(mapping: Mapping[str, object]) -> dict[str, obje
     if version == 4:
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=4)
         return dict(mapping)
+    if version == 5:
+        validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
+        return dict(mapping)
     raise ValueError(f"unsupported canonical demand state schema version: {version!r}")
 
 
 def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[str, object]:
-    """Adapt routing without adding any lifecycle behavior."""
+    """Adapt routing without erasing bounded-loop policy."""
 
     terminal_outcomes = tuple(
         dict.fromkeys(
@@ -352,6 +400,25 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
     )
     if not terminal_outcomes:
         raise ValueError("canonical lifecycle requires at least one terminal outcome")
+    transitions: list[dict[str, object]] = []
+    for transition in definition.transitions:
+        item: dict[str, object] = {
+            "from": transition.from_stage_id,
+            "outcome": transition.outcome,
+            "to": transition.target_stage_id or str(transition.terminal_status),
+        }
+        if transition.preserve_scope is not None:
+            item["preserve_scope"] = transition.preserve_scope
+        if transition.schema_version == 2:
+            item.update(
+                {
+                    "schema_version": 2,
+                    "scope_strategy": transition.scope_strategy,
+                }
+            )
+            if transition.max_uses is not None:
+                item["max_uses"] = transition.max_uses
+        transitions.append(item)
     mapping: dict[str, object] = {
         "schema_version": definition.schema_version,
         "id": definition.id,
@@ -359,20 +426,17 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         "entry_stage": definition.entry_stage,
         "stages": [stage.id for stage in definition.stages],
         "terminal_outcomes": list(terminal_outcomes),
-        "transitions": [
-            {
-                "from": transition.from_stage_id,
-                "outcome": transition.outcome,
-                "to": transition.target_stage_id or str(transition.terminal_status),
-            }
-            for transition in definition.transitions
-        ],
+        "transitions": transitions,
     }
-    if definition.schema_version == 2:
+    if definition.schema_version in {2, 3}:
         mapping["entry"] = {
-            "required_source_artifacts": [item.to_mapping() for item in definition.entry_requirements]
+            "required_source_artifacts": [
+                item.to_mapping() for item in definition.entry_requirements
+            ]
         }
-        validate_canonical_contract("lifecycle-definition.schema.json", mapping, version=2)
+        validate_canonical_contract(
+            "lifecycle-definition.schema.json", mapping, version=definition.schema_version
+        )
     return mapping
 
 
