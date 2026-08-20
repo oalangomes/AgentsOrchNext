@@ -530,23 +530,26 @@ class DemandStateReducer:
             if "resolved_by" in action:
                 raise StateConflictError("open PendingAction must not declare resolved_by")
             for field in string_fields:
-                if not str(action.get(field, "")).strip():
-                    label = (
-                        "candidate_statement"
-                        if field == "candidate_statement"
-                        else f"{field}"
-                    )
+                value = action.get(field)
+                if not isinstance(value, str):
                     raise StateConflictError(
-                        f"v5 PendingAction {label} must not be empty"
+                        f"v5 PendingAction {field} must be a string"
+                    )
+                if not value.strip():
+                    raise StateConflictError(
+                        f"v5 PendingAction {field} must not be empty"
                     )
             if action_type == "human_decision":
                 evidence = action.get("evidence_refs")
-                if not isinstance(evidence, (list, tuple)):
+                if not isinstance(evidence, list):
                     raise StateConflictError(
                         "v5 human_decision PendingAction evidence_refs must be an array"
                     )
-                refs = tuple(str(item) for item in evidence)
-                if len(refs) != len(set(refs)):
+                if any(not isinstance(item, str) for item in evidence):
+                    raise StateConflictError(
+                        "v5 human_decision PendingAction evidence_refs must contain only strings"
+                    )
+                if len(evidence) != len(set(evidence)):
                     raise StateConflictError("PendingAction evidence refs must be unique")
 
         if event.type == "lifecycle.started":

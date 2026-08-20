@@ -152,6 +152,86 @@ def test_v5_human_decision_pending_action_accepts_canonical_shape(tmp_path: Path
     assert next(item for item in updated.pending_actions if item["id"] == action["id"]) == action
 
 
+@pytest.mark.parametrize(
+    ("action_type", "field", "bad_value"),
+    [
+        ("human_decision", "id", 123),
+        ("human_decision", "stage_instance_id", 123),
+        ("human_decision", "candidate_statement", 123),
+        ("human_decision", "evidence_refs", [123]),
+        ("human_decision", "evidence_refs", ("evidence",)),
+        ("human_input", "context_need_id", 123),
+    ],
+)
+def test_v5_pending_action_rejects_non_json_types_without_stream_mutation(
+    tmp_path: Path,
+    action_type: str,
+    field: str,
+    bad_value: object,
+) -> None:
+    repository, raw_state = _ready_v5_repository(tmp_path)
+    state = raw_state
+    functional = state.current_applicable_stage_instance("functional-design", "")
+    if action_type == "human_decision":
+        action: dict[str, object] = {
+            "id": "decision-type-parity",
+            "type": "human_decision",
+            "status": "open",
+            "stage_instance_id": functional.id,
+            "candidate_statement": "Choose governed behavior",
+            "evidence_refs": [],
+        }
+    else:
+        action = {
+            "id": "input-type-parity",
+            "type": "human_input",
+            "status": "open",
+            "stage_instance_id": functional.id,
+            "context_need_id": "need-type-parity",
+        }
+    action[field] = bad_value
+    before_events = repository.events.read_all()
+    before_checksum = state.semantic_checksum
+
+    with pytest.raises(StateConflictError, match="PendingAction"):
+        repository.append(
+            event_type="pending.action.created",
+            payload={"pending_action": action},
+            run_id="run-pending-action-type-parity-negative",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=functional.id,
+        )
+
+    assert repository.events.read_all() == before_events
+    assert repository.current().semantic_checksum == before_checksum
+
+
+def test_v5_pending_action_acceptance_is_cds_schema_valid(tmp_path: Path) -> None:
+    repository, raw_state = _ready_v5_repository(tmp_path)
+    state = raw_state
+    functional = state.current_applicable_stage_instance("functional-design", "")
+    action = {
+        "id": "decision-schema-parity",
+        "type": "human_decision",
+        "status": "open",
+        "stage_instance_id": functional.id,
+        "candidate_statement": "Choose governed behavior",
+        "evidence_refs": [],
+    }
+    updated = repository.append(
+        event_type="pending.action.created",
+        payload={"pending_action": action},
+        run_id="run-pending-action-schema-parity-positive",
+        lifecycle_instance_id=state.lifecycle_instance.id,
+        stage_instance_id=functional.id,
+    )
+
+    from agentsorch.lifecycle_canonical import to_canonical_demand_state, validate_canonical_contract
+
+    mapping = to_canonical_demand_state(updated, last_event_sequence=updated.event_sequence)
+    validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
+
+
 def test_v4_pending_action_admission_remains_backward_compatible(tmp_path: Path) -> None:
     _, raw_state = _ready_v5_repository(tmp_path)
     state = replace(raw_state, state_schema_version=4).with_checksum()

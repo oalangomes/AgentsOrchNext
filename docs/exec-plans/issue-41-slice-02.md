@@ -767,7 +767,7 @@ Residual scope, not debt for #41: scoped Gap strategies beyond `unscoped`,
 Technical Discovery execution, ImplementationUnit fan-out/join and real model or
 provider behavior remain later slices by design.
 
-### Final validation
+### Historical validation before final type-parity hardening
 
 Verified in GitHub Actions on the final semantic implementation before this docs
 closeout:
@@ -827,3 +827,24 @@ fail-closed gaps not exercised by the original Harness. This remediation adds:
 - generic composite aggregation dispatch for all/any/at_least.
 
 Final verification is supplied by the review3 regression suite and full CI.
+
+
+## Final delta hardening — PendingAction JSON type parity
+
+The final adversarial review found one remaining Python/JSON boundary mismatch: the CDS v5 reducer validated `PendingAction` string fields through `str(...)`, so non-string Python values could pass admission even though the canonical JSON Schema requires strings. The final hardening rejects non-canonical runtime types before event persistence and proves that rejected mutations leave both the event stream and semantic checksum unchanged. It also proves that an accepted canonical `PendingAction` projects to a CDS v5 document accepted by the canonical schema.
+
+AC-17 is additionally backed by the behavioral alternate-vocabulary execution in `tests/test_lifecycle_slice02_final_review.py`, not only by a static vocabulary scan.
+
+### Final validation — latest hardening
+
+```text
+ruff check src tests                                      PASS
+mypy src/agentsorch                                       PASS — 31 source files
+pytest --cov=agentsorch --cov-branch -q                   557 passed, 1 skipped in 129.17s (0:02:09)
+branch coverage                                           85.22%
+python -m build                                           PASS
+python scripts/verify_repository_guidance.py              PASS
+core canonical contract tests                             PASS
+```
+
+The standard PR workflows on the published final head remain the merge authority; exact head SHA and final CI status are recorded in PR #62.
