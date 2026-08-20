@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution 9.3: call evidence
 
-status: implemented, awaiting validation
+status: validated
 branch: feat/repository-indexing-evolution
 owner: implementation
 
@@ -160,6 +160,8 @@ cardinality.
   it can be confused with declarations in JS/TS/Java;
 - member call syntax may be preserved with `resolution=syntax` because the call
   expression itself is directly observable;
+- direct unresolved constructs such as `super(...)` remain omitted when the
+  lexical parser cannot prove call-vs-declaration semantics safely;
 - no return-type inference;
 - no dynamic-dispatch inference;
 - no receiver-property type inference;
@@ -194,6 +196,36 @@ unresolved call edges:
 Graph projection may choose to materialize only resolved targets, or preserve
 syntax targets as unresolved nodes/edges. Neo4j is not a dependency of this part.
 
+## Validation record
+
+Validated manually on 2026-08-20 against the real NeuroTrack repository.
+
+Operational dry-run:
+
+- `mode=full_rebuild`;
+- `noop=false`;
+- `reason=indexing_contract_changed`;
+- `added=7163`, `updated=0`, `deleted=0`, `unchanged=0`;
+- `resulting_document_count=7163`;
+- `replace_repository=true`;
+- runtime `4.724 s` real (`3.935 s` user, `0.183 s` sys), preserving the same
+  practical order of magnitude as the validated 9.1/9.2 runs and showing no
+  pathological scan/backtracking regression.
+
+Real `src/modules/user/services/userService.js` semantic inspection:
+
+- `UserServiceError` chunk `13-18` had no references and no calls inherited from
+  other symbols in the same file;
+- `getById` chunk `43-55` retained chunk-local references to `mongoose` and `User`;
+- `mongoose.Types.ObjectId.isValid` at line 44 resolved through the `mongoose`
+  import with `resolution=import_binding`;
+- `User.findById` at line 48 resolved through `../models/user.js` with
+  `resolution=import_binding`;
+- local `new UserServiceError(...)` calls at lines 45 and 51 were preserved as
+  `constructor_call` with `resolution=syntax` and no invented source;
+- reference evidence and call evidence remained distinct: an imported identifier
+  reference did not become a call unless call syntax was independently observed.
+
 ## Validation gate
 
 9.3 is accepted only after proving:
@@ -215,6 +247,9 @@ syntax targets as unresolved nodes/edges. Neo4j is not a dependency of this part
 14. real dry-run remains within the same practical order of magnitude as the
     validated 9.1/9.2 runs (~4 seconds);
 15. document cardinality remains unchanged because 9.3 does not alter chunking.
+
+All acceptance criteria were satisfied by the focused automated gates plus the real
+NeuroTrack operational and semantic validation recorded above.
 
 ## Next step
 
