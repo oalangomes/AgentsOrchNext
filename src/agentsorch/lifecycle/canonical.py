@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
-
 from jsonschema import Draft202012Validator
 
 from agentsorch.lifecycle import (
@@ -232,9 +230,9 @@ def read_canonical_execution_context_envelope(
     if version == 2:
         validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=2)
         return dict(mapping)
-    if version in {3, 4}:
+    if isinstance(version, int) and version in {3, 4}:
         validate_canonical_contract(
-            "execution-context-envelope.schema.json", mapping, version=cast(int, version)
+            "execution-context-envelope.schema.json", mapping, version=version
         )
         return dict(mapping)
     raise ValueError(f"unsupported canonical envelope schema version: {version!r}")
@@ -481,9 +479,9 @@ def from_canonical_gate_evaluation(mapping: Mapping[str, object]) -> GateEvaluat
 
 def read_canonical_gate_evaluation(mapping: Mapping[str, object]) -> dict[str, object]:
     version = mapping.get("schema_version")
-    if version in {1, 2, 3}:
+    if isinstance(version, int) and version in {1, 2, 3}:
         validate_canonical_contract(
-            "gate-evaluation.schema.json", mapping, version=int(cast(int, version))
+            "gate-evaluation.schema.json", mapping, version=int(version)
         )
         return dict(mapping)
     raise ValueError(f"unsupported canonical gate evaluation schema version: {version!r}")
