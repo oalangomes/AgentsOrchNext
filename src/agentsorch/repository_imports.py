@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
+from bisect import bisect_right
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
@@ -22,7 +23,7 @@ _JS_SIDE_EFFECT = re.compile(
 )
 _JS_STATIC_START = re.compile(r"^import(?:\s|[\"'])")
 _JS_REQUIRE = re.compile(
-    r"^[ \t]*(?:(?:const|let|var)\s+"
+    r"(?m)^[ \t]*(?:(?:const|let|var)\s+"
     r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?"
     r"require\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
 )
@@ -154,29 +155,28 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
                 )
             )
 
-    for line, source_line in enumerate(content.splitlines(), start=1):
-        require = _JS_REQUIRE.search(source_line)
-        if require is not None:
-            source = require.group("source")
-            binding = require.group("binding")
-            values.append(
-                ImportEvidence(
-                    name=binding or source,
-                    source=source,
-                    kind="require",
-                    line=line,
-                )
+    newline_offsets = tuple(index for index, char in enumerate(content) if char == "\n")
+    for require in _JS_REQUIRE.finditer(content):
+        source = require.group("source")
+        binding = require.group("binding")
+        values.append(
+            ImportEvidence(
+                name=binding or source,
+                source=source,
+                kind="require",
+                line=_line_number_from_offsets(newline_offsets, require.start()),
             )
-        for dynamic in _JS_DYNAMIC.finditer(source_line):
-            source = dynamic.group("source")
-            values.append(
-                ImportEvidence(
-                    name=source,
-                    source=source,
-                    kind="dynamic",
-                    line=line,
-                )
+        )
+    for dynamic in _JS_DYNAMIC.finditer(content):
+        source = dynamic.group("source")
+        values.append(
+            ImportEvidence(
+                name=source,
+                source=source,
+                kind="dynamic",
+                line=_line_number_from_offsets(newline_offsets, dynamic.start()),
             )
+        )
 
     return _ordered(values)
 
@@ -317,6 +317,10 @@ def _java_imports(content: str) -> tuple[ImportEvidence, ...]:
             )
         )
     return _ordered(values)
+
+
+def _line_number_from_offsets(newline_offsets: tuple[int, ...], index: int) -> int:
+    return bisect_right(newline_offsets, index) + 1
 
 
 def _line_number(content: str, index: int) -> int:
