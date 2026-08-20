@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
-from agentsorch.context_resolution import ContextResolver
+from agentsorch.context.resolution import ContextResolver
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
 from agentsorch.models import ExecutionPlan, UserRequest
 from agentsorch.planner import Planner

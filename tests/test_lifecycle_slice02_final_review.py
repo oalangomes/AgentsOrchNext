@@ -10,9 +10,9 @@ from jsonschema import ValidationError
 
 from agentsorch.contracts import Decision, ExecutionResult
 from agentsorch.lifecycle import ArtifactCandidate
-from agentsorch.lifecycle_canonical import to_canonical_demand_state, validate_canonical_contract
-from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime, LifecycleConfigurationCatalog
-from agentsorch.lifecycle_state import DemandEvent, DemandRepository, DemandStateReducer
+from agentsorch.lifecycle.canonical import to_canonical_demand_state, validate_canonical_contract
+from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime, LifecycleConfigurationCatalog
+from agentsorch.lifecycle.state import DemandEvent, DemandRepository, DemandStateReducer
 from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     AVAILABILITY,
@@ -319,7 +319,13 @@ def test_alternate_stage_artifact_gate_vocabulary_uses_same_runtime_path(
 
 def test_at_least_unsatisfiable_is_auditable_in_gate_evaluation(tmp_path: Path) -> None:
     # The generic implementation must surface the ADR-0017 diagnostic, not merely return FAIL.
-    source = Path(__file__).parents[1] / "src" / "agentsorch" / "lifecycle_slice01.py"
+    source = (
+        Path(__file__).parents[1]
+        / "src"
+        / "agentsorch"
+        / "lifecycle"
+        / "configured.py"
+    )
     text = source.read_text(encoding="utf-8")
     assert '"composite_unsatisfiable"' in text
     assert '"threshold": threshold' in text

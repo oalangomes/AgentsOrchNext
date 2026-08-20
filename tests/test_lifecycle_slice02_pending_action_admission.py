@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.lifecycle_state import DemandEvent, DemandRepository, DemandStateReducer
+from agentsorch.lifecycle.state import DemandEvent, DemandRepository, DemandStateReducer
 from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     SequenceExecutor,
@@ -226,7 +226,7 @@ def test_v5_pending_action_acceptance_is_cds_schema_valid(tmp_path: Path) -> Non
         stage_instance_id=functional.id,
     )
 
-    from agentsorch.lifecycle_canonical import to_canonical_demand_state, validate_canonical_contract
+    from agentsorch.lifecycle.canonical import to_canonical_demand_state, validate_canonical_contract
 
     mapping = to_canonical_demand_state(updated, last_event_sequence=updated.event_sequence)
     validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)

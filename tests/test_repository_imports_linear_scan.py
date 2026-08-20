@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
+from agentsorch.knowledge.repository.imports import ImportEvidence, extract_import_evidence
 
 
 def test_typescript_multiline_static_import_keeps_binding_evidence() -> None:

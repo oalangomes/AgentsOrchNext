@@ -11,10 +11,10 @@ from pathlib import Path
 
 import yaml
 
-from agentsorch.context_resolution import ContextProviderDefinition, ContextResolutionPolicy
+from agentsorch.context.resolution import ContextProviderDefinition, ContextResolutionPolicy
 from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyDefinition
-from agentsorch.query_planning import QueryPlanningPolicy
-from agentsorch.repository_knowledge import RepositoryKnowledgeManifest, load_repository_knowledge
+from agentsorch.context.query.planning import QueryPlanningPolicy
+from agentsorch.knowledge.repository.knowledge import RepositoryKnowledgeManifest, load_repository_knowledge
 
 
 @dataclass(frozen=True)

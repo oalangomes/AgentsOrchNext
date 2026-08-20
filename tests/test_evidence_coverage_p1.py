@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,

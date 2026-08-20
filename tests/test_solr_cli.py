@@ -7,12 +7,12 @@ from typing import cast
 
 from click.testing import CliRunner
 
-from agentsorch.knowledge_search import (
+from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     KnowledgeSearchResponse,
     SearchScope,
 )
-from agentsorch.repository_indexing import RepositoryIndexer
+from agentsorch.knowledge.repository.indexing import RepositoryIndexer
 from agentsorch.solr_cli import main
 
 

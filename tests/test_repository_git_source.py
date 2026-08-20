@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.repository_git_source import GitRepositorySourceProvider
-from agentsorch.repository_orchestration import (
+from agentsorch.knowledge.repository.git_source import GitRepositorySourceProvider
+from agentsorch.knowledge.repository.orchestration import (
     load_repository_orchestration_manifest,
     orchestrate_repository_indexes,
 )
-from agentsorch.repository_orchestration_manifest import RepositoryOrchestrationError
-from agentsorch.repository_sources import RepositorySourceRequest
+from agentsorch.knowledge.repository.orchestration_manifest import RepositoryOrchestrationError
+from agentsorch.knowledge.repository.sources import RepositorySourceRequest
 
 
 def _git(cwd: Path, *args: str) -> str:

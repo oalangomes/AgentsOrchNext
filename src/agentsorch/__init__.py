@@ -1,6 +1,6 @@
 """AgentsOrch context-first public API."""
 
-from agentsorch.adapters import register_coder_adapter
+from agentsorch.execution.adapters import register_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import (
     ContextBuilder,
@@ -11,8 +11,8 @@ from agentsorch.context import (
     ProjectionRecallMetrics,
     evaluate_projection_recall,
 )
-from agentsorch.context_ranking import CandidateEvaluation, CandidatePenalty
-from agentsorch.context_resolution import (
+from agentsorch.context.ranking import CandidateEvaluation, CandidatePenalty
+from agentsorch.context.resolution import (
     CapabilitySource,
     ContextProviderDefinition,
     ContextProviderResult,
@@ -55,7 +55,7 @@ from agentsorch.models import (
     PolicyDefinition,
     UserRequest,
 )
-from agentsorch.knowledge_search import (
+from agentsorch.knowledge.search import (
     KnowledgeSearchBackend,
     KnowledgeSearchError,
     KnowledgeSearchProvider,
@@ -68,7 +68,7 @@ from agentsorch.knowledge_search import (
     register_knowledge_search_backend,
 )
 from agentsorch.planner import Planner
-from agentsorch.query_planning import (
+from agentsorch.context.query.planning import (
     QueryConsideration,
     QueryIdentifierBudgetPolicy,
     QueryInput,
@@ -78,7 +78,7 @@ from agentsorch.query_planning import (
     QueryTranslationPolicy,
     QueryTranslationReport,
 )
-from agentsorch.query_translation import (
+from agentsorch.context.query.translation import (
     ArgosQueryTranslator,
     BatchQueryTranslator,
     QueryTranslationBatch,
@@ -86,7 +86,7 @@ from agentsorch.query_translation import (
     QueryTranslationOutcome,
     QueryTranslator,
 )
-from agentsorch.repository_knowledge import (
+from agentsorch.knowledge.repository.knowledge import (
     ArtifactFreshness,
     KnowledgeArtifact,
     KnowledgeSource,
@@ -96,7 +96,7 @@ from agentsorch.repository_knowledge import (
     load_repository_knowledge,
     plan_refresh,
 )
-from agentsorch.repository_indexing import (
+from agentsorch.knowledge.repository.indexing import (
     ClassificationRule,
     DocumentUpdate,
     KnowledgeDocument,
@@ -132,7 +132,7 @@ from agentsorch.lifecycle import (
     TransitionResolver,
     ValidationReport,
 )
-from agentsorch.lifecycle_slice01 import (
+from agentsorch.lifecycle.configured import (
     AdmissionEvaluation,
     AdmissionStore,
     ConfiguredLifecycleRuntime,
@@ -143,12 +143,12 @@ from agentsorch.lifecycle_slice01 import (
     RoleProfile,
     Slice01AdvanceResult,
 )
-from agentsorch.lifecycle_runtime import (
+from agentsorch.lifecycle.runtime import (
     DeterministicFakeExecutor,
     GovernedLifecycleRuntime,
     LifecycleExecutor,
 )
-from agentsorch.lifecycle_state import (
+from agentsorch.lifecycle.state import (
     CanonicalDemandState,
     DemandEvent,
     DemandEventStore,

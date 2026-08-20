@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from agentsorch.repository_index_contract import (
+from agentsorch.knowledge.repository.index_contract import (
     IndexContractSolrSnapshot,
     indexing_contract_fingerprint,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_structure import default_structural_symbol_extractors
-from agentsorch.solr import SOLR_PROJECTION_VERSION, SolrIndexSnapshot
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
+from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrIndexSnapshot
 
 
 def _indexer(**overrides: object) -> RepositoryIndexer:

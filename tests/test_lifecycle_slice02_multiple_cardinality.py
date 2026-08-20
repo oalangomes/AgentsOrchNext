@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.contracts import ExecutionResult
-from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime
+from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
 from tests.test_lifecycle_slice02 import (
     AVAILABILITY,
     SequenceExecutor,

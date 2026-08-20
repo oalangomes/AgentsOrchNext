@@ -6,8 +6,8 @@ from threading import Barrier, Event, Lock
 
 import pytest
 
-from agentsorch import repository_orchestration
-from agentsorch.repository_orchestration import (
+from agentsorch.knowledge.repository import orchestration as repository_orchestration
+from agentsorch.knowledge.repository.orchestration import (
     RepositoryOrchestrationError,
     load_repository_orchestration_manifest,
     orchestrate_repository_indexes,

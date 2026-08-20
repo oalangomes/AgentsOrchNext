@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_structure import (
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.structure import (
     JavaScriptTypeScriptStructuralExtractor,
     JavaStructuralExtractor,
     PythonStructuralExtractor,

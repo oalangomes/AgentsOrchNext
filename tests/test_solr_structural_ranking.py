@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from importlib.resources import files
 
-from agentsorch.solr import SolrSettings, _typed_query_clause
+from agentsorch.knowledge.backends.solr import SolrSettings, _typed_query_clause
 
 
 def _builtin_solr_settings() -> SolrSettings:

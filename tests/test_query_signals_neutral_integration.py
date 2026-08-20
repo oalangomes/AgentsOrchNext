@@ -7,11 +7,11 @@ from typing import cast
 
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
-from agentsorch.context_resolution import ContextProviderDefinition, ContextResolver
+from agentsorch.context.resolution import ContextProviderDefinition, ContextResolver
 from agentsorch.contracts import Demand
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, UserRequest
 from agentsorch.planner import Planner
-from agentsorch.query_planning import QueryPlanningPolicy, QueryTranslationPolicy
+from agentsorch.context.query.planning import QueryPlanningPolicy, QueryTranslationPolicy
 from agentsorch.runtime import Runtime
 from agentsorch.state import replay_run
 

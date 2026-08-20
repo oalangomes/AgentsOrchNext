@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agentsorch.repository_calls import CallEvidence
-from agentsorch.repository_evidence import (
+from agentsorch.knowledge.repository.calls import CallEvidence
+from agentsorch.knowledge.repository.evidence import (
     BehaviorEvidence,
     KnowledgeEvidence,
     RelationEvidence,
@@ -12,12 +12,12 @@ from agentsorch.repository_evidence import (
     StructureEvidence,
     SymbolEvidence,
 )
-from agentsorch.repository_framework import EventEvidence, RouteEvidence
-from agentsorch.repository_imports import ImportEvidence
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_references import ReferenceEvidence
-from agentsorch.repository_structure import default_structural_symbol_extractors
-from agentsorch.solr import SolrDocumentMapper
+from agentsorch.knowledge.repository.framework import EventEvidence, RouteEvidence
+from agentsorch.knowledge.repository.imports import ImportEvidence
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.references import ReferenceEvidence
+from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
+from agentsorch.knowledge.backends.solr import SolrDocumentMapper
 
 
 FIXED_TIME = "2026-08-19T20:00:00+00:00"

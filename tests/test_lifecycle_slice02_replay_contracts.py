@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from agentsorch.lifecycle import Gap
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     from_canonical_stage_definition,
     to_canonical_stage_definition,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.state import DemandRepository
 from tests.test_lifecycle_slice02 import (
     SequenceExecutor,
     _advance,

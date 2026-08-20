@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextQuery,
@@ -17,7 +17,7 @@ from agentsorch.context_resolution import (
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.local_semantic import LocalSemanticCodeProvider
+from agentsorch.knowledge.backends.local_semantic import LocalSemanticCodeProvider
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
 
 

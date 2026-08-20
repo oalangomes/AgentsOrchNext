@@ -13,10 +13,10 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from agentsorch.adapters import CoderAdapterError, get_coder_adapter
+from agentsorch.execution.adapters import CoderAdapterError, get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, dump_json
 from agentsorch.context import ContextBuilder, ContextView
-from agentsorch.context_resolution import ContextResolutionReport, ContextResolver
+from agentsorch.context.resolution import ContextResolutionReport, ContextResolver
 from agentsorch.contracts import (
     CanonicalContextState,
     Decision,

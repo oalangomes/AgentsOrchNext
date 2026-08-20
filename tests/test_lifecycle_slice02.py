@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -18,14 +18,14 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import Demand, ExecutionResult
 from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact, StageDefinition
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     to_canonical_demand_state,
     to_canonical_lifecycle_definition,
     to_canonical_stage_definition,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime, LifecycleConfigurationCatalog
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime, LifecycleConfigurationCatalog
+from agentsorch.lifecycle.state import DemandRepository
 
 
 ROOT = Path(__file__).parents[1]

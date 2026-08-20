@@ -10,7 +10,7 @@ import pytest
 from jsonschema.exceptions import ValidationError
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -20,17 +20,17 @@ from agentsorch.context_resolution import (
 )
 from agentsorch.contracts import Demand, ExecutionResult
 from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     to_canonical_execution_context_envelope,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_runtime import DeterministicFakeExecutor
-from agentsorch.lifecycle_slice01 import (
+from agentsorch.lifecycle.runtime import DeterministicFakeExecutor
+from agentsorch.lifecycle.configured import (
     ConfiguredLifecycleRuntime,
     ContextNeed,
     LifecycleConfigurationCatalog,
 )
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.state import DemandRepository
 
 
 ROOT = Path(__file__).parents[1]

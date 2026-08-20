@@ -10,7 +10,7 @@ from typing import Literal, Self
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextQuery,
     ContextReference,
@@ -19,7 +19,7 @@ from agentsorch.context_resolution import (
     detect_references,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.github_issues import (
+from agentsorch.context.providers.github_issues import (
     GitHubIssueClientError,
     GitHubIssuesProvider,
     GitHubRESTIssueClient,

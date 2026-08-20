@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import agentsorch.lifecycle_state as lifecycle_state_module
+import agentsorch.lifecycle.state as lifecycle_state_module
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     Gap,
@@ -17,8 +17,8 @@ from agentsorch.lifecycle import (
     StageInstance,
     TransitionDefinition,
 )
-from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime, _aggregate_gate
-from agentsorch.lifecycle_state import DemandEvent, DemandRepository
+from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime, _aggregate_gate
+from agentsorch.lifecycle.state import DemandEvent, DemandRepository
 from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     AVAILABILITY,

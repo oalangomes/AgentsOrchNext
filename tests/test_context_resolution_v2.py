@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderError,
     ContextProviderResult,
@@ -18,7 +18,7 @@ from agentsorch.context_resolution import (
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.github_issues import GitHubIssuesProvider
+from agentsorch.context.providers.github_issues import GitHubIssuesProvider
 from agentsorch.models import ContextProfileDefinition, PlanStep
 
 

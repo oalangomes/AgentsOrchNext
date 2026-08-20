@@ -10,9 +10,9 @@ import pytest
 from jsonschema.exceptions import ValidationError
 
 from agentsorch.contracts import Demand, ExecutionResult, content_checksum
-from agentsorch.context_resolution import EvidenceCandidate
+from agentsorch.context.resolution import EvidenceCandidate
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -27,7 +27,7 @@ from agentsorch.lifecycle import (
     SourceArtifact,
     StageDefinition,
 )
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     from_canonical_demand_state,
     from_canonical_gate_evaluation,
     to_canonical_artifact_contract,
@@ -38,8 +38,8 @@ from agentsorch.lifecycle_canonical import (
     to_canonical_stage_definition,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_runtime import DeterministicFakeExecutor
-from agentsorch.lifecycle_slice01 import (
+from agentsorch.lifecycle.runtime import DeterministicFakeExecutor
+from agentsorch.lifecycle.configured import (
     ConfiguredLifecycleRuntime,
     ContextNeed,
     ExecutionPolicy,
@@ -48,7 +48,7 @@ from agentsorch.lifecycle_slice01 import (
     ResolvedContextView,
     _aggregate_all,
 )
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.state import DemandRepository
 
 
 ROOT = Path(__file__).parents[1]
@@ -652,7 +652,11 @@ def test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neu
     validate_canonical_contract("artifact-contract.schema.json", to_canonical_artifact_contract(contract), version=2)
     envelope = ExecutionContextEnvelope.create(execution_id="e", demand_id="d", lifecycle_instance_id="l", stage_instance_id="s", run_id="r", base_state_version=1, base_state_checksum="sha256:state", objective="configured", capability_grants=("cap",), role_profile_ref=role.id, role_profile_version=role.version, context_view_ref="view", context_view_checksum="sha256:view", effective_discovery=role.default_discovery, expected_artifact_contracts=(contract, catalog.contract("high-level-solution@1")))
     validate_canonical_contract("execution-context-envelope.schema.json", to_canonical_execution_context_envelope(envelope), version=3)
-    core = "\n".join((ROOT / "src" / "agentsorch" / path).read_text(encoding="utf-8").lower() for path in ("lifecycle.py", "lifecycle_state.py", "lifecycle_slice01.py", "lifecycle_runtime.py"))
+    lifecycle_root = ROOT / "src" / "agentsorch" / "lifecycle"
+    core = "\n".join(
+        (lifecycle_root / path).read_text(encoding="utf-8").lower()
+        for path in ("definitions.py", "state.py", "configured.py", "runtime.py")
+    )
     assert all(term not in core for term in ("new-project-v1", "solution-definition", "solution-architect", "product-breakdown", "high-level-solution", "requirement-gathering"))
 
 

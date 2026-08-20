@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from agentsorch.repository_imports import ImportEvidence
-from agentsorch.repository_references import ReferenceEvidence, extract_reference_evidence
+from agentsorch.knowledge.repository.imports import ImportEvidence
+from agentsorch.knowledge.repository.references import ReferenceEvidence, extract_reference_evidence
 
 
 def test_typescript_references_resolve_alias_and_type_binding_with_chunk_lines() -> None:

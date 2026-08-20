@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextResolutionRequest,
@@ -15,7 +15,7 @@ from agentsorch.context_resolution import (
     register_context_provider_adapter,
 )
 from agentsorch.contracts import ExecutionResult
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.state import DemandRepository
 from tests.test_lifecycle_slice02 import (
     ROOT,
     SequenceExecutor,

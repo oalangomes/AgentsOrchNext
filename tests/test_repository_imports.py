@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
+from agentsorch.knowledge.repository.imports import ImportEvidence, extract_import_evidence
 
 
 def test_python_imports_preserve_binding_source_alias_kind_and_line() -> None:

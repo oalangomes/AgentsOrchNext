@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch import safe_repository_scan
-from agentsorch.safe_repository_scan import scan_repository_text
+from agentsorch.knowledge.repository import safe_scan as safe_repository_scan
+from agentsorch.knowledge.repository.safe_scan import scan_repository_text
 
 
 def _scan(root: Path, **overrides: int) -> safe_repository_scan.SafeScanResult:

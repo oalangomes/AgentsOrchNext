@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch import repository_indexing, safe_repository_scan
-from agentsorch.repository_indexing import (
+from agentsorch.knowledge.repository import indexing as repository_indexing
+from agentsorch.knowledge.repository import safe_scan as safe_repository_scan
+from agentsorch.knowledge.repository.indexing import (
     ClassificationRule,
     RepositoryIndexConfig,
     RepositoryIndexer,

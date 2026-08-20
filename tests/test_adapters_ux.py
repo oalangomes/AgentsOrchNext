@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.adapters import (
+from agentsorch.execution.adapters import (
     CoderAdapterError,
     CodexCliAdapter,
     GitHubCopilotCliAdapter,

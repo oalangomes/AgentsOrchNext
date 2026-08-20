@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agentsorch.adapters import CoderInvocation, CoderResult, register_coder_adapter
+from agentsorch.execution.adapters import CoderInvocation, CoderResult, register_coder_adapter
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.contracts import Demand

@@ -7,7 +7,7 @@ import pytest
 
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextResolver,
     build_query_terms,
     evaluate_context_quality,

@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch import repository_knowledge_provider
-from agentsorch.context_resolution import (
+from agentsorch.knowledge.repository import knowledge_provider as repository_knowledge_provider
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextQuery,
     ContextResolutionRequest,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import PlanStep
-from agentsorch.repository_knowledge import (
+from agentsorch.knowledge.repository.knowledge import (
     KnowledgeArtifact,
     KnowledgeSource,
     RepositoryKnowledgeManifest,
@@ -29,7 +29,7 @@ from agentsorch.repository_knowledge import (
     safe_repository_path,
     validate_artifact_contracts,
 )
-from agentsorch.repository_knowledge_provider import RepositoryKnowledgeProvider
+from agentsorch.knowledge.repository.knowledge_provider import RepositoryKnowledgeProvider
 from agentsorch.schemas import validate
 
 

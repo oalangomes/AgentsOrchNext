@@ -23,12 +23,12 @@ from agentsorch.lifecycle import (
     TransitionDefinition,
     ValidationReport,
 )
-from agentsorch.lifecycle_runtime import (
+from agentsorch.lifecycle.runtime import (
     DeterministicFakeExecutor,
     GateEvaluator,
     GovernedLifecycleRuntime,
 )
-from agentsorch.lifecycle_state import (
+from agentsorch.lifecycle.state import (
     CanonicalDemandState,
     DemandRepository,
     read_legacy_run_history,
@@ -547,8 +547,8 @@ def test_slice0_artifact_state_uses_approved_without_parallel_accepted_vocabular
     runtime_text = "\n".join(
         path.read_text(encoding="utf-8")
         for path in (
-            root / "src" / "agentsorch" / "lifecycle_runtime.py",
-            root / "src" / "agentsorch" / "lifecycle_state.py",
+            root / "src" / "agentsorch" / "lifecycle" / "runtime.py",
+            root / "src" / "agentsorch" / "lifecycle" / "state.py",
         )
     )
 

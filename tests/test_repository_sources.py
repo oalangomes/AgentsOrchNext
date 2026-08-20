@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch import repository_sources
-from agentsorch.repository_sources import (
+from agentsorch.knowledge.repository import sources as repository_sources
+from agentsorch.knowledge.repository.sources import (
     LocalWorkspaceSourceProvider,
     RepositorySourceRequest,
     repository_identity_from_remote,

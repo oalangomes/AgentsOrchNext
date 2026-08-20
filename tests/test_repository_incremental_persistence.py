@@ -7,23 +7,23 @@ from typing import cast
 
 import pytest
 
-from agentsorch.knowledge_search import KnowledgeSearchError
-from agentsorch.repository_incremental import GitDeltaPlan
-from agentsorch.repository_incremental_persistence import (
+from agentsorch.knowledge.search import KnowledgeSearchError
+from agentsorch.knowledge.repository.incremental import GitDeltaPlan
+from agentsorch.knowledge.repository.incremental_persistence import (
     TargetedGitAwareSolrSynchronizer,
     targeted_incremental_sync,
 )
-from agentsorch.repository_index_contract import (
+from agentsorch.knowledge.repository.index_contract import (
     IndexContractSolrSnapshot,
     bind_indexing_contract_store,
     indexing_contract_fingerprint,
 )
-from agentsorch.repository_indexing import (
+from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexConfig,
     RepositoryIndexer,
     RepositoryIndexResult,
 )
-from agentsorch.solr import (
+from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrDocumentMapper,
     SolrIndexSnapshot,

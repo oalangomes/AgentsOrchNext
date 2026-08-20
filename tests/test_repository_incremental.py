@@ -3,16 +3,16 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from agentsorch.repository_incremental import (
+from agentsorch.knowledge.repository.incremental import (
     GitAwareSolrSynchronizer,
     GitRepositoryChangeDetector,
 )
-from agentsorch.repository_index_contract import (
+from agentsorch.knowledge.repository.index_contract import (
     IndexContractSolrSnapshot,
     indexing_contract_fingerprint,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.solr import SolrIndexSnapshot, SolrIndexSyncResult
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexSyncResult
 
 
 def _git(workspace: Path, *args: str) -> str:

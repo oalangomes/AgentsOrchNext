@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from agentsorch.context_resolution import build_context_query
+from agentsorch.context.resolution import build_context_query
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.query_planning import QueryPlanningPolicy
+from agentsorch.context.query.planning import QueryPlanningPolicy
 
 
 def _state() -> CanonicalContextState:

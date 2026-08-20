@@ -9,17 +9,17 @@ from typing import cast
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextQuery,
     ContextResolver,
     build_context_query,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.local_semantic import LocalSemanticCodeProvider
+from agentsorch.knowledge.backends.local_semantic import LocalSemanticCodeProvider
 from agentsorch.models import ContextProfileDefinition, PlanStep
-from agentsorch.query_planning import QueryPlanningPolicy, QueryTranslationPolicy
-from agentsorch.query_translation import (
+from agentsorch.context.query.planning import QueryPlanningPolicy, QueryTranslationPolicy
+from agentsorch.context.query.translation import (
     ArgosQueryTranslator,
     QueryTranslationUnavailableError,
     QueryTranslator,
@@ -180,7 +180,7 @@ def test_argos_is_loaded_lazily_and_missing_dependency_is_typed(
         assert name == "argostranslate.translate"
         raise ModuleNotFoundError(name)
 
-    monkeypatch.setattr("agentsorch.query_translation.importlib.import_module", missing_module)
+    monkeypatch.setattr("agentsorch.context.query.translation.importlib.import_module", missing_module)
 
     with pytest.raises(QueryTranslationUnavailableError) as raised:
         ArgosQueryTranslator().translate(
@@ -213,7 +213,7 @@ def test_argos_uses_only_an_installed_language_pair(monkeypatch: pytest.MonkeyPa
             return [Language("pt"), Language("en")]
 
     monkeypatch.setattr(
-        "agentsorch.query_translation.importlib.import_module",
+        "agentsorch.context.query.translation.importlib.import_module",
         lambda name: InstalledModule(),
     )
 
@@ -237,7 +237,7 @@ def test_argos_reports_missing_installed_language_pair(monkeypatch: pytest.Monke
             return [Language()]
 
     monkeypatch.setattr(
-        "agentsorch.query_translation.importlib.import_module",
+        "agentsorch.context.query.translation.importlib.import_module",
         lambda name: InstalledModule(),
     )
 
@@ -289,7 +289,7 @@ def test_argos_batch_reuses_session_and_translation_cache_with_bounded_threads(
             return [Language("pt"), Language("en")]
 
     monkeypatch.setattr(
-        "agentsorch.query_translation.importlib.import_module",
+        "agentsorch.context.query.translation.importlib.import_module",
         lambda name: InstalledModule,
     )
     translator = ArgosQueryTranslator()
@@ -353,7 +353,7 @@ def test_argos_translation_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch)
             return [Language("pt"), Language("en")]
 
     monkeypatch.setattr(
-        "agentsorch.query_translation.importlib.import_module",
+        "agentsorch.context.query.translation.importlib.import_module",
         lambda name: InstalledModule(),
     )
     translator = ArgosQueryTranslator()
@@ -399,7 +399,7 @@ def test_argos_batch_isolates_term_failure_and_does_not_cache_it(
             return [Language("pt"), Language("en")]
 
     monkeypatch.setattr(
-        "agentsorch.query_translation.importlib.import_module",
+        "agentsorch.context.query.translation.importlib.import_module",
         lambda name: InstalledModule(),
     )
     translator = ArgosQueryTranslator()

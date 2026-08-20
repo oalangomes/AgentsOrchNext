@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from agentsorch.adapters import CoderAdapter
+from agentsorch.execution.adapters import CoderAdapter
 from agentsorch.models import CoderDefinition, PlanStep
 
 
