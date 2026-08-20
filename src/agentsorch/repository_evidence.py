@@ -1,7 +1,7 @@
 """Typed observable evidence carried by canonical repository knowledge documents.
 
 The indexer records only facts directly observed from source structure or from the
-chosen structural chunk.  Architectural conclusions, call graphs, route semantics,
+chosen structural chunk. Architectural conclusions, call graphs, route semantics,
 and event semantics remain empty until a dedicated extractor can prove them.
 """
 
@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol, cast
+
+from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
 
 
 @dataclass(frozen=True)
@@ -71,15 +73,21 @@ class StructureEvidence:
     module: str | None = None
     package: str | None = None
     namespace: str | None = None
-    imports: tuple[str, ...] = ()
+    imports: tuple[ImportEvidence, ...] = ()
     exports: tuple[str, ...] = ()
+
+    @property
+    def import_sources(self) -> tuple[str, ...]:
+        """Return dependency-compatible source values without losing typed bindings."""
+
+        return tuple(dict.fromkeys(item.source for item in self.imports if item.source))
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "module": self.module,
             "package": self.package,
             "namespace": self.namespace,
-            "imports": list(self.imports),
+            "imports": [item.to_mapping() for item in self.imports],
             "exports": list(self.exports),
         }
 
@@ -89,7 +97,7 @@ class StructureEvidence:
             module=_optional_string(value.get("module")),
             package=_optional_string(value.get("package")),
             namespace=_optional_string(value.get("namespace")),
-            imports=_strings(value.get("imports")),
+            imports=_import_evidence(value.get("imports")),
             exports=_strings(value.get("exports")),
         )
 
@@ -245,11 +253,37 @@ class _SymbolObservation(Protocol):
     decorators: tuple[str, ...]
 
 
-class _StructureObservation(Protocol):
+class _RawStructureObservation(Protocol):
+    language: str
     module: str | None
     package: str | None
     namespace: str | None
     imports: tuple[str, ...]
+    exports: tuple[str, ...]
+    symbols: tuple[_SymbolObservation, ...]
+    chunk_symbols: tuple[_SymbolObservation, ...]
+
+
+class _StructureObservation(Protocol):
+    language: str
+    module: str | None
+    package: str | None
+    namespace: str | None
+    imports: tuple[str, ...]
+    typed_imports: tuple[ImportEvidence, ...]
+    exports: tuple[str, ...]
+    symbols: tuple[_SymbolObservation, ...]
+    chunk_symbols: tuple[_SymbolObservation, ...]
+
+
+@dataclass(frozen=True)
+class _EnrichedStructureObservation:
+    language: str
+    module: str | None
+    package: str | None
+    namespace: str | None
+    imports: tuple[str, ...]
+    typed_imports: tuple[ImportEvidence, ...]
     exports: tuple[str, ...]
     symbols: tuple[_SymbolObservation, ...]
     chunk_symbols: tuple[_SymbolObservation, ...]
@@ -261,7 +295,7 @@ class _ExtractStructure(Protocol):
         content: str,
         *,
         path: str | None = None,
-    ) -> _StructureObservation: ...
+    ) -> _RawStructureObservation: ...
 
 
 def extract_source_structure(
@@ -270,7 +304,7 @@ def extract_source_structure(
     *,
     path: str,
 ) -> _StructureObservation | None:
-    """Invoke the optional rich extractor contract without coupling modules."""
+    """Invoke rich structure and enrich observed imports for canonical evidence."""
 
     if extractor is None:
         return None
@@ -278,7 +312,21 @@ def extract_source_structure(
     if not callable(raw):
         return None
     method = cast(_ExtractStructure, raw)
-    return method(content, path=path)
+    structure = method(content, path=path)
+    typed_imports = extract_import_evidence(structure.language, content)
+    if not typed_imports and structure.imports:
+        typed_imports = tuple(ImportEvidence.legacy(item) for item in structure.imports)
+    return _EnrichedStructureObservation(
+        language=structure.language,
+        module=structure.module,
+        package=structure.package,
+        namespace=structure.namespace,
+        imports=structure.imports,
+        typed_imports=typed_imports,
+        exports=structure.exports,
+        symbols=structure.symbols,
+        chunk_symbols=structure.chunk_symbols,
+    )
 
 
 def build_knowledge_evidence(
@@ -298,7 +346,7 @@ def build_knowledge_evidence(
             module=structure.module,
             package=structure.package,
             namespace=structure.namespace,
-            imports=_ordered_unique(structure.imports),
+            imports=structure.typed_imports,
             exports=_ordered_unique(structure.exports),
         )
         if symbol is not None:
@@ -324,7 +372,7 @@ def build_knowledge_evidence(
         structure=file_structure,
         section=section,
         behavior=BehaviorEvidence(methods=methods, config_keys=config_keys),
-        relations=RelationEvidence(dependencies=file_structure.imports),
+        relations=RelationEvidence(dependencies=file_structure.import_sources),
     )
 
 
@@ -380,6 +428,20 @@ def _section_evidence(strategy: str, discriminator: str) -> SectionEvidence | No
     }:
         return SectionEvidence(strategy=strategy, kind=strategy)
     return None
+
+
+def _import_evidence(value: object) -> tuple[ImportEvidence, ...]:
+    if isinstance(value, str):
+        return (ImportEvidence.legacy(value),)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    imports: list[ImportEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            imports.append(ImportEvidence.from_mapping(dict(item)))
+        elif isinstance(item, str):
+            imports.append(ImportEvidence.legacy(item))
+    return tuple(imports)
 
 
 def _attribute_string(value: object, name: str) -> str | None:
