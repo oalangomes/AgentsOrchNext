@@ -134,6 +134,131 @@ def test_stage_definition_v1_is_collection_shaped_and_contract_checked() -> None
         validate_canonical_contract("stage-definition.schema.json", canonical)
 
 
+def test_stage_definition_v1_round_trip_preserves_fan_out_declarations() -> None:
+    mapping = {
+        "schema_version": 1,
+        "id": "generic-fan-out-stage",
+        "role_profile_ref": "technical-lead",
+        "execution_policy_ref": "technical-lead-default",
+        "required_inputs": ["technical-discovery@1"],
+        "optional_inputs": ["bdd-specification@1"],
+        "outputs": ["implementation-unit-context@1"],
+        "completion_gate_refs": ["implementation-unit-ready"],
+        "allowed_outcomes": ["completed", "functional_gap", "architecture_gap"],
+        "fan_out_by": "implementation_units",
+        "join": "all",
+    }
+
+    stage = StageDefinition.from_mapping(mapping)
+
+    assert stage.fan_out_by == "implementation_units"
+    assert stage.join == "all"
+    assert stage.to_mapping()["fan_out_by"] == "implementation_units"
+    assert stage.to_mapping()["join"] == "all"
+    assert to_canonical_stage_definition(stage) == mapping
+    assert from_canonical_stage_definition(mapping) == stage
+
+
+def test_stage_definition_v1_without_fan_out_does_not_invent_declarations() -> None:
+    mapping = {
+        "schema_version": 1,
+        "id": "historical-stage",
+        "role_profile_ref": "historical-role",
+        "execution_policy_ref": "historical-policy",
+        "outputs": ["historical-output"],
+        "completion_gate_refs": ["historical-gate"],
+        "allowed_outcomes": ["completed"],
+    }
+
+    stage = StageDefinition.from_mapping(mapping)
+
+    assert stage.fan_out_by is None
+    assert stage.join is None
+    assert "fan_out_by" not in stage.to_mapping()
+    assert "join" not in stage.to_mapping()
+    canonical = to_canonical_stage_definition(stage)
+    assert "fan_out_by" not in canonical
+    assert "join" not in canonical
+
+
+def test_stage_definition_v1_fan_out_changes_lifecycle_checksum() -> None:
+    baseline = synthetic_lifecycle()
+    with_fan_out = replace(
+        baseline,
+        stages=(
+            replace(
+                baseline.stages[0],
+                fan_out_by="implementation_units",
+                join="all",
+            ),
+        ),
+    )
+
+    assert baseline.to_mapping() != with_fan_out.to_mapping()
+    assert baseline.checksum != with_fan_out.checksum
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [("fan_out_by", "artifacts"), ("join", "any")],
+)
+def test_stage_definition_v1_rejects_values_outside_frozen_schema_enums(
+    field: str, invalid_value: str
+) -> None:
+    mapping = {
+        "schema_version": 1,
+        "id": "invalid-fan-out-stage",
+        "role_profile_ref": "role",
+        "execution_policy_ref": "policy",
+        "outputs": ["output"],
+        "completion_gate_refs": ["gate"],
+        "allowed_outcomes": ["completed"],
+        field: invalid_value,
+    }
+
+    with pytest.raises(ValueError, match=field):
+        StageDefinition.from_mapping(mapping)
+    with pytest.raises(ValidationError):
+        validate_canonical_contract("stage-definition.schema.json", mapping)
+
+
+@pytest.mark.parametrize("schema_version", [2, 3, 4])
+def test_later_stage_definition_versions_reject_v1_fan_out_declarations(
+    schema_version: int,
+) -> None:
+    mapping: dict[str, object] = {
+        "schema_version": schema_version,
+        "id": "later-stage",
+        "role_profile_ref": "later-role@1",
+        "execution_policy_ref": "later-policy",
+        "outputs": ["later-output@1"],
+        "output_contracts": [
+            {"contract_ref": "later-output@1", "cardinality": "singleton"}
+        ],
+        "completion_gate_refs": ["later-gate"],
+        "allowed_outcomes": ["completed"],
+        "max_correction_attempts": 1,
+        "fan_out_by": "implementation_units",
+        "join": "all",
+    }
+    if schema_version >= 3:
+        mapping["context_need_kinds"] = []
+    if schema_version == 4:
+        mapping["outcome_gate_refs"] = {}
+
+    with pytest.raises(ValueError, match="unknown StageDefinition fields"):
+        StageDefinition.from_mapping(mapping)
+    native_stage = StageDefinition.from_mapping(
+        {key: value for key, value in mapping.items() if key not in {"fan_out_by", "join"}}
+    )
+    with pytest.raises(ValueError, match="v1 fan-out declarations"):
+        replace(native_stage, fan_out_by="implementation_units", join="all")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "stage-definition.schema.json", mapping, version=schema_version
+        )
+
+
 def test_stage_definition_keeps_slice0_resolution_out_of_canonical_contract() -> None:
     stage = synthetic_lifecycle().stages[0]
     canonical = to_canonical_stage_definition(stage)

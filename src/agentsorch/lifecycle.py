@@ -387,6 +387,8 @@ class StageDefinition:
     max_correction_attempts: int | None = None
     context_need_kinds: tuple[str, ...] = ()
     outcome_gate_refs: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    fan_out_by: str | None = None
+    join: str | None = None
 
     def __post_init__(self) -> None:
         if not self.role_profile_ref or not self.execution_policy_ref:
@@ -399,6 +401,13 @@ class StageDefinition:
             raise ValueError("canonical StageDefinition requires at least one allowed outcome")
         if self.schema_version not in {1, 2, 3, 4}:
             raise ValueError("unsupported StageDefinition schema version")
+        if self.schema_version == 1:
+            if self.fan_out_by not in {None, "implementation_units"}:
+                raise ValueError("unsupported v1 StageDefinition fan_out_by")
+            if self.join not in {None, "all"}:
+                raise ValueError("unsupported v1 StageDefinition join")
+        elif self.fan_out_by is not None or self.join is not None:
+            raise ValueError("v2-v4 StageDefinition cannot carry v1 fan-out declarations")
         if self.schema_version in {2, 3, 4}:
             refs = tuple(item.contract_ref for item in self.output_contracts)
             if refs != self.outputs:
@@ -451,6 +460,10 @@ class StageDefinition:
             completion_gate_refs=_string_tuple(data.get("completion_gate_refs", [])),
             allowed_outcomes=_string_tuple(data.get("allowed_outcomes", [])),
             schema_version=schema_version,
+            fan_out_by=(
+                str(data["fan_out_by"]) if "fan_out_by" in data else None
+            ),
+            join=str(data["join"]) if "join" in data else None,
             output_contracts=tuple(
                 OutputContract.from_mapping(item)
                 for item in _mapping_tuple(data.get("output_contracts", []))
@@ -475,6 +488,11 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
+        if self.schema_version == 1:
+            if self.fan_out_by is not None:
+                mapping["fan_out_by"] = self.fan_out_by
+            if self.join is not None:
+                mapping["join"] = self.join
         if self.schema_version in {2, 3, 4}:
             mapping["schema_version"] = self.schema_version
             mapping["output_contracts"] = [item.to_mapping() for item in self.output_contracts]
