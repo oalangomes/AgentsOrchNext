@@ -195,6 +195,13 @@ owner when available.
 This does **not** relax the Part 9.2/9.3 rule: top-level route chunks do not suddenly
 receive reference/call evidence merely because 9.4 can identify framework behavior.
 
+Chunk overlap may cause the same route/event observation to appear in more than one
+`KnowledgeDocument` when the source line belongs to both overlapping chunks. Each
+document remains faithful to its own source window. Future aggregate/graph
+projections should deduplicate identical observations by canonical provenance
+(repository, revision, path, source line and evidence identity) rather than deleting
+valid evidence from one overlapping chunk.
+
 ## Fail-closed rules
 
 - missing supporting framework import → no framework evidence;
@@ -288,6 +295,55 @@ framework hardcoding inside the indexer, and silent loss of old route/event payl
 | 9.4-15 | Runtime remains in the same practical performance order as 9.1–9.3 | real NeuroTrack timed dry-run |
 | 9.4-16 | Ruff/mypy/focused regressions pass | local validation commands |
 
+## Validation evidence recorded
+
+### Real NeuroTrack dry-run — passed
+
+Observed on 2026-08-20:
+
+```text
+mode: full_rebuild
+noop: False
+reason: indexing_contract_changed
+fingerprint: sha256:69555741b7f2205089b7a599a34a7640a23fb38b58baebcad37aa4417d945a46
+added: 7163
+updated: 0
+deleted: 0
+unchanged: 0
+resulting_document_count: 7163
+replace_repository: True
+real: 4.761s
+```
+
+This proves contract v7 invalidates the previous snapshot safely, cardinality is
+unchanged, and framework extraction remains in the same practical performance order
+as Parts 9.1–9.3.
+
+### Real NeuroTrack Express inspection — semantic gate passed
+
+The current local working-copy revision of
+`src/modules/medication/routes/index.js` was clean according to `git status --short`
+and contains route literals including `/occurrences`, `//usages`,
+`//usages/reschedule`, `//usage` and `/` in the inspected source. The direct 9.4
+extractor and the canonical `RepositoryIndexer` documents reproduced those exact
+route literals with:
+
+- owner `modules.medication.routes.index`;
+- framework `express`;
+- mechanism `router.<verb>`;
+- absolute source lines;
+- resolution `framework_pattern`.
+
+The multiline `router.get(... '/occurrences' ...)` declaration was detected. Swagger
+comment paths were not promoted as Express behavior. The initially suspicious loss
+of `:id` was therefore traced to the checked-out NeuroTrack source revision rather
+than semantic rewriting by the extractor. The repository's focused Express fixture
+also preserves `/:id/usage` when that literal exists in source.
+
+The route at line 145 legitimately appears in both overlapping source documents
+(`1-160` and `141-192`). That duplication reflects Part 4 chunk overlap and is not a
+framework-extraction mutation.
+
 ## Validation gate
 
 9.4 is not validated until:
@@ -303,6 +359,10 @@ framework hardcoding inside the indexer, and silent loss of old route/event payl
 7. service chunks that do not declare framework behavior remain empty;
 8. dry-run remains in the same practical performance order as the validated
    ~4–5 second 9.1–9.3 baseline.
+
+Gates 4, 5, 6 and 8 are now proven by real NeuroTrack execution. Gate 7 has focused
+regression coverage but still belongs to the pending executable test suite. Gates
+1–3 remain pending until local pytest/Ruff/mypy evidence is recorded.
 
 ## Explicit non-goals
 
