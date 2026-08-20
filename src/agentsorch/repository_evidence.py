@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, cast
 
 from agentsorch.repository_imports import ImportEvidence, extract_import_evidence
+from agentsorch.repository_references import ReferenceEvidence, extract_reference_evidence
 
 
 @dataclass(frozen=True)
@@ -163,13 +164,13 @@ class RelationEvidence:
     """Relations directly observable from source syntax."""
 
     dependencies: tuple[str, ...] = ()
-    references: tuple[str, ...] = ()
+    references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "dependencies": list(self.dependencies),
-            "references": list(self.references),
+            "references": [item.to_mapping() for item in self.references],
             "calls": list(self.calls),
         }
 
@@ -177,7 +178,7 @@ class RelationEvidence:
     def from_mapping(cls, value: Mapping[str, object]) -> RelationEvidence:
         return cls(
             dependencies=_strings(value.get("dependencies")),
-            references=_strings(value.get("references")),
+            references=_reference_evidence(value.get("references")),
             calls=_strings(value.get("calls")),
         )
 
@@ -351,12 +352,15 @@ def build_knowledge_evidence(
     primary_symbol: object | None,
     discriminator: str,
     strategy: str,
+    chunk_content: str = "",
+    chunk_line_start: int = 1,
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
     symbol = _symbol_evidence(primary_symbol)
     file_structure = StructureEvidence()
     dependencies: tuple[str, ...] = ()
+    references: tuple[ReferenceEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
     if structure is not None:
         file_structure = StructureEvidence(
@@ -378,6 +382,14 @@ def build_knowledge_evidence(
                 )
                 if observed is not None
             )
+            if chunk_content:
+                references = extract_reference_evidence(
+                    structure.language,
+                    chunk_content,
+                    structure.typed_imports,
+                    source_symbol=symbol.qualified_name or symbol.name,
+                    line_start=chunk_line_start,
+                )
 
     section = _section_evidence(strategy, discriminator)
     config_keys = (
@@ -390,7 +402,10 @@ def build_knowledge_evidence(
         structure=file_structure,
         section=section,
         behavior=BehaviorEvidence(methods=methods, config_keys=config_keys),
-        relations=RelationEvidence(dependencies=dependencies),
+        relations=RelationEvidence(
+            dependencies=dependencies,
+            references=references,
+        ),
     )
 
 
@@ -476,6 +491,20 @@ def _import_evidence(value: object) -> tuple[ImportEvidence, ...]:
         elif isinstance(item, str):
             imports.append(ImportEvidence.legacy(item))
     return tuple(imports)
+
+
+def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
+    if isinstance(value, str):
+        return (ReferenceEvidence.legacy(value),)
+    if not isinstance(value, (list, tuple)):
+        return ()
+    references: list[ReferenceEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            references.append(ReferenceEvidence.from_mapping(item))
+        elif isinstance(item, str):
+            references.append(ReferenceEvidence.legacy(item))
+    return tuple(references)
 
 
 def _attribute_string(value: object, name: str) -> str | None:
