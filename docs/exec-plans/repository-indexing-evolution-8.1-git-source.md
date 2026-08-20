@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution 8.1: Git-backed source
 
-status: implemented, awaiting validation
+status: validated
 branch: feat/repository-indexing-evolution
 owner: implementation
 
@@ -83,4 +83,23 @@ For private repositories, the URL remains credential-free. The executing environ
 5. a later remote commit reuses the same mirror and preserves the previous commit for Git delta;
 6. a pinned historical revision materializes the requested old commit after the branch advances;
 7. a real GitHub repository can be orchestrated with `--dry-run` using the ambient Git authentication;
-8. repeated dry-run reuses the cached mirror and leaves the Solr snapshot unchanged.
+8. repeated dry-run reuses the cached mirror and leaves the Solr projection unmodified.
+
+## Validation record
+
+Validated manually on 2026-08-19.
+
+- focused Git-source/orchestration regression suite passed;
+- Ruff passed after replacing redundant same-name import aliases with explicit public re-exports;
+- strict focused mypy passed;
+- ambient Git access to the real GitHub repository succeeded;
+- real orchestration materialized `oalangomes/AgentsOrchNext` from Git with provider `git` and source ref `git:oalangomes/AgentsOrchNext@b198f872eab565a2716cc3ab86e07742fc2516f8`;
+- branch `feat/repository-indexing-evolution` resolved to exact remote SHA `b198f872eab565a2716cc3ab86e07742fc2516f8`, byte-for-byte equal to `git ls-remote` output;
+- first dry-run returned `status=succeeded`, `operation=dry-run`, `mode=full_rebuild`, `noop=false`, `reason=indexing_contract_changed` without persisting the planned rebuild;
+- the isolated cache contained exactly one persistent bare mirror after the run;
+- the temporary worktree count after context cleanup was exactly zero;
+- a second dry-run reused the same mirror, resolved the exact same remote SHA, and again returned `full_rebuild/indexing_contract_changed`;
+- identical planning on the second dry-run is consistent with non-mutation: the first dry-run did not persist the new indexing fingerprint or execute the planned rebuild;
+- after the second run the cache still contained exactly one mirror and zero temporary worktrees.
+
+Part 8.1 is technically validated. The Git-backed acquisition layer is now independent from developer checkouts while preserving history for the existing incremental indexing path.
