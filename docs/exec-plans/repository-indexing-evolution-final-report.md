@@ -1,9 +1,9 @@
 # Final report — Repository indexing and repository knowledge evolution
 
-status: current cycle complete through Part 9.4; Part 8 formal validation remains open
+status: current cycle complete through Part 9.4.1; Part 8 formal validation remains open
 branch: feat/repository-indexing-evolution
 date: 2026-08-20
-scope: Parts 1–9.4
+scope: Parts 1–9.4.1
 
 > This document is a descriptive validation/closure report for the current evolution
 > cycle. It does not replace ADRs or canonical architecture contracts.
@@ -43,6 +43,11 @@ to searchable text and declaration metadata. It can now carry typed, provenance-
 facts about imports, references, calls, routes and framework events while preserving
 fail-closed semantics whenever identity or behavior cannot be proven safely.
 
+Part 9.4.1 then normalized the persisted canonical representation: `evidence` remains
+a first-class top-level field while the legacy duplicate `metadata.evidence` shadow
+is removed from newly produced documents. Legacy payloads remain readable, Solr
+projection stays at version `2`, and the indexing contract advances to version `8`.
+
 ## Current delivery status
 
 | Part | Capability | Status |
@@ -61,6 +66,7 @@ fail-closed semantics whenever identity or behavior cannot be proven safely.
 | 9.2 | Typed reference evidence | validated |
 | 9.3 | Typed call evidence | validated |
 | 9.4 | Typed framework route/event evidence | validated |
+| 9.4.1 | Canonical evidence payload normalization | validated |
 
 The only intentionally visible carry-over in this cycle is the formal Part 8
 validation record. Multi-repository behavior has been exercised, including isolated
@@ -80,24 +86,35 @@ KnowledgeDocument
 ├── content + chunk provenance
 ├── language / knowledge_type / technical_role
 ├── symbols[]
-└── evidence
-    ├── symbol
-    ├── structure
-    │   ├── module / package / namespace
-    │   ├── imports: ImportEvidence[]
-    │   └── exports[]
-    ├── section
-    ├── behavior
-    │   ├── methods[]
-    │   ├── routes: RouteEvidence[]
-    │   ├── events_produced: EventEvidence[]
-    │   ├── events_consumed: EventEvidence[]
-    │   └── config_keys[]
-    └── relations
-        ├── dependencies[]
-        ├── references: ReferenceEvidence[]
-        └── calls: CallEvidence[]
+├── evidence
+│   ├── symbol
+│   ├── structure
+│   │   ├── module / package / namespace
+│   │   ├── imports: ImportEvidence[]
+│   │   └── exports[]
+│   ├── section
+│   ├── behavior
+│   │   ├── methods[]
+│   │   ├── routes: RouteEvidence[]
+│   │   ├── events_produced: EventEvidence[]
+│   │   ├── events_consumed: EventEvidence[]
+│   │   └── config_keys[]
+│   └── relations
+│       ├── dependencies[]
+│       ├── references: ReferenceEvidence[]
+│       └── calls: CallEvidence[]
+└── metadata
+    ├── chunk_discriminator
+    ├── chunk_strategy
+    ├── source_checksum
+    ├── source_size_bytes
+    └── symbol_extractor
 ```
+
+`metadata` is operational chunk/extractor metadata. Semantic evidence is represented
+once, at top level. Payloads written before Part 9.4.1 that still contain
+`metadata.evidence` remain hydratable through the legacy fallback and are normalized
+when reconstructed.
 
 ### Import evidence
 
@@ -225,8 +242,12 @@ After structural chunking stabilized, the real repository corpus remained at:
 7163 canonical KnowledgeDocument records
 ```
 
-Parts 5, 9.1, 9.2, 9.3 and 9.4 changed canonical evidence semantics without changing
-that document cardinality.
+Parts 5, 9.1, 9.2, 9.3, 9.4 and 9.4.1 changed canonical evidence/serialization
+semantics without changing that document cardinality. The corpus checksum remained:
+
+```text
+e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628
+```
 
 ### Part 9.1 performance
 
@@ -307,9 +328,62 @@ Focused pytest, Ruff and mypy gates for Part 9.4 were reported green on 2026-08-
 Exact test counts were not reconstructed because the individual outputs were not
 captured in the final validation exchange.
 
+### Part 9.4.1 canonical payload normalization
+
+End-to-end inspection of the real `getById` document found that `KnowledgeEvidence`
+was serialized twice inside `canonical_payload`: once as first-class `evidence` and
+again as legacy `metadata.evidence`.
+
+For the inspected evidence-rich document:
+
+```text
+before:         9671 bytes
+after:          5842 bytes
+saved:          3829 bytes
+reduction:      39.59%
+```
+
+The reduction is document-specific and is not extrapolated to the full corpus.
+However, it proved the duplicate representation had material storage, transport and
+parsing cost.
+
+Contract v8 intentionally forced one safe rebuild at the unchanged NeuroTrack Git
+revision. The real rebuild persisted:
+
+```text
+mode: full_rebuild
+reason: indexing_contract_changed
+document_count: 7163
+corpus_checksum: e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628
+indexing_fingerprint: sha256:854c2a88eaa998f88335d428c8e3303bc5691c585c1946714987ae4ac99be7f2
+projection_version: 2
+real: 2m44.450s
+```
+
+Direct read-back from Solr then proved the stored payload, not merely the in-memory
+mapper result:
+
+```text
+projection_version: 2
+source_checksum_len: 71
+canonical_payload_bytes: 5842
+top_level_evidence: True
+metadata_evidence: False
+references: 3
+calls: 4
+```
+
+The complete source checksum remained intact (`sha256:` plus a 64-character digest).
+An earlier display ambiguity that showed only `sha256` was therefore not a data or
+provenance defect.
+
+Focused gates for the mapper/contract cleanup were reported green. The dedicated
+validation record is maintained in
+`repository-indexing-evolution-9.4.1-canonical-evidence-payload.md`.
+
 ## Performance trend
 
-The semantic enrichment remained in the same practical runtime order:
+The semantic extraction stages remained in the same practical runtime order:
 
 | Stage | Real NeuroTrack dry-run |
 |---|---:|
@@ -318,8 +392,12 @@ The semantic enrichment remained in the same practical runtime order:
 | 9.3 calls | 4.724 s |
 | 9.4 framework behavior | 4.761 s |
 
-The important result is not the absolute value alone but the absence of algorithmic
-regression as richer evidence was added.
+Part 9.4.1 did not add semantic extraction. Its real full rebuild measured about
+`2m44s` for `7163` documents and serves as a baseline for the complete Solr
+persistence/validation lifecycle rather than a comparable extractor timing.
+
+The important result is the absence of algorithmic regression as richer evidence was
+added, while the full-rebuild measurement remains useful for future larger corpora.
 
 ## Source semantics and authority
 
@@ -347,8 +425,8 @@ rather than silently substituting values observed in a different remote revision
 ## Indexing contract evolution
 
 The indexing fingerprint is deliberately independent from Git revision. Canonical
-semantic changes therefore force a safe rebuild even when the repository revision is
-unchanged.
+semantic or serialization changes therefore force a safe rebuild even when the
+repository revision is unchanged.
 
 Important contract milestones:
 
@@ -359,6 +437,7 @@ v4  typed imports
 v5  typed references
 v6  typed calls
 v7  typed framework behavior
+v8  normalized first-class canonical evidence payload
 ```
 
 Solr projection remains version `2`; rich evidence continues to travel through the
@@ -537,6 +616,10 @@ The repository knowledge subsystem has crossed an important architectural bounda
 It is no longer merely an indexing implementation around Solr. It is now a canonical,
 backend-neutral evidence model capable of representing source structure and selected
 semantic relationships with explicit provenance and confidence/resolution semantics.
+
+Part 9.4.1 also removed the remaining duplicate semantic representation from newly
+persisted canonical payloads, so the current contract is both semantically richer and
+cleaner to store/transport than the validated v7 representation.
 
 The core design remains intentionally conservative:
 
