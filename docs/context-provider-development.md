@@ -1,7 +1,7 @@
 # Creating a context provider
 
 A provider adapter implements the `ContextProvider` protocol from
-`agentsorch.context_resolution` and returns only normalized
+`agentsorch.context.resolution` and returns only normalized
 `ContextProviderResult` / `EvidenceCandidate` values.
 
 ## Minimal adapter

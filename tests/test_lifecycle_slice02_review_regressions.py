@@ -11,11 +11,11 @@ from jsonschema import ValidationError
 
 from agentsorch.contracts import ExecutionResult
 from agentsorch.lifecycle import LifecycleDefinition, StageDefinition, StageInstance, TransitionDefinition
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     to_canonical_demand_state,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_state import (
+from agentsorch.lifecycle.state import (
     CurrentApplicabilityConflictError,
     DemandRepository,
 )
@@ -347,7 +347,7 @@ def test_persisted_slice01_demand_migrates_explicitly_to_slice02_v5(tmp_path: Pa
         entry_requirements=current.lifecycle.entry_requirements,
     )
     legacy_catalog = replace(current, lifecycle=legacy_lifecycle, executable_stage_refs=())
-    from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime
+    from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
     from tests.test_lifecycle_slice02 import _resolver, AVAILABILITY
 
     legacy_runtime = ConfiguredLifecycleRuntime(tmp_path, legacy_catalog)
@@ -476,7 +476,7 @@ def test_transition_scope_strategy_and_unknown_lifecycle_fields_fail_closed(tmp_
             scope_strategy="typo",
         )
 
-    from agentsorch.lifecycle_slice01 import LifecycleConfigurationCatalog
+    from agentsorch.lifecycle.configured import LifecycleConfigurationCatalog
     pack = tmp_path / "pack"
     import shutil
     shutil.copytree(Path(__file__).parents[1] / "docs" / "reference-packs" / "new-project-v1", pack)

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderError,
     ContextProviderResult,
@@ -18,9 +18,9 @@ from agentsorch.context_resolution import (
     EvidenceCandidate,
     register_context_provider_adapter,
 )
-from agentsorch.context_ranking import evaluate_candidate, evaluation_ordering_key
+from agentsorch.context.ranking import evaluate_candidate, evaluation_ordering_key
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.github_issues import GitHubIssuesProvider
+from agentsorch.context.providers.github_issues import GitHubIssuesProvider
 from agentsorch.models import ContextProfileDefinition, PlanStep
 from agentsorch.schemas import validate
 

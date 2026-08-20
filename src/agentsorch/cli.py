@@ -9,7 +9,7 @@ from typing import Any
 
 import click
 
-from agentsorch.adapters import get_coder_adapter
+from agentsorch.execution.adapters import get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, config_template, dump_json, dump_yaml, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.contracts import CanonicalContextState, Demand

@@ -14,7 +14,7 @@ from agentsorch.lifecycle import (
     StageInstance,
     TransitionDefinition,
 )
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     SequenceExecutor,

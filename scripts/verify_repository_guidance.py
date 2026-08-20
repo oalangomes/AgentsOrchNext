@@ -165,9 +165,9 @@ FORBIDDEN_RUNTIME_REFERENCES = (
 )
 
 CANONICAL_CLASS_OWNERS = {
-    "ExecutionContextEnvelope": "src/agentsorch/lifecycle.py",
-    "CapabilityBinding": "src/agentsorch/lifecycle.py",
-    "LifecycleExecutor": "src/agentsorch/lifecycle_runtime.py",
+    "ExecutionContextEnvelope": "src/agentsorch/lifecycle/definitions.py",
+    "CapabilityBinding": "src/agentsorch/lifecycle/definitions.py",
+    "LifecycleExecutor": "src/agentsorch/lifecycle/runtime.py",
     "ExecutionResult": "src/agentsorch/contracts.py",
 }
 

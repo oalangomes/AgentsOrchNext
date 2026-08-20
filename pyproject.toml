@@ -59,7 +59,10 @@ python_version = "3.11"
 strict = true
 exclude = [
   "^build/",
-  "^src/agentsorch/(advisor|cache|decomposition|executors|knowledge|memory|registry|retrieval|ux)\\.py$",
+  "^src/agentsorch/(advisor|cache|decomposition|memory|registry|ux)\\.py$",
+  "^src/agentsorch/context/retrieval\\.py$",
+  "^src/agentsorch/execution/executors\\.py$",
+  "^src/agentsorch/knowledge/ingestion\\.py$",
 ]
 
 [tool.coverage.run]
@@ -69,11 +72,11 @@ omit = [
   "src/agentsorch/advisor.py",
   "src/agentsorch/cache.py",
   "src/agentsorch/decomposition.py",
-  "src/agentsorch/executors.py",
-  "src/agentsorch/knowledge.py",
+  "src/agentsorch/execution/executors.py",
+  "src/agentsorch/knowledge/ingestion.py",
   "src/agentsorch/memory.py",
   "src/agentsorch/registry.py",
-  "src/agentsorch/retrieval.py",
+  "src/agentsorch/context/retrieval.py",
   "src/agentsorch/ux.py",
 ]
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Protocol, cast
 
-from agentsorch.adapters import CoderAdapter, CoderAdapterError
+from agentsorch.execution.adapters import CoderAdapter, CoderAdapterError
 from agentsorch.models import CoderDefinition, FlowDefinition, PlanStep, UserRequest
 
 

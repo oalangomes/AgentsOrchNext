@@ -10,36 +10,36 @@ from typing import Any, TypeVar
 
 import click
 
-from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
-from agentsorch.repository_incremental_persistence import TargetedGitAwareSolrSynchronizer
-from agentsorch.repository_index_contract import (
+from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent, SearchScope
+from agentsorch.knowledge.repository.incremental_persistence import TargetedGitAwareSolrSynchronizer
+from agentsorch.knowledge.repository.index_contract import (
     bind_indexing_contract_store,
     snapshot_mapping,
 )
-from agentsorch.repository_index_operations import (
+from agentsorch.knowledge.repository.index_operations import (
     RepositoryIndexRuntime,
     dry_run_repository_index,
     inspect_repository_index,
     prepare_repository_index_runtime,
     repository_index_status,
 )
-from agentsorch.repository_index_policy import (
+from agentsorch.knowledge.repository.index_policy import (
     INDEXING_POLICY_PATH,
     RepositoryIndexPolicyError,
 )
-from agentsorch.repository_orchestration import (
+from agentsorch.knowledge.repository.orchestration import (
     MAX_CONCURRENCY,
     PreparedRepositoryTarget,
     RepositoryOrchestrationError,
     load_repository_orchestration_manifest,
     orchestrate_repository_indexes,
 )
-from agentsorch.repository_sources import (
+from agentsorch.knowledge.repository.sources import (
     LocalWorkspaceSourceProvider,
     MaterializedRepository,
     RepositorySourceRequest,
 )
-from agentsorch.solr import (
+from agentsorch.knowledge.backends.solr import (
     SolrBackend,
     SolrIndexSnapshot,
     SolrIndexStore,

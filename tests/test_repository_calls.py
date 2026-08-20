@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from agentsorch.repository_calls import CallEvidence, CallScope, extract_call_evidence
-from agentsorch.repository_imports import ImportEvidence
+from agentsorch.knowledge.repository.calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.knowledge.repository.imports import ImportEvidence
 
 
 def test_javascript_member_calls_resolve_imported_roots() -> None:

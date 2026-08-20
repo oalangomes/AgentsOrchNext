@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.context_resolution import ContextProviderResult, EvidenceCandidate
-from agentsorch.local_semantic_benchmark import (
+from agentsorch.context.resolution import ContextProviderResult, EvidenceCandidate
+from benchmarks.tools.local_semantic_benchmark import (
     evaluate_local_semantic_mapping,
     evaluate_local_semantic_retrieval,
     main,

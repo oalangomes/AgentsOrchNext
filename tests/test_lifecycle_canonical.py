@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 from jsonschema import ValidationError
-import agentsorch.lifecycle_runtime as lifecycle_runtime_module
+import agentsorch.lifecycle.runtime as lifecycle_runtime_module
 
 from agentsorch.lifecycle import ExecutionContextEnvelope, SourceArtifact, StageDefinition
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     from_canonical_artifact_contract,
     from_canonical_capability_binding,
     from_canonical_demand_state,
@@ -31,8 +31,8 @@ from agentsorch.lifecycle_canonical import (
     upcast_canonical_demand_state_v1,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
-from agentsorch.lifecycle_state import CanonicalDemandState, DemandRepository
+from agentsorch.lifecycle.runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
+from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
 from agentsorch.state import StateConflictError
 from tests.harness.builders import (
     execution_result,
@@ -471,9 +471,11 @@ def test_canonical_adapters_reject_unrepresentable_slice0_data(tmp_path: Path) -
 
 def test_slice0_runtime_has_no_reference_pack_hardcoding() -> None:
     root = Path(__file__).parents[1]
-    runtime_files = tuple((root / "src" / "agentsorch" / name) for name in (
-        "lifecycle.py", "lifecycle_runtime.py", "lifecycle_state.py", "lifecycle_canonical.py"
-    ))
+    lifecycle_root = root / "src" / "agentsorch" / "lifecycle"
+    runtime_files = tuple(
+        lifecycle_root / name
+        for name in ("definitions.py", "runtime.py", "state.py", "canonical.py")
+    )
     prohibited_terms = ("solution-definition", "productbreakdown", "developer", "sap", "solr")
     runtime_text = "\n".join(path.read_text(encoding="utf-8").lower() for path in runtime_files)
 
@@ -747,11 +749,11 @@ def test_terminal_event_is_neutral_and_replay_preserves_status(
 
 
 def test_demand_lock_has_no_posix_only_import_boundary(tmp_path: Path) -> None:
-    source = (Path(__file__).parents[1] / "src/agentsorch/lifecycle_state.py").read_text(
+    source = (Path(__file__).parents[1] / "src/agentsorch/lifecycle/state.py").read_text(
         encoding="utf-8"
     )
     assert "import fcntl" not in source
-    from agentsorch.lifecycle_state import DemandMutationLock
+    from agentsorch.lifecycle.state import DemandMutationLock
 
     with DemandMutationLock(tmp_path):
         assert (tmp_path / ".mutation.lock").is_file()

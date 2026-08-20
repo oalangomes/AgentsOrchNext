@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextProviderResult,
     ContextQuery,
     ContextResolutionRequest,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.local_semantic import LocalSemanticCodeProvider
-from agentsorch.local_semantic_benchmark import evaluate_local_semantic_retrieval
+from agentsorch.knowledge.backends.local_semantic import LocalSemanticCodeProvider
+from benchmarks.tools.local_semantic_benchmark import evaluate_local_semantic_retrieval
 from agentsorch.models import PlanStep
-from agentsorch.safe_repository_scan import SafeScanResult, scan_repository_text
+from agentsorch.knowledge.repository.safe_scan import SafeScanResult, scan_repository_text
 
 
 def _request(
@@ -162,7 +162,7 @@ def test_corpus_wide_top_k_finds_late_best_match_and_ignores_scan_order(
         )
         return replace(scan, sources=tuple(reversed(scan.sources)))
 
-    monkeypatch.setattr("agentsorch.local_semantic.scan_repository_text", reversed_scan)
+    monkeypatch.setattr("agentsorch.knowledge.backends.local_semantic.scan_repository_text", reversed_scan)
     second = provider.resolve(definition, request)
 
     assert [(item.source, item.line_start, item.score, item.id) for item in second.candidates] == [

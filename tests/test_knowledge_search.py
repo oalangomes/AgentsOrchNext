@@ -6,14 +6,14 @@ from typing import cast
 
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
-from agentsorch.context_resolution import (
+from agentsorch.context.resolution import (
     ContextProviderDefinition,
     ContextQuery,
     ContextResolutionRequest,
     ContextResolver,
 )
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
-from agentsorch.knowledge_search import (
+from agentsorch.knowledge.search import (
     KnowledgeSearchProvider,
     KnowledgeSearchResponse,
     SearchIntent,
@@ -22,14 +22,14 @@ from agentsorch.knowledge_search import (
     SearchScope,
     register_knowledge_search_backend,
 )
-from agentsorch.local_semantic import LocalSemanticBackend, LocalSemanticCodeProvider
+from agentsorch.knowledge.backends.local_semantic import LocalSemanticBackend, LocalSemanticCodeProvider
 from agentsorch.models import (
     ContextProfileDefinition,
     EvidenceRequirement,
     ExecutionPlan,
     PlanStep,
 )
-from agentsorch.query_planning import QuerySignal
+from agentsorch.context.query.planning import QuerySignal
 from agentsorch.state import StateReducer
 
 

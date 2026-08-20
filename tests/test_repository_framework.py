@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from agentsorch.repository_framework import (
+from agentsorch.knowledge.repository.framework import (
     BehaviorScope,
     EventEvidence,
     FrameworkEvidence,
     RouteEvidence,
     extract_framework_evidence,
 )
-from agentsorch.repository_imports import ImportEvidence
+from agentsorch.knowledge.repository.imports import ImportEvidence
 
 
 def test_fastapi_literal_decorator_becomes_route_evidence() -> None:

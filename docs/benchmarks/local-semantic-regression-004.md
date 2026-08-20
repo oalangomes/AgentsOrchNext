@@ -48,7 +48,7 @@ file such as:
 Then run:
 
 ```bash
-python -m agentsorch.local_semantic_benchmark \
+python -m benchmarks.tools.local_semantic_benchmark \
   provider-result.json \
   --ground-truth ground-truth.json \
   --output benchmark-metrics.json

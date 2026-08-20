@@ -12,7 +12,7 @@ from typing import cast
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.solr import SolrSettings
+from agentsorch.knowledge.backends.solr import SolrSettings
 
 
 REPOSITORY_ROOT = Path(__file__).parents[1]

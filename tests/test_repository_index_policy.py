@@ -4,14 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.repository_index_contract import indexing_contract_fingerprint
-from agentsorch.repository_index_policy import (
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
+from agentsorch.knowledge.repository.index_policy import (
     INDEXING_POLICY_PATH,
     RepositoryIndexPolicyError,
     load_repository_index_policy,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_structure import default_structural_symbol_extractors
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 
 
 def _write_policy(workspace: Path, content: str) -> Path:

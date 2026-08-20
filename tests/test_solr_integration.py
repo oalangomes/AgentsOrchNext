@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.knowledge_search import KnowledgeSearchError, SearchIntent, SearchScope
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.solr import (
+from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent, SearchScope
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.backends.solr import (
     SolrBackend,
     SolrIndexStore,
     SolrKnowledgeIndex,

@@ -8,26 +8,26 @@ from typing import cast
 
 import pytest
 
-import agentsorch.knowledge_search as knowledge_search_module
+import agentsorch.knowledge.search as knowledge_search_module
 from agentsorch.configuration import load_config
-from agentsorch.context_resolution import ContextProviderDefinition, ContextResolver
+from agentsorch.context.resolution import ContextProviderDefinition, ContextResolver
 from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.knowledge_search import (
+from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     SearchIntent,
     SearchRequirement,
     SearchScope,
 )
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
-from agentsorch.query_planning import QuerySignal
-from agentsorch.repository_indexing import (
+from agentsorch.context.query.planning import QuerySignal
+from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     KnowledgeProvenance,
     RepositoryIndexConfig,
     RepositoryIndexResult,
     RepositoryIndexer,
 )
-from agentsorch.solr import (
+from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrBackend,
     SolrDocumentMapper,

@@ -3,18 +3,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from agentsorch.knowledge_search import KnowledgeSearchError
-from agentsorch.repository_incremental import GitDeltaPlan
-from agentsorch.repository_index_contract import IndexContractSolrIndexStore, IndexContractSolrSnapshot
-from agentsorch.repository_index_operations import (
+from agentsorch.knowledge.search import KnowledgeSearchError
+from agentsorch.knowledge.repository.incremental import GitDeltaPlan
+from agentsorch.knowledge.repository.index_contract import IndexContractSolrIndexStore, IndexContractSolrSnapshot
+from agentsorch.knowledge.repository.index_operations import (
     dry_run_repository_index,
     inspect_repository_index,
     prepare_repository_index_runtime,
     repository_index_status,
 )
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_structure import default_structural_symbol_extractors
-from agentsorch.solr import SolrSettings
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
+from agentsorch.knowledge.backends.solr import SolrSettings
 
 
 class NoWriteTransport:

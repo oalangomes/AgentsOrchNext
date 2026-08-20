@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.repository_indexing import RepositoryIndexConfig, RepositoryIndexer
-from agentsorch.repository_knowledge_chunking import chunks_for_knowledge
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.knowledge_chunking import chunks_for_knowledge
 
 
 def test_markdown_chunks_by_heading_boundaries_without_overlap() -> None:

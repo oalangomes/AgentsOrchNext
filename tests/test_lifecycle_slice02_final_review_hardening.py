@@ -11,12 +11,12 @@ from jsonschema import ValidationError
 
 from agentsorch.contracts import Decision, ExecutionResult
 from agentsorch.lifecycle import ArtifactCandidate
-from agentsorch.lifecycle_canonical import (
+from agentsorch.lifecycle.canonical import (
     to_canonical_demand_state,
     validate_canonical_contract,
 )
-from agentsorch.lifecycle_slice01 import ConfiguredLifecycleRuntime
-from agentsorch.lifecycle_state import DemandRepository
+from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
+from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.state import StateConflictError
 from tests.test_lifecycle_slice02 import (
     AVAILABILITY,

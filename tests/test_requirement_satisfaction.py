@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from agentsorch.context_ranking import CandidateEvaluation
-from agentsorch.context_resolution import (
+from agentsorch.context.ranking import CandidateEvaluation
+from agentsorch.context.resolution import (
     CapabilitySource,
     ContextProviderDefinition,
     ContextQuery,
@@ -12,7 +12,7 @@ from agentsorch.context_resolution import (
     evaluate_requirement_satisfaction,
 )
 from agentsorch.models import EvidenceRequirement
-from agentsorch.query_planning import QuerySignal
+from agentsorch.context.query.planning import QuerySignal
 
 
 def _candidate(
