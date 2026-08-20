@@ -84,7 +84,7 @@ class KnowledgeDocument:
     evidence: KnowledgeEvidence = field(default_factory=KnowledgeEvidence)
 
     def __post_init__(self) -> None:
-        """Hydrate evidence from legacy projection metadata on backend round trips."""
+        """Hydrate legacy evidence and normalize metadata to the current contract."""
 
         raw_evidence = self.metadata.get("evidence")
         if self.evidence == KnowledgeEvidence() and isinstance(raw_evidence, Mapping):
@@ -93,6 +93,10 @@ class KnowledgeDocument:
                 "evidence",
                 KnowledgeEvidence.from_mapping(raw_evidence),
             )
+        if "evidence" in self.metadata:
+            metadata = dict(self.metadata)
+            metadata.pop("evidence", None)
+            object.__setattr__(self, "metadata", metadata)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -705,7 +709,6 @@ class RepositoryIndexer:
                 "source_checksum": source.checksum,
                 "source_size_bytes": source.size_bytes,
                 "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
-                "evidence": evidence.to_mapping(),
             },
             indexed_at=indexed_at,
             evidence=evidence,
