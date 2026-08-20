@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from threading import Lock
 
 from agentsorch.knowledge_search import KnowledgeSearchError
+from agentsorch.repository_git_source import GitRepositorySourceProvider
 from agentsorch.repository_index_operations import (
     RepositoryIndexRuntime,
     prepare_repository_index_runtime,
@@ -93,6 +94,7 @@ def orchestrate_repository_indexes(
 
     provider_registry: dict[str, RepositorySourceProvider] = {
         "local-workspace": LocalWorkspaceSourceProvider(),
+        "git": GitRepositorySourceProvider(),
         **dict(providers or {}),
     }
     results: dict[int, dict[str, object]] = {}
@@ -249,10 +251,7 @@ def _skipped_result(
         "name": target.name,
         "purpose": purpose.name,
         "projection": purpose.to_mapping(),
-        "source": {
-            "provider": target.provider,
-            "path": str(target.source),
-        },
+        "source": _target_source_mapping(target),
         "status": "skipped",
         "reason": "disabled",
     }
@@ -269,10 +268,7 @@ def _failed_result(
         "name": target.name,
         "purpose": purpose.name,
         "projection": purpose.to_mapping(),
-        "source": {
-            "provider": target.provider,
-            "path": str(target.source),
-        },
+        "source": _target_source_mapping(target),
         "status": "failed",
         "phase": phase,
         "error": {
@@ -280,6 +276,14 @@ def _failed_result(
             "message": str(error),
             "metadata": _error_metadata(error),
         },
+    }
+
+
+def _target_source_mapping(target: RepositoryTarget) -> dict[str, object]:
+    key = "url" if target.provider == "git" else "path"
+    return {
+        "provider": target.provider,
+        key: str(target.source),
     }
 
 
