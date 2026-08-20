@@ -15,12 +15,17 @@ purposes:
       collection: agentsorch-sap-commerce
 
 repositories:
+  # Canonical remote snapshot. Authentication is provided by the ambient Git
+  # credential helper / SSH agent; credentials must not be embedded in the URL.
   - name: application-a
     purpose: engineering-code
+    repository: acme/application-a
+    branch: main
     source:
-      provider: local-workspace
-      path: /absolute/path/to/application-a
+      provider: git
+      url: https://github.com/acme/application-a.git
 
+  # Developer working copy. Dirty/staged files remain visible in this mode.
   - name: commerce-platform
     purpose: sap-commerce
     source:
