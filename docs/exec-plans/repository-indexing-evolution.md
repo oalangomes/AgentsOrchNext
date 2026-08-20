@@ -40,7 +40,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 5.1 | Structural-aware Solr exact-identifier ranking | validated |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | validated |
 | 7 | Operational CLI: status, inspect and dry-run | validated |
-| 8 | Multi-repository indexing orchestration | planned |
+| 8 | Multi-repository indexing orchestration | implemented, awaiting validation |
 
 Later candidates, after the staged path is complete: searchable structural-evidence projection fields, remote provider adapters/credentials, workers/queue, Kafka/event transport, hybrid retrieval/embeddings and graph projection.
 
@@ -299,8 +299,68 @@ Part 7 is technically validated. Do not begin Part 8 until the staged workflow e
 
 ## Part 8 — Multi-repository orchestration
 
-Support declarative indexing of multiple repositories while preserving repository identity, bounded execution, failure isolation and collection-by-purpose boundaries.
+Part 8 adds a declarative manifest and scheduler above the existing single-repository runtime. It does not introduce a second indexer or persistence lifecycle.
 
-## Gate to Part 8
+Example v1 manifest:
 
-Part 8 may begin only after Part 7 validation is accepted. It must orchestrate the existing source → policy → indexer → projection pipeline rather than introducing repository-specific indexing implementations or bypassing the operational contracts established by Part 7.
+```yaml
+version: 1
+max_concurrency: 4
+
+purposes:
+  engineering-code:
+    projection:
+      backend: solr
+      collection: agentsorch-code
+
+  sap-commerce:
+    projection:
+      backend: solr
+      collection: agentsorch-sap-commerce
+
+repositories:
+  - name: application-a
+    purpose: engineering-code
+    source:
+      provider: local-workspace
+      path: /absolute/path/to/application-a
+
+  - name: commerce-platform
+    purpose: sap-commerce
+    source:
+      provider: local-workspace
+      path: /absolute/path/to/commerce-platform
+```
+
+### Contract
+
+- repository targets are declarative and ordered; target names must be unique;
+- v1 CLI execution uses the already-validated `local-workspace` provider; the scheduler accepts a provider registry so future GitHub/Azure/temporary-clone providers can plug into the same orchestration contract;
+- all enabled sources are materialized and their canonical repository identity, repository-local indexing policy and fingerprint are resolved before any projection runner executes;
+- duplicate `(collection, repository)` writers are rejected before mutation;
+- each named purpose owns one explicit Solr collection and two purposes cannot silently share the same collection;
+- collections are not created automatically and must already expose the AgentsOrch projection schema;
+- execution has a global `max_concurrency` bound (`1..32`);
+- execution is serialized to one active runner per collection because the current Solr lifecycle commits at collection scope;
+- repositories assigned to different collections may execute concurrently within the global bound;
+- preparation or execution failure for one repository is captured as a per-target result and does not cancel unrelated repositories;
+- aggregate status is `succeeded`, `partial_failure` or `failed`;
+- the CLI exits non-zero for `partial_failure`/`failed` while still emitting the full orchestration JSON, so CI cannot silently accept a partial indexing run;
+- disabled repositories are reported as `skipped` without source materialization;
+- `agentsorch-solr orchestrate --dry-run` reuses Part 7 dry-run for every target and performs no Solr writes;
+- manifest parsing is isolated in `repository_orchestration_manifest.py`; scheduling/runtime lives in `repository_orchestration.py`.
+
+Example manifest is maintained at `docs/examples/repository-orchestration.yaml`.
+
+### Validation gate
+
+Part 8 must prove:
+
+1. manifest validation and purpose/collection boundaries;
+2. duplicate-writer prevention before execution;
+3. global bounded concurrency and per-collection serialization;
+4. preparation and execution failure isolation;
+5. non-zero CLI exit on partial/failed orchestration;
+6. real multi-repository dry-run against the existing Solr collection without snapshot mutation.
+
+Part 8 remains awaiting staged validation.
