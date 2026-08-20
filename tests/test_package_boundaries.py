@@ -16,6 +16,37 @@ PUBLIC_API_SIZE_BEFORE_REFACTOR = 145
 PUBLIC_API_SHA256_BEFORE_REFACTOR = (
     "768740eab8424caea0b872467dc8de16b3e9d395edb3d5a6b216592047036713"
 )
+LEGACY_CONTEXT_RESOLUTION_API = (
+    "CapabilitySource",
+    "ContextProvider",
+    "ContextProviderDefinition",
+    "ContextProviderError",
+    "ContextProviderResult",
+    "ContextQualityMetrics",
+    "ContextQuery",
+    "ContextReference",
+    "ContextResolutionError",
+    "ContextResolutionPolicy",
+    "ContextResolutionReport",
+    "ContextResolutionRequest",
+    "ContextResolver",
+    "CoverageReport",
+    "CrossRepositoryPolicy",
+    "EvidenceCandidate",
+    "EvidenceCoverage",
+    "EvidenceRelationship",
+    "QueryIntentSupport",
+    "RequirementSatisfaction",
+    "RequirementSatisfactionMatrix",
+    "ResolutionMode",
+    "build_context_query",
+    "build_query_terms",
+    "detect_references",
+    "evaluate_context_quality",
+    "evaluate_requirement_satisfaction",
+    "get_context_provider_adapter",
+    "register_context_provider_adapter",
+)
 
 
 def _module_path(module_name: str) -> Path:
@@ -52,6 +83,17 @@ def test_domain_implementations_reside_under_their_owning_packages() -> None:
 
     for module_name, boundary in expected_boundaries.items():
         assert _module_path(module_name).parts[0] == boundary
+
+
+def test_documented_legacy_context_resolution_facade_preserves_symbol_identity() -> None:
+    legacy = importlib.import_module("agentsorch.context_resolution")
+    current = importlib.import_module("agentsorch.context.resolution")
+
+    assert tuple(legacy.__all__) == LEGACY_CONTEXT_RESOLUTION_API
+    for symbol in LEGACY_CONTEXT_RESOLUTION_API:
+        assert getattr(legacy, symbol) is getattr(current, symbol)
+    assert legacy.ContextResolver.__module__ == "agentsorch.context.resolution"
+    assert legacy.register_context_provider_adapter.__module__ == "agentsorch.context.resolution"
 
 
 def test_flat_product_modules_cannot_reintroduce_removed_ownership_leaks() -> None:
