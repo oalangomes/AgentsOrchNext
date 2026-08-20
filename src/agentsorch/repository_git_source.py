@@ -60,7 +60,10 @@ class GitRepositorySourceProvider:
         self.timeout_seconds = timeout_seconds
 
     @contextmanager
-    def materialize(self, request: RepositorySourceRequest) -> Iterator[MaterializedRepository]:
+    def materialize(
+        self,
+        request: RepositorySourceRequest,
+    ) -> Iterator[MaterializedRepository]:
         remote = str(request.source).strip()
         if not remote:
             raise GitRepositorySourceError("Git repository source must not be empty")
@@ -92,7 +95,15 @@ class GitRepositorySourceProvider:
 
         try:
             self._git(
-                ("--git-dir", str(mirror), "worktree", "add", "--detach", str(workspace), revision),
+                (
+                    "--git-dir",
+                    str(mirror),
+                    "worktree",
+                    "add",
+                    "--detach",
+                    str(workspace),
+                    revision,
+                ),
                 operation="materialize worktree",
                 sensitive_values=(remote,),
             )
@@ -121,9 +132,7 @@ class GitRepositorySourceProvider:
                     )
                 except GitRepositorySourceError:
                     shutil.rmtree(workspace, ignore_errors=True)
-            self._git_best_effort(
-                ("--git-dir", str(mirror), "worktree", "prune")
-            )
+            self._git_best_effort(("--git-dir", str(mirror), "worktree", "prune"))
 
     def _ensure_mirror(self, remote: str, *, safe_remote: str, mirror: Path) -> None:
         if mirror.exists():
@@ -211,13 +220,13 @@ class GitRepositorySourceProvider:
     def _git_best_effort(self, args: Sequence[str]) -> None:
         try:
             self._run(args)
-        except (OSError, subprocess.SubprocessError):
+        except GitRepositorySourceError:
             return
 
     def _run(self, args: Sequence[str]) -> subprocess.CompletedProcess[str]:
         environment = dict(os.environ)
         environment.update(self.environment)
-        environment.setdefault("GIT_TERMINAL_PROMPT", "0")
+        environment["GIT_TERMINAL_PROMPT"] = "0"
         try:
             return subprocess.run(
                 ["git", *args],
@@ -239,8 +248,12 @@ def _safe_remote(remote: str) -> str:
         return value
     parsed = urlsplit(value)
     host = parsed.hostname or ""
-    if parsed.port is not None:
-        host = f"{host}:{parsed.port}"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port is not None:
+        host = f"{host}:{port}"
     return urlunsplit((parsed.scheme, host, parsed.path, parsed.query, parsed.fragment))
 
 
@@ -250,6 +263,9 @@ def _cache_key(remote: str) -> str:
 
 
 def _safe_name(repository: str) -> str:
-    value = "".join(character if character.isalnum() or character in "-_" else "-" for character in repository)
+    value = "".join(
+        character if character.isalnum() or character in "-_" else "-"
+        for character in repository
+    )
     value = value.strip("-")
     return (value or "repository")[:80]
