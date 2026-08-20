@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution
 
-status: active
+status: validated
 branch: feat/repository-indexing-evolution
 owner: implementation
 
@@ -40,7 +40,7 @@ Repository-specific transports and credentials must not leak into `RepositoryInd
 | 5.1 | Structural-aware Solr exact-identifier ranking | validated |
 | 6 | Declarative `.agentsorch/indexing.yaml` repository policy | validated |
 | 7 | Operational CLI: status, inspect and dry-run | validated |
-| 8 | Multi-repository indexing orchestration | implemented, awaiting validation |
+| 8 | Multi-repository indexing orchestration | validated |
 
 Later candidates, after the staged path is complete: searchable structural-evidence projection fields, remote provider adapters/credentials, workers/queue, Kafka/event transport, hybrid retrieval/embeddings and graph projection.
 
@@ -295,7 +295,7 @@ Validated manually on 2026-08-19:
 - real NeuroTrack `dry-run` reported `mode=incremental`, `noop=true`, `reason=up_to_date`, `added=0`, `updated=0`, `deleted=0`, `upsert_documents=0`, `unchanged=7163`, `resulting_document_count=7163`, `replace_repository=false`;
 - the snapshot before/through/after the read-oriented commands remained unchanged at revision `74ce3244956a65baed61f1dae6f498cb2be4f3b7`, checksum `e0020cd3cce03eaaae87f0ec2e31366786493812e789c51870ac88d14d19d628`, indexing fingerprint `sha256:452269f2e21e666aefbb11c67ca2c762a3457c0df1b14eef20e2d62d1ae77c63`, and `snapshot_indexed_at=2026-08-19T20:46:37.941624+00:00`, proving dry-run non-mutation against the real Solr projection.
 
-Part 7 is technically validated. Do not begin Part 8 until the staged workflow explicitly advances to it.
+Part 7 is technically validated. Part 8 followed as the final staged delivery in this exec plan.
 
 ## Part 8 — Multi-repository orchestration
 
@@ -363,4 +363,75 @@ Part 8 must prove:
 5. non-zero CLI exit on partial/failed orchestration;
 6. real multi-repository dry-run against the existing Solr collection without snapshot mutation.
 
-Part 8 remains awaiting staged validation.
+### Validation record
+
+Validated on 2026-08-20.
+
+All six gates passed:
+
+| Gate | Result | Recorded evidence |
+|---|---|---|
+| A — manifest/purpose boundaries | PASS | duplicate names, missing/empty/unknown purpose, explicit collection ownership, exclusive purpose-to-collection mapping and disabled-target behavior are regression-covered |
+| B — duplicate writer | PASS | duplicate `(collection, canonical repository)` targets are rejected before any runner is invoked |
+| C — concurrency/serialization | PASS | global concurrency is bounded by `max_concurrency`; repositories in distinct collections can overlap; one active runner per collection is preserved |
+| D — failure isolation | PASS | preparation and execution failures remain per-target and do not cancel unrelated repositories |
+| E — CLI exit semantics | PASS | `succeeded` exits `0`; `partial_failure` and `failed` exit non-zero while preserving complete aggregate JSON |
+| F — real multi-repository dry-run/non-mutation | PASS | AgentsOrchNext + NeuroTrack_MS completed a real two-repository dry-run against `agentsorch-knowledge` with zero persisted Solr mutation |
+
+Focused validation gates after the final lock-typing cleanup:
+
+```text
+pytest: 24 passed in 0.39s
+Ruff:   All checks passed
+mypy:   Success: no issues found in 5 source files
+git diff --check: passed
+Architecture Guardian audit: PASS
+```
+
+The only production-code cleanup required by formal validation was type alignment of the collection mutex constructor: `_thread.allocate_lock()` now constructs the already-declared `_thread.LockType`. This does not alter scheduler or exclusion semantics.
+
+#### Real multi-repository dry-run
+
+Temporary validation manifest used two real local workspaces:
+
+```text
+oalangomes/AgentsOrchNext
+oalangomes/NeuroTrack_MS
+```
+
+Both targeted the existing `agentsorch-knowledge` Solr collection with `max_concurrency=2` and `--dry-run`.
+
+Aggregate result:
+
+```text
+operation: dry-run
+status: succeeded
+exit_code: 0
+total: 2
+succeeded: 2
+failed: 0
+skipped: 0
+global_concurrency: 2
+per_collection_concurrency: 1
+```
+
+AgentsOrchNext correctly planned a `full_rebuild` because its persisted snapshot predated the current indexing contract; it planned `3423` upserts/repository replacement but did not execute them. NeuroTrack remained an incremental no-op with `7163` unchanged documents.
+
+Persisted Solr state before and after the orchestration dry-run remained identical:
+
+```text
+collection document count: 8889 → 8889
+update requests:           255  → 255
+cumulative adds:           42064 → 42064
+deletes by ID:             126  → 126
+deletes by query:          8    → 8
+commits:                   15   → 15
+auto commits:              0    → 0
+soft auto commits:         0    → 0
+```
+
+Snapshot identity, revision, checksum, document count, indexing fingerprint, projection version, indexed timestamp and ready status were unchanged for both repositories. This provides the required real proof that multi-repository orchestration reuses Part 7 dry-run semantics without creating a second write path.
+
+## Validation conclusion
+
+Part 8 is validated. With Parts 1–8 all validated, this staged exec plan is complete.
