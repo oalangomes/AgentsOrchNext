@@ -9,8 +9,26 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+
+
+_JS_STATIC_FROM = re.compile(
+    r"^import\s+(?P<type>type\s+)?(?P<clause>.+?)\s+from\s+"
+    r"(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?\s*$"
+)
+_JS_SIDE_EFFECT = re.compile(
+    r"^import\s+(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?\s*$"
+)
+_JS_STATIC_START = re.compile(r"^import(?:\s|[\"'])")
+_JS_REQUIRE = re.compile(
+    r"^[ \t]*(?:(?:const|let|var)\s+"
+    r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?"
+    r"require\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
+)
+_JS_DYNAMIC = re.compile(
+    r"\bimport\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
+)
 
 
 @dataclass(frozen=True)
@@ -110,75 +128,99 @@ def _python_imports(content: str) -> tuple[ImportEvidence, ...]:
 
 def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
     values: list[ImportEvidence] = []
-    occupied: list[tuple[int, int]] = []
 
-    from_pattern = re.compile(
-        r"(?ms)^[ \t]*import\s+(?P<type>type\s+)?"
-        r"(?P<clause>(?:[^;\n{}]+|\{[^}]*\})+?)\s+from\s+"
-        r"(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?"
-    )
-    for match in from_pattern.finditer(content):
-        occupied.append(match.span())
-        source = match.group("source")
-        line = _line_number(content, match.start())
-        type_only = bool(match.group("type"))
-        values.extend(
-            _javascript_clause(
-                match.group("clause").strip(),
-                source=source,
-                line=line,
-                type_only=type_only,
+    for statement, line in _javascript_static_import_statements(content):
+        match = _JS_STATIC_FROM.fullmatch(statement)
+        if match is not None:
+            values.extend(
+                _javascript_clause(
+                    match.group("clause").strip(),
+                    source=match.group("source"),
+                    line=line,
+                    type_only=bool(match.group("type")),
+                )
             )
-        )
-
-    side_effect_pattern = re.compile(
-        r"(?m)^[ \t]*import\s+(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*;?"
-    )
-    for match in side_effect_pattern.finditer(content):
-        if _inside_any(match.start(), occupied):
             continue
-        source = match.group("source")
-        values.append(
-            ImportEvidence(
-                name=source,
-                source=source,
-                kind="side-effect",
-                line=_line_number(content, match.start()),
-            )
-        )
 
-    require_pattern = re.compile(
-        r"(?m)^[ \t]*(?:(?:const|let|var)\s+"
-        r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?"
-        r"require\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
-    )
-    for match in require_pattern.finditer(content):
-        source = match.group("source")
-        binding = match.group("binding")
-        values.append(
-            ImportEvidence(
-                name=binding or source,
-                source=source,
-                kind="require",
-                line=_line_number(content, match.start()),
+        side_effect = _JS_SIDE_EFFECT.fullmatch(statement)
+        if side_effect is not None:
+            source = side_effect.group("source")
+            values.append(
+                ImportEvidence(
+                    name=source,
+                    source=source,
+                    kind="side-effect",
+                    line=line,
+                )
             )
-        )
 
-    dynamic_pattern = re.compile(
-        r"\bimport\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
-    )
-    for match in dynamic_pattern.finditer(content):
-        source = match.group("source")
-        values.append(
-            ImportEvidence(
-                name=source,
-                source=source,
-                kind="dynamic",
-                line=_line_number(content, match.start()),
+    for line, source_line in enumerate(content.splitlines(), start=1):
+        require = _JS_REQUIRE.search(source_line)
+        if require is not None:
+            source = require.group("source")
+            binding = require.group("binding")
+            values.append(
+                ImportEvidence(
+                    name=binding or source,
+                    source=source,
+                    kind="require",
+                    line=line,
+                )
             )
-        )
+        for dynamic in _JS_DYNAMIC.finditer(source_line):
+            source = dynamic.group("source")
+            values.append(
+                ImportEvidence(
+                    name=source,
+                    source=source,
+                    kind="dynamic",
+                    line=line,
+                )
+            )
 
     return _ordered(values)
+
+
+def _javascript_static_import_statements(content: str) -> Iterator[tuple[str, int]]:
+    """Scan static import declarations once, without cross-file regex backtracking.
+
+    Multiline static imports are accumulated only from their starting ``import``
+    line until the declaration can be parsed or a terminating semicolon is seen.
+    A new static-import start also resets an unfinished malformed declaration, so
+    one broken import cannot consume the remainder of the source file.
+    """
+
+    parts: list[str] = []
+    start_line = 0
+    for line_number, raw_line in enumerate(content.splitlines(), start=1):
+        stripped = raw_line.strip()
+        static_start = bool(_JS_STATIC_START.match(stripped)) and not stripped.startswith(
+            "import("
+        )
+
+        if not parts:
+            if not static_start:
+                continue
+            parts = [stripped]
+            start_line = line_number
+        elif static_start:
+            parts = [stripped]
+            start_line = line_number
+        else:
+            parts.append(stripped)
+
+        statement = " ".join(part for part in parts if part)
+        if _JS_STATIC_FROM.fullmatch(statement) is not None or _JS_SIDE_EFFECT.fullmatch(
+            statement
+        ) is not None:
+            yield statement, start_line
+            parts = []
+            start_line = 0
+            continue
+
+        if ";" in stripped:
+            parts = []
+            start_line = 0
 
 
 def _javascript_clause(
@@ -229,9 +271,9 @@ def _javascript_clause(
             if token.startswith("type "):
                 inline_type = True
                 token = token.removeprefix("type ").strip()
-            parts = re.split(r"\s+as\s+", token, maxsplit=1)
-            name = parts[0].strip()
-            alias = parts[1].strip() if len(parts) == 2 else None
+            items = re.split(r"\s+as\s+", token, maxsplit=1)
+            name = items[0].strip()
+            alias = items[1].strip() if len(items) == 2 else None
             if not name:
                 continue
             values.append(
@@ -275,10 +317,6 @@ def _java_imports(content: str) -> tuple[ImportEvidence, ...]:
             )
         )
     return _ordered(values)
-
-
-def _inside_any(index: int, spans: list[tuple[int, int]]) -> bool:
-    return any(start <= index < end for start, end in spans)
 
 
 def _line_number(content: str, index: int) -> int:
