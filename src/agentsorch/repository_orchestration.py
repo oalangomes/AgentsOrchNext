@@ -38,6 +38,19 @@ from agentsorch.repository_sources import (
 )
 
 
+__all__ = (
+    "MAX_CONCURRENCY",
+    "PreparedRepositoryTarget",
+    "RepositoryOrchestrationError",
+    "RepositoryOrchestrationManifest",
+    "RepositoryPurpose",
+    "RepositoryRunner",
+    "RepositoryTarget",
+    "load_repository_orchestration_manifest",
+    "orchestrate_repository_indexes",
+)
+
+
 @dataclass(frozen=True)
 class PreparedRepositoryTarget:
     order: int
