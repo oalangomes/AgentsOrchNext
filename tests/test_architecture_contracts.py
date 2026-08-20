@@ -16,6 +16,7 @@ SCHEMAS = SCHEMA_ROOT / "v1"
 SCHEMAS_V2 = ROOT / "docs" / "schemas" / "v2"
 SCHEMAS_V3 = ROOT / "docs" / "schemas" / "v3"
 SCHEMAS_V4 = ROOT / "docs" / "schemas" / "v4"
+SCHEMAS_V5 = ROOT / "docs" / "schemas" / "v5"
 PACK = ROOT / "docs" / "reference-packs" / "new-project-v1"
 
 
@@ -46,7 +47,9 @@ def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
 def test_versioned_successor_schemas_are_valid_draft_2020_12() -> None:
     for path in sorted(SCHEMAS_V2.glob("*.schema.json")) + sorted(
         SCHEMAS_V3.glob("*.schema.json")
-    ) + sorted(SCHEMAS_V4.glob("*.schema.json")):
+    ) + sorted(SCHEMAS_V4.glob("*.schema.json")) + sorted(
+        SCHEMAS_V5.glob("*.schema.json")
+    ):
         schema = load_json(path)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         Draft202012Validator.check_schema(schema)

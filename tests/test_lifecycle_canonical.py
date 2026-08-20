@@ -198,6 +198,115 @@ def test_stage_definition_v1_fan_out_changes_lifecycle_checksum() -> None:
     assert baseline.checksum != with_fan_out.checksum
 
 
+def _stage_v5(**overrides: object) -> StageDefinition:
+    values: dict[str, object] = {
+        "schema_version": 5,
+        "id": "generic-future-design",
+        "role_profile_ref": "technical-lead@2",
+        "execution_policy_ref": "technical-lead-default",
+        "required_inputs": ["technical-discovery@1"],
+        "optional_inputs": ["bdd-specification@1"],
+        "outputs": ["implementation-unit-context@1"],
+        "output_contracts": [
+            {"contract_ref": "implementation-unit-context@1", "cardinality": "multiple"}
+        ],
+        "completion_gate_refs": ["implementation-unit-ready"],
+        "outcome_gate_refs": {
+            "functional_gap": ["functional-gap-valid"],
+            "architecture_gap": ["architecture-gap-valid"],
+        },
+        "allowed_outcomes": ["completed", "functional_gap", "architecture_gap"],
+        "max_correction_attempts": 2,
+        "context_need_kinds": ["architecture", "source", "dependencies"],
+    }
+    values.update(overrides)
+    return StageDefinition.from_mapping(values)
+
+
+def test_stage_definition_v5_modern_shape_round_trips_with_optional_fan_out() -> None:
+    without_fan_out = _stage_v5()
+    with_fan_out = _stage_v5(fan_out_by="implementation_units", join="all")
+
+    for stage in (without_fan_out, with_fan_out):
+        mapping = to_canonical_stage_definition(stage)
+        validate_canonical_contract("stage-definition.schema.json", mapping, version=5)
+        assert from_canonical_stage_definition(mapping).to_mapping() == mapping
+        assert read_canonical_stage_definition(mapping) == mapping
+        assert mapping["role_profile_ref"] == "technical-lead@2"
+        assert mapping["output_contracts"] == [
+            {"contract_ref": "implementation-unit-context@1", "cardinality": "multiple"}
+        ]
+        assert mapping["outcome_gate_refs"] == {
+            "functional_gap": ["functional-gap-valid"],
+            "architecture_gap": ["architecture-gap-valid"],
+        }
+        assert mapping["max_correction_attempts"] == 2
+        assert mapping["context_need_kinds"] == ["architecture", "source", "dependencies"]
+
+    assert "fan_out_by" not in without_fan_out.to_mapping()
+    assert "join" not in without_fan_out.to_mapping()
+    assert with_fan_out.fan_out_by == "implementation_units"
+    assert with_fan_out.join == "all"
+
+
+def test_stage_definition_v5_fan_out_and_join_each_change_lifecycle_checksum() -> None:
+    original = synthetic_lifecycle()
+    stage = replace(
+        _stage_v5(),
+        id=original.stages[0].id,
+        allowed_outcomes=original.stages[0].allowed_outcomes,
+        outcome_gate_refs={},
+    )
+    baseline = replace(original, stages=(stage,))
+    fan_out = replace(baseline, stages=(replace(stage, fan_out_by="implementation_units"),))
+    joined = replace(baseline, stages=(replace(stage, join="all"),))
+
+    assert len({baseline.checksum, fan_out.checksum, joined.checksum}) == 3
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"role_profile_ref": "technical-lead"}, "versioned role_profile_ref"),
+        ({"fan_out_by": "artifacts"}, "fan_out_by"),
+        ({"join": "any"}, "join"),
+        (
+            {"allowed_outcomes": ["completed", "needs_revision"], "outcome_gate_refs": {}},
+            "not StageOutcomes",
+        ),
+        (
+            {"allowed_outcomes": ["completed", "blocked"], "outcome_gate_refs": {}},
+            "not StageOutcomes",
+        ),
+    ],
+)
+def test_stage_definition_v5_rejects_invalid_modern_or_fan_out_semantics(
+    override: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _stage_v5(**override)
+
+
+@pytest.mark.parametrize("schema_version", [1, 2, 3, 4])
+def test_stage_definition_prior_versions_remain_lossless(schema_version: int) -> None:
+    if schema_version == 1:
+        stage = synthetic_lifecycle().stages[0]
+    else:
+        stage = _stage_v5()
+        stage = replace(
+            stage,
+            schema_version=schema_version,
+            fan_out_by=None,
+            join=None,
+            context_need_kinds=() if schema_version == 2 else stage.context_need_kinds,
+            outcome_gate_refs={} if schema_version < 4 else stage.outcome_gate_refs,
+        )
+
+    mapping = to_canonical_stage_definition(stage)
+    assert to_canonical_stage_definition(from_canonical_stage_definition(mapping)) == mapping
+    assert read_canonical_stage_definition(mapping) == mapping
+
+
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [("fan_out_by", "artifacts"), ("join", "any")],
