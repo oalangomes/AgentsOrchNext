@@ -1,14 +1,13 @@
 # Estado atual
 
-Data de referencia: 19 de agosto de 2026.
+Data de referencia: 18 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
-e os Slices 01 e 02 de New Project estao implementados. O recorte executavel
-agora termina em `technical-discovery` READY; Technical Discovery e os slices
-seguintes permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+e o Slice 01 de New Project estao implementados, enquanto os proximos slices
+funcionais permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -71,23 +70,6 @@ Demand -> ExecutionPlan -> CanonicalContextState
   artefatos configurados, valida propostas, executa gates-filhos e composite,
   aprova apenas sob PASS governado e libera `functional-design` pelo
   TransitionResolver;
-- Slice 02 generaliza o mesmo `ConfiguredLifecycleRuntime` para uma boundary
-  executavel explicita, produz FunctionalSpecification + BddSpecification com
-  validacao independente e rastreabilidade multi-hop, aplica correction seletiva
-  bounded sem recriar sibling valido e libera `technical-discovery` somente como
-  READY;
-- `Gap v1`, outcome-specific gates, TransitionDefinition v2/LifecycleDefinition
-  v3, StageInstance v2 e CanonicalDemandState v5 tornam o loop
-  `functional-design -> architecture_gap -> solution-definition` first-class,
-  bounded e replayable sem rollback; Artifacts revisados e StageInstances
-  revisitadas usam lineage/supersession explicita;
-- Decisions organizacionais permanecem distintas de HumanInput/Gap e entram no
-  CDS v5 por refs/eventos governados; Gap open/resolved e Decision/PendingAction
-  preservam canonicalizacao/checksum/replay deterministico;
-- admissao de `PendingAction` no CDS v5 e fail-closed tambem no boundary de tipos
-  Python/JSON: ids, refs e statements exigem strings canonicas, evidence refs
-  exigem array de strings, e rejeicoes nao persistem evento nem alteram o
-  `semantic_checksum`; CDS v4 preserva compatibilidade de leitura/replay;
 - Engineering Harness pytest para sucesso, artefato invalido, gate bloqueado,
   replay sem efeitos, duas runs, concorrencia e upcast do legado;
 - `events.jsonl` append-only;
@@ -166,16 +148,9 @@ SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
 -> Domain Event -> CanonicalDemandState -> Replay
 ```
 
-O Slice 01 executa Solution Definition por configuracao. O Slice 02 estende o
-mesmo runtime configurado para Functional Design, incluindo correction seletiva,
-Gap governado, Decision, revisao/supersession de Artifact, lifecycle revisit
-bounded e replay completo. O recorte para em `technical-discovery` READY;
-Technical Discovery nao e executado, e replay nao repete efeitos.
-
-A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverage
-`85.22%`, Ruff, mypy, build, repository guidance e core canonical contracts em
-PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
-autoridade de merge sobre o head publicado.
+O Slice 01 executa o primeiro estagio funcional por configuracao, com fakes
+deterministicos e sem modelos ou providers reais. Os estagios posteriores
+continuam fora do recorte, e replay nao repete efeitos.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

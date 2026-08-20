@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 2
 id: new-project-v1
 version: 1
 entry_stage: solution-definition
@@ -12,7 +12,7 @@ terminal_outcomes: [completed, cancelled]
 transitions:
   - {from: solution-definition, outcome: completed, to: functional-design}
   - {from: functional-design, outcome: completed, to: technical-discovery}
-  - {schema_version: 2, from: functional-design, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
+  - {from: functional-design, outcome: architecture_gap, to: solution-definition}
   - {from: technical-discovery, outcome: completed, to: implementation-design}
   - {from: technical-discovery, outcome: functional_gap, to: functional-design}
   - {from: technical-discovery, outcome: architecture_gap, to: solution-definition}

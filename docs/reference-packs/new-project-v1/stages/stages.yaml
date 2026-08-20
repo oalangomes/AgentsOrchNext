@@ -11,21 +11,14 @@
   allowed_outcomes: [completed]
   max_correction_attempts: 2
   context_need_kinds: [architecture]
-- schema_version: 4
+- schema_version: 1
   id: functional-design
-  role_profile_ref: functional@2
+  role_profile_ref: functional
   execution_policy_ref: functional-default
   required_inputs: [product-breakdown@1, high-level-solution@1]
   outputs: [functional-specification@1, bdd-specification@1]
-  output_contracts:
-    - {contract_ref: functional-specification@1, cardinality: singleton}
-    - {contract_ref: bdd-specification@1, cardinality: singleton}
   completion_gate_refs: [functional-ready]
-  outcome_gate_refs:
-    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, architecture_gap]
-  max_correction_attempts: 2
-  context_need_kinds: [domain-rules]
 - schema_version: 1
   id: technical-discovery
   role_profile_ref: technical-lead

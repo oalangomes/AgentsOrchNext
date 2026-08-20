@@ -641,7 +641,7 @@ def test_contract_versions_round_trip_without_loss_and_core_stays_vocabulary_neu
     catalog = _catalog()
     lifecycle = catalog.lifecycle
     stage = lifecycle.stage(lifecycle.entry_stage)
-    validate_canonical_contract("lifecycle-definition.schema.json", to_canonical_lifecycle_definition(lifecycle), version=lifecycle.schema_version)
+    validate_canonical_contract("lifecycle-definition.schema.json", to_canonical_lifecycle_definition(lifecycle), version=2)
     validate_canonical_contract("stage-definition.schema.json", to_canonical_stage_definition(stage), version=3)
     role = catalog.role(stage.role_profile_ref)
     validate_canonical_contract("role-profile.schema.json", role.to_mapping(), version=2)

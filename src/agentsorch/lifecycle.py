@@ -306,38 +306,27 @@ class GateDefinition:
     aggregation: str = "all"
     input_refs: tuple[str, ...] = ("artifact", "validation-report")
     threshold: int | None = None
-    schema_version: int = 1
-    gap_type: str = ""
-    evidence_need_kinds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in {
-            "artifact", "context", "validation", "approval", "publication", "composite", "gap",
+            "artifact",
+            "context",
+            "validation",
+            "approval",
+            "publication",
+            "composite",
         }:
             raise ValueError("gate kind is invalid")
         if self.aggregation not in {"all", "any", "at_least"}:
             raise ValueError("gate aggregation is invalid")
         if not self.input_refs:
             raise ValueError("a gate must declare its governed input refs")
-        if self.aggregation == "at_least" and (self.threshold is None or self.threshold < 1):
+        if self.aggregation == "at_least" and (
+            self.threshold is None or self.threshold < 1
+        ):
             raise ValueError("an at_least gate requires a positive threshold")
         if self.aggregation != "at_least" and self.threshold is not None:
             raise ValueError("only an at_least gate may declare a threshold")
-        if self.schema_version not in {1, 2, 3}:
-            raise ValueError("unsupported GateDefinition schema version")
-        if self.schema_version == 1 and (
-            self.kind == "gap" or self.gap_type or self.evidence_need_kinds
-        ):
-            raise ValueError("v1 GateDefinition cannot carry Gap semantics")
-        if self.schema_version == 2 and self.evidence_need_kinds:
-            raise ValueError("v2 GateDefinition cannot carry Gap evidence sufficiency semantics")
-        if self.kind == "gap":
-            if self.schema_version not in {2, 3} or not self.gap_type:
-                raise ValueError("a Gap gate requires v2+ and an expected gap type")
-            if self.schema_version == 3 and not self.evidence_need_kinds:
-                raise ValueError("a v3 Gap gate requires governed evidence need kinds")
-        elif self.gap_type or self.evidence_need_kinds:
-            raise ValueError("only a Gap gate may declare Gap evidence semantics")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
@@ -348,9 +337,6 @@ class GateDefinition:
             aggregation=str(data.get("aggregation", "all")),
             input_refs=_string_tuple(data.get("input_refs", ["artifact", "validation-report"])),
             threshold=int(str(threshold)) if threshold is not None else None,
-            schema_version=int(str(data.get("schema_version", 1))),
-            gap_type=str(data.get("gap_type", "")),
-            evidence_need_kinds=_string_tuple(data.get("evidence_need_kinds", [])),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -362,11 +348,6 @@ class GateDefinition:
         }
         if self.threshold is not None:
             mapping["threshold"] = self.threshold
-        if self.schema_version in {2, 3}:
-            mapping["schema_version"] = self.schema_version
-            mapping["gap_type"] = self.gap_type
-        if self.schema_version == 3:
-            mapping["evidence_need_kinds"] = list(self.evidence_need_kinds)
         return mapping
 
 
@@ -386,7 +367,6 @@ class StageDefinition:
     output_contracts: tuple[OutputContract, ...] = ()
     max_correction_attempts: int | None = None
     context_need_kinds: tuple[str, ...] = ()
-    outcome_gate_refs: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.role_profile_ref or not self.execution_policy_ref:
@@ -397,9 +377,9 @@ class StageDefinition:
             raise ValueError("canonical StageDefinition requires at least one completion gate")
         if not self.allowed_outcomes:
             raise ValueError("canonical StageDefinition requires at least one allowed outcome")
-        if self.schema_version not in {1, 2, 3, 4}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported StageDefinition schema version")
-        if self.schema_version in {2, 3, 4}:
+        if self.schema_version in {2, 3}:
             refs = tuple(item.contract_ref for item in self.output_contracts)
             if refs != self.outputs:
                 raise ValueError("v2 stage output contracts must exactly describe outputs")
@@ -409,38 +389,12 @@ class StageDefinition:
                 raise ValueError("v2 stage requires a non-negative correction limit")
             if self.schema_version == 2 and self.context_need_kinds:
                 raise ValueError("v2 stage cannot carry v3 context requirements")
-        elif self.output_contracts or self.max_correction_attempts is not None or self.context_need_kinds or self.outcome_gate_refs:
+        elif self.output_contracts or self.max_correction_attempts is not None or self.context_need_kinds:
             raise ValueError("v1 stage cannot carry v2 output cardinality or correction policy")
-        if self.schema_version < 4 and self.outcome_gate_refs:
-            raise ValueError("v1-v3 StageDefinition cannot carry outcome gate refs")
-        if self.schema_version == 4:
-            for outcome, refs in self.outcome_gate_refs.items():
-                if outcome not in self.allowed_outcomes:
-                    raise ValueError("outcome gate refs require an allowed semantic outcome")
-                if outcome == "completed":
-                    raise ValueError("completed must be governed by completion gates")
-                if not refs:
-                    raise ValueError("outcome gate refs must not be empty")
-        if any(outcome in {"needs_revision", "blocked"} for outcome in self.allowed_outcomes):
-            raise ValueError("needs_revision and blocked are not StageOutcomes")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
         schema_version = int(str(data.get("schema_version", 1)))
-        allowed_fields = {
-            "schema_version", "id", "role_profile_ref", "execution_policy_ref",
-            "required_inputs", "optional_inputs", "outputs", "output_contracts",
-            "completion_gate_refs", "allowed_outcomes", "max_correction_attempts",
-            "context_need_kinds",
-        }
-        if schema_version == 1:
-            allowed_fields.update({"fan_out_by", "join"})
-        if schema_version == 4:
-            allowed_fields.add("outcome_gate_refs")
-        unknown = set(data) - allowed_fields
-        if unknown:
-            raise ValueError(f"unknown StageDefinition fields for v{schema_version}: {sorted(unknown)}")
-        raw_outcome_gates = _mapping(data.get("outcome_gate_refs", {}))
         return cls(
             id=str(data["id"]),
             role_profile_ref=str(data.get("role_profile_ref", "")),
@@ -461,7 +415,6 @@ class StageDefinition:
                 else None
             ),
             context_need_kinds=_string_tuple(data.get("context_need_kinds", [])),
-            outcome_gate_refs={str(outcome): _string_tuple(refs) for outcome, refs in raw_outcome_gates.items()},
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -475,18 +428,16 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
-        if self.schema_version in {2, 3, 4}:
+        if self.schema_version in {2, 3}:
             mapping["schema_version"] = self.schema_version
             mapping["output_contracts"] = [item.to_mapping() for item in self.output_contracts]
             mapping["max_correction_attempts"] = self.max_correction_attempts
-        if self.schema_version in {3, 4}:
+        if self.schema_version == 3:
             mapping["context_need_kinds"] = list(self.context_need_kinds)
-        if self.schema_version == 4:
-            mapping["outcome_gate_refs"] = {outcome: list(refs) for outcome, refs in self.outcome_gate_refs.items()}
         return mapping
 
     def output_contract(self, contract_ref: str) -> OutputContract:
-        if self.schema_version not in {2, 3, 4}:
+        if self.schema_version not in {2, 3}:
             raise ValueError("output cardinality is not expressed by a v1 StageDefinition")
         for output in self.output_contracts:
             if output.contract_ref == contract_ref:
@@ -534,75 +485,39 @@ class StageResolutionRegistry:
 
 @dataclass(frozen=True)
 class TransitionDefinition:
-    """One explicitly allowed routing rule, including explicit bounded-loop policy."""
+    """One explicitly allowed routing rule for a stage outcome."""
 
     from_stage_id: str
     outcome: str
     target_stage_id: str | None = None
     terminal_status: str | None = None
-    schema_version: int = 1
-    max_uses: int | None = None
-    scope_strategy: str = ""
-    preserve_scope: bool | None = None
 
     def __post_init__(self) -> None:
         if (self.target_stage_id is None) == (self.terminal_status is None):
             raise ValueError("a transition must have exactly one target or terminal status")
         if self.terminal_status is not None and self.terminal_status not in TERMINAL_DEMAND_STATUSES:
             raise ValueError("transition terminal status is invalid")
-        if self.schema_version not in {1, 2}:
-            raise ValueError("unsupported TransitionDefinition schema version")
-        if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):
-            raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")
-        if self.schema_version == 2:
-            if self.preserve_scope is not None:
-                raise ValueError("v2 TransitionDefinition uses scope_strategy, not preserve_scope")
-            if not self.scope_strategy:
-                raise ValueError("v2 TransitionDefinition requires a scope strategy")
-            if self.scope_strategy not in {"unscoped"}:
-                raise ValueError("unsupported v2 transition scope strategy")
-            if self.max_uses is not None and self.max_uses < 1:
-                raise ValueError("transition max_uses must be positive")
-
-    @property
-    def identity(self) -> str:
-        return stable_id("transition-definition", self.to_mapping())
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> TransitionDefinition:
-        schema_version = int(str(data.get("schema_version", 1)))
-        allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}
-        if schema_version == 2:
-            allowed.update({"max_uses", "scope_strategy"})
-        unknown = set(data) - allowed
-        if unknown:
-            raise ValueError(f"unknown TransitionDefinition fields for v{schema_version}: {sorted(unknown)}")
         target = data.get("target_stage_id")
         terminal = data.get("terminal_status")
         return cls(
-            from_stage_id=str(data["from_stage_id"]), outcome=str(data["outcome"]),
+            from_stage_id=str(data["from_stage_id"]),
+            outcome=str(data["outcome"]),
             target_stage_id=str(target) if target is not None else None,
             terminal_status=str(terminal) if terminal is not None else None,
-            schema_version=schema_version,
-            max_uses=int(str(data["max_uses"])) if data.get("max_uses") is not None else None,
-            scope_strategy=str(data.get("scope_strategy", "")),
-            preserve_scope=(
-                bool(data["preserve_scope"]) if data.get("preserve_scope") is not None else None
-            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        data: dict[str, object] = {"from_stage_id": self.from_stage_id, "outcome": self.outcome}
+        data: dict[str, object] = {
+            "from_stage_id": self.from_stage_id,
+            "outcome": self.outcome,
+        }
         if self.target_stage_id is not None:
             data["target_stage_id"] = self.target_stage_id
         if self.terminal_status is not None:
             data["terminal_status"] = self.terminal_status
-        if self.preserve_scope is not None:
-            data["preserve_scope"] = self.preserve_scope
-        if self.schema_version == 2:
-            data.update({"schema_version": 2, "scope_strategy": self.scope_strategy})
-            if self.max_uses is not None:
-                data["max_uses"] = self.max_uses
         return data
 
 
@@ -652,10 +567,10 @@ class LifecycleDefinition:
                     raise ValueError(
                         "lifecycle stage allowed outcome must have exactly one transition"
                     )
-        if self.schema_version not in {1, 2, 3}:
+        if self.schema_version not in {1, 2}:
             raise ValueError("unsupported LifecycleDefinition schema version")
-        if self.schema_version in {2, 3} and not self.entry_requirements:
-            raise ValueError("v2+ lifecycle requires explicit entry requirements")
+        if self.schema_version == 2 and not self.entry_requirements:
+            raise ValueError("v2 lifecycle requires explicit entry requirements")
         if self.schema_version == 1 and self.entry_requirements:
             raise ValueError("v1 lifecycle cannot carry entry requirements")
         refs = [item.contract_ref for item in self.entry_requirements]
@@ -696,8 +611,8 @@ class LifecycleDefinition:
             "stages": [stage.to_mapping() for stage in self.stages],
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
-        if self.schema_version in {2, 3}:
-            mapping["schema_version"] = self.schema_version
+        if self.schema_version == 2:
+            mapping["schema_version"] = 2
             mapping["entry"] = {
                 "required_source_artifacts": [
                     item.to_mapping() for item in self.entry_requirements
@@ -774,59 +689,38 @@ class StageInstance:
     visit: int
     status: str = "ready"
     created_at: str = field(default_factory=utc_now)
-    schema_version: int = 1
-    scope_ref: str = ""
-    supersedes_stage_instance_ref: str | None = None
 
     @classmethod
     def create(
-        cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int,
-        scope_ref: str = "", supersedes_stage_instance_ref: str | None = None,
-        schema_version: int | None = None,
+        cls, lifecycle_instance: LifecycleInstance, stage_id: str, *, visit: int
     ) -> StageInstance:
-        if schema_version not in {None, 1, 2}:
-            raise ValueError("unsupported StageInstance schema version")
-        if schema_version == 1 and (scope_ref or supersedes_stage_instance_ref):
-            raise ValueError("v1 StageInstance cannot carry lineage fields")
-        is_v2 = schema_version == 2 or bool(scope_ref or supersedes_stage_instance_ref)
-        canonical: dict[str, object] = {
-            "lifecycle_instance_id": lifecycle_instance.id, "stage_id": stage_id, "visit": visit,
-        }
-        if is_v2:
-            canonical.update({"scope_ref": scope_ref,
-                              "supersedes_stage_instance_ref": supersedes_stage_instance_ref})
         return cls(
-            id=stable_id("stage", canonical), lifecycle_instance_id=lifecycle_instance.id,
-            stage_id=stage_id, visit=visit, schema_version=2 if is_v2 else 1,
-            scope_ref=scope_ref, supersedes_stage_instance_ref=supersedes_stage_instance_ref,
+            id=stable_id(
+                "stage",
+                {
+                    "lifecycle_instance_id": lifecycle_instance.id,
+                    "stage_id": stage_id,
+                    "visit": visit,
+                },
+            ),
+            lifecycle_instance_id=lifecycle_instance.id,
+            stage_id=stage_id,
+            visit=visit,
         )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageInstance:
-        schema_version = int(str(data.get("schema_version", 1)))
-        if schema_version not in {1, 2}:
-            raise ValueError("unsupported StageInstance schema version")
-        if schema_version == 1 and ({"scope_ref", "supersedes_stage_instance_ref"} & set(data)):
-            raise ValueError("v1 StageInstance cannot carry lineage fields")
         return cls(
-            id=str(data["id"]), lifecycle_instance_id=str(data["lifecycle_instance_id"]),
-            stage_id=str(data["stage_id"]), visit=int(str(data["visit"])),
-            status=str(data.get("status", "ready")), created_at=str(data.get("created_at", "")),
-            schema_version=schema_version, scope_ref=str(data.get("scope_ref", "")),
-            supersedes_stage_instance_ref=(str(data["supersedes_stage_instance_ref"])
-                if data.get("supersedes_stage_instance_ref") is not None else None),
+            id=str(data["id"]),
+            lifecycle_instance_id=str(data["lifecycle_instance_id"]),
+            stage_id=str(data["stage_id"]),
+            visit=int(str(data["visit"])),
+            status=str(data.get("status", "ready")),
+            created_at=str(data.get("created_at", "")),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        mapping = {
-            "id": self.id, "lifecycle_instance_id": self.lifecycle_instance_id,
-            "stage_id": self.stage_id, "visit": self.visit, "status": self.status,
-            "created_at": self.created_at,
-        }
-        if self.schema_version == 2:
-            mapping.update({"schema_version": 2, "scope_ref": self.scope_ref,
-                            "supersedes_stage_instance_ref": self.supersedes_stage_instance_ref})
-        return mapping
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -1081,8 +975,6 @@ def _envelope_contract_mapping(contract: ArtifactContract) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class ArtifactCandidate:
-    """Generic immutable artifact envelope; revisions never overwrite prior facts."""
-
     id: str
     execution_id: str
     contract_id: str
@@ -1091,9 +983,6 @@ class ArtifactCandidate:
     provenance: dict[str, object] = field(default_factory=dict)
     relations: tuple[dict[str, object], ...] = ()
     checksum: str = ""
-    stage_instance_id: str = ""
-    artifact_revision: int = 1
-    supersedes_artifact_ref: str | None = None
 
     @classmethod
     def create(
@@ -1104,13 +993,8 @@ class ArtifactCandidate:
         payload: Mapping[str, object],
         provenance: Mapping[str, object] | None = None,
         relations: tuple[Mapping[str, object], ...] = (),
-        stage_instance_id: str = "",
-        artifact_revision: int = 1,
-        supersedes_artifact_ref: str | None = None,
     ) -> ArtifactCandidate:
-        if artifact_revision < 1:
-            raise ValueError("artifact revision must be positive")
-        canonical: dict[str, object] = {
+        canonical = {
             "execution_id": execution_id,
             "contract_id": contract.id,
             "contract_version": contract.version,
@@ -1118,14 +1002,6 @@ class ArtifactCandidate:
             "provenance": _mapping(provenance or {}),
             "relations": [_mapping(item) for item in relations],
         }
-        if stage_instance_id or artifact_revision != 1 or supersedes_artifact_ref:
-            canonical.update(
-                {
-                    "stage_instance_id": stage_instance_id,
-                    "artifact_revision": artifact_revision,
-                    "supersedes_artifact_ref": supersedes_artifact_ref,
-                }
-            )
         return cls(
             id=stable_id("artifact", canonical),
             execution_id=execution_id,
@@ -1135,9 +1011,6 @@ class ArtifactCandidate:
             provenance=_mapping(provenance or {}),
             relations=tuple(_mapping(item) for item in relations),
             checksum=content_checksum(canonical),
-            stage_instance_id=stage_instance_id,
-            artifact_revision=artifact_revision,
-            supersedes_artifact_ref=supersedes_artifact_ref,
         )
 
     @classmethod
@@ -1151,17 +1024,10 @@ class ArtifactCandidate:
             provenance=_mapping(data.get("provenance", {})),
             relations=_mapping_tuple(data.get("relations", [])),
             checksum=str(data["checksum"]),
-            stage_instance_id=str(data.get("stage_instance_id", "")),
-            artifact_revision=int(str(data.get("artifact_revision", 1))),
-            supersedes_artifact_ref=(
-                str(data["supersedes_artifact_ref"])
-                if data.get("supersedes_artifact_ref") is not None
-                else None
-            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        mapping: dict[str, object] = {
+        return {
             "id": self.id,
             "execution_id": self.execution_id,
             "contract_id": self.contract_id,
@@ -1169,128 +1035,6 @@ class ArtifactCandidate:
             "payload": self.payload,
             "provenance": self.provenance,
             "relations": list(self.relations),
-            "checksum": self.checksum,
-        }
-        if self.stage_instance_id or self.artifact_revision != 1 or self.supersedes_artifact_ref:
-            mapping.update(
-                {
-                    "stage_instance_id": self.stage_instance_id,
-                    "artifact_revision": self.artifact_revision,
-                    "supersedes_artifact_ref": self.supersedes_artifact_ref,
-                }
-            )
-        return mapping
-
-
-@dataclass(frozen=True)
-class Gap:
-    """First-class canonical gap, distinct from Artifacts and operational blockers."""
-
-    id: str
-    type: str
-    origin_stage_instance_ref: str
-    affected_scope_refs: tuple[str, ...]
-    evidence_refs: tuple[str, ...]
-    status: str
-    provenance: dict[str, object]
-    causation_ref: str
-    schema_version: int = 1
-    checksum: str = ""
-
-    def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("unsupported Gap schema version")
-        if self.status not in {"open", "resolved"}:
-            raise ValueError("Gap status must be open or resolved")
-        if not self.type or not self.origin_stage_instance_ref or not self.evidence_refs or not self.causation_ref:
-            raise ValueError("Gap requires type, origin, evidence, and causation")
-        if len(self.evidence_refs) != len(set(self.evidence_refs)):
-            raise ValueError("Gap evidence refs must be unique")
-        if len(self.affected_scope_refs) != len(set(self.affected_scope_refs)):
-            raise ValueError("Gap affected scope refs must be unique")
-
-    @classmethod
-    def create(
-        cls,
-        *,
-        type: str,
-        origin_stage_instance_ref: str,
-        affected_scope_refs: tuple[str, ...] = (),
-        evidence_refs: tuple[str, ...],
-        provenance: Mapping[str, object],
-        causation_ref: str,
-    ) -> Gap:
-        canonical = {
-            "type": type,
-            "origin_stage_instance_ref": origin_stage_instance_ref,
-            "affected_scope_refs": list(affected_scope_refs),
-            "evidence_refs": list(evidence_refs),
-            "status": "open",
-            "provenance": _mapping(provenance),
-            "causation_ref": causation_ref,
-        }
-        return cls(
-            id=stable_id("gap", canonical),
-            type=type,
-            origin_stage_instance_ref=origin_stage_instance_ref,
-            affected_scope_refs=affected_scope_refs,
-            evidence_refs=evidence_refs,
-            status="open",
-            provenance=_mapping(provenance),
-            causation_ref=causation_ref,
-            checksum=content_checksum(canonical),
-        )
-
-    def _canonical_payload(self, *, status: str | None = None) -> dict[str, object]:
-        effective_status = self.status if status is None else status
-        if effective_status not in {"open", "resolved"}:
-            raise ValueError("Gap status must be open or resolved")
-        return {
-            "type": self.type,
-            "origin_stage_instance_ref": self.origin_stage_instance_ref,
-            "affected_scope_refs": list(self.affected_scope_refs),
-            "evidence_refs": list(self.evidence_refs),
-            "status": effective_status,
-            "provenance": self.provenance,
-            "causation_ref": self.causation_ref,
-        }
-
-    def with_status(self, status: str) -> Gap:
-        canonical = self._canonical_payload(status=status)
-        return replace(self, status=status, checksum=content_checksum(canonical))
-
-    def checksum_is_valid(self) -> bool:
-        return self.checksum == content_checksum(self._canonical_payload())
-
-    @classmethod
-    def from_mapping(cls, data: Mapping[str, object]) -> Gap:
-        gap = cls(
-            id=str(data["id"]),
-            type=str(data["type"]),
-            origin_stage_instance_ref=str(data["origin_stage_instance_ref"]),
-            affected_scope_refs=_string_tuple(data.get("affected_scope_refs", [])),
-            evidence_refs=_string_tuple(data.get("evidence_refs", [])),
-            status=str(data["status"]),
-            provenance=_mapping(data.get("provenance", {})),
-            causation_ref=str(data["causation_ref"]),
-            schema_version=int(str(data.get("schema_version", 1))),
-            checksum=str(data["checksum"]),
-        )
-        if not gap.checksum_is_valid():
-            raise ValueError("Gap checksum mismatch")
-        return gap
-
-    def to_mapping(self) -> dict[str, object]:
-        return {
-            "schema_version": 1,
-            "id": self.id,
-            "type": self.type,
-            "origin_stage_instance_ref": self.origin_stage_instance_ref,
-            "affected_scope_refs": list(self.affected_scope_refs),
-            "evidence_refs": list(self.evidence_refs),
-            "status": self.status,
-            "provenance": self.provenance,
-            "causation_ref": self.causation_ref,
             "checksum": self.checksum,
         }
 
