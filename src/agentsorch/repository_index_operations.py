@@ -270,13 +270,15 @@ def dry_run_repository_index(
         detector=change_detector,
     )
     if plan.mode == "git-delta":
-        result = planner._index_delta(runtime.workspace, previous, plan)
-        if result is None:
+        delta_result = planner._index_delta(runtime.workspace, previous, plan)
+        if delta_result is None:
             plan = replace(plan, mode="full-scan", reason="delta_scan_unsafe")
             result = runtime.indexer.index(
                 runtime.workspace,
                 previous_documents=previous,
             )
+        else:
+            result = delta_result
     else:
         result = runtime.indexer.index(
             runtime.workspace,
