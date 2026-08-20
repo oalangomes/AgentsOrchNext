@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 18 de agosto de 2026.
+Data de referencia: 19 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -84,6 +84,10 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - Decisions organizacionais permanecem distintas de HumanInput/Gap e entram no
   CDS v5 por refs/eventos governados; Gap open/resolved e Decision/PendingAction
   preservam canonicalizacao/checksum/replay deterministico;
+- admissao de `PendingAction` no CDS v5 e fail-closed tambem no boundary de tipos
+  Python/JSON: ids, refs e statements exigem strings canonicas, evidence refs
+  exigem array de strings, e rejeicoes nao persistem evento nem alteram o
+  `semantic_checksum`; CDS v4 preserva compatibilidade de leitura/replay;
 - Engineering Harness pytest para sucesso, artefato invalido, gate bloqueado,
   replay sem efeitos, duas runs, concorrencia e upcast do legado;
 - `events.jsonl` append-only;
@@ -167,6 +171,11 @@ mesmo runtime configurado para Functional Design, incluindo correction seletiva,
 Gap governado, Decision, revisao/supersession de Artifact, lifecycle revisit
 bounded e replay completo. O recorte para em `technical-discovery` READY;
 Technical Discovery nao e executado, e replay nao repete efeitos.
+
+A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverage
+`85.22%`, Ruff, mypy, build, repository guidance e core canonical contracts em
+PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
+autoridade de merge sobre o head publicado.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
