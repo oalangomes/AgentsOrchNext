@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -32,9 +33,13 @@ class ImportEvidence:
         }
 
     @classmethod
-    def from_mapping(cls, value: dict[str, object]) -> ImportEvidence:
+    def from_mapping(cls, value: Mapping[str, object]) -> ImportEvidence:
         raw_line = value.get("line")
-        line = raw_line if isinstance(raw_line, int) and not isinstance(raw_line, bool) else None
+        line = (
+            raw_line
+            if isinstance(raw_line, int) and not isinstance(raw_line, bool)
+            else None
+        )
         raw_alias = value.get("alias")
         alias = str(raw_alias) if isinstance(raw_alias, str) and raw_alias else None
         return cls(
@@ -76,7 +81,7 @@ def _python_imports(content: str) -> tuple[ImportEvidence, ...]:
         return ()
 
     values: list[ImportEvidence] = []
-    for node in ast.walk(tree):
+    for node in tree.body:
         if isinstance(node, ast.Import):
             for item in node.names:
                 values.append(
@@ -142,7 +147,8 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
         )
 
     require_pattern = re.compile(
-        r"(?m)^[ \t]*(?:(?:const|let|var)\s+(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?"
+        r"(?m)^[ \t]*(?:(?:const|let|var)\s+"
+        r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?"
         r"require\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
     )
     for match in require_pattern.finditer(content):
@@ -242,7 +248,8 @@ def _javascript_clause(
 def _java_imports(content: str) -> tuple[ImportEvidence, ...]:
     pattern = re.compile(
         r"(?m)^\s*import\s+(?P<static>static\s+)?"
-        r"(?P<source>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\.\*)?)\s*;"
+        r"(?P<source>[A-Za-z_][A-Za-z0-9_]*"
+        r"(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\.\*)?)\s*;"
     )
     values: list[ImportEvidence] = []
     for match in pattern.finditer(content):
