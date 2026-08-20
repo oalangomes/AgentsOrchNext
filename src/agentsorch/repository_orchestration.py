@@ -12,6 +12,7 @@ collection rather than an individual repository.
 
 from __future__ import annotations
 
+from _thread import LockType
 from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
@@ -150,7 +151,12 @@ RepositoryRunner = Callable[[PreparedRepositoryTarget], object]
 def load_repository_orchestration_manifest(path: Path) -> RepositoryOrchestrationManifest:
     """Load and validate a multi-repository orchestration manifest."""
 
-    manifest_path = path.expanduser().resolve(strict=True)
+    try:
+        manifest_path = path.expanduser().resolve(strict=True)
+    except OSError as exc:
+        raise RepositoryOrchestrationError(
+            f"repository orchestration manifest does not exist: {path}"
+        ) from exc
     if not manifest_path.is_file():
         raise RepositoryOrchestrationError(
             f"repository orchestration manifest is not a file: {path}"
@@ -265,7 +271,7 @@ def orchestrate_repository_indexes(
             else:
                 executable.append(item)
 
-        collection_locks: dict[str, Lock] = {
+        collection_locks: dict[str, LockType] = {
             collection: Lock() for collection in {item.purpose.collection for item in executable}
         }
         with ThreadPoolExecutor(
@@ -348,7 +354,7 @@ def _prepare_target(
 def _run_serialized(
     item: PreparedRepositoryTarget,
     runner: RepositoryRunner,
-    collection_lock: Lock,
+    collection_lock: LockType,
 ) -> object:
     with collection_lock:
         return runner(item)
