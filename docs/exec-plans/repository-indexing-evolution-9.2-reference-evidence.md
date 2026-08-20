@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution 9.2: reference evidence
 
-status: implemented, awaiting validation
+status: validated
 branch: feat/repository-indexing-evolution
 owner: implementation
 
@@ -171,6 +171,54 @@ No Neo4j dependency belongs in this delivery.
     corresponding imported bindings are actually observed;
 13. dry-run runtime remains within the same practical order of magnitude as the
     validated 9.1 run (~4 seconds), with no regex/backtracking regression.
+
+## Validation evidence
+
+Validated against the real `oalangomes/NeuroTrack_MS` workspace at revision
+`74ce3244956a65baed61f1dae6f498cb2be4f3b7`.
+
+The contract-v5 dry-run reported:
+
+```text
+mode: full_rebuild
+noop: False
+reason: indexing_contract_changed
+added: 7163
+updated: 0
+deleted: 0
+unchanged: 0
+resulting_document_count: 7163
+replace_repository: True
+```
+
+Runtime remained healthy and effectively unchanged from 9.1:
+
+```text
+9.1 real: 4.065s
+9.2 real: 4.127s
+```
+
+The real `src/modules/user/services/userService.js` corpus proved chunk-local
+semantics:
+
+```text
+UserServiceError  lines 13-18
+references: []
+calls: []
+
+getById  lines 43-55
+references:
+- mongoose -> mongoose                     line 44
+- User     -> ../models/user.js            line 48
+- mongoose -> mongoose                     line 50
+calls: []
+```
+
+This proves that file-level imports are reusable structural context while
+reference occurrences stay attached only to the chunk/symbol where the imported
+binding is actually observed. Repeated uses of the same binding remain separate
+line-provenanced observations rather than being collapsed into one inferred
+relationship.
 
 ## Next step
 
