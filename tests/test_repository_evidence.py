@@ -240,7 +240,7 @@ def test_typescript_document_promotes_import_binding_and_chunk_references(
     )
     assert document.evidence.relations.references == (
         ReferenceEvidence(
-            source_symbol="medication.MedicationService",
+            source_symbol="medication.MedicationService.MedicationService",
             name="Repository",
             target="MedicationRepository",
             source="./MedicationRepository",
@@ -249,7 +249,7 @@ def test_typescript_document_promotes_import_binding_and_chunk_references(
             resolution="import_binding",
         ),
         ReferenceEvidence(
-            source_symbol="medication.MedicationService",
+            source_symbol="medication.MedicationService.MedicationService",
             name="UserId",
             target="UserId",
             source="./types",
@@ -356,7 +356,7 @@ def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -
     ]
     assert payload["evidence"]["relations"]["references"] == [
         {
-            "source_symbol": "PaymentService",
+            "source_symbol": "PaymentService.PaymentService",
             "name": "payments",
             "target": "payments.gateway",
             "source": "payments.gateway",
