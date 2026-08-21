@@ -125,6 +125,14 @@ A conceptual unit may carry identity and operational metadata such as type, repo
 
 `ImplementationUnit` does not embed its canonical technical handoff content.
 
+Identification and current-set activation are distinct governed facts. An
+`ImplementationUnitIdentified` event materializes a unit for one deterministic
+set without changing which set is current. After every declared member is
+materialized and validated, one `ImplementationUnitSetActivated` event switches
+`implementation_unit_set_ref` and `implementation_unit_set_members` atomically.
+Partial materialization therefore remains replayable while the previous set (or
+no set) stays current. Historical units from prior sets remain in state.
+
 ## ImplementationUnitContext
 
 `ImplementationUnitContext` is a governed Artifact, not mutable content embedded directly in `ImplementationUnit`.
@@ -321,6 +329,7 @@ StageStarted
 StageBlocked
 StageCompleted
 ImplementationUnitIdentified
+ImplementationUnitSetActivated
 ArtifactProposed
 ArtifactValidated
 ArtifactApproved
@@ -412,7 +421,7 @@ payloads remain readable through the v3 reader and schemas; v4 adds the
 Slice-01 context records, and v5 adds governed Gap/Decision/transition-loop
 state plus explicit StageInstance and Artifact currentness. Native v6 is the
 Slice-03 successor: it persists complete first-class ImplementationUnits, the
-current deterministic unit-set reference/member identity, and scoped
+activated current deterministic unit-set reference/member identity, and scoped
 LifecycleContextView v2 records. Versions v1-v5 remain readable and are not
 reinterpreted. Promotion from v5 to v6 is an explicit persisted lifecycle
 migration event; no lossy coercion exists.

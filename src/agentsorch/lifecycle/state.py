@@ -63,6 +63,7 @@ DEMAND_EVENT_TYPES = frozenset(
         "pending.action.resolved",
         "human.input.recorded",
         "implementation-unit.identified",
+        "implementation-unit-set.activated",
         "decision.recorded",
         "pending.decision.resolved",
         "context.view.recorded",
@@ -437,6 +438,13 @@ class CanonicalDemandState:
         return tuple(sorted(units, key=lambda item: item.id))
 
     def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
+        """Return the current lineage head for one ``(stage_ref, scope_ref)`` key.
+
+        Fan-out causal-set applicability is a configured-runtime concern because
+        ``StageDefinition`` and ``stage.created`` causation metadata are not part
+        of the canonical StageInstance value.
+        """
+
         candidates = tuple(
             item
             for item in self.stage_instances
@@ -459,7 +467,11 @@ class CanonicalDemandState:
     def current_applicable_stage_instances(
         self, stage_ref: str | None = None
     ) -> tuple[StageInstance, ...]:
-        """Return lineage heads keyed by ``(stage_ref, scope_ref)``."""
+        """Return lineage heads keyed by ``(stage_ref, scope_ref)``.
+
+        Callers that execute configured fan-out stages must additionally apply
+        the current causal-set applicability rule.
+        """
 
         keys = {
             (item.stage_id, item.scope_ref)
@@ -887,24 +899,125 @@ class DemandStateReducer:
             unit = ImplementationUnit.from_mapping(
                 _mapping(event.payload.get("implementation_unit", {}))
             )
-            members = _string_tuple(event.payload.get("candidate_set_ids", []))
             if unit.demand_ref != state.demand_id or not unit.checksum_is_valid():
                 raise StateConflictError("ImplementationUnit identity/checksum is invalid")
-            if not members or len(members) != len(set(members)) or unit.id not in members:
-                raise StateConflictError("ImplementationUnit candidate set identity is invalid")
-            if not set(unit.depends_on).issubset(members):
-                raise StateConflictError("ImplementationUnit relationship target is not governed")
-            if (
-                implementation_unit_set_ref
-                and implementation_unit_set_ref == unit.set_ref
-                and implementation_unit_set_members != members
-            ):
-                raise StateConflictError("ImplementationUnit set members changed for one set ref")
-            implementation_units = _replace_or_append_mapping_by_id(
-                implementation_units, unit.to_mapping(), key="id"
+            if event.correlation_id != unit.set_ref:
+                raise StateConflictError("ImplementationUnit set correlation is invalid")
+            if event.causation_id != unit.technical_discovery_ref:
+                raise StateConflictError("ImplementationUnit discovery causation is invalid")
+            producer_stage_ref = str(
+                unit.provenance.get("producer_stage_instance_ref", "")
             )
-            implementation_unit_set_ref = unit.set_ref
-            implementation_unit_set_members = members
+            if not producer_stage_ref or event.stage_instance_id != producer_stage_ref:
+                raise StateConflictError("ImplementationUnit producer causation is invalid")
+            discovery = next(
+                (
+                    item
+                    for item in artifacts
+                    if item.get("id") == unit.technical_discovery_ref
+                    and item.get("status") == "approved"
+                    and item.get("stage_instance_id") == producer_stage_ref
+                ),
+                None,
+            )
+            if discovery is None:
+                raise StateConflictError(
+                    "ImplementationUnit requires an approved governing discovery"
+                )
+            existing_unit = next(
+                (
+                    item
+                    for item in implementation_units
+                    if item.get("id") == unit.id
+                    and item.get("set_ref") == unit.set_ref
+                ),
+                None,
+            )
+            if existing_unit is not None and existing_unit.get("checksum") != unit.checksum:
+                raise StateConflictError(
+                    "ImplementationUnit identity conflicts within one set"
+                )
+            if existing_unit is None:
+                implementation_units = (*implementation_units, unit.to_mapping())
+        elif event.type == "implementation-unit-set.activated":
+            if state_schema_version < 6:
+                raise StateConflictError(
+                    "ImplementationUnit set activation requires CanonicalDemandState v6"
+                )
+            set_ref = str(event.payload.get("set_ref", "")).strip()
+            members = tuple(sorted(_string_tuple(event.payload.get("members", []))))
+            technical_discovery_ref = str(
+                event.payload.get("technical_discovery_ref", "")
+            ).strip()
+            producer_stage_ref = str(
+                event.payload.get("producer_stage_instance_ref", "")
+            ).strip()
+            if not set_ref or not members or not technical_discovery_ref or not producer_stage_ref:
+                raise StateConflictError(
+                    "ImplementationUnit set activation identity is incomplete"
+                )
+            if len(members) != len(set(members)) or any(not item for item in members):
+                raise StateConflictError(
+                    "ImplementationUnit set activation members are invalid"
+                )
+            if event.correlation_id != set_ref or event.causation_id != technical_discovery_ref:
+                raise StateConflictError(
+                    "ImplementationUnit set activation causation is invalid"
+                )
+            if event.stage_instance_id != producer_stage_ref:
+                raise StateConflictError(
+                    "ImplementationUnit set activation producer is invalid"
+                )
+            discovery = next(
+                (
+                    item
+                    for item in artifacts
+                    if item.get("id") == technical_discovery_ref
+                    and item.get("status") == "approved"
+                    and item.get("stage_instance_id") == producer_stage_ref
+                ),
+                None,
+            )
+            if discovery is None:
+                raise StateConflictError(
+                    "ImplementationUnit set activation requires an approved discovery"
+                )
+            materialized = tuple(
+                ImplementationUnit.from_mapping(item)
+                for item in implementation_units
+                if item.get("set_ref") == set_ref
+            )
+            actual_members = tuple(item.id for item in materialized)
+            if (
+                len(materialized) != len(set(actual_members))
+                or set(actual_members) != set(members)
+            ):
+                raise StateConflictError(
+                    "ImplementationUnit set activation is incomplete or ambiguous"
+                )
+            for unit in materialized:
+                if (
+                    unit.demand_ref != state.demand_id
+                    or unit.technical_discovery_ref != technical_discovery_ref
+                    or unit.provenance.get("producer_stage_instance_ref")
+                    != producer_stage_ref
+                    or not unit.checksum_is_valid()
+                ):
+                    raise StateConflictError(
+                        "ImplementationUnit set member provenance/checksum is invalid"
+                    )
+                if not set(unit.depends_on).issubset(members):
+                    raise StateConflictError(
+                        "ImplementationUnit relationship target is not governed"
+                    )
+            if implementation_unit_set_ref == set_ref:
+                if implementation_unit_set_members != members:
+                    raise StateConflictError(
+                        "ImplementationUnit set members changed for one set ref"
+                    )
+            else:
+                implementation_unit_set_ref = set_ref
+                implementation_unit_set_members = members
         elif event.type == "decision.recorded":
             decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
             validate_decision_evidence(decision)
@@ -1608,6 +1721,38 @@ class DemandRepository:
                 f"{event_type} requires state and event optimistic preconditions"
             )
         state = self._current_locked()
+        if event_type == "implementation-unit-set.activated":
+            set_ref = str(payload.get("set_ref", ""))
+            prior = next(
+                (
+                    event
+                    for event in self.events.read_all()
+                    if event.type == event_type
+                    and event.payload.get("set_ref") == set_ref
+                ),
+                None,
+            )
+            if prior is not None:
+                prior_members = tuple(
+                    sorted(_string_tuple(prior.payload.get("members", [])))
+                )
+                requested_members = tuple(
+                    sorted(_string_tuple(payload.get("members", [])))
+                )
+                if prior_members != requested_members:
+                    raise StateConflictError(
+                        "ImplementationUnit set members changed for one set ref"
+                    )
+                if (
+                    prior.payload.get("technical_discovery_ref")
+                    != payload.get("technical_discovery_ref")
+                    or prior.payload.get("producer_stage_instance_ref")
+                    != payload.get("producer_stage_instance_ref")
+                ):
+                    raise StateConflictError(
+                        "ImplementationUnit set causation changed for one set ref"
+                    )
+                return state
         if expected_state_version is not None and state.state_version != expected_state_version:
             raise StateConflictError(
                 "demand state version conflict: "
@@ -1645,6 +1790,44 @@ class DemandRepository:
             expected_event_sequence=state.event_sequence,
         )
         return updated
+
+    def activate_implementation_unit_set(
+        self,
+        *,
+        set_ref: str,
+        members: tuple[str, ...],
+        technical_discovery_ref: str,
+        producer_stage_instance_ref: str,
+        run_id: str,
+        execution_id: str | None = None,
+    ) -> CanonicalDemandState:
+        """Atomically activate one fully materialized ImplementationUnit set.
+
+        A retry of an already persisted activation is a no-op, including after
+        a later set became current. Reusing one set ref with different members
+        is always a conflict.
+        """
+
+        normalized_members = tuple(sorted(members))
+        with self._lock:
+            state = self._current_locked()
+            return self._append_locked(
+                event_type="implementation-unit-set.activated",
+                payload={
+                    "set_ref": set_ref,
+                    "members": list(normalized_members),
+                    "technical_discovery_ref": technical_discovery_ref,
+                    "producer_stage_instance_ref": producer_stage_instance_ref,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=producer_stage_instance_ref,
+                execution_id=execution_id,
+                causation_id=technical_discovery_ref,
+                correlation_id=set_ref,
+                expected_state_version=state.state_version,
+                expected_event_sequence=state.event_sequence,
+            )
 
     def claim_ready_stage(
         self,
@@ -1815,7 +1998,10 @@ class DemandRepository:
             persisted_state = _read_json_mapping(self.states.current_path)
             state_schema_version = int(str(persisted_state.get("state_schema_version", 3)))
         else:
-            v6_types = {"implementation-unit.identified"}
+            v6_types = {
+                "implementation-unit.identified",
+                "implementation-unit-set.activated",
+            }
             v5_types = {
                 "gap.recorded", "gap.resolved", "transition.use.recorded",
                 "decision.recorded", "pending.decision.resolved",

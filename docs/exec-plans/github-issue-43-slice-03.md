@@ -2,7 +2,7 @@
 
 status: complete
 issue: #43
-pr: pending
+pr: #69
 owner: Codex
 
 ## Goal
@@ -162,6 +162,7 @@ approved Functional Design
 -> approve TechnicalDiscovery
 -> ImplementationUnitIdentified per candidate
 -> reducer materializes canonical ImplementationUnits
+-> ImplementationUnitSetActivated switches the complete current set
 -> transition target StageDefinition declares fan_out_by=implementation_units
 -> scoped implementation-design/<unit> current instances
 -> scoped needs/query inputs/views/envelopes
@@ -177,9 +178,10 @@ The implementation will derive candidates from the validated TechnicalDiscovery
 payload but keep them outside CanonicalDemandState. Candidate validation and
 the four child GateEvaluations are persisted before the composite. Only after
 the composite `technical-discovery-ready` PASS will the runtime approve the
-Artifact and append `implementation-unit.identified` events. Fan-out
-StageInstances are causally downstream of those events. Event-sequence tests
-will assert this relative order rather than incidental generated identifiers.
+Artifact, append `implementation-unit.identified` events, and atomically append
+`implementation-unit-set.activated` after all members are materialized. Fan-out
+StageInstances are causally downstream of activation. Event-sequence tests
+assert this relative order rather than incidental generated identifiers.
 
 ## ImplementationUnit model and events
 
@@ -191,9 +193,11 @@ will assert this relative order rather than incidental generated identifiers.
 - `implementation-unit.identified` is domain-owned, idempotent by canonical
   identity, correlated to the Demand/run, and caused by the approved
   TechnicalDiscovery/governing gate chain.
-- The reducer validates relationship targets against the governed candidate
-  set carried by the event batch/cause and materializes exactly one canonical
-  unit. Replay consumes only events.
+- Identification materializes/cache units without changing the current set.
+  `implementation-unit-set.activated` validates the exact materialized member
+  set, checksums, Demand/discovery/producer provenance and relationship targets,
+  then switches the current pointer and members together. Replay consumes only
+  events; a crash during identification leaves the prior set current.
 - Native persisted state evolves explicitly; v1-v5 readers remain unchanged.
 
 ## Fan-out design
@@ -205,6 +209,10 @@ will assert this relative order rather than incidental generated identifiers.
   visit, and predecessor lineage. Repeated advance uses the same deterministic
   causal identity and appends no duplicate `stage.created` event.
 - `depends_on` is never read by scheduling/release logic.
+- Execution applicability is stricter than lineage currentness for configured
+  unit fan-out: a lineage head must also carry the current fan-out set ref and
+  have scope membership in the activated set. Runnable selection and join share
+  this helper; removed scopes remain historical but cannot execute or release.
 
 ## Scoped context design
 
@@ -262,8 +270,11 @@ will assert this relative order rather than incidental generated identifiers.
 
 - Normative key: `(stage_ref, scope_ref)`.
 - A revisit must supersede the unique current lineage head with `visit+1`.
-- Historical instances remain persisted/replayable but cannot be claimed,
-  progressed, joined, or released.
+- For `fan_out_by=implementation_units`, execution applicability additionally
+  requires the StageInstance's `fan_out_set_ref` to equal the activated current
+  set and its scope to be a current member.
+- Historical and removed-scope instances remain persisted/replayable but cannot
+  be claimed, progressed, joined, or released.
 - No array order, timestamp, current Run, or “last created” heuristic is used.
 
 ## Join and release
@@ -333,15 +344,18 @@ transitions = 0.
 
 ## Golden harness
 
-The consolidated deterministic harness names and proves all 30 issue scenarios:
+The consolidated deterministic harness names and proves all 30 original issue
+scenarios plus the final-review matrix:
 TD happy A/B; invalid TD; duplicate id; broken dependency; optional repository;
 depends_on non-scheduling; unresolved Need; reuse zero-call; delta call; provider
 equivalence; non-PASS zero units; ordered canonicalization; A/B fan-out;
-idempotent fan-out; no leakage; same role/different needs; governed IUC A/B;
+same-causal-release idempotent fan-out; real changed-set applicability and
+supersession; no leakage; same role/different needs; governed IUC A/B;
 wrong-unit IUC; blocked child; superseded historical PASS; final child release;
 idempotent release; both TD gaps; both scoped ID gaps; malicious outcome string;
-bounded transition uses; bounded correction; deterministic replay; and schema
-compatibility/readers.
+bounded transition uses; directly proven scoped correction/A-B isolation;
+partial-materialization crash/replay; atomic unit-set activation; deterministic
+replay; frozen TechnicalDiscovery v1 compatibility; and schema/readers.
 
 ## Context-hardening matrix
 
@@ -410,9 +424,10 @@ package boundaries; Solr; LocalSemantic; and repository knowledge.
 
 ## Completion record
 
-- final status: complete; all AC-01..AC-22 and 30 golden scenarios PASS
-- merged PR: pending
-- final validation: 740 passed, 1 skipped; 84.79% branch coverage; Ruff,
+- final status: complete; all AC-01..AC-22, 30 golden scenarios, and final-review
+  ZS/UA/TC/SC/FI/RP scenarios PASS
+- PR #69: open; merge pending final CI/review
+- final validation: 751 passed, 1 skipped; 84.85% branch coverage; Ruff,
   mypy, build, diff-check, repository guidance, and focused suites PASS
 - residual risks: CI has not run on the unpushed local head; Developer remains
   intentionally out of scope and no provider is required by the lifecycle

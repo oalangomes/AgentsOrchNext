@@ -10,6 +10,12 @@ It preserves every v5 field and nested contract and adds:
   optional repository location, informational relationships, approved
   TechnicalDiscovery/set provenance, and checksum.
 
+The two current-set fields represent only an activated set. Identification
+events may materialize a complete or partial future set without changing them;
+`implementation-unit-set.activated` switches both fields only after exact
+member, provenance, relationship, and checksum validation. This is a semantic
+clarification within the v6 contract introduced by Slice 03, not a v7 shape.
+
 Versions 1–5 remain frozen and readable. A v5 Demand is promoted only by an
 explicit persisted migration event; replay never infers v6 from the presence of
 fan-out configuration or runtime objects.

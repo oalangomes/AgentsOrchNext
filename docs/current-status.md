@@ -91,11 +91,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   bounded sem recriar sibling valido e libera `technical-discovery` somente como
   READY;
 - Slice 03 executa Technical Discovery real, avalia candidates antes de
-  canonicalizar `ImplementationUnit`, materializa CDS v6 por eventos, expande
+  canonicalizar `ImplementationUnit`, separa materializacao identificada da
+  ativacao atomica do current unit-set no CDS v6, expande
   `implementation-design` por `(stage_ref, scope_ref)`, resolve ContextNeeds
   com `scope_query_inputs`, aprova um ImplementationUnitContext por gate
-  scoped, aplica `join=all` somente sobre occurrences current e libera
-  `implementation/<unit>` apenas como READY, sem executar Developer;
+  scoped, aplica runnable/join sobre lineage heads do current causal set e
+  libera `implementation/<unit>` apenas como READY, sem executar Developer;
 - `Gap v1`, outcome-specific gates, TransitionDefinition v2/LifecycleDefinition
   v3, StageInstance v2 e CanonicalDemandState v5 tornam o loop
   `functional-design -> architecture_gap -> solution-definition` first-class,
@@ -200,8 +201,8 @@ PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
 autoridade de merge sobre o head publicado.
 
 O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
-coverage `84.74%`. O Slice 03 passou localmente com `740 passed, 1 skipped`,
-branch coverage `84.79%`, Golden Harness completo, Ruff, mypy, build,
+coverage `84.74%`. O Slice 03 e seu hardening final passaram localmente com
+`751 passed, 1 skipped`, branch coverage `84.85%`, Golden Harness completo, Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O CI do head publicado
 permanece a autoridade final de merge.
 
