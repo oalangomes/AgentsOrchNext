@@ -297,6 +297,7 @@ class GitAwareSolrSynchronizer:
 
         delta_documents: tuple[KnowledgeDocument, ...] = ()
         delta_telemetry: RepositoryIndexTelemetry | None = None
+        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
         if eligible_changed:
             delta_config = replace(
                 self.indexer.config,
@@ -316,6 +317,7 @@ class GitAwareSolrSynchronizer:
                 return None
             delta_documents = delta.documents
             delta_telemetry = delta.telemetry
+            lexical_identifier_observations = delta.lexical_identifier_observations
 
         retained = tuple(item for item in previous if item.path not in affected_paths)
         documents = tuple(
@@ -339,6 +341,7 @@ class GitAwareSolrSynchronizer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
 

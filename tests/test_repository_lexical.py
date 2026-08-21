@@ -144,3 +144,23 @@ def test_full_source_projection_masks_multiline_string_and_block_comment_boundar
 
     assert projected_string.identifiers == ()
     assert projected_comment.identifiers == ()
+
+
+def test_malformed_python_triple_string_masks_unsafe_frontier_to_eof() -> None:
+    content = (
+        "from users import User\n"
+        'message = """unsafe prose\n'
+        "User.findById(id)\n"
+        '@router.get("/fake")\n'
+        "producer.send('fake.topic')\n"
+    )
+
+    analysis = analyze_lexical_source("python", content)
+
+    assert analysis is not None
+    assert {"from", "users", "import", "User", "message"} <= set(
+        analysis.identifiers_by_line[0] + analysis.identifiers_by_line[1]
+    )
+    assert all(not values for values in analysis.identifiers_by_line[2:])
+    unsafe_start = content.index('"""')
+    assert not analysis.masked_content[unsafe_start:].replace("\n", "").strip()

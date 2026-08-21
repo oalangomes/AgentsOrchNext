@@ -28,10 +28,6 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexResult,
     RepositoryIndexer,
 )
-from agentsorch.knowledge.repository.lexical import (
-    LEXICAL_IDENTIFIERS_METADATA_KEY,
-    extract_lexical_code_identifiers,
-)
 from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrBackend,
@@ -220,12 +216,6 @@ def _document(
     language: str | None = "typescript",
 ) -> KnowledgeDocument:
     source_ref = f"repo://{repository}/{path}"
-    metadata: dict[str, object] = {
-        "chunk_discriminator": "lines:region:0:segment:0"
-    }
-    lexical_identifiers = extract_lexical_code_identifiers(language, content)
-    if lexical_identifiers is not None:
-        metadata[LEXICAL_IDENTIFIERS_METADATA_KEY] = list(lexical_identifiers)
     return KnowledgeDocument(
         id=document_id,
         source_type="repository",
@@ -255,7 +245,7 @@ def _document(
             line_end=1,
             source_checksum="source-checksum",
         ),
-        metadata=metadata,
+        metadata={"chunk_discriminator": "lines:region:0:segment:0"},
         indexed_at="2026-08-14T00:00:00+00:00",
     )
 
@@ -430,14 +420,17 @@ def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -
 
 
 def test_supported_chunk_without_full_source_lexical_projection_fails_closed() -> None:
+    initial = _document(
+        path="src/messages.js",
+        language="javascript",
+        symbols=(),
+        content="User.findFake() inside continued template text",
+    )
     document = replace(
-        _document(
-            path="src/messages.js",
-            language="javascript",
-            symbols=(),
-            content="User.findFake() inside continued template text",
-        ),
-        metadata={"chunk_discriminator": "lines:region:0:segment:0"},
+        initial,
+        line_start=20,
+        line_end=20,
+        provenance=replace(initial.provenance, line_start=20, line_end=20),
     )
 
     assert extract_content_identifiers(document) == ()
@@ -1448,6 +1441,48 @@ def test_full_rebuild_incremental_add_update_remove_and_unchanged(tmp_path: Path
     assert store.load_snapshot("example/repo").revision == "rev-b"
     assert store.load_documents("example/repo") == second.documents
     assert not any(item.get("path") == "b.py" for item in transport.documents.values())
+
+
+def test_full_rebuild_consumes_transient_full_source_lexical_observations(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "messages.js").write_text(
+        "const message = `prefix\n"
+        "Hidden.findFake()\n"
+        "${User.findById(id)}\n"
+        "tail`;\n",
+        encoding="utf-8",
+    )
+    result = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+            max_chunk_lines=2,
+            chunk_overlap_lines=0,
+        )
+    ).index(tmp_path)
+    transport = MemorySolrTransport()
+
+    _store(transport).full_rebuild(result)
+
+    projected = sorted(
+        (
+            item
+            for item in transport.documents.values()
+            if item.get("record_kind") == "knowledge"
+        ),
+        key=lambda item: int(cast(int, item["line_start"])),
+    )
+    assert projected[0]["content_identifiers_exact"] == ["const", "message"]
+    assert set(cast(list[str], projected[1]["content_identifiers_exact"])) == {
+        "user",
+        "findbyid",
+        "id",
+    }
+    canonical = json.loads(str(projected[1]["canonical_payload"]))
+    assert "lexical_identifiers" not in canonical["metadata"]
+    assert "evidence" not in canonical["metadata"]
 
 
 def _incremental_results(

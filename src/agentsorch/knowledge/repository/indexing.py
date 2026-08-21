@@ -24,7 +24,6 @@ from agentsorch.knowledge.repository.evidence import (
 )
 from agentsorch.knowledge.repository.knowledge_chunking import chunks_for_knowledge
 from agentsorch.knowledge.repository.lexical import (
-    LEXICAL_IDENTIFIERS_METADATA_KEY,
     LexicalChunkProjection,
     analyze_lexical_source,
 )
@@ -463,6 +462,11 @@ class RepositoryIndexResult:
     documents: tuple[KnowledgeDocument, ...]
     changes: RepositoryIndexChanges
     telemetry: RepositoryIndexTelemetry
+    lexical_identifier_observations: dict[str, tuple[str, ...]] = field(
+        default_factory=dict,
+        repr=False,
+        compare=False,
+    )
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -483,6 +487,12 @@ class _Chunk:
     line_end: int
     symbols: tuple[SymbolSpan, ...]
     strategy: str = "source-lines"
+
+
+@dataclass(frozen=True)
+class _IndexedSource:
+    documents: tuple[KnowledgeDocument, ...]
+    lexical_identifier_observations: dict[str, tuple[str, ...]]
 
 
 class RepositoryIndexer:
@@ -538,17 +548,24 @@ class RepositoryIndexer:
         revision = revision or _working_tree_revision(scan.sources)
         indexed_at = self.clock()
 
-        documents = tuple(
-            document
-            for source in scan.sources
-            for document in self._documents_for_source(
+        indexed_sources = tuple(
+            self._documents_for_source(
                 source,
                 repository=repository,
                 branch=branch or None,
                 revision=revision,
                 indexed_at=indexed_at,
             )
+            for source in scan.sources
         )
+        documents = tuple(
+            document for indexed in indexed_sources for document in indexed.documents
+        )
+        lexical_identifier_observations = {
+            document_id: identifiers
+            for indexed in indexed_sources
+            for document_id, identifiers in indexed.lexical_identifier_observations.items()
+        }
         documents = tuple(sorted(documents, key=_document_order))
         _validate_document_uniqueness(documents, repository=repository, corpus="current")
         previous = tuple(previous_documents)
@@ -579,6 +596,7 @@ class RepositoryIndexer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
     def _documents_for_source(
@@ -589,7 +607,7 @@ class RepositoryIndexer:
         branch: str | None,
         revision: str,
         indexed_at: str,
-    ) -> tuple[KnowledgeDocument, ...]:
+    ) -> _IndexedSource:
         language = _detect_language(source.relative)
         knowledge_type = _classify(source.relative, self.config.classification_rules)
         extractor = self.symbol_extractors.get(language or "")
@@ -629,8 +647,19 @@ class RepositoryIndexer:
             )
         lexical_source = analyze_lexical_source(language, source.content)
         source_ref = _source_ref(repository, source.relative)
-        return tuple(
-            self._document(
+        documents: list[KnowledgeDocument] = []
+        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
+        for chunk in chunks:
+            lexical = (
+                lexical_source.project(
+                    line_start=chunk.line_start,
+                    line_end=chunk.line_end,
+                    content=chunk.content,
+                )
+                if lexical_source is not None
+                else None
+            )
+            document = self._document(
                 source,
                 chunk,
                 repository=repository,
@@ -642,17 +671,14 @@ class RepositoryIndexer:
                 indexed_at=indexed_at,
                 extractor=extractor,
                 structure=structure,
-                lexical=(
-                    lexical_source.project(
-                        line_start=chunk.line_start,
-                        line_end=chunk.line_end,
-                        content=chunk.content,
-                    )
-                    if lexical_source is not None
-                    else None
-                ),
+                lexical=lexical,
             )
-            for chunk in chunks
+            documents.append(document)
+            if lexical is not None:
+                lexical_identifier_observations[document.id] = lexical.identifiers
+        return _IndexedSource(
+            documents=tuple(documents),
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
     def _document(
@@ -707,8 +733,6 @@ class RepositoryIndexer:
             "source_size_bytes": source.size_bytes,
             "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
         }
-        if lexical is not None:
-            metadata[LEXICAL_IDENTIFIERS_METADATA_KEY] = list(lexical.identifiers)
         return KnowledgeDocument(
             id=_stable_id("kdoc", chunk_ref),
             source_type="repository",

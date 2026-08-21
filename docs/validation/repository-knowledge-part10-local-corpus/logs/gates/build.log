@@ -1,0 +1,482 @@
+* Creating isolated environment: venv+pip...
+* Installing packages in isolated environment:
+  - setuptools>=68
+* Getting build dependencies for sdist...
+running egg_info
+writing src/agentsorch.egg-info/PKG-INFO
+writing dependency_links to src/agentsorch.egg-info/dependency_links.txt
+writing entry points to src/agentsorch.egg-info/entry_points.txt
+writing requirements to src/agentsorch.egg-info/requires.txt
+writing top-level names to src/agentsorch.egg-info/top_level.txt
+reading manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+writing manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+* Building sdist...
+running sdist
+running egg_info
+writing src/agentsorch.egg-info/PKG-INFO
+writing dependency_links to src/agentsorch.egg-info/dependency_links.txt
+writing entry points to src/agentsorch.egg-info/entry_points.txt
+writing requirements to src/agentsorch.egg-info/requires.txt
+writing top-level names to src/agentsorch.egg-info/top_level.txt
+reading manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+writing manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+running check
+creating agentsorch-0.1.0
+creating agentsorch-0.1.0/src/agentsorch
+creating agentsorch-0.1.0/src/agentsorch.egg-info
+creating agentsorch-0.1.0/src/agentsorch/context
+creating agentsorch-0.1.0/src/agentsorch/context/providers
+creating agentsorch-0.1.0/src/agentsorch/context/query
+creating agentsorch-0.1.0/src/agentsorch/defaults
+creating agentsorch-0.1.0/src/agentsorch/defaults/context-profiles
+creating agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+creating agentsorch-0.1.0/src/agentsorch/defaults/executors
+creating agentsorch-0.1.0/src/agentsorch/execution
+creating agentsorch-0.1.0/src/agentsorch/knowledge
+creating agentsorch-0.1.0/src/agentsorch/knowledge/backends
+creating agentsorch-0.1.0/src/agentsorch/knowledge/repository
+creating agentsorch-0.1.0/src/agentsorch/lifecycle
+creating agentsorch-0.1.0/tests
+copying files to agentsorch-0.1.0...
+copying README.md -> agentsorch-0.1.0
+copying pyproject.toml -> agentsorch-0.1.0
+copying src/agentsorch/__init__.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/advisor.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/cache.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/cli.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/configuration.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/context_resolution.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/contracts.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/decomposition.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/file_lock.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/memory.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/models.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/planner.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/registry.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/runtime.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/schemas.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/solr_cli.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/state.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch/ux.py -> agentsorch-0.1.0/src/agentsorch
+copying src/agentsorch.egg-info/PKG-INFO -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch.egg-info/SOURCES.txt -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch.egg-info/dependency_links.txt -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch.egg-info/entry_points.txt -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch.egg-info/requires.txt -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch.egg-info/top_level.txt -> agentsorch-0.1.0/src/agentsorch.egg-info
+copying src/agentsorch/context/__init__.py -> agentsorch-0.1.0/src/agentsorch/context
+copying src/agentsorch/context/models.py -> agentsorch-0.1.0/src/agentsorch/context
+copying src/agentsorch/context/ranking.py -> agentsorch-0.1.0/src/agentsorch/context
+copying src/agentsorch/context/resolution.py -> agentsorch-0.1.0/src/agentsorch/context
+copying src/agentsorch/context/retrieval.py -> agentsorch-0.1.0/src/agentsorch/context
+copying src/agentsorch/context/providers/__init__.py -> agentsorch-0.1.0/src/agentsorch/context/providers
+copying src/agentsorch/context/providers/github_issues.py -> agentsorch-0.1.0/src/agentsorch/context/providers
+copying src/agentsorch/context/query/__init__.py -> agentsorch-0.1.0/src/agentsorch/context/query
+copying src/agentsorch/context/query/planning.py -> agentsorch-0.1.0/src/agentsorch/context/query
+copying src/agentsorch/context/query/translation.py -> agentsorch-0.1.0/src/agentsorch/context/query
+copying src/agentsorch/defaults/config.json -> agentsorch-0.1.0/src/agentsorch/defaults
+copying src/agentsorch/defaults/context-profiles/developer.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-profiles
+copying src/agentsorch/defaults/context-providers/github-issues.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/local-semantic-code.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/local.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/repository-knowledge.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/solr-knowledge.json -> agentsorch-0.1.0/src/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/executors/codex.json -> agentsorch-0.1.0/src/agentsorch/defaults/executors
+copying src/agentsorch/defaults/executors/github-copilot.json -> agentsorch-0.1.0/src/agentsorch/defaults/executors
+copying src/agentsorch/execution/__init__.py -> agentsorch-0.1.0/src/agentsorch/execution
+copying src/agentsorch/execution/adapters.py -> agentsorch-0.1.0/src/agentsorch/execution
+copying src/agentsorch/execution/executors.py -> agentsorch-0.1.0/src/agentsorch/execution
+copying src/agentsorch/knowledge/__init__.py -> agentsorch-0.1.0/src/agentsorch/knowledge
+copying src/agentsorch/knowledge/ingestion.py -> agentsorch-0.1.0/src/agentsorch/knowledge
+copying src/agentsorch/knowledge/search.py -> agentsorch-0.1.0/src/agentsorch/knowledge
+copying src/agentsorch/knowledge/backends/__init__.py -> agentsorch-0.1.0/src/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/backends/local_semantic.py -> agentsorch-0.1.0/src/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/backends/solr.py -> agentsorch-0.1.0/src/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/repository/__init__.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/calls.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/evidence.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/framework.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/git_source.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/imports.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/incremental.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/incremental_persistence.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_contract.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_operations.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_policy.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/indexing.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge_chunking.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge_provider.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/lexical.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/orchestration.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/orchestration_manifest.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/references.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/safe_scan.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/sources.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/structure.py -> agentsorch-0.1.0/src/agentsorch/knowledge/repository
+copying src/agentsorch/lifecycle/__init__.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/canonical.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/configured.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/definitions.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/runtime.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/state.py -> agentsorch-0.1.0/src/agentsorch/lifecycle
+copying tests/test_adapters_ux.py -> agentsorch-0.1.0/tests
+copying tests/test_architecture_contracts.py -> agentsorch-0.1.0/tests
+copying tests/test_benchmark_006.py -> agentsorch-0.1.0/tests
+copying tests/test_cli.py -> agentsorch-0.1.0/tests
+copying tests/test_completed_adrs.py -> agentsorch-0.1.0/tests
+copying tests/test_configuration_registry.py -> agentsorch-0.1.0/tests
+copying tests/test_context.py -> agentsorch-0.1.0/tests
+copying tests/test_context_composition_p1.py -> agentsorch-0.1.0/tests
+copying tests/test_context_resolution.py -> agentsorch-0.1.0/tests
+copying tests/test_context_resolution_governance.py -> agentsorch-0.1.0/tests
+copying tests/test_context_resolution_p1_integration.py -> agentsorch-0.1.0/tests
+copying tests/test_context_resolution_v2.py -> agentsorch-0.1.0/tests
+copying tests/test_dynamic_runtime_configuration.py -> agentsorch-0.1.0/tests
+copying tests/test_evidence_coverage_p1.py -> agentsorch-0.1.0/tests
+copying tests/test_executors.py -> agentsorch-0.1.0/tests
+copying tests/test_github_issues.py -> agentsorch-0.1.0/tests
+copying tests/test_governed_state.py -> agentsorch-0.1.0/tests
+copying tests/test_knowledge_search.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_canonical.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice0.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice01.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice01_hardening.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_contract_safety_matrix.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_event_safety.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_final_review.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_final_review_hardening.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_guardrails.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_multiple_cardinality.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_pending_action_admission.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_replay_contracts.py -> agentsorch-0.1.0/tests
+copying tests/test_lifecycle_slice02_review_regressions.py -> agentsorch-0.1.0/tests
+copying tests/test_local_semantic.py -> agentsorch-0.1.0/tests
+copying tests/test_local_semantic_benchmark.py -> agentsorch-0.1.0/tests
+copying tests/test_local_semantic_targeted.py -> agentsorch-0.1.0/tests
+copying tests/test_package_boundaries.py -> agentsorch-0.1.0/tests
+copying tests/test_planner.py -> agentsorch-0.1.0/tests
+copying tests/test_query_planning_p1.py -> agentsorch-0.1.0/tests
+copying tests/test_query_signals_neutral_integration.py -> agentsorch-0.1.0/tests
+copying tests/test_query_translation.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_calls.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_evidence.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_framework.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_git_source.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_imports.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_imports_linear_scan.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_incremental.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_incremental_persistence.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_index_contract.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_index_operations.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_index_policy.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_indexing.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_knowledge_chunking.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_knowledge_p1.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_lexical.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_orchestration.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_references.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_sources.py -> agentsorch-0.1.0/tests
+copying tests/test_repository_structure.py -> agentsorch-0.1.0/tests
+copying tests/test_requirement_satisfaction.py -> agentsorch-0.1.0/tests
+copying tests/test_runtime.py -> agentsorch-0.1.0/tests
+copying tests/test_safe_repository_scan.py -> agentsorch-0.1.0/tests
+copying tests/test_solr.py -> agentsorch-0.1.0/tests
+copying tests/test_solr_cli.py -> agentsorch-0.1.0/tests
+copying tests/test_solr_cli_operational.py -> agentsorch-0.1.0/tests
+copying tests/test_solr_cli_orchestration.py -> agentsorch-0.1.0/tests
+copying tests/test_solr_integration.py -> agentsorch-0.1.0/tests
+copying tests/test_solr_structural_ranking.py -> agentsorch-0.1.0/tests
+Writing agentsorch-0.1.0/setup.cfg
+Creating tar archive
+removing 'agentsorch-0.1.0' (and everything under it)
+* Building wheel from sdist
+* Creating isolated environment: venv+pip...
+* Installing packages in isolated environment:
+  - setuptools>=68
+* Getting build dependencies for wheel...
+running egg_info
+writing src/agentsorch.egg-info/PKG-INFO
+writing dependency_links to src/agentsorch.egg-info/dependency_links.txt
+writing entry points to src/agentsorch.egg-info/entry_points.txt
+writing requirements to src/agentsorch.egg-info/requires.txt
+writing top-level names to src/agentsorch.egg-info/top_level.txt
+reading manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+writing manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+* Building wheel...
+running bdist_wheel
+running build
+running build_py
+creating build/lib/agentsorch
+copying src/agentsorch/context_resolution.py -> build/lib/agentsorch
+copying src/agentsorch/models.py -> build/lib/agentsorch
+copying src/agentsorch/advisor.py -> build/lib/agentsorch
+copying src/agentsorch/ux.py -> build/lib/agentsorch
+copying src/agentsorch/solr_cli.py -> build/lib/agentsorch
+copying src/agentsorch/decomposition.py -> build/lib/agentsorch
+copying src/agentsorch/memory.py -> build/lib/agentsorch
+copying src/agentsorch/registry.py -> build/lib/agentsorch
+copying src/agentsorch/cache.py -> build/lib/agentsorch
+copying src/agentsorch/configuration.py -> build/lib/agentsorch
+copying src/agentsorch/planner.py -> build/lib/agentsorch
+copying src/agentsorch/state.py -> build/lib/agentsorch
+copying src/agentsorch/schemas.py -> build/lib/agentsorch
+copying src/agentsorch/__init__.py -> build/lib/agentsorch
+copying src/agentsorch/contracts.py -> build/lib/agentsorch
+copying src/agentsorch/file_lock.py -> build/lib/agentsorch
+copying src/agentsorch/cli.py -> build/lib/agentsorch
+copying src/agentsorch/runtime.py -> build/lib/agentsorch
+creating build/lib/agentsorch/knowledge
+copying src/agentsorch/knowledge/search.py -> build/lib/agentsorch/knowledge
+copying src/agentsorch/knowledge/ingestion.py -> build/lib/agentsorch/knowledge
+copying src/agentsorch/knowledge/__init__.py -> build/lib/agentsorch/knowledge
+creating build/lib/agentsorch/execution
+copying src/agentsorch/execution/adapters.py -> build/lib/agentsorch/execution
+copying src/agentsorch/execution/executors.py -> build/lib/agentsorch/execution
+copying src/agentsorch/execution/__init__.py -> build/lib/agentsorch/execution
+creating build/lib/agentsorch/context
+copying src/agentsorch/context/models.py -> build/lib/agentsorch/context
+copying src/agentsorch/context/retrieval.py -> build/lib/agentsorch/context
+copying src/agentsorch/context/ranking.py -> build/lib/agentsorch/context
+copying src/agentsorch/context/resolution.py -> build/lib/agentsorch/context
+copying src/agentsorch/context/__init__.py -> build/lib/agentsorch/context
+creating build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/canonical.py -> build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/definitions.py -> build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/state.py -> build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/configured.py -> build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/__init__.py -> build/lib/agentsorch/lifecycle
+copying src/agentsorch/lifecycle/runtime.py -> build/lib/agentsorch/lifecycle
+creating build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/framework.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/incremental.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/orchestration_manifest.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge_provider.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/lexical.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_contract.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/incremental_persistence.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/sources.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/imports.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/structure.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_operations.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/safe_scan.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/index_policy.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/calls.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/references.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/git_source.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/evidence.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge_chunking.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/__init__.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/indexing.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/orchestration.py -> build/lib/agentsorch/knowledge/repository
+copying src/agentsorch/knowledge/repository/knowledge.py -> build/lib/agentsorch/knowledge/repository
+creating build/lib/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/backends/local_semantic.py -> build/lib/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/backends/solr.py -> build/lib/agentsorch/knowledge/backends
+copying src/agentsorch/knowledge/backends/__init__.py -> build/lib/agentsorch/knowledge/backends
+creating build/lib/agentsorch/context/query
+copying src/agentsorch/context/query/planning.py -> build/lib/agentsorch/context/query
+copying src/agentsorch/context/query/translation.py -> build/lib/agentsorch/context/query
+copying src/agentsorch/context/query/__init__.py -> build/lib/agentsorch/context/query
+creating build/lib/agentsorch/context/providers
+copying src/agentsorch/context/providers/github_issues.py -> build/lib/agentsorch/context/providers
+copying src/agentsorch/context/providers/__init__.py -> build/lib/agentsorch/context/providers
+running egg_info
+writing src/agentsorch.egg-info/PKG-INFO
+writing dependency_links to src/agentsorch.egg-info/dependency_links.txt
+writing entry points to src/agentsorch.egg-info/entry_points.txt
+writing requirements to src/agentsorch.egg-info/requires.txt
+writing top-level names to src/agentsorch.egg-info/top_level.txt
+reading manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+writing manifest file 'src/agentsorch.egg-info/SOURCES.txt'
+creating build/lib/agentsorch/defaults
+copying src/agentsorch/defaults/config.json -> build/lib/agentsorch/defaults
+creating build/lib/agentsorch/defaults/executors
+copying src/agentsorch/defaults/executors/codex.json -> build/lib/agentsorch/defaults/executors
+copying src/agentsorch/defaults/executors/github-copilot.json -> build/lib/agentsorch/defaults/executors
+creating build/lib/agentsorch/defaults/context-profiles
+copying src/agentsorch/defaults/context-profiles/developer.json -> build/lib/agentsorch/defaults/context-profiles
+creating build/lib/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/solr-knowledge.json -> build/lib/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/github-issues.json -> build/lib/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/local-semantic-code.json -> build/lib/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/local.json -> build/lib/agentsorch/defaults/context-providers
+copying src/agentsorch/defaults/context-providers/repository-knowledge.json -> build/lib/agentsorch/defaults/context-providers
+installing to build/bdist.linux-x86_64/wheel
+running install
+running install_lib
+creating build/bdist.linux-x86_64/wheel
+creating build/bdist.linux-x86_64/wheel/agentsorch
+copying build/lib/agentsorch/context_resolution.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+creating build/bdist.linux-x86_64/wheel/agentsorch/knowledge
+copying build/lib/agentsorch/knowledge/search.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge
+copying build/lib/agentsorch/knowledge/ingestion.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge
+creating build/bdist.linux-x86_64/wheel/agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/framework.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/incremental.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/orchestration_manifest.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/knowledge_provider.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/lexical.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/index_contract.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/incremental_persistence.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/sources.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/imports.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/structure.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/index_operations.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/safe_scan.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/index_policy.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/calls.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/references.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/git_source.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/evidence.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/knowledge_chunking.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/indexing.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/orchestration.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/repository/knowledge.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/repository
+copying build/lib/agentsorch/knowledge/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge
+creating build/bdist.linux-x86_64/wheel/agentsorch/knowledge/backends
+copying build/lib/agentsorch/knowledge/backends/local_semantic.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/backends
+copying build/lib/agentsorch/knowledge/backends/solr.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/backends
+copying build/lib/agentsorch/knowledge/backends/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/knowledge/backends
+copying build/lib/agentsorch/models.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/advisor.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+creating build/bdist.linux-x86_64/wheel/agentsorch/execution
+copying build/lib/agentsorch/execution/adapters.py -> build/bdist.linux-x86_64/wheel/./agentsorch/execution
+copying build/lib/agentsorch/execution/executors.py -> build/bdist.linux-x86_64/wheel/./agentsorch/execution
+copying build/lib/agentsorch/execution/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/execution
+creating build/bdist.linux-x86_64/wheel/agentsorch/context
+creating build/bdist.linux-x86_64/wheel/agentsorch/context/query
+copying build/lib/agentsorch/context/query/planning.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context/query
+copying build/lib/agentsorch/context/query/translation.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context/query
+copying build/lib/agentsorch/context/query/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context/query
+copying build/lib/agentsorch/context/models.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context
+copying build/lib/agentsorch/context/retrieval.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context
+creating build/bdist.linux-x86_64/wheel/agentsorch/context/providers
+copying build/lib/agentsorch/context/providers/github_issues.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context/providers
+copying build/lib/agentsorch/context/providers/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context/providers
+copying build/lib/agentsorch/context/ranking.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context
+copying build/lib/agentsorch/context/resolution.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context
+copying build/lib/agentsorch/context/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/context
+copying build/lib/agentsorch/ux.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/solr_cli.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/decomposition.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+creating build/bdist.linux-x86_64/wheel/agentsorch/defaults
+creating build/bdist.linux-x86_64/wheel/agentsorch/defaults/executors
+copying build/lib/agentsorch/defaults/executors/codex.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/executors
+copying build/lib/agentsorch/defaults/executors/github-copilot.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/executors
+copying build/lib/agentsorch/defaults/config.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults
+creating build/bdist.linux-x86_64/wheel/agentsorch/defaults/context-profiles
+copying build/lib/agentsorch/defaults/context-profiles/developer.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-profiles
+creating build/bdist.linux-x86_64/wheel/agentsorch/defaults/context-providers
+copying build/lib/agentsorch/defaults/context-providers/solr-knowledge.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-providers
+copying build/lib/agentsorch/defaults/context-providers/github-issues.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-providers
+copying build/lib/agentsorch/defaults/context-providers/local-semantic-code.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-providers
+copying build/lib/agentsorch/defaults/context-providers/local.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-providers
+copying build/lib/agentsorch/defaults/context-providers/repository-knowledge.json -> build/bdist.linux-x86_64/wheel/./agentsorch/defaults/context-providers
+copying build/lib/agentsorch/memory.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/registry.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/cache.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/configuration.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/planner.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/state.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/schemas.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/contracts.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/file_lock.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/cli.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+copying build/lib/agentsorch/runtime.py -> build/bdist.linux-x86_64/wheel/./agentsorch
+creating build/bdist.linux-x86_64/wheel/agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/canonical.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/definitions.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/state.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/configured.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/__init__.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+copying build/lib/agentsorch/lifecycle/runtime.py -> build/bdist.linux-x86_64/wheel/./agentsorch/lifecycle
+running install_egg_info
+Copying src/agentsorch.egg-info to build/bdist.linux-x86_64/wheel/./agentsorch-0.1.0-py3.12.egg-info
+running install_scripts
+creating build/bdist.linux-x86_64/wheel/agentsorch-0.1.0.dist-info/WHEEL
+creating '/home/alangomes/projetos/GitHub/agentsorch-next-part10/dist/.tmp-bjeekj7b/agentsorch-0.1.0-py3-none-any.whl' and adding 'build/bdist.linux-x86_64/wheel' to it
+adding 'agentsorch/__init__.py'
+adding 'agentsorch/advisor.py'
+adding 'agentsorch/cache.py'
+adding 'agentsorch/cli.py'
+adding 'agentsorch/configuration.py'
+adding 'agentsorch/context_resolution.py'
+adding 'agentsorch/contracts.py'
+adding 'agentsorch/decomposition.py'
+adding 'agentsorch/file_lock.py'
+adding 'agentsorch/memory.py'
+adding 'agentsorch/models.py'
+adding 'agentsorch/planner.py'
+adding 'agentsorch/registry.py'
+adding 'agentsorch/runtime.py'
+adding 'agentsorch/schemas.py'
+adding 'agentsorch/solr_cli.py'
+adding 'agentsorch/state.py'
+adding 'agentsorch/ux.py'
+adding 'agentsorch/context/__init__.py'
+adding 'agentsorch/context/models.py'
+adding 'agentsorch/context/ranking.py'
+adding 'agentsorch/context/resolution.py'
+adding 'agentsorch/context/retrieval.py'
+adding 'agentsorch/context/providers/__init__.py'
+adding 'agentsorch/context/providers/github_issues.py'
+adding 'agentsorch/context/query/__init__.py'
+adding 'agentsorch/context/query/planning.py'
+adding 'agentsorch/context/query/translation.py'
+adding 'agentsorch/defaults/config.json'
+adding 'agentsorch/defaults/context-profiles/developer.json'
+adding 'agentsorch/defaults/context-providers/github-issues.json'
+adding 'agentsorch/defaults/context-providers/local-semantic-code.json'
+adding 'agentsorch/defaults/context-providers/local.json'
+adding 'agentsorch/defaults/context-providers/repository-knowledge.json'
+adding 'agentsorch/defaults/context-providers/solr-knowledge.json'
+adding 'agentsorch/defaults/executors/codex.json'
+adding 'agentsorch/defaults/executors/github-copilot.json'
+adding 'agentsorch/execution/__init__.py'
+adding 'agentsorch/execution/adapters.py'
+adding 'agentsorch/execution/executors.py'
+adding 'agentsorch/knowledge/__init__.py'
+adding 'agentsorch/knowledge/ingestion.py'
+adding 'agentsorch/knowledge/search.py'
+adding 'agentsorch/knowledge/backends/__init__.py'
+adding 'agentsorch/knowledge/backends/local_semantic.py'
+adding 'agentsorch/knowledge/backends/solr.py'
+adding 'agentsorch/knowledge/repository/__init__.py'
+adding 'agentsorch/knowledge/repository/calls.py'
+adding 'agentsorch/knowledge/repository/evidence.py'
+adding 'agentsorch/knowledge/repository/framework.py'
+adding 'agentsorch/knowledge/repository/git_source.py'
+adding 'agentsorch/knowledge/repository/imports.py'
+adding 'agentsorch/knowledge/repository/incremental.py'
+adding 'agentsorch/knowledge/repository/incremental_persistence.py'
+adding 'agentsorch/knowledge/repository/index_contract.py'
+adding 'agentsorch/knowledge/repository/index_operations.py'
+adding 'agentsorch/knowledge/repository/index_policy.py'
+adding 'agentsorch/knowledge/repository/indexing.py'
+adding 'agentsorch/knowledge/repository/knowledge.py'
+adding 'agentsorch/knowledge/repository/knowledge_chunking.py'
+adding 'agentsorch/knowledge/repository/knowledge_provider.py'
+adding 'agentsorch/knowledge/repository/lexical.py'
+adding 'agentsorch/knowledge/repository/orchestration.py'
+adding 'agentsorch/knowledge/repository/orchestration_manifest.py'
+adding 'agentsorch/knowledge/repository/references.py'
+adding 'agentsorch/knowledge/repository/safe_scan.py'
+adding 'agentsorch/knowledge/repository/sources.py'
+adding 'agentsorch/knowledge/repository/structure.py'
+adding 'agentsorch/lifecycle/__init__.py'
+adding 'agentsorch/lifecycle/canonical.py'
+adding 'agentsorch/lifecycle/configured.py'
+adding 'agentsorch/lifecycle/definitions.py'
+adding 'agentsorch/lifecycle/runtime.py'
+adding 'agentsorch/lifecycle/state.py'
+adding 'agentsorch-0.1.0.dist-info/METADATA'
+adding 'agentsorch-0.1.0.dist-info/WHEEL'
+adding 'agentsorch-0.1.0.dist-info/entry_points.txt'
+adding 'agentsorch-0.1.0.dist-info/top_level.txt'
+adding 'agentsorch-0.1.0.dist-info/RECORD'
+removing build/bdist.linux-x86_64/wheel
+Successfully built agentsorch-0.1.0.tar.gz and agentsorch-0.1.0-py3-none-any.whl

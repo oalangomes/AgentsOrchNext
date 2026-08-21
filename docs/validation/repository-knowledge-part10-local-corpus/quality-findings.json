@@ -1,0 +1,147 @@
+{
+  "objective_findings": [],
+  "coverage_observations": [
+    {
+      "repository": "oalangomes/agentsorch",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".example",
+        ".png",
+        ".puml",
+        ".rego",
+        ".rules"
+      ]
+    },
+    {
+      "repository": "oalangomes/AgentsOrchNext",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".puml",
+        ".rego",
+        ".rules"
+      ]
+    },
+    {
+      "repository": "oalangomes/docsNeurotrackAPP",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".css",
+        ".pdf",
+        ".png",
+        ".puml",
+        ".svg",
+        ".template"
+      ]
+    },
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".csv",
+        ".json",
+        ".md",
+        ".py",
+        ".tsv",
+        ".xlsx",
+        ".yml"
+      ]
+    },
+    {
+      "repository": "oalangomes/neurotrack-app",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".cjs",
+        ".dart",
+        ".env",
+        ".example",
+        ".gradle",
+        ".info",
+        ".lock",
+        ".log",
+        ".nix",
+        ".pdf",
+        ".png",
+        ".svg"
+      ]
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Integrations",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".example",
+        ".mjs",
+        ".mts"
+      ]
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_MS",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".backup",
+        ".bak-2026-02-04t12-18-44-060z",
+        ".bak-2026-02-04t13-50-26-809z",
+        ".bat",
+        ".cjs",
+        ".csv",
+        ".example",
+        ".html",
+        ".mjs",
+        ".png",
+        ".puml",
+        ".rego",
+        ".svg",
+        ".test"
+      ]
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Web",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".css",
+        ".example",
+        ".ico",
+        ".mjs",
+        ".svg"
+      ]
+    },
+    {
+      "repository": "oalangomes/open-notebook",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".conf",
+        ".css",
+        ".example",
+        ".ico",
+        ".jinja",
+        ".lock",
+        ".mjs",
+        ".png",
+        ".single",
+        ".surrealql",
+        ".svg"
+      ]
+    },
+    {
+      "repository": "oalangomes/roboapostas",
+      "observation": "source_extensions_without_indexed_paths",
+      "extensions": [
+        ".0",
+        ".bin",
+        ".crt",
+        ".css",
+        ".csv",
+        ".example",
+        ".html",
+        ".local",
+        ".pem",
+        ".png",
+        ".production",
+        ".ready",
+        ".rego",
+        ".sql"
+      ]
+    }
+  ],
+  "finding_count": 0,
+  "sample_count": 138
+}

@@ -202,12 +202,15 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-O hardening de Repository Knowledge 10.1/10.2, incluindo os findings de revisao,
-passou com `729 passed, 1 skipped`, branch coverage `85.08%`, Ruff, mypy, build,
-repository guidance e rebuild real
-do NeuroTrack em PASS. O snapshot `ready` contem 9.540 documentos, fingerprint
-SHA-256 produzido pelo indexing contract v9 e projection Solr v2; um segundo
-dry-run confirmou `up_to_date` sem escritas.
+O hardening de Repository Knowledge 10.1/10.2, incluindo os findings finais de
+revisao, passou com `734 passed, 1 skipped`, branch coverage `85.09%`, Ruff,
+mypy, build e repository guidance. A validacao local multi-repository inspecionou
+32.088 documentos persistidos com zero violacoes objetivas de payload, metadata,
+checksum ou projection; sete rebuilds passaram e tres failures externos
+permanecem registrados sem relaxar safety. O snapshot `ready` de NeuroTrack_MS
+contem 9.538 documentos, fingerprint SHA-256 produzido pelo indexing contract v9
+e projection Solr v2. Coverage gaps como Dart continuam observacoes fora do
+escopo, sem suporte novo nesta branch.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

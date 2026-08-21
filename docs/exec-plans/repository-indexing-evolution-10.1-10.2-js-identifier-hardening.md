@@ -225,8 +225,10 @@ indexer now performs one backend-neutral lexical analysis from the beginning of
 each full source and projects geometry-preserving masked content plus lexical
 identifier observations onto every chunk range. `KnowledgeEvidence` consumes the
 projected content for references, calls and framework validation; the Solr mapper
-consumes the projected identifiers recorded in canonical metadata and fails
-closed for a supported-language document that lacks this full-source proof.
+consumes projected identifiers from an explicit transient sidecar on
+`RepositoryIndexResult` and fails closed for a supported-language document that
+lacks this full-source proof. The sidecar is excluded from `to_mapping()` and
+never enters `KnowledgeDocument.metadata` or `canonical_payload`.
 Neither the backend nor a chunk-local scanner attempts to reconstruct missing
 opening state.
 
@@ -271,14 +273,110 @@ and `SOLR_PROJECTION_VERSION=2`. Direct Solr read-back again proved two
 `medicationMessages.js` documents with both constant exports and no contaminants,
 and ten deterministic `prompt.js` documents with `prompt`, 120 exact identifiers
 and none of the eight prose contaminants. Every target chunk had canonical
-lexical metadata, `canonical_payload.content == content`, and no
-`metadata.evidence`. The final status and dry-run were `up_to_date`/no-op with
-zero writes.
+operational metadata only, `canonical_payload.content == content`, no
+`metadata.evidence` and no `metadata.lexical_identifiers`. The final status and
+dry-run were `up_to_date`/no-op with zero writes.
+
+## Multi-repository local corpus validation
+
+The final harness under `scripts/part10_local_validation/` ran from this
+worktree with its `src` first on `PYTHONPATH`. The coherent artifact set at
+`docs/validation/repository-knowledge-part10-local-corpus/` covers the run from
+09:20:31 to 09:36:44 local time (`16m13s`). Both shared collections bootstrapped
+as `ready` with Solr projection version `2`.
+
+Ten canonical repositories were selected:
+
+```text
+oalangomes/agentsorch
+oalangomes/AgentsOrchNext
+oalangomes/docsNeurotrackAPP
+oalangomes/ea-fc-sheffield-hub
+oalangomes/neurotrack-app
+oalangomes/NeuroTrack_Integrations
+oalangomes/NeuroTrack_MS
+oalangomes/NeuroTrack_Web
+oalangomes/open-notebook
+oalangomes/roboapostas
+```
+
+The current worktree won the `oalangomes/AgentsOrchNext` identity; the original
+`/home/alangomes/projetos/GitHub/agentsorch-next` workspace was discarded as a
+duplicate. The known NeuroTrack benchmark duplicate was not a top-level
+candidate in this inventory, so no second writer was scheduled.
+
+Seven forced rebuilds succeeded with indexing contract `9`, fingerprint
+`sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2`
+and projection version `2`:
+
+| Repository | Collection | Documents | Duration |
+|---|---|---:|---:|
+| `oalangomes/agentsorch` | `agentsorch-knowledge` | 6,352 | 129,801 ms |
+| `oalangomes/AgentsOrchNext` | `agentsorch-knowledge` | 3,840 | 81,157 ms |
+| `oalangomes/docsNeurotrackAPP` | `agentsorch-neurotrack` | 2,480 | 55,083 ms |
+| `oalangomes/neurotrack-app` | `agentsorch-neurotrack` | 1,077 | 26,298 ms |
+| `oalangomes/NeuroTrack_Integrations` | `agentsorch-neurotrack` | 283 | 12,355 ms |
+| `oalangomes/NeuroTrack_MS` | `agentsorch-neurotrack` | 9,538 | 167,930 ms |
+| `oalangomes/roboapostas` | `agentsorch-knowledge` | 2,473 | 45,442 ms |
+
+Three rebuilds failed and were deliberately retained without relaxing policy:
+
+- `oalangomes/ea-fc-sheffield-hub`: `unsafe_snapshot`, blocked by `max_files`
+  and `unsafe_path_or_symlink`; no active snapshot was changed;
+- `oalangomes/NeuroTrack_Web`: `source_invalid`, partially overlapping
+  `NeuroButton` spans;
+- `oalangomes/open-notebook`: `source_invalid`, partially overlapping
+  `convertReferencesToMarkdownLinks` spans.
+
+The direct Solr capture inspected 32,088 currently persisted documents:
+17,388 in `agentsorch-knowledge` and 14,700 in `agentsorch-neurotrack`. Observed
+languages were Markdown 12,151, JavaScript 7,919, Python 7,004, JSON 2,005,
+TypeScript 1,826, YAML 971, XML 85, unclassified 51, shell 49, properties 7,
+Dockerfile 6, TOML 6, Makefile 4, Java 2, INI 1 and Kotlin 1.
+
+Source-extension coverage observations are recorded without promotion to Part
+10 defects. They include `.dart` in `neurotrack-app`; `.mjs`/`.mts`/`.cjs`
+variants in several Node repositories; and non-source/binary/configuration
+extensions such as `.png`, `.svg`, `.pdf`, `.csv`, `.css`, `.sql`, `.rego`,
+`.rules`, `.puml`, `.example`, `.lock`, `.env`, `.gradle`, `.nix`, `.jinja`,
+`.surrealql`, certificates and backup suffixes. The exact per-repository lists
+are in `quality-findings.json` and `source-extension-inventory.json`; no Dart or
+other language support was added.
+
+Across the full capture there were zero objective violation occurrences: no
+unexpected metadata, metadata evidence/lexical shadows, invalid canonical
+payload, content mismatch, checksum-shape failure or projection-version
+mismatch. The harness retained 138 representative samples, with a measured
+maximum of two per `(repository, language)` and 12,000 content characters.
+
+Direct bounded Solr reads revalidated the real NeuroTrack files:
+
+```text
+medication.js: 2 documents; constant/export=medication; 16 exact content identifiers.
+medicationMessages.js: 2 documents; constants/exports=
+  MEDICATION_MESSAGES_PREFIX, MEDICATION_MESSAGES; 13 exact identifiers;
+  zero prose contaminants.
+prompt.js: 10 documents; 8 prompt source-symbol segments; export=prompt;
+  120 exact identifiers; zero of adhd/an/are/empathetic/medication/
+  neurocoach/specialized/you.
+all 14 documents: lossless content, unique IDs/chunk refs, projection v2,
+  exactly five operational metadata keys, no metadata.evidence and no
+  metadata.lexical_identifiers.
+```
+
+Final gates passed with `734 passed, 1 skipped`, branch coverage `85.09%`,
+Ruff, mypy (56 source files), build, repository guidance and `git diff --check`.
+Architecture Guardian AUDIT is `PASS` for AG-03, AG-04, AG-09, AG-12, AG-16,
+AG-19 and AG-20; its complete record is in
+`docs/validation/repository-knowledge-part10-local-corpus/architecture-guardian.md`.
+The bounded artifacts total 1.9 MiB and contain no full Solr corpus dump.
 
 ## Completion record
 
-- final status: review findings implemented and validated on 2026-08-21
+- final status: review findings implemented and validated on 2026-08-21;
+  multi-repository failures remain explicitly recorded as safety/coverage evidence
 - Architecture Guardian AUDIT: PASS for AG-03, AG-04, AG-09, AG-12, AG-16,
   AG-19 and AG-20; no findings, missing regression proof or scope drift
-- validation results: all renewed automated and NeuroTrack checks passed
-- commit: follow-up commit pending on the same branch
+- validation results: all automated gates and golden NeuroTrack checks passed;
+  seven repository rebuilds passed and three failed as recorded above
+- commit: this validation commit; immutable SHA reported in the final handoff

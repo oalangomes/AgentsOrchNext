@@ -1,0 +1,21 @@
+{
+  "added": 1077,
+  "deleted": 0,
+  "duration_ms": 26298,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "epic/78-mobile-v2-redesign",
+    "corpus_checksum": "2aae3ea8f651cc2d5b30e6336fc9e9d4380b54f02e9bd2fca84de35e34e6c0eb",
+    "document_count": 1077,
+    "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/neurotrack-app",
+    "snapshot_indexed_at": "2026-08-21T12:29:03.298160+00:00",
+    "snapshot_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

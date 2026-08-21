@@ -46,8 +46,14 @@ def _indexer(
     )
 
 
-def _projected_content_identifiers(document: KnowledgeDocument) -> set[str]:
-    projected = SolrDocumentMapper().to_solr(document)
+def _projected_content_identifiers(
+    document: KnowledgeDocument,
+    observations: dict[str, tuple[str, ...]],
+) -> set[str]:
+    projected = SolrDocumentMapper().to_solr(
+        document,
+        lexical_identifiers=observations.get(document.id),
+    )
     values = projected["content_identifiers_exact"]
     assert isinstance(values, list)
     return {str(value) for value in values}
@@ -309,6 +315,94 @@ def test_exported_constants_carry_primary_symbol_and_file_export_evidence(
     assert "evidence" not in messages.metadata
 
 
+def test_multiline_scalar_declarations_chunk_once_and_own_interpolation_evidence(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "src/queries.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import User from './user.js';\n"
+        "export const QUERY = `\n"
+        " prefix\n"
+        " ${User.findById(id)}\n"
+        " suffix\n"
+        "`;\n"
+        'export const LEGACY = "foo\\\n'
+        "bar\\\n"
+        'baz";\n',
+        encoding="utf-8",
+    )
+
+    result = _indexer().index(tmp_path)
+    symbol_documents = [item for item in result.documents if item.symbols]
+
+    assert [(item.symbols, item.line_start, item.line_end) for item in symbol_documents] == [
+        (("QUERY",), 2, 6),
+        (("LEGACY",), 7, 9),
+    ]
+    assert all(item.metadata["chunk_strategy"] == "source-symbol" for item in symbol_documents)
+    assert len({item.id for item in result.documents}) == len(result.documents)
+    query = symbol_documents[0]
+    assert query.evidence.symbol is not None
+    assert query.evidence.symbol.name == "QUERY"
+    assert query.evidence.relations.references == (
+        ReferenceEvidence(
+            source_symbol="queries.QUERY",
+            name="User",
+            target="User",
+            source="./user.js",
+            kind="identifier",
+            line=4,
+            resolution="import_binding",
+        ),
+    )
+    assert query.evidence.relations.calls == (
+        CallEvidence(
+            source_symbol="queries.QUERY",
+            callee="User.findById",
+            target="User.findById",
+            source="./user.js",
+            kind="member_call",
+            line=4,
+            resolution="import_binding",
+        ),
+    )
+
+
+def test_malformed_python_triple_string_has_no_false_exact_or_evidence(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "app.py"
+    target.write_text(
+        "from fastapi import FastAPI\n"
+        "from users import User\n"
+        "app = FastAPI()\n"
+        'message = """unsafe prose\n'
+        "User.findById(id)\n"
+        '@app.get("/fake")\n'
+        "producer.send('fake.topic')\n",
+        encoding="utf-8",
+    )
+
+    result = _indexer(max_chunk_lines=2, chunk_overlap_lines=0).index(tmp_path)
+    unsafe_documents = [item for item in result.documents if item.line_end >= 4]
+
+    assert unsafe_documents
+    for document in unsafe_documents:
+        identifiers = _projected_content_identifiers(
+            document,
+            result.lexical_identifier_observations,
+        )
+        assert {"findbyid", "id", "get", "fake", "producer", "send", "topic"}.isdisjoint(
+            identifiers
+        )
+        assert document.evidence.relations.references == ()
+        assert document.evidence.relations.calls == ()
+        assert document.evidence.behavior.routes == ()
+        assert document.evidence.behavior.events_produced == ()
+        assert document.evidence.behavior.events_consumed == ()
+
+
 def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Path) -> None:
     target = tmp_path / "src/messages.js"
     target.parent.mkdir(parents=True)
@@ -335,17 +429,22 @@ def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Pa
         encoding="utf-8",
     )
 
-    documents = _indexer(max_chunk_lines=2, chunk_overlap_lines=0).index(
-        tmp_path
-    ).documents
+    result = _indexer(max_chunk_lines=2, chunk_overlap_lines=0).index(tmp_path)
+    documents = result.documents
     by_range = {(item.line_start, item.line_end): item for item in documents}
 
     template = by_range[(7, 8)]
     assert {"user", "findbyid", "id", "importedfn"} <= (
-        _projected_content_identifiers(template)
+        _projected_content_identifiers(
+            template,
+            result.lexical_identifier_observations,
+        )
     )
     assert {"template", "prose", "findfake", "router", "get"}.isdisjoint(
-        _projected_content_identifiers(template)
+        _projected_content_identifiers(
+            template,
+            result.lexical_identifier_observations,
+        )
     )
     assert {item.name for item in template.evidence.relations.references} == {
         "User",
@@ -358,17 +457,29 @@ def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Pa
     assert template.evidence.behavior.routes == ()
 
     multiline_string = by_range[(13, 14)]
-    assert _projected_content_identifiers(multiline_string) == set()
+    assert (
+        _projected_content_identifiers(
+            multiline_string,
+            result.lexical_identifier_observations,
+        )
+        == set()
+    )
     assert multiline_string.evidence.relations.references == ()
     assert multiline_string.evidence.relations.calls == ()
     assert multiline_string.evidence.behavior.routes == ()
 
     block_comment = by_range[(17, 18)]
     assert {"actual", "user", "findbyid", "id"} <= (
-        _projected_content_identifiers(block_comment)
+        _projected_content_identifiers(
+            block_comment,
+            result.lexical_identifier_observations,
+        )
     )
     assert {"findcommentfake", "router", "get", "tail"}.isdisjoint(
-        _projected_content_identifiers(block_comment)
+        _projected_content_identifiers(
+            block_comment,
+            result.lexical_identifier_observations,
+        )
     )
     assert {item.name for item in block_comment.evidence.relations.references} == {
         "User"
@@ -399,14 +510,19 @@ def test_python_triple_string_boundary_has_no_false_exact_or_evidence(
         encoding="utf-8",
     )
 
-    documents = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(
-        tmp_path
-    ).documents
+    result = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(tmp_path)
+    documents = result.documents
     boundary = next(
         item for item in documents if (item.line_start, item.line_end) == (7, 9)
     )
 
-    assert _projected_content_identifiers(boundary) == set()
+    assert (
+        _projected_content_identifiers(
+            boundary,
+            result.lexical_identifier_observations,
+        )
+        == set()
+    )
     assert boundary.evidence.relations.references == ()
     assert boundary.evidence.relations.calls == ()
     assert boundary.evidence.behavior.routes == ()
@@ -432,14 +548,19 @@ def test_java_text_block_boundary_has_no_false_exact_or_evidence(tmp_path: Path)
         encoding="utf-8",
     )
 
-    documents = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(
-        tmp_path
-    ).documents
+    result = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(tmp_path)
+    documents = result.documents
     boundary = next(
         item for item in documents if (item.line_start, item.line_end) == (6, 8)
     )
 
-    assert _projected_content_identifiers(boundary) == set()
+    assert (
+        _projected_content_identifiers(
+            boundary,
+            result.lexical_identifier_observations,
+        )
+        == set()
+    )
     assert boundary.evidence.relations.references == ()
     assert boundary.evidence.relations.calls == ()
     assert boundary.evidence.behavior.routes == ()

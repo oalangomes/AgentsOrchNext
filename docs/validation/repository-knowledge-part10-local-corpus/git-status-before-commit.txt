@@ -1,0 +1,12 @@
+ M src/agentsorch/knowledge/backends/solr.py
+ M src/agentsorch/knowledge/repository/incremental.py
+ M src/agentsorch/knowledge/repository/indexing.py
+ M src/agentsorch/knowledge/repository/lexical.py
+ M src/agentsorch/knowledge/repository/structure.py
+ M tests/test_repository_evidence.py
+ M tests/test_repository_indexing.py
+ M tests/test_repository_lexical.py
+ M tests/test_repository_structure.py
+ M tests/test_solr.py
+?? docs/validation/
+?? scripts/part10_local_validation/

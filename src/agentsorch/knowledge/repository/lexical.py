@@ -13,7 +13,6 @@ import re
 import token
 import tokenize
 from bisect import bisect_right
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -21,7 +20,6 @@ _C_LIKE_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 _LEXICALLY_SUPPORTED_LANGUAGES = frozenset(
     {"python", "javascript", "typescript", "java"}
 )
-LEXICAL_IDENTIFIERS_METADATA_KEY = "lexical_identifiers"
 _JS_CONTROL_PAREN_KEYWORDS = frozenset(
     {"catch", "for", "if", "switch", "while", "with"}
 )
@@ -42,6 +40,7 @@ class LexicalSourceAnalysis:
     masked_content: str
     line_offsets: tuple[int, ...]
     identifiers_by_line: tuple[tuple[str, ...], ...]
+    non_code_newlines: frozenset[int] = frozenset()
 
     def project(
         self,
@@ -86,8 +85,9 @@ def analyze_lexical_source(
     line_offsets = _line_offsets(content)
     if language == "python":
         masked, observed = _analyze_python(content, line_offsets)
+        non_code_newlines: frozenset[int] = frozenset()
     else:
-        masked = mask_c_like_non_code(content)
+        masked, non_code_newlines = _analyze_c_like(content)
         observed = tuple(
             (match.group(0), bisect_right(line_offsets, match.start()))
             for match in _C_LIKE_IDENTIFIER.finditer(masked)
@@ -96,20 +96,8 @@ def analyze_lexical_source(
         masked_content=masked,
         line_offsets=line_offsets,
         identifiers_by_line=_identifiers_by_line(observed, len(line_offsets)),
+        non_code_newlines=non_code_newlines,
     )
-
-
-def projected_lexical_identifiers(
-    metadata: Mapping[str, object],
-) -> tuple[str, ...] | None:
-    """Read canonical full-source observations without backend-specific logic."""
-
-    raw = metadata.get(LEXICAL_IDENTIFIERS_METADATA_KEY)
-    if not isinstance(raw, (list, tuple)) or not all(
-        isinstance(item, str) for item in raw
-    ):
-        return None
-    return tuple(raw)
 
 
 def supports_lexical_analysis(language: str | None) -> bool:
@@ -146,7 +134,15 @@ def mask_c_like_non_code(content: str) -> str:
     Unterminated literals/comments remain masked to EOF.
     """
 
+    masked, _ = _analyze_c_like(content)
+    return masked
+
+
+def _analyze_c_like(content: str) -> tuple[str, frozenset[int]]:
+    """Return a geometry-preserving mask and non-code newline offsets."""
+
     result = list(content)
+    non_code_newlines: set[int] = set()
     index = 0
     state = "code"
     delimiter = ""
@@ -261,7 +257,9 @@ def mask_c_like_non_code(content: str) -> str:
                 index += 2
                 state = "code"
                 continue
-            if current != "\n":
+            if current == "\n":
+                non_code_newlines.add(index)
+            else:
                 result[index] = " "
             index += 1
             continue
@@ -270,7 +268,9 @@ def mask_c_like_non_code(content: str) -> str:
             if current == "\\":
                 result[index] = " "
                 if index + 1 < len(content):
-                    if content[index + 1] != "\n":
+                    if content[index + 1] == "\n":
+                        non_code_newlines.add(index + 1)
+                    else:
                         result[index + 1] = " "
                     index += 2
                 else:
@@ -291,7 +291,9 @@ def mask_c_like_non_code(content: str) -> str:
                 index += 2
                 state = "code"
                 continue
-            if current != "\n":
+            if current == "\n":
+                non_code_newlines.add(index)
+            else:
                 result[index] = " "
             index += 1
             continue
@@ -334,7 +336,9 @@ def mask_c_like_non_code(content: str) -> str:
         if current == "\\":
             result[index] = " "
             if index + 1 < len(content):
-                if content[index + 1] != "\n":
+                if content[index + 1] == "\n":
+                    non_code_newlines.add(index + 1)
+                else:
                     result[index + 1] = " "
                 index += 2
             else:
@@ -345,11 +349,13 @@ def mask_c_like_non_code(content: str) -> str:
             index += len(delimiter)
             state = "code"
             continue
-        if current != "\n":
+        if current == "\n":
+            non_code_newlines.add(index)
+        else:
             result[index] = " "
         index += 1
 
-    return "".join(result)
+    return "".join(result), frozenset(non_code_newlines)
 
 
 def _analyze_python(
@@ -357,7 +363,7 @@ def _analyze_python(
     line_offsets: tuple[int, ...],
 ) -> tuple[str, tuple[tuple[str, int], ...]]:
     result = list(content)
-    values: list[tuple[str, int]] = []
+    values: list[tuple[str, int, int]] = []
     stream = tokenize.generate_tokens(io.StringIO(content).readline)
     try:
         for observed in stream:
@@ -366,12 +372,48 @@ def _analyze_python(
                 end = _python_offset(line_offsets, observed.end)
                 _mask_range(result, start, end)
             elif observed.type == token.NAME:
-                values.append((observed.string, observed.start[0]))
-    except (IndentationError, tokenize.TokenError):
-        # A malformed/incomplete source remains fail-closed beyond the tokens that
-        # Python's tokenizer already emitted deterministically.
-        pass
-    return "".join(result), tuple(values)
+                values.append(
+                    (
+                        observed.string,
+                        observed.start[0],
+                        _python_offset(line_offsets, observed.start),
+                    )
+                )
+    except (IndentationError, tokenize.TokenError) as exc:
+        # Tokenization errors identify the last source position whose lexical
+        # meaning is no longer provable. Preserve earlier observations and mask
+        # the unsafe frontier through EOF.
+        frontier = _python_error_frontier(exc, line_offsets, content)
+        _mask_range(result, frontier, len(result))
+        values = [item for item in values if item[2] < frontier]
+    return "".join(result), tuple((name, line) for name, line, _ in values)
+
+
+def _python_error_frontier(
+    error: IndentationError | tokenize.TokenError,
+    line_offsets: tuple[int, ...],
+    content: str,
+) -> int:
+    position: tuple[int, int] | None = None
+    if isinstance(error, tokenize.TokenError):
+        if len(error.args) > 1:
+            raw = error.args[1]
+            if (
+                isinstance(raw, tuple)
+                and len(raw) == 2
+                and all(isinstance(item, int) for item in raw)
+            ):
+                position = raw
+    elif error.lineno is not None:
+        position = (error.lineno, max(0, (error.offset or 1) - 1))
+    if position is None:
+        return 0
+    frontier = min(len(content), _python_offset(line_offsets, position))
+    if isinstance(error, tokenize.TokenError):
+        for candidate in range(max(0, frontier - 2), frontier + 1):
+            if content.startswith(('"""', "'''"), candidate):
+                return candidate
+    return frontier
 
 
 def _line_offsets(content: str) -> tuple[int, ...]:

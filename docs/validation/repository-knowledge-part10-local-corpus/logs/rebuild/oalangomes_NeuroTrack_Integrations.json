@@ -1,0 +1,21 @@
+{
+  "added": 283,
+  "deleted": 0,
+  "duration_ms": 12355,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "master",
+    "corpus_checksum": "4f819336306901d6f40379fcac0099f0d33156f01b0bef0165e2e17f18d824fb",
+    "document_count": 283,
+    "id": "snapshot:e685985976f836b4fbc191634094d0613c892f0b0d2a3422df14efc893470207",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/NeuroTrack_Integrations",
+    "snapshot_indexed_at": "2026-08-21T12:29:32.750716+00:00",
+    "snapshot_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

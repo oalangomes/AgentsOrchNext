@@ -205,6 +205,31 @@ def test_typescript_declare_variables_are_accepted_without_invalid_initializers(
     assert structure.exports == ("ambient",)
 
 
+def test_javascript_multiline_scalar_initializers_keep_complete_symbol_spans() -> None:
+    content = (
+        "export const QUERY = `\n"
+        " prefix\n"
+        " ${User.findById(id)}\n"
+        " suffix\n"
+        "`;\n"
+        'export const LEGACY = "foo\\\n'
+        "bar\\\n"
+        'baz";\n'
+    )
+    extractor = JavaScriptTypeScriptStructuralExtractor("javascript")
+
+    structure = extractor.extract_structure(content, path="src/queries.js")
+
+    assert [
+        (item.name, item.symbol_type, item.line_start, item.line_end)
+        for item in structure.chunk_symbols
+    ] == [
+        ("QUERY", "constant", 1, 5),
+        ("LEGACY", "constant", 6, 8),
+    ]
+    assert structure.exports == ("LEGACY", "QUERY")
+
+
 def test_javascript_default_identifier_export_does_not_promote_commonjs_writes() -> None:
     extractor = JavaScriptTypeScriptStructuralExtractor("javascript")
 

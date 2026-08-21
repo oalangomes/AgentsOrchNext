@@ -1,0 +1,159 @@
+{
+  "oalangomes/agentsorch": {
+    "collection": "agentsorch-knowledge",
+    "snapshot": {
+      "id": "snapshot:70590549df0322687bc3771127ec5fd317963d35bfc3596a3207118090fd341e",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/agentsorch",
+      "branch": "docs/governed-runtime-product-thesis",
+      "snapshot_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+      "corpus_checksum": "63b8526b2c265d65407b0abcbda341f8278f80e85bf74c26e5ecfeefe5422b0f",
+      "document_count": 6352,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:24:06.296788+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874135771697381376
+    }
+  },
+  "oalangomes/AgentsOrchNext": {
+    "collection": "agentsorch-knowledge",
+    "snapshot": {
+      "id": "snapshot:cc493c4ae1bb348e8f8cc350a7bca56d572c2c41e2720927793ebf6118ccc814",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/AgentsOrchNext",
+      "branch": "feat/repository-indexing-evolution-10-1-10-2",
+      "snapshot_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+      "corpus_checksum": "219f21da7678f6aa8b732d7c235cf70632e89e92e49af7b0f43a05705664d694",
+      "document_count": 3840,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:26:29.845952+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874135880415838208
+    }
+  },
+  "oalangomes/docsNeurotrackAPP": {
+    "collection": "agentsorch-neurotrack",
+    "snapshot": {
+      "id": "snapshot:972c989b73c0032859ea174e40685bb99684883b138535054ecfded387fa5f79",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/docsNeurotrackAPP",
+      "branch": "gh-pages",
+      "snapshot_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+      "corpus_checksum": "aa68ad823ab8577883fdf622b03da68273d4582e61db0ff33de9214fdd19afde",
+      "document_count": 2480,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:27:59.986277+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874135952318791680
+    }
+  },
+  "oalangomes/ea-fc-sheffield-hub": {
+    "collection": "agentsorch-knowledge",
+    "snapshot": null
+  },
+  "oalangomes/neurotrack-app": {
+    "collection": "agentsorch-neurotrack",
+    "snapshot": {
+      "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/neurotrack-app",
+      "branch": "epic/78-mobile-v2-redesign",
+      "snapshot_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
+      "corpus_checksum": "2aae3ea8f651cc2d5b30e6336fc9e9d4380b54f02e9bd2fca84de35e34e6c0eb",
+      "document_count": 1077,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:29:03.298160+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874135992505466880
+    }
+  },
+  "oalangomes/NeuroTrack_Integrations": {
+    "collection": "agentsorch-neurotrack",
+    "snapshot": {
+      "id": "snapshot:e685985976f836b4fbc191634094d0613c892f0b0d2a3422df14efc893470207",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/NeuroTrack_Integrations",
+      "branch": "master",
+      "snapshot_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+      "corpus_checksum": "4f819336306901d6f40379fcac0099f0d33156f01b0bef0165e2e17f18d824fb",
+      "document_count": 283,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:29:32.750716+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874136013199114240
+    }
+  },
+  "oalangomes/NeuroTrack_MS": {
+    "collection": "agentsorch-neurotrack",
+    "snapshot": {
+      "id": "snapshot:5f6a70bb2b4b3145038a0ce2a412e736e997055907885de5efc813a790ee8098",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/NeuroTrack_MS",
+      "branch": "main",
+      "snapshot_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "corpus_checksum": "067cb1b07cc16e9393b89d1a1db765a918ae77ceb8997237e485b467163bc94c",
+      "document_count": 9538,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:29:51.224510+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874136160618414080
+    }
+  },
+  "oalangomes/NeuroTrack_Web": {
+    "collection": "agentsorch-neurotrack",
+    "snapshot": {
+      "id": "snapshot:d224c5bd28eef0396078f00e3a8d5478a11fd7d14eb0939e3dc2eb4f3cc8d34c",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/NeuroTrack_Web",
+      "branch": "epic/web-v2-redesign",
+      "snapshot_revision": "8cedfafae19e530893ba6349f197e36e6c869fe6",
+      "corpus_checksum": "ef2abc7b271361710f1bfa39233711e52a27ae1da5cf6c8f521496ebecca8b58",
+      "document_count": 1322,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T00:59:54.553055+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:e6be2bf9d826c3e6e152556a0081b10eaac8bda4494bce877baf4ab501552126\"}",
+      "_version_": 1874092631560028160
+    }
+  },
+  "oalangomes/open-notebook": {
+    "collection": "agentsorch-knowledge",
+    "snapshot": {
+      "id": "snapshot:6702515fa62586247d82085fd86a4d7fc5d059315a6117b8ef12203e5c54ba4e",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/open-notebook",
+      "branch": "merge-with-main",
+      "snapshot_revision": "bbff6a2814ee12f9afaf7547b9855a801041857f",
+      "corpus_checksum": "c37005ad7735a47d73c4c45b0c54cd76b52a4c99baf1dbe8262ca0e2d638453b",
+      "document_count": 4723,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T00:43:53.296867+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:e6be2bf9d826c3e6e152556a0081b10eaac8bda4494bce877baf4ab501552126\"}",
+      "_version_": 1874091640794120192
+    }
+  },
+  "oalangomes/roboapostas": {
+    "collection": "agentsorch-knowledge",
+    "snapshot": {
+      "id": "snapshot:f67e0e4016451fb7b04004c10f75196f3e28a4b26095ed95cf3854e5a7edcc23",
+      "record_kind": "snapshot",
+      "repository": "oalangomes/roboapostas",
+      "branch": "docs/avaliacao",
+      "snapshot_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+      "corpus_checksum": "451a8c054196edde39057561fec6f7d6d6a85e4d95c923820e4f30667796b760",
+      "document_count": 2473,
+      "projection_version": "2",
+      "snapshot_indexed_at": "2026-08-21T12:33:01.210815+00:00",
+      "snapshot_status": "ready",
+      "canonical_payload": "{\"indexing_fingerprint\":\"sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2\"}",
+      "_version_": 1874136258091941888
+    }
+  }
+}

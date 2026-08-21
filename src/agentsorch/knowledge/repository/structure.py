@@ -15,7 +15,10 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 from agentsorch.knowledge.repository.indexing import SymbolExtractor, SymbolSpan
-from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
+from agentsorch.knowledge.repository.lexical import (
+    analyze_lexical_source,
+    mask_c_like_non_code,
+)
 
 
 _IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
@@ -171,7 +174,10 @@ class JavaScriptTypeScriptStructuralExtractor:
         path: str | None = None,
     ) -> SourceStructure:
         module = _module_from_path(path)
-        masked = mask_c_like_non_code(content)
+        lexical = analyze_lexical_source(self.language, content)
+        if lexical is None:  # pragma: no cover - constructor constrains language
+            raise ValueError("lexical analysis unavailable for JS/TS")
+        masked = lexical.masked_content
         depths = _brace_depths(masked)
         symbols: list[StructuralSymbolSpan] = []
         chunks: list[StructuralSymbolSpan] = []
@@ -256,6 +262,7 @@ class JavaScriptTypeScriptStructuralExtractor:
             content,
             masked,
             depths,
+            non_code_newlines=lexical.non_code_newlines,
             language=self.language,
             module=module,
         )
@@ -502,6 +509,7 @@ def _js_variable_symbols(
     masked: str,
     depths: list[int],
     *,
+    non_code_newlines: frozenset[int],
     language: str,
     module: str | None,
 ) -> tuple[StructuralSymbolSpan, ...]:
@@ -516,7 +524,11 @@ def _js_variable_symbols(
         declared = bool(match.group("declare"))
         if declared and language != "typescript":
             continue
-        statement_end = _js_declaration_end(masked, match.end())
+        statement_end = _js_declaration_end(
+            masked,
+            match.end(),
+            non_code_newlines=non_code_newlines,
+        )
         if statement_end <= match.end():
             continue
         declarators = _js_declarator_ranges(masked, match.end(), statement_end)
@@ -604,7 +616,12 @@ def _js_simple_binding(
     return name, symbol_type, (), False
 
 
-def _js_declaration_end(masked: str, start: int) -> int:
+def _js_declaration_end(
+    masked: str,
+    start: int,
+    *,
+    non_code_newlines: frozenset[int],
+) -> int:
     round_depth = 0
     square_depth = 0
     brace_depth = 0
@@ -642,7 +659,11 @@ def _js_declaration_end(masked: str, start: int) -> int:
         at_top_level = not any((round_depth, square_depth, brace_depth, angle_depth))
         if char == ";" and at_top_level:
             return index + 1
-        if char == "\n" and at_top_level:
+        if (
+            char == "\n"
+            and index not in non_code_newlines
+            and at_top_level
+        ):
             prior = masked[start:index].rstrip()
             if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
                 return index

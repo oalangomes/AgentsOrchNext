@@ -32,7 +32,7 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexResult,
 )
 from agentsorch.knowledge.repository.lexical import (
-    projected_lexical_identifiers,
+    extract_lexical_code_identifiers,
     supports_lexical_analysis,
 )
 
@@ -519,14 +519,16 @@ def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
 def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
-    observed = projected_lexical_identifiers(document.metadata)
-    if observed is not None:
-        return _casefold_identifiers(observed)
     if supports_lexical_analysis(document.language):
-        # A supported-language chunk without a full-source projection cannot prove
-        # its opening lexical state. Omit content tokens rather than treating prose
-        # inside a continued construct as code.
-        return ()
+        if document.line_start != 1:
+            # A non-initial chunk without the transient full-source observation
+            # cannot prove its opening lexical state.
+            return ()
+        observed = extract_lexical_code_identifiers(
+            document.language,
+            document.content,
+        )
+        return _casefold_identifiers(observed or ())
     return _identifiers_from_values((document.content,))
 
 
@@ -540,8 +542,17 @@ class SolrDocumentMapper:
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
 
-    def to_solr(self, document: KnowledgeDocument) -> dict[str, object]:
-        content_identifiers = extract_content_identifiers(document)
+    def to_solr(
+        self,
+        document: KnowledgeDocument,
+        *,
+        lexical_identifiers: tuple[str, ...] | None = None,
+    ) -> dict[str, object]:
+        content_identifiers = (
+            _casefold_identifiers(lexical_identifiers)
+            if lexical_identifiers is not None
+            else extract_content_identifiers(document)
+        )
         identifiers = _aggregate_identifiers(document, content_identifiers)
         return {
             "id": document.id,
@@ -893,7 +904,12 @@ class SolrIndexStore:
         previous = self._load_stored_projection(result.repository)
         try:
             self._delete_repository(result.repository)
-            self._upsert_documents(result.documents)
+            self._upsert_documents(
+                result.documents,
+                lexical_identifier_observations=(
+                    result.lexical_identifier_observations
+                ),
+            )
             self._stage_snapshot(snapshot)
             self._commit()
             self._validate_projected_state(result.documents, snapshot)
@@ -922,7 +938,12 @@ class SolrIndexStore:
         snapshot = self._snapshot(result)
         previous = self._load_stored_projection(result.repository)
         try:
-            self._upsert_documents(upserts)
+            self._upsert_documents(
+                upserts,
+                lexical_identifier_observations=(
+                    result.lexical_identifier_observations
+                ),
+            )
             if changes.removed:
                 self.transport.post(
                     "update",
@@ -955,10 +976,24 @@ class SolrIndexStore:
             "update", {"delete": {"query": query}}, {"commit": "true", "wt": "json"}
         )
 
-    def _upsert_documents(self, documents: Iterable[KnowledgeDocument]) -> None:
+    def _upsert_documents(
+        self,
+        documents: Iterable[KnowledgeDocument],
+        *,
+        lexical_identifier_observations: Mapping[
+            str,
+            tuple[str, ...],
+        ] | None = None,
+    ) -> None:
         batch: list[dict[str, object]] = []
+        observations = lexical_identifier_observations or {}
         for document in documents:
-            batch.append(self.mapper.to_solr(document))
+            batch.append(
+                self.mapper.to_solr(
+                    document,
+                    lexical_identifiers=observations.get(document.id),
+                )
+            )
             if len(batch) == self.settings.batch_size:
                 self.transport.post("update", batch, {"commit": "false", "wt": "json"})
                 batch = []
