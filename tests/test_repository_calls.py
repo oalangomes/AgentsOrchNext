@@ -350,3 +350,25 @@ def test_javascript_template_interpolation_preserves_call_code_only() -> None:
             resolution="import_binding",
         ),
     )
+
+
+def test_javascript_postfix_division_calls_survive_and_control_regex_calls_do_not() -> None:
+    imports = (
+        ImportEvidence(name="importedFn", source="./functions.js", kind="named", line=1),
+        ImportEvidence(name="User", source="./User.js", kind="default", line=2),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "value++ / importedFn();\n"
+        "value-- / User.findById(id);\n"
+        "if (enabled) /User.fakeCall\\(id\\)/.test(value);\n",
+        imports,
+        source_symbol="calculate",
+        line_start=40,
+    )
+
+    assert [(item.callee, item.line) for item in calls] == [
+        ("importedFn", 40),
+        ("User.findById", 41),
+    ]

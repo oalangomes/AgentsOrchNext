@@ -113,9 +113,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   sync incremental seguro, rebuild e Docker Compose local pinado;
 - indexing contract v9 com declaracoes JS/TS top-level simples para
   `const`/`let`/`var`, coalescencia de bindings no mesmo statement e exports
-  ESM/CommonJS diretamente observaveis; identificadores exatos de Python,
+  ESM diretamente observaveis; CommonJS permanece adiado ate existir prova
+  deterministica de statement top-level; identificadores exatos de Python,
   JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
-  `${...}` de templates, enquanto schema e projection Solr permanecem v2;
+  `${...}` de templates e derivando o estado lexical do source completo antes
+  de projetar cada chunk, enquanto schema e projection Solr permanecem v2;
 
 O adapter do GitHub Copilot usa a mesma `ContextView` do Codex. A diferenca fica
 confinada ao contrato de executor: prompt via stdin, execucao programatica sem
@@ -200,8 +202,9 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-O hardening de Repository Knowledge 10.1/10.2 passou com `719 passed, 1 skipped`,
-branch coverage `84.91%`, Ruff, mypy, build, repository guidance e rebuild real
+O hardening de Repository Knowledge 10.1/10.2, incluindo os findings de revisao,
+passou com `729 passed, 1 skipped`, branch coverage `85.08%`, Ruff, mypy, build,
+repository guidance e rebuild real
 do NeuroTrack em PASS. O snapshot `ready` contem 9.540 documentos, fingerprint
 SHA-256 produzido pelo indexing contract v9 e projection Solr v2; um segundo
 dry-run confirmou `up_to_date` sem escritas.

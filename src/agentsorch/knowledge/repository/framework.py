@@ -173,6 +173,7 @@ def extract_framework_evidence(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...] = (),
+    lexical_content: str | None = None,
 ) -> FrameworkEvidence:
     """Extract only framework behavior supported by syntax and typed imports."""
 
@@ -186,6 +187,7 @@ def extract_framework_evidence(
                 source_symbol=source_symbol,
                 line_start=line_start,
                 scopes=scopes,
+                lexical_content=lexical_content,
             )
         )
 
@@ -196,6 +198,7 @@ def extract_framework_evidence(
                 source_symbol=source_symbol,
                 line_start=line_start,
                 scopes=scopes,
+                lexical_content=lexical_content,
             )
         )
 
@@ -211,6 +214,7 @@ def extract_framework_evidence(
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     if _has_import(imports, "org.springframework.kafka.annotation.KafkaListener"):
         consumed = _spring_kafka_consumed(
@@ -218,6 +222,7 @@ def extract_framework_evidence(
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     if _has_import(imports, "org.springframework.kafka.core.KafkaTemplate"):
         produced = _spring_kafka_produced(
@@ -225,6 +230,7 @@ def extract_framework_evidence(
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     return FrameworkEvidence(
         routes=routes,
@@ -239,6 +245,7 @@ def _fastapi_routes(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
     try:
         tree = ast.parse(content)
@@ -257,6 +264,13 @@ def _fastapi_routes(
                 continue
             receiver = decorator.func.value
             if not isinstance(receiver, ast.Name) or receiver.id not in {"app", "router"}:
+                continue
+            if lexical_content is not None and not _python_name_is_lexical_code(
+                lexical_content,
+                line=receiver.lineno,
+                column=receiver.col_offset,
+                name=receiver.id,
+            ):
                 continue
             path = _python_literal_argument(decorator)
             if path is None:
@@ -291,8 +305,9 @@ def _express_routes(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
-    masked = mask_c_like_non_code(content)
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     newline_offsets = _newline_offsets(content)
     values: list[RouteEvidence] = []
     for match in _EXPRESS_ROUTE.finditer(content):
@@ -322,11 +337,13 @@ def _spring_routes(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
     annotations = _java_annotations(
         content,
         line_start=line_start,
         names=_JAVA_ROUTE_ANNOTATIONS,
+        lexical_content=lexical_content,
     )
     class_prefixes: list[str] = []
     for name, args, line in annotations:
@@ -390,12 +407,14 @@ def _spring_kafka_consumed(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[EventEvidence, ...]:
     values: list[EventEvidence] = []
     for name, args, line in _java_annotations(
         content,
         line_start=line_start,
         names=frozenset({"KafkaListener"}),
+        lexical_content=lexical_content,
     ):
         del name
         topic = _named_literal(args, "topics")
@@ -421,8 +440,9 @@ def _spring_kafka_produced(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[EventEvidence, ...]:
-    masked = mask_c_like_non_code(content)
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     receivers = {
         match.group("name")
         for match in _KAFKA_TEMPLATE_DECLARATION.finditer(masked)
@@ -461,10 +481,12 @@ def _java_annotations(
     *,
     line_start: int,
     names: frozenset[str],
+    lexical_content: str | None = None,
 ) -> tuple[tuple[str, str | None, int], ...]:
     """Read bounded Java annotations without allowing a malformed one to scan a file."""
 
     lines = content.splitlines()
+    lexical_lines = lexical_content.splitlines() if lexical_content is not None else None
     values: list[tuple[str, str | None, int]] = []
     index = 0
     while index < len(lines):
@@ -473,6 +495,15 @@ def _java_annotations(
         if match is None:
             index += 1
             continue
+        if lexical_lines is not None:
+            lexical_match = (
+                _JAVA_ANNOTATION_START.match(lexical_lines[index])
+                if index < len(lexical_lines)
+                else None
+            )
+            if lexical_match is None or lexical_match.group("name") != match.group("name"):
+                index += 1
+                continue
         name = match.group("name").rsplit(".", 1)[-1]
         if name not in names:
             index += 1
@@ -494,6 +525,19 @@ def _java_annotations(
         values.append((name, args, line_start + index))
         index += consumed
     return tuple(values)
+
+
+def _python_name_is_lexical_code(
+    lexical_content: str,
+    *,
+    line: int,
+    column: int,
+    name: str,
+) -> bool:
+    lines = lexical_content.splitlines()
+    if line < 1 or line > len(lines):
+        return False
+    return lines[line - 1][column : column + len(name)] == name
 
 
 def _paren_balance(value: str) -> int:

@@ -31,7 +31,10 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
     RepositoryIndexResult,
 )
-from agentsorch.knowledge.repository.lexical import extract_lexical_code_identifiers
+from agentsorch.knowledge.repository.lexical import (
+    projected_lexical_identifiers,
+    supports_lexical_analysis,
+)
 
 
 SOLR_PROJECTION_VERSION = "2"
@@ -516,10 +519,15 @@ def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
 def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
-    observed = extract_lexical_code_identifiers(document.language, document.content)
-    if observed is None:
-        return _identifiers_from_values((document.content,))
-    return _casefold_identifiers(observed)
+    observed = projected_lexical_identifiers(document.metadata)
+    if observed is not None:
+        return _casefold_identifiers(observed)
+    if supports_lexical_analysis(document.language):
+        # A supported-language chunk without a full-source projection cannot prove
+        # its opening lexical state. Omit content tokens rather than treating prose
+        # inside a continued construct as code.
+        return ()
+    return _identifiers_from_values((document.content,))
 
 
 def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:

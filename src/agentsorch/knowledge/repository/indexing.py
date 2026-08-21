@@ -23,6 +23,11 @@ from agentsorch.knowledge.repository.evidence import (
     extract_source_structure,
 )
 from agentsorch.knowledge.repository.knowledge_chunking import chunks_for_knowledge
+from agentsorch.knowledge.repository.lexical import (
+    LEXICAL_IDENTIFIERS_METADATA_KEY,
+    LexicalChunkProjection,
+    analyze_lexical_source,
+)
 from agentsorch.knowledge.repository.safe_scan import SafeScanResult, SafeSource, scan_repository_text
 
 
@@ -622,6 +627,7 @@ class RepositoryIndexer:
                     overlap=self.config.chunk_overlap_lines,
                 )
             )
+        lexical_source = analyze_lexical_source(language, source.content)
         source_ref = _source_ref(repository, source.relative)
         return tuple(
             self._document(
@@ -636,6 +642,15 @@ class RepositoryIndexer:
                 indexed_at=indexed_at,
                 extractor=extractor,
                 structure=structure,
+                lexical=(
+                    lexical_source.project(
+                        line_start=chunk.line_start,
+                        line_end=chunk.line_end,
+                        content=chunk.content,
+                    )
+                    if lexical_source is not None
+                    else None
+                ),
             )
             for chunk in chunks
         )
@@ -654,6 +669,7 @@ class RepositoryIndexer:
         indexed_at: str,
         extractor: SymbolExtractor | None,
         structure: _StructureObservation | None,
+        lexical: LexicalChunkProjection | None,
     ) -> KnowledgeDocument:
         chunk_ref = f"{source_ref}#{quote(chunk.discriminator, safe=':=,-')}"
         symbols = tuple(item.name for item in chunk.symbols)
@@ -682,7 +698,17 @@ class RepositoryIndexer:
             strategy=chunk.strategy,
             chunk_content=chunk.content,
             chunk_line_start=chunk.line_start,
+            lexical_content=(lexical.masked_content if lexical is not None else None),
         )
+        metadata: dict[str, object] = {
+            "chunk_discriminator": chunk.discriminator,
+            "chunk_strategy": chunk.strategy,
+            "source_checksum": source.checksum,
+            "source_size_bytes": source.size_bytes,
+            "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
+        }
+        if lexical is not None:
+            metadata[LEXICAL_IDENTIFIERS_METADATA_KEY] = list(lexical.identifiers)
         return KnowledgeDocument(
             id=_stable_id("kdoc", chunk_ref),
             source_type="repository",
@@ -703,13 +729,7 @@ class RepositoryIndexer:
             line_end=chunk.line_end,
             checksum=checksum,
             provenance=provenance,
-            metadata={
-                "chunk_discriminator": chunk.discriminator,
-                "chunk_strategy": chunk.strategy,
-                "source_checksum": source.checksum,
-                "source_size_bytes": source.size_bytes,
-                "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
-            },
+            metadata=metadata,
             indexed_at=indexed_at,
             evidence=evidence,
         )

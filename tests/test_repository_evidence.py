@@ -14,7 +14,11 @@ from agentsorch.knowledge.repository.evidence import (
 )
 from agentsorch.knowledge.repository.framework import EventEvidence, RouteEvidence
 from agentsorch.knowledge.repository.imports import ImportEvidence
-from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.indexing import (
+    KnowledgeDocument,
+    RepositoryIndexConfig,
+    RepositoryIndexer,
+)
 from agentsorch.knowledge.repository.references import ReferenceEvidence
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrDocumentMapper
@@ -23,17 +27,30 @@ from agentsorch.knowledge.backends.solr import SolrDocumentMapper
 FIXED_TIME = "2026-08-19T20:00:00+00:00"
 
 
-def _indexer() -> RepositoryIndexer:
+def _indexer(
+    *,
+    max_chunk_lines: int = 160,
+    chunk_overlap_lines: int = 20,
+) -> RepositoryIndexer:
     return RepositoryIndexer(
         RepositoryIndexConfig(
             repository="example/repo",
             branch="main",
             revision="rev-a",
+            max_chunk_lines=max_chunk_lines,
+            chunk_overlap_lines=chunk_overlap_lines,
         ),
         symbol_extractors=default_structural_symbol_extractors(),
         clock=lambda: FIXED_TIME,
         timer=lambda: 1.0,
     )
+
+
+def _projected_content_identifiers(document: KnowledgeDocument) -> set[str]:
+    projected = SolrDocumentMapper().to_solr(document)
+    values = projected["content_identifiers_exact"]
+    assert isinstance(values, list)
+    return {str(value) for value in values}
 
 
 def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
@@ -290,6 +307,142 @@ def test_exported_constants_carry_primary_symbol_and_file_export_evidence(
         "MEDICATION_MESSAGES_PREFIX",
     )
     assert "evidence" not in messages.metadata
+
+
+def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Path) -> None:
+    target = tmp_path / "src/messages.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import express from 'express';\n"
+        "import User from './User.js';\n"
+        "import { importedFn } from './functions.js';\n"
+        "const router = express.Router();\n"
+        "export const message = { text: `prefix\n"
+        "User.findFake(); router.get('/template-fake', handler);\n"
+        "template prose\n"
+        "${User.findById(id)} ${importedFn()}\n"
+        "tail\n"
+        "` };\n"
+        "export const config = {\n"
+        "  text: \"prefix\\\n"
+        "User.findStringFake(); router.get('/string-fake', handler);\\\n"
+        "tail\",\n"
+        "  before: true, /* prefix\n"
+        "comment prose\n"
+        "User.findCommentFake(); router.get('/comment-fake', handler);\n"
+        "tail */ actual: User.findById(id)\n"
+        "};\n",
+        encoding="utf-8",
+    )
+
+    documents = _indexer(max_chunk_lines=2, chunk_overlap_lines=0).index(
+        tmp_path
+    ).documents
+    by_range = {(item.line_start, item.line_end): item for item in documents}
+
+    template = by_range[(7, 8)]
+    assert {"user", "findbyid", "id", "importedfn"} <= (
+        _projected_content_identifiers(template)
+    )
+    assert {"template", "prose", "findfake", "router", "get"}.isdisjoint(
+        _projected_content_identifiers(template)
+    )
+    assert {item.name for item in template.evidence.relations.references} == {
+        "User",
+        "importedFn",
+    }
+    assert {item.callee for item in template.evidence.relations.calls} == {
+        "User.findById",
+        "importedFn",
+    }
+    assert template.evidence.behavior.routes == ()
+
+    multiline_string = by_range[(13, 14)]
+    assert _projected_content_identifiers(multiline_string) == set()
+    assert multiline_string.evidence.relations.references == ()
+    assert multiline_string.evidence.relations.calls == ()
+    assert multiline_string.evidence.behavior.routes == ()
+
+    block_comment = by_range[(17, 18)]
+    assert {"actual", "user", "findbyid", "id"} <= (
+        _projected_content_identifiers(block_comment)
+    )
+    assert {"findcommentfake", "router", "get", "tail"}.isdisjoint(
+        _projected_content_identifiers(block_comment)
+    )
+    assert {item.name for item in block_comment.evidence.relations.references} == {
+        "User"
+    }
+    assert {item.callee for item in block_comment.evidence.relations.calls} == {
+        "User.findById"
+    }
+    assert block_comment.evidence.behavior.routes == ()
+
+
+def test_python_triple_string_boundary_has_no_false_exact_or_evidence(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "src/routes.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "from fastapi import FastAPI\n"
+        "from users import User\n"
+        "app = FastAPI()\n"
+        "def render():\n"
+        "    message = \"\"\"prefix\n"
+        "prose\n"
+        "@app.get('/fake')\n"
+        "def fake(): return User.find_by_id(id)\n"
+        "tail\n"
+        "\"\"\"\n"
+        "    return User.find_by_id(id)\n",
+        encoding="utf-8",
+    )
+
+    documents = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(
+        tmp_path
+    ).documents
+    boundary = next(
+        item for item in documents if (item.line_start, item.line_end) == (7, 9)
+    )
+
+    assert _projected_content_identifiers(boundary) == set()
+    assert boundary.evidence.relations.references == ()
+    assert boundary.evidence.relations.calls == ()
+    assert boundary.evidence.behavior.routes == ()
+
+
+def test_java_text_block_boundary_has_no_false_exact_or_evidence(tmp_path: Path) -> None:
+    target = tmp_path / "src/Example.java"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import org.springframework.web.bind.annotation.GetMapping;\n"
+        "import example.User;\n"
+        "public class Example {\n"
+        "  public Object render() {\n"
+        "    String text = \"\"\"\n"
+        "prose\n"
+        "@GetMapping(\"/fake\")\n"
+        "public Object fake() { return User.findById(id); }\n"
+        "tail\n"
+        "\"\"\";\n"
+        "    return User.findById(id);\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    documents = _indexer(max_chunk_lines=3, chunk_overlap_lines=0).index(
+        tmp_path
+    ).documents
+    boundary = next(
+        item for item in documents if (item.line_start, item.line_end) == (6, 8)
+    )
+
+    assert _projected_content_identifiers(boundary) == set()
+    assert boundary.evidence.relations.references == ()
+    assert boundary.evidence.relations.calls == ()
+    assert boundary.evidence.behavior.routes == ()
 
 
 def test_typescript_document_keeps_unresolved_receiver_call_as_syntax_evidence(

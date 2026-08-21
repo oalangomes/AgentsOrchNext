@@ -1,6 +1,6 @@
 # Exec plan — Repository indexing evolution 10.1/10.2: JS structure and identifier hygiene
 
-status: complete
+status: complete-after-review-findings
 branch: feat/repository-indexing-evolution-10-1-10-2
 owner: implementation
 date: 2026-08-20
@@ -46,9 +46,9 @@ This plan is a development handoff and does not supersede those sources.
 - Multiple simple bindings in one declaration share one chunk; all are document
   symbols and the first source-order binding is the primary `SymbolEvidence`.
 - Destructuring remains fail-closed and out of scope.
-- `export default identifier`, `module.exports = identifier` and
-  `exports.identifier = ...` add file-level export facts only; expressions do not
-  create identities.
+- `export default identifier` adds a file-level export fact only; expressions do
+  not create identities. CommonJS observation is removed from this slice because
+  brace depth alone cannot prove a top-level statement.
 - Identifier-shaped object property names remain lexical identifiers. Quoted keys
   and all quoted values do not.
 - JavaScript template text is masked, but identifiers/calls/references inside
@@ -66,6 +66,10 @@ This plan is a development handoff and does not supersede those sources.
   `identifiers_exact` contaminated;
 - a semantic change without a fingerprint bump could leave a v8 snapshot reported
   as current.
+- resetting lexical state at each chunk can promote prose inside a construct that
+  began before the chunk;
+- ambiguous `/` syntax can either leak regex text or hide division operands;
+- brace-only depth can promote conditional or arrow-contained CommonJS writes.
 
 ## Acceptance evidence
 
@@ -74,7 +78,7 @@ This plan is a development handoff and does not supersede those sources.
 | 10.1-01 | exported constants become symbols and exports | structure/evidence golden A | passed |
 | 10.1-02 | top-level const/let/var and multiple simple bindings are represented once | structure/indexing regressions | passed |
 | 10.1-03 | exported arrow remains a function with stable logical identity | structure/indexing golden D | passed |
-| 10.1-04 | default identifier and bounded CommonJS exports do not invent symbols | structure golden E + negatives | passed |
+| 10.1-04 | default identifier exports do not invent symbols; CommonJS stays unobserved | structure golden E + conditional/arrow negatives | passed |
 | 10.1-05 | large objects respect existing max-lines/overlap and uniqueness | indexing regression | passed |
 | 10.1-06 | primary constant/variable evidence is coherent | evidence regression | passed |
 | 10.2-01 | strings do not enter exact content identifiers | Solr golden A/B | passed |
@@ -86,6 +90,9 @@ This plan is a development handoff and does not supersede those sources.
 | 10-C-01 | indexing contract advances to v9 and forces a rebuild | contract test + NeuroTrack dry-run | passed |
 | 10-C-02 | Solr schema/projection remain v2 | Solr tests + real snapshot | passed |
 | 10-R-01 | imports/references/calls/routes/events remain unchanged | focused/full suites | passed |
+| 10-RF-01 | lexical state is derived from the full source and projected to chunk ranges | boundary regressions for JS/Python/Java + exact/relation/framework negatives | passed |
+| 10-RF-02 | postfix division remains code and proven control-statement regex text is masked | regex/division lexical/relation regressions | passed |
+| 10-RF-03 | CommonJS writes are not promoted without a deterministic top-level proof | conditional/arrow structure negatives | passed |
 
 ## Baseline evidence
 
@@ -146,7 +153,9 @@ failure when increased canonical corpus work remains bounded and justified.
 ## Explicit follow-ups
 
 - destructuring bindings;
-- richer CommonJS object/alias resolution;
+- CommonJS export observation with deterministic top-level-statement recognition,
+  object/alias resolution, unbraced
+  control flow and multiline expression bodies;
 - all Part 10.3 Solr promotion fields, schema/ranking/query work;
 - graph projection and SAP Commerce semantics.
 
@@ -209,10 +218,67 @@ both files: canonical_payload.content == content for every document;
 A subsequent status returned `reason=up_to_date`, and the second dry-run was a
 no-op with 9,540 unchanged documents and zero planned writes.
 
+## Review-finding remediation
+
+The review reopened this plan for three bounded corrections. The canonical
+indexer now performs one backend-neutral lexical analysis from the beginning of
+each full source and projects geometry-preserving masked content plus lexical
+identifier observations onto every chunk range. `KnowledgeEvidence` consumes the
+projected content for references, calls and framework validation; the Solr mapper
+consumes the projected identifiers recorded in canonical metadata and fails
+closed for a supported-language document that lacks this full-source proof.
+Neither the backend nor a chunk-local scanner attempts to reconstruct missing
+opening state.
+
+General regressions deliberately start chunks inside JS template text, escaped
+multiline strings and block comments, Java text blocks, and Python triple
+strings. They prove that prose cannot become exact identifiers, imported
+references, calls, Express/FastAPI/Spring routes or framework events, while code
+inside `${...}` and code following a construct terminator remains observable.
+
+Regex recognition now treats postfix `value++ / importedFn()` and
+`value-- / User.findById(id)` as division and preserves the right-hand code. A
+tracked control-parenthesis context recognizes a regex literal beginning the
+statement after `if/for/while/switch/with/catch`; ambiguous contexts remain
+unpromoted without adding a parser or dependency. CommonJS exports were removed
+from this slice: tests prove that unbraced conditional assignments and multiline
+arrow-expression assignments do not become file exports.
+
+Renewed validation completed as follows:
+
+```text
+focused repository/Solr/CLI suites                   PASS (219 passed)
+git diff --check                                      PASS
+ruff check src tests                                  PASS
+mypy src/agentsorch                                   PASS (56 source files)
+pytest -q                                             PASS (729 passed, 1 skipped)
+pytest --cov=agentsorch --cov-branch ... -q           PASS (85.08%)
+python -m build                                       PASS (sdist + wheel)
+python scripts/verify_repository_guidance.py          PASS
+```
+
+Three renewed NeuroTrack in-memory runs produced 9,540 documents in `5261 ms`,
+`5397 ms` and `5313 ms`; median `5313 ms`. This is `1.14x` the prior Part 10
+median (`+640 ms`) and `1.78x` the original 7,163-document baseline (`+2329 ms`),
+so it remains below the combined investigation trigger. The explicit canonical
+rebuild completed in `213.09 s` wall time (`190716 ms` operation duration), kept
+the unchanged logical corpus checksum and published a new `ready` snapshot.
+
+Contract identity remained intentionally stable: `INDEXING_CONTRACT_VERSION=9`,
+fingerprint
+`sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2`
+and `SOLR_PROJECTION_VERSION=2`. Direct Solr read-back again proved two
+`medicationMessages.js` documents with both constant exports and no contaminants,
+and ten deterministic `prompt.js` documents with `prompt`, 120 exact identifiers
+and none of the eight prose contaminants. Every target chunk had canonical
+lexical metadata, `canonical_payload.content == content`, and no
+`metadata.evidence`. The final status and dry-run were `up_to_date`/no-op with
+zero writes.
+
 ## Completion record
 
-- final status: implemented and validated on 2026-08-21
+- final status: review findings implemented and validated on 2026-08-21
 - Architecture Guardian AUDIT: PASS for AG-03, AG-04, AG-09, AG-12, AG-16,
   AG-19 and AG-20; no findings, missing regression proof or scope drift
-- validation results: all planned automated and NeuroTrack checks passed
-- commit: this delivery commit; SHA is reported after creation
+- validation results: all renewed automated and NeuroTrack checks passed
+- commit: follow-up commit pending on the same branch

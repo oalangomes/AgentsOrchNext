@@ -205,7 +205,7 @@ def test_typescript_declare_variables_are_accepted_without_invalid_initializers(
     assert structure.exports == ("ambient",)
 
 
-def test_javascript_identifier_exports_and_bounded_commonjs_do_not_invent_symbols() -> None:
+def test_javascript_default_identifier_export_does_not_promote_commonjs_writes() -> None:
     extractor = JavaScriptTypeScriptStructuralExtractor("javascript")
 
     structure = extractor.extract_structure(
@@ -214,16 +214,22 @@ def test_javascript_identifier_exports_and_bounded_commonjs_do_not_invent_symbol
         "export default buildSomething();\n"
         "module.exports = medication;\n"
         "module.exports = buildSomething();\n"
-        "exports.adapter = createAdapter();\n",
+        "exports.adapter = createAdapter();\n"
+        "if (enabled) module.exports = conditional;\n"
+        "const configure = () =>\n"
+        "  exports.arrow = createAdapter();\n",
         path="src/medication.js",
     )
 
     assert [(item.name, item.symbol_type) for item in structure.chunk_symbols] == [
-        ("medication", "constant")
+        ("medication", "constant"),
+        ("configure", "function"),
     ]
-    assert structure.exports == ("adapter", "medication")
+    assert structure.exports == ("medication",)
     assert "default" not in {item.name for item in structure.symbols}
     assert "buildSomething" not in structure.exports
+    assert "conditional" not in structure.exports
+    assert "arrow" not in structure.exports
 
 
 def test_javascript_regex_initializer_does_not_overlap_following_declaration() -> None:

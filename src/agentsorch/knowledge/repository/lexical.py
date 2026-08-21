@@ -12,12 +12,108 @@ import io
 import re
 import token
 import tokenize
+from bisect import bisect_right
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 
 _C_LIKE_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 _LEXICALLY_SUPPORTED_LANGUAGES = frozenset(
     {"python", "javascript", "typescript", "java"}
 )
+LEXICAL_IDENTIFIERS_METADATA_KEY = "lexical_identifiers"
+_JS_CONTROL_PAREN_KEYWORDS = frozenset(
+    {"catch", "for", "if", "switch", "while", "with"}
+)
+
+
+@dataclass(frozen=True)
+class LexicalChunkProjection:
+    """Backend-neutral lexical facts projected onto one canonical chunk."""
+
+    masked_content: str
+    identifiers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LexicalSourceAnalysis:
+    """One full-source lexical pass reusable by every chunk consumer."""
+
+    masked_content: str
+    line_offsets: tuple[int, ...]
+    identifiers_by_line: tuple[tuple[str, ...], ...]
+
+    def project(
+        self,
+        *,
+        line_start: int,
+        line_end: int,
+        content: str,
+    ) -> LexicalChunkProjection:
+        """Project full-source state without restarting a scanner at the chunk."""
+
+        if line_start < 1 or line_end < line_start:
+            raise ValueError("lexical projection requires a valid inclusive line range")
+        start_index = line_start - 1
+        if start_index >= len(self.line_offsets):
+            raise ValueError("lexical projection starts beyond the analyzed source")
+        start = self.line_offsets[start_index]
+        end = (
+            self.line_offsets[line_end]
+            if line_end < len(self.line_offsets)
+            else len(self.masked_content)
+        )
+        masked = self.masked_content[start:end]
+        if len(masked) != len(content) or masked.count("\n") != content.count("\n"):
+            raise ValueError("lexical projection does not match canonical chunk geometry")
+        identifiers = tuple(
+            identifier
+            for line in range(line_start, line_end + 1)
+            if line - 1 < len(self.identifiers_by_line)
+            for identifier in self.identifiers_by_line[line - 1]
+        )
+        return LexicalChunkProjection(masked_content=masked, identifiers=identifiers)
+
+
+def analyze_lexical_source(
+    language: str | None,
+    content: str,
+) -> LexicalSourceAnalysis | None:
+    """Analyze supported syntax once from the authoritative source beginning."""
+
+    if language not in _LEXICALLY_SUPPORTED_LANGUAGES:
+        return None
+    line_offsets = _line_offsets(content)
+    if language == "python":
+        masked, observed = _analyze_python(content, line_offsets)
+    else:
+        masked = mask_c_like_non_code(content)
+        observed = tuple(
+            (match.group(0), bisect_right(line_offsets, match.start()))
+            for match in _C_LIKE_IDENTIFIER.finditer(masked)
+        )
+    return LexicalSourceAnalysis(
+        masked_content=masked,
+        line_offsets=line_offsets,
+        identifiers_by_line=_identifiers_by_line(observed, len(line_offsets)),
+    )
+
+
+def projected_lexical_identifiers(
+    metadata: Mapping[str, object],
+) -> tuple[str, ...] | None:
+    """Read canonical full-source observations without backend-specific logic."""
+
+    raw = metadata.get(LEXICAL_IDENTIFIERS_METADATA_KEY)
+    if not isinstance(raw, (list, tuple)) or not all(
+        isinstance(item, str) for item in raw
+    ):
+        return None
+    return tuple(raw)
+
+
+def supports_lexical_analysis(language: str | None) -> bool:
+    return language in _LEXICALLY_SUPPORTED_LANGUAGES
 
 
 def extract_lexical_code_identifiers(
@@ -31,12 +127,14 @@ def extract_lexical_code_identifiers(
     distinguish source syntax from free text.
     """
 
-    if language not in _LEXICALLY_SUPPORTED_LANGUAGES:
+    analysis = analyze_lexical_source(language, content)
+    if analysis is None:
         return None
-    if language == "python":
-        return _python_identifiers(content)
-    masked = mask_c_like_non_code(content)
-    return tuple(match.group(0) for match in _C_LIKE_IDENTIFIER.finditer(masked))
+    return tuple(
+        identifier
+        for line in analysis.identifiers_by_line
+        for identifier in line
+    )
 
 
 def mask_c_like_non_code(content: str) -> str:
@@ -54,6 +152,8 @@ def mask_c_like_non_code(content: str) -> str:
     delimiter = ""
     template_expressions: list[int] = []
     template_openers: list[int] = []
+    paren_contexts: list[bool] = []
+    after_control_paren = False
     previous_code_index: int | None = None
     while index < len(content):
         current = content[index]
@@ -74,9 +174,11 @@ def mask_c_like_non_code(content: str) -> str:
                 content,
                 index,
                 previous_code_index,
+                after_control_paren=after_control_paren,
             ):
                 result[index] = "0"
                 previous_code_index = index
+                after_control_paren = False
                 index += 1
                 state = "regex"
                 delimiter = ""
@@ -86,6 +188,7 @@ def mask_c_like_non_code(content: str) -> str:
                 _mask_range(result, index, index + 3)
                 result[index] = "0"
                 previous_code_index = index
+                after_control_paren = False
                 index += 3
                 state = "string"
                 continue
@@ -94,17 +197,34 @@ def mask_c_like_non_code(content: str) -> str:
                     result[index] = "0"
                     template_openers.append(index)
                     previous_code_index = index
+                    after_control_paren = False
                     index += 1
                     state = "template-text"
                     continue
                 delimiter = current
                 result[index] = "0"
                 previous_code_index = index
+                after_control_paren = False
                 index += 1
                 state = "string"
                 continue
+            if current == "(":
+                paren_contexts.append(
+                    _previous_identifier(content, previous_code_index)
+                    in _JS_CONTROL_PAREN_KEYWORDS
+                )
+                after_control_paren = False
+                previous_code_index = index
+                index += 1
+                continue
+            if current == ")":
+                after_control_paren = paren_contexts.pop() if paren_contexts else False
+                previous_code_index = index
+                index += 1
+                continue
             if template_expressions and current == "{":
                 template_expressions[-1] += 1
+                after_control_paren = False
                 previous_code_index = index
                 index += 1
                 continue
@@ -112,14 +232,17 @@ def mask_c_like_non_code(content: str) -> str:
                 if template_expressions[-1] == 0:
                     template_expressions.pop()
                     previous_code_index = index
+                    after_control_paren = False
                     index += 1
                     state = "template-text"
                     continue
                 template_expressions[-1] -= 1
+                after_control_paren = False
                 previous_code_index = index
                 index += 1
                 continue
             if not current.isspace():
+                after_control_paren = False
                 previous_code_index = index
             index += 1
             continue
@@ -156,6 +279,7 @@ def mask_c_like_non_code(content: str) -> str:
             if current == "`":
                 result[index] = " "
                 previous_code_index = template_openers.pop()
+                after_control_paren = False
                 index += 1
                 state = "code"
                 continue
@@ -163,6 +287,7 @@ def mask_c_like_non_code(content: str) -> str:
                 template_expressions.append(0)
                 result[index] = " "
                 previous_code_index = None
+                after_control_paren = False
                 index += 2
                 state = "code"
                 continue
@@ -227,18 +352,53 @@ def mask_c_like_non_code(content: str) -> str:
     return "".join(result)
 
 
-def _python_identifiers(content: str) -> tuple[str, ...]:
-    values: list[str] = []
+def _analyze_python(
+    content: str,
+    line_offsets: tuple[int, ...],
+) -> tuple[str, tuple[tuple[str, int], ...]]:
+    result = list(content)
+    values: list[tuple[str, int]] = []
     stream = tokenize.generate_tokens(io.StringIO(content).readline)
     try:
         for observed in stream:
-            if observed.type == token.NAME:
-                values.append(observed.string)
+            if observed.type in {token.STRING, tokenize.COMMENT}:
+                start = _python_offset(line_offsets, observed.start)
+                end = _python_offset(line_offsets, observed.end)
+                _mask_range(result, start, end)
+            elif observed.type == token.NAME:
+                values.append((observed.string, observed.start[0]))
     except (IndentationError, tokenize.TokenError):
-        # Repository chunks may begin or end inside a larger construct. Tokens
-        # emitted before incomplete trailing syntax remain directly observable.
+        # A malformed/incomplete source remains fail-closed beyond the tokens that
+        # Python's tokenizer already emitted deterministically.
         pass
-    return tuple(values)
+    return "".join(result), tuple(values)
+
+
+def _line_offsets(content: str) -> tuple[int, ...]:
+    return (0, *(index + 1 for index, char in enumerate(content) if char == "\n"))
+
+
+def _python_offset(
+    line_offsets: tuple[int, ...],
+    position: tuple[int, int],
+) -> int:
+    line, column = position
+    if line < 1:
+        return 0
+    if line - 1 >= len(line_offsets):
+        return line_offsets[-1]
+    return line_offsets[line - 1] + column
+
+
+def _identifiers_by_line(
+    observed: tuple[tuple[str, int], ...],
+    line_count: int,
+) -> tuple[tuple[str, ...], ...]:
+    values: list[list[str]] = [[] for _ in range(max(1, line_count))]
+    for identifier, line in observed:
+        if 1 <= line <= len(values):
+            values[line - 1].append(identifier)
+    return tuple(tuple(line) for line in values)
 
 
 def _mask_range(values: list[str], start: int, end: int) -> None:
@@ -251,14 +411,20 @@ def _starts_regex_literal(
     content: str,
     index: int,
     previous_code_index: int | None,
+    *,
+    after_control_paren: bool,
 ) -> bool:
     following = content[index + 1] if index + 1 < len(content) else ""
     if following in {"", "=", "/", "*"}:
         return False
     if previous_code_index is None:
         return True
+    if after_control_paren:
+        return True
     cursor = previous_code_index
     previous = content[cursor]
+    if previous in {"+", "-"} and _is_postfix_update(content, cursor, previous):
+        return False
     if previous in "=([{!?:;,<>+-*%&|^~":
         return True
     if previous.isalnum() or previous in {"_", "$"}:
@@ -281,3 +447,23 @@ def _starts_regex_literal(
             "yield",
         }
     return False
+
+
+def _is_postfix_update(content: str, index: int, operator: str) -> bool:
+    if index < 1 or content[index - 1] != operator:
+        return False
+    cursor = index - 2
+    while cursor >= 0 and content[cursor].isspace():
+        cursor -= 1
+    return cursor >= 0 and (
+        content[cursor].isalnum() or content[cursor] in {"_", "$", ")", "]"}
+    )
+
+
+def _previous_identifier(content: str, index: int | None) -> str | None:
+    if index is None or not (content[index].isalnum() or content[index] in {"_", "$"}):
+        return None
+    end = index + 1
+    while index >= 0 and (content[index].isalnum() or content[index] in {"_", "$"}):
+        index -= 1
+    return content[index + 1 : end]

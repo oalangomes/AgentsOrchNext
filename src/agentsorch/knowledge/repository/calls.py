@@ -103,6 +103,7 @@ def extract_call_evidence(
     source_symbol: str,
     line_start: int,
     scopes: tuple[CallScope, ...] = (),
+    lexical_content: str | None = None,
 ) -> tuple[CallEvidence, ...]:
     """Extract calls from one chunk and resolve only provable imported roots."""
 
@@ -110,9 +111,16 @@ def extract_call_evidence(
         return ()
     bindings = _binding_table(language, imports)
     if language == "python":
-        observed = _python_calls(content, line_start=line_start)
+        observed = _python_calls(
+            lexical_content if lexical_content is not None else content,
+            line_start=line_start,
+        )
     elif language in {"javascript", "typescript", "java"}:
-        observed = _c_like_calls(content, line_start=line_start)
+        observed = _c_like_calls(
+            content,
+            line_start=line_start,
+            lexical_content=lexical_content,
+        )
     else:
         return ()
 
@@ -273,8 +281,9 @@ def _c_like_calls(
     content: str,
     *,
     line_start: int,
+    lexical_content: str | None = None,
 ) -> tuple[tuple[tuple[str, ...], int, bool], ...]:
-    masked = mask_c_like_non_code(content)
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     newline_offsets = [index for index, char in enumerate(masked) if char == "\n"]
     values: list[tuple[tuple[str, ...], int, bool]] = []
     for match in _C_LIKE_CALL.finditer(masked):

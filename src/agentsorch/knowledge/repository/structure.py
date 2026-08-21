@@ -484,26 +484,16 @@ def _js_exports(masked: str, depths: list[int]) -> tuple[str, ...]:
 
 
 def _js_identifier_exports(masked: str, depths: list[int]) -> tuple[str, ...]:
-    """Return only export identities directly named by bounded assignment syntax."""
+    """Return only identifier-only ESM default exports."""
 
     exports: set[str] = set()
-    patterns = (
-        re.compile(
-            rf"(?m)^[ \t]*export\s+default\s+(?P<name>{_IDENTIFIER})"
-            rf"[ \t]*;?[ \t]*(?:\n|$)"
-        ),
-        re.compile(
-            rf"(?m)^[ \t]*module\.exports\s*=\s*(?P<name>{_IDENTIFIER})"
-            rf"[ \t]*;?[ \t]*(?:\n|$)"
-        ),
-        re.compile(
-            rf"(?m)^[ \t]*exports\.(?P<name>{_IDENTIFIER})\s*=(?!=)"
-        ),
+    pattern = re.compile(
+        rf"(?m)^[ \t]*export\s+default\s+(?P<name>{_IDENTIFIER})"
+        rf"[ \t]*;?[ \t]*(?:\n|$)"
     )
-    for pattern in patterns:
-        for match in pattern.finditer(masked):
-            if depths[match.start()] == 0:
-                exports.add(match.group("name"))
+    for match in pattern.finditer(masked):
+        if depths[match.start()] == 0:
+            exports.add(match.group("name"))
     return tuple(sorted(exports))
 
 

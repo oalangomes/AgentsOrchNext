@@ -84,6 +84,7 @@ def extract_reference_evidence(
     *,
     source_symbol: str,
     line_start: int,
+    lexical_content: str | None = None,
 ) -> tuple[ReferenceEvidence, ...]:
     """Resolve chunk-local identifier usages against unambiguous import bindings."""
 
@@ -92,9 +93,16 @@ def extract_reference_evidence(
         return ()
 
     if language == "python":
-        occurrences = _python_identifiers(content, line_start=line_start)
+        occurrences = _python_identifiers(
+            lexical_content if lexical_content is not None else content,
+            line_start=line_start,
+        )
     elif language in {"javascript", "typescript", "java"}:
-        occurrences = _c_like_identifiers(content, line_start=line_start)
+        occurrences = _c_like_identifiers(
+            content,
+            line_start=line_start,
+            lexical_content=lexical_content,
+        )
     else:
         return ()
 
@@ -199,8 +207,13 @@ def _python_identifiers(content: str, *, line_start: int) -> tuple[tuple[str, in
     return tuple(values)
 
 
-def _c_like_identifiers(content: str, *, line_start: int) -> tuple[tuple[str, int], ...]:
-    masked = mask_c_like_non_code(content)
+def _c_like_identifiers(
+    content: str,
+    *,
+    line_start: int,
+    lexical_content: str | None = None,
+) -> tuple[tuple[str, int], ...]:
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     values: list[tuple[str, int]] = []
     for offset, source_line in enumerate(masked.splitlines(), start=0):
         line = line_start + offset

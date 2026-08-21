@@ -246,3 +246,25 @@ def test_javascript_template_interpolation_preserves_reference_code_only() -> No
             resolution="import_binding",
         ),
     )
+
+
+def test_javascript_postfix_division_references_survive_and_regex_text_does_not() -> None:
+    imports = (
+        ImportEvidence(name="importedFn", source="./functions.js", kind="named", line=1),
+        ImportEvidence(name="User", source="./User.js", kind="default", line=2),
+    )
+
+    references = extract_reference_evidence(
+        "javascript",
+        "value++ / importedFn();\n"
+        "value-- / User.findById(id);\n"
+        "if (enabled) /User.fakeCall\\(id\\)/.test(value);\n",
+        imports,
+        source_symbol="calculate",
+        line_start=50,
+    )
+
+    assert [(item.name, item.line) for item in references] == [
+        ("importedFn", 50),
+        ("User", 51),
+    ]

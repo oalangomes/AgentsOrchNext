@@ -368,6 +368,7 @@ def build_knowledge_evidence(
     strategy: str,
     chunk_content: str = "",
     chunk_line_start: int = 1,
+    lexical_content: str | None = None,
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
@@ -428,6 +429,7 @@ def build_knowledge_evidence(
                 source_symbol=source_symbol,
                 line_start=chunk_line_start,
                 scopes=behavior_scopes,
+                lexical_content=lexical_content,
             )
 
             if symbol is not None:
@@ -438,6 +440,7 @@ def build_knowledge_evidence(
                     structure.typed_imports,
                     source_symbol=relation_symbol,
                     line_start=chunk_line_start,
+                    lexical_content=lexical_content,
                 )
                 call_scopes = tuple(
                     CallScope(
@@ -454,6 +457,7 @@ def build_knowledge_evidence(
                     source_symbol=relation_symbol,
                     line_start=chunk_line_start,
                     scopes=call_scopes,
+                    lexical_content=lexical_content,
                 )
 
     section = _section_evidence(strategy, discriminator)

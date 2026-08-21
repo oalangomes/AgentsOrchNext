@@ -28,6 +28,10 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexResult,
     RepositoryIndexer,
 )
+from agentsorch.knowledge.repository.lexical import (
+    LEXICAL_IDENTIFIERS_METADATA_KEY,
+    extract_lexical_code_identifiers,
+)
 from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrBackend,
@@ -216,6 +220,12 @@ def _document(
     language: str | None = "typescript",
 ) -> KnowledgeDocument:
     source_ref = f"repo://{repository}/{path}"
+    metadata: dict[str, object] = {
+        "chunk_discriminator": "lines:region:0:segment:0"
+    }
+    lexical_identifiers = extract_lexical_code_identifiers(language, content)
+    if lexical_identifiers is not None:
+        metadata[LEXICAL_IDENTIFIERS_METADATA_KEY] = list(lexical_identifiers)
     return KnowledgeDocument(
         id=document_id,
         source_type="repository",
@@ -245,7 +255,7 @@ def _document(
             line_end=1,
             source_checksum="source-checksum",
         ),
-        metadata={"chunk_discriminator": "lines:region:0:segment:0"},
+        metadata=metadata,
         indexed_at="2026-08-14T00:00:00+00:00",
     )
 
@@ -417,6 +427,20 @@ def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -
         "adhd",
     }.isdisjoint(java_ids)
     assert {"you", "are", "an", "empathetic", "neurocoach"} <= markdown_ids
+
+
+def test_supported_chunk_without_full_source_lexical_projection_fails_closed() -> None:
+    document = replace(
+        _document(
+            path="src/messages.js",
+            language="javascript",
+            symbols=(),
+            content="User.findFake() inside continued template text",
+        ),
+        metadata={"chunk_discriminator": "lines:region:0:segment:0"},
+    )
+
+    assert extract_content_identifiers(document) == ()
 
 
 def test_code_and_tests_remain_distinct_in_the_same_projection() -> None:
