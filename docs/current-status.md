@@ -69,7 +69,8 @@ Demand -> ExecutionPlan -> CanonicalContextState
   do Context Resolver, sem fabricar PlanStep, ExecutionPlan,
   CanonicalContextState ou ContextProfileDefinition; callers bootstrap usam um
   adapter de compatibilidade explicito e o request de providers preserva
-  `Demand` sem carregar contratos bootstrap;
+  `Demand`; `step`/`state` permanecem opcionais apenas para providers bootstrap
+  legados e sao sempre `None` no caminho lifecycle-native;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos
@@ -189,8 +190,8 @@ A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverag
 PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
 autoridade de merge sobre o head publicado.
 
-O hardening pre-Slice 03 passou localmente com `700 passed, 1 skipped`, branch
-coverage `84.73%` (acima do baseline de `84.63%`), Ruff, mypy, build,
+O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
+coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 

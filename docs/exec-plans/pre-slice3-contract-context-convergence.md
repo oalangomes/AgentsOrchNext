@@ -118,9 +118,11 @@ and delegates to the same projection implementation.
 - `ContextResolutionInput` and its neutral requirement shape are owned by
   `agentsorch.context.resolution`; they contain stable references rather than
   lifecycle runtime objects.
-- `ContextResolutionRequest` is provider-facing and contains no `PlanStep`,
-  `ExecutionPlan`, `CanonicalContextState`, `LifecycleDefinition`, StageOutcome,
-  Transition, ImplementationUnit, fan-out or join objects.
+- `ContextResolutionRequest` is provider-facing. Its optional `PlanStep` and
+  `CanonicalContextState` fields are bootstrap compatibility only; neutral
+  lifecycle calls set both to `None`. It contains no `ExecutionPlan`,
+  `LifecycleDefinition`, StageOutcome, Transition, ImplementationUnit, fan-out
+  or join objects.
 - the old `ContextResolver.resolve(...)` signature remains bootstrap-compatible
   through an explicitly named adapter and delegates to the neutral entry point.
 - current ContextNeed thresholds remain exactly 1/1, priority 100/0 and minimum
@@ -176,6 +178,11 @@ and delegates to the same projection implementation.
 | AC-13 | human-input resume and sufficient reuse keep provider effects bounded | reuse/human-input regressions | `tests/test_lifecycle_slice01.py`, `tests/test_lifecycle_slice01_hardening.py` | complete |
 | AC-14 | replay preserves state/view refs and causes zero provider/executor/events | Slice 01/02 effect-free replay regressions | `tests/test_lifecycle_slice01.py`, `tests/test_lifecycle_slice02.py` | complete |
 | AC-15 | legacy documented facade and existing exports remain available | facade identity and public API digest regression | `tests/test_package_boundaries.py` | complete |
+| AC-16 | legacy providers receive the caller's real step/state through bootstrap resolve | legacy provider request regression | `tests/test_context_resolution.py` | complete |
+| AC-17 | lifecycle-neutral provider requests leave step/state empty | native provider request regression plus configured import guard | `tests/test_context_resolution.py`, `tests/test_package_boundaries.py` | complete |
+| AC-18 | semantic scope inputs change query intent while opaque scope refs do not | scoped query/protected identifier regression | `tests/test_context_resolution.py` | complete |
+| AC-19 | preparatory v5 fixture uses existing role v1 and singleton scoped output | v5 lossless fixture assertions | `tests/test_lifecycle_canonical.py` | complete |
+| AC-20 | resolution input does not imply resolver-owned evidence reuse | input field guard plus lifecycle reuse call-count/view tests | `tests/test_context_resolution.py`, `tests/test_lifecycle_slice01.py` | complete |
 
 ## Negative assertions
 
@@ -231,9 +238,13 @@ use a synthetic contract fixture representing the required future shape.
 Implementation followed that boundary. The v5 contract is additive over v4;
 configured resolution delegates directly to `ContextResolutionInput`; bootstrap
 resolution delegates through `BootstrapContextResolutionAdapter`; provider
-requests retain canonical `Demand` compatibility but no longer carry bootstrap
-plan/state objects. Newly recorded lifecycle views use explicit version 2 while
-the reducer continues materializing the historical compact CDS reference index.
+requests retain canonical `Demand` and optional compatibility-only bootstrap
+step/state. Neutral calls leave both fields empty. `scope_query_inputs` lets a
+caller add semantic scope intent through the existing governed planner without
+searching opaque `scope_ref` values. Unused `reusable_evidence_refs` was removed
+from the resolution input; reuse facts remain on the lifecycle view. Newly
+recorded lifecycle views use explicit version 2 while the reducer continues
+materializing the historical compact CDS reference index.
 
 ## Validation
 
@@ -255,8 +266,8 @@ Final local results:
 - `git diff --check`: PASS;
 - `ruff check src tests`: PASS;
 - `mypy src/agentsorch`: PASS, 55 source files;
-- `pytest -q`: PASS, 700 passed and 1 skipped;
-- branch coverage: PASS, 84.73%, above the 84.63% baseline;
+- `pytest -q`: PASS, 703 passed and 1 skipped;
+- branch coverage: PASS, 84.74%, above the 84.63% baseline;
 - build: PASS, sdist and wheel;
 - repository guidance: PASS.
 
@@ -269,7 +280,8 @@ No blocking finding remains. The review explicitly confirmed:
 3. no lifecycle-specific concept entered Solr, LocalSemantic or GitHub providers;
 4. v1-v4 schemas and version-specific semantics are unchanged;
 5. no public export was lost and the documented legacy facade preserves identity;
-6. bootstrap resolution delegates through the explicit compatibility adapter;
+6. bootstrap resolution delegates through the explicit compatibility adapter
+   and carries the caller's real step/state only to legacy providers;
 7. configured lifecycle context no longer creates PlanStep, ExecutionPlan,
    CanonicalContextState or ContextProfileDefinition;
 8. stage instance and scope participate in lifecycle-view identity/checksum;
@@ -279,10 +291,9 @@ No blocking finding remains. The review explicitly confirmed:
 11. no Technical Discovery, ImplementationUnit, runtime fan-out/join,
     ImplementationUnitContext or Developer execution behavior was implemented.
 
-One compatibility risk found during review was corrected before validation:
-the neutral provider request retains canonical `Demand`, so documented custom
-providers can continue reading `request.demand`; only bootstrap plan/state
-contracts were removed from the provider boundary.
+Compatibility follow-up preserved canonical `Demand` plus optional `step` and
+`state` for documented legacy providers. Lifecycle-native requests set those
+fields to `None`, so the configured lifecycle remains bootstrap-free.
 
 ## Completion record
 

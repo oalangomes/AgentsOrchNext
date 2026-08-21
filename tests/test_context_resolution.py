@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import pytest
 
@@ -10,10 +10,15 @@ from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context.resolution import (
     BootstrapContextResolutionAdapter,
+    ContextProviderDefinition,
+    ContextProviderResult,
+    ContextResolutionInput,
     ContextResolutionRequest,
+    ContextResolutionRequirement,
     ContextResolver,
     build_query_terms,
     evaluate_context_quality,
+    register_context_provider_adapter,
 )
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import UserRequest
@@ -24,6 +29,45 @@ from agentsorch.state import load_run_state, replay_run
 
 
 BENCHMARK_002_PRECISION_BASELINE = 5 / 7
+
+
+class LegacyCompatibilityProvider:
+    adapter_id = "legacy-compatibility"
+
+    def __init__(self) -> None:
+        self.requests: list[ContextResolutionRequest] = []
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        assert request.step is not None
+        assert request.state is not None
+        self.requests.append(request)
+        return ContextProviderResult(
+            provider=definition.id,
+            status="not_found",
+            metadata={
+                "objective": request.step.objective,
+                "relevant_files": list(request.state.relevant_files),
+            },
+        )
+
+
+class NativeCompatibilityProbeProvider:
+    adapter_id = "native-compatibility-probe"
+
+    def __init__(self) -> None:
+        self.requests: list[ContextResolutionRequest] = []
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        self.requests.append(request)
+        return ContextProviderResult(provider=definition.id, status="not_found")
 
 
 def _write_benchmark_002_corpus(root: Path) -> None:
@@ -195,7 +239,148 @@ def test_bootstrap_adapter_and_neutral_input_select_identical_evidence(
     ]
 
 
-def test_provider_request_contract_contains_only_retrieval_neutral_fields() -> None:
+def test_bootstrap_provider_request_preserves_legacy_step_and_state(
+    tmp_path: Path,
+) -> None:
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(text="Inspect legacy provider compatibility")
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    step = plan.steps[0]
+    state = replace(
+        CanonicalContextState.initial(
+            run_id="run-legacy-provider", demand=demand, plan=plan
+        ),
+        relevant_files=("src/legacy_provider.py",),
+    ).with_checksum()
+    provider = LegacyCompatibilityProvider()
+    register_context_provider_adapter(provider)
+    definition = ContextProviderDefinition(
+        id="legacy-provider",
+        adapter=provider.adapter_id,
+        capabilities=("discovery",),
+    )
+    resolver = ContextResolver(
+        providers={definition.id: definition},
+        policy=replace(
+            config.context_resolution,
+            providers=(definition.id,),
+            max_targeted_passes=0,
+        ),
+    )
+
+    report = resolver.resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=replace(
+            config.context_profiles[step.profile], providers=(definition.id,)
+        ),
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    assert report.provider_results[0].metadata == {
+        "objective": step.objective,
+        "relevant_files": ["src/legacy_provider.py"],
+    }
+    assert provider.requests[0].step is step
+    assert provider.requests[0].state is state
+
+
+def test_lifecycle_neutral_provider_request_leaves_bootstrap_fields_empty(
+    tmp_path: Path,
+) -> None:
+    config = load_config(tmp_path, include_global=False)
+    provider = NativeCompatibilityProbeProvider()
+    register_context_provider_adapter(provider)
+    definition = ContextProviderDefinition(
+        id="native-provider",
+        adapter=provider.adapter_id,
+        capabilities=("discovery",),
+    )
+    resolution_input = ContextResolutionInput(
+        demand=Demand(
+            id="demand-native-provider",
+            goal="Inspect lifecycle-native provider request",
+        ),
+        request_ref="native-provider-request",
+        workspace=tmp_path,
+        revision="fixture-revision",
+        provider_ids=(definition.id,),
+        knowledge_types=("code",),
+    )
+    resolver = ContextResolver(
+        providers={definition.id: definition},
+        policy=replace(
+            config.context_resolution,
+            providers=(definition.id,),
+            max_targeted_passes=0,
+        ),
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    assert len(provider.requests) == 1
+    assert provider.requests[0].step is None
+    assert provider.requests[0].state is None
+
+
+def test_scope_query_inputs_change_intent_without_searching_opaque_scope_ref(
+    tmp_path: Path,
+) -> None:
+    config = load_config(tmp_path, include_global=False)
+    resolver = ContextResolver(
+        providers={},
+        policy=replace(config.context_resolution, enabled=False, providers=()),
+    )
+    base = ContextResolutionInput(
+        demand=Demand(id="demand-scoped-query", goal="Prepare governed work"),
+        request_ref="scoped-query",
+        workspace=tmp_path,
+        revision="fixture-revision",
+        provider_ids=(),
+        knowledge_types=("code",),
+        requirements=(
+            ContextResolutionRequirement(
+                id="need-code",
+                knowledge_type="code",
+                required=True,
+            ),
+        ),
+    )
+
+    unscoped = resolver.resolve_input(base)
+    opaque_only = resolver.resolve_input(replace(base, scope_ref="unit-123"))
+    scope_a = resolver.resolve_input(
+        replace(
+            base,
+            scope_ref="unit-a",
+            scope_query_inputs=("PaymentClient", "retry policy"),
+        )
+    )
+    scope_b = resolver.resolve_input(
+        replace(
+            base,
+            scope_ref="unit-b",
+            scope_query_inputs=("BillingRepository", "persistence"),
+        )
+    )
+
+    assert opaque_only.query == unscoped.query
+    assert "unit-123" not in opaque_only.query.terms
+    assert scope_a.query != scope_b.query
+    assert "PaymentClient" in scope_a.query.exact_terms
+    assert "BillingRepository" in scope_b.query.exact_terms
+    payment_signal = next(
+        item for item in scope_a.query.signals if item.value == "PaymentClient"
+    )
+    assert payment_signal.type == "exact"
+    assert payment_signal.protected
+    assert payment_signal.required
+
+
+def test_provider_request_contract_is_neutral_with_explicit_legacy_fields() -> None:
     assert {item.name for item in fields(ContextResolutionRequest)} == {
         "demand",
         "workspace",
@@ -209,6 +394,11 @@ def test_provider_request_contract_contains_only_retrieval_neutral_fields() -> N
         "required_knowledge_types",
         "evidence_requirements",
         "knowledge_manifest",
+        "step",
+        "state",
+    }
+    assert "reusable_evidence_refs" not in {
+        item.name for item in fields(ContextResolutionInput)
     }
 
 

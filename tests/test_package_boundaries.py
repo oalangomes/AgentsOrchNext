@@ -133,7 +133,11 @@ def test_configured_context_path_and_provider_backends_keep_dependency_direction
     } & configured
 
     context_imports = _imported_names(PRODUCT_ROOT / "context" / "resolution.py")
-    assert "ConfiguredLifecycleRuntime" not in context_imports
+    assert not {
+        "ConfiguredLifecycleRuntime",
+        "ImplementationUnit",
+        "StageDefinition",
+    } & context_imports
 
     forbidden_provider_semantics = {
         "LifecycleDefinition",

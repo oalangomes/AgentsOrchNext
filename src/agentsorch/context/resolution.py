@@ -354,6 +354,8 @@ class ContextResolutionRequest:
     required_knowledge_types: tuple[str, ...] = ()
     evidence_requirements: tuple[EvidenceRequirement, ...] = ()
     knowledge_manifest: RepositoryKnowledgeManifest | None = None
+    step: PlanStep | None = None
+    state: CanonicalContextState | None = None
 
     @property
     def query_terms(self) -> tuple[str, ...]:
@@ -375,9 +377,9 @@ class ContextResolutionInput:
     stage_instance_ref: str = ""
     stage_ref: str = ""
     scope_ref: str = ""
+    scope_query_inputs: tuple[str, ...] = ()
     relevant_files: tuple[str, ...] = ()
     symbols: tuple[str, ...] = ()
-    reusable_evidence_refs: tuple[str, ...] = ()
     max_input_tokens: int = 24_000
     provenance: dict[str, object] = field(default_factory=dict)
 
@@ -414,7 +416,6 @@ class BootstrapContextResolutionAdapter:
             ),
             relevant_files=state.relevant_files,
             symbols=state.symbols,
-            reusable_evidence_refs=tuple(item.id for item in state.evidence),
             max_input_tokens=min(step.max_context_tokens, profile.max_input_tokens),
             provenance={
                 "compatibility_origin": "bootstrap",
@@ -423,6 +424,14 @@ class BootstrapContextResolutionAdapter:
                 "state_checksum": state.checksum,
             },
         )
+
+
+@dataclass(frozen=True)
+class _ProviderCompatibility:
+    """Bootstrap-only fields retained for documented legacy providers."""
+
+    step: PlanStep | None = None
+    state: CanonicalContextState | None = None
 
 
 def _provider_request(
@@ -436,6 +445,7 @@ def _provider_request(
     required_knowledge_types: tuple[str, ...] = (),
     evidence_requirements: tuple[EvidenceRequirement, ...] = (),
     knowledge_manifest: RepositoryKnowledgeManifest | None = None,
+    compatibility: _ProviderCompatibility,
 ) -> ContextResolutionRequest:
     return ContextResolutionRequest(
         demand=resolution_input.demand,
@@ -450,6 +460,8 @@ def _provider_request(
         required_knowledge_types=required_knowledge_types,
         evidence_requirements=evidence_requirements,
         knowledge_manifest=knowledge_manifest,
+        step=compatibility.step,
+        state=compatibility.state,
     )
 
 
@@ -879,7 +891,7 @@ class ContextResolver:
     ) -> ContextResolutionReport:
         """Compatibility entry point for the original bootstrap contracts."""
 
-        return self.resolve_input(
+        return self._resolve_input(
             BootstrapContextResolutionAdapter.to_input(
                 demand=demand,
                 step=step,
@@ -887,7 +899,8 @@ class ContextResolver:
                 profile=profile,
                 workspace=workspace,
                 revision=revision,
-            )
+            ),
+            compatibility=_ProviderCompatibility(step=step, state=state),
         )
 
     def resolve_input(
@@ -895,6 +908,17 @@ class ContextResolver:
     ) -> ContextResolutionReport:
         """Resolve governed evidence from a lifecycle-neutral input contract."""
 
+        return self._resolve_input(
+            resolution_input,
+            compatibility=_ProviderCompatibility(),
+        )
+
+    def _resolve_input(
+        self,
+        resolution_input: ContextResolutionInput,
+        *,
+        compatibility: _ProviderCompatibility,
+    ) -> ContextResolutionReport:
         started = time.monotonic()
         demand = resolution_input.demand
         workspace = resolution_input.workspace
@@ -907,6 +931,7 @@ class ContextResolver:
         knowledge_manifest = self.knowledge_manifest or load_repository_knowledge(workspace)
         query = _build_context_query_from_inputs(
             demand=demand,
+            scope_query_inputs=resolution_input.scope_query_inputs,
             symbols=resolution_input.symbols,
             relevant_files=resolution_input.relevant_files,
             repository=repository_hint,
@@ -1006,6 +1031,7 @@ class ContextResolver:
                         references=tuple(authorized_references),
                         evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
+                        compatibility=compatibility,
                     ),
                 )
                 provider_results.append(result)
@@ -1083,6 +1109,7 @@ class ContextResolver:
                             mode="discovery",
                             evidence_requirements=evidence_requirements,
                             knowledge_manifest=knowledge_manifest,
+                            compatibility=compatibility,
                         ),
                     )
                     provider_results.append(result)
@@ -1133,6 +1160,7 @@ class ContextResolver:
                 knowledge_manifest=knowledge_manifest,
                 initial_candidates=tuple(candidates),
                 initial_provider_results=tuple(provider_results),
+                compatibility=compatibility,
             )
             provider_results.extend(targeted_results)
             for result in targeted_results:
@@ -1146,6 +1174,7 @@ class ContextResolver:
             provider_ids=provider_ids,
             repository_hint=repository_hint,
             knowledge_manifest=knowledge_manifest,
+            compatibility=compatibility,
         )
         provider_results.extend(expansion_results)
         candidates.extend(expanded)
@@ -1308,6 +1337,7 @@ class ContextResolver:
         knowledge_manifest: RepositoryKnowledgeManifest,
         initial_candidates: tuple[EvidenceCandidate, ...],
         initial_provider_results: tuple[ContextProviderResult, ...],
+        compatibility: _ProviderCompatibility,
     ) -> tuple[list[ContextProviderResult], tuple[dict[str, object], ...]]:
         results: list[ContextProviderResult] = []
         audit: list[dict[str, object]] = []
@@ -1356,6 +1386,7 @@ class ContextResolver:
                             ),
                             evidence_requirements=provider_requirements,
                             knowledge_manifest=knowledge_manifest,
+                            compatibility=compatibility,
                         ),
                     )
                 results.append(result)
@@ -1542,6 +1573,7 @@ class ContextResolver:
         provider_ids: tuple[str, ...],
         repository_hint: str | None,
         knowledge_manifest: RepositoryKnowledgeManifest,
+        compatibility: _ProviderCompatibility,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -1653,6 +1685,7 @@ class ContextResolver:
                         resolution_depth=depth + 1,
                         evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
+                        compatibility=compatibility,
                     ),
                 )
                 results.append(result)
@@ -1883,6 +1916,7 @@ def build_context_query(
 def _build_context_query_from_inputs(
     *,
     demand: Demand,
+    scope_query_inputs: tuple[str, ...] = (),
     symbols: tuple[str, ...] = (),
     relevant_files: tuple[str, ...] = (),
     repository: str | None = None,
@@ -1900,6 +1934,7 @@ def _build_context_query_from_inputs(
         QueryInput(demand.intent or "", "demand_intent"),
         QueryInput(demand.target or "", "demand_target"),
         *(QueryInput(item, "demand_constraint") for item in demand.constraints),
+        *(QueryInput(item, "scope_query_context") for item in scope_query_inputs),
         *(QueryInput(item, "state_symbol") for item in symbols),
         *(QueryInput(item, "state_relevant_file") for item in relevant_files),
     ]

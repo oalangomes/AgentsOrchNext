@@ -202,13 +202,13 @@ def _stage_v5(**overrides: object) -> StageDefinition:
     values: dict[str, object] = {
         "schema_version": 5,
         "id": "generic-future-design",
-        "role_profile_ref": "technical-lead@2",
+        "role_profile_ref": "technical-lead@1",
         "execution_policy_ref": "technical-lead-default",
         "required_inputs": ["technical-discovery@1"],
         "optional_inputs": ["bdd-specification@1"],
         "outputs": ["implementation-unit-context@1"],
         "output_contracts": [
-            {"contract_ref": "implementation-unit-context@1", "cardinality": "multiple"}
+            {"contract_ref": "implementation-unit-context@1", "cardinality": "singleton"}
         ],
         "completion_gate_refs": ["implementation-unit-ready"],
         "outcome_gate_refs": {
@@ -232,9 +232,9 @@ def test_stage_definition_v5_modern_shape_round_trips_with_optional_fan_out() ->
         validate_canonical_contract("stage-definition.schema.json", mapping, version=5)
         assert from_canonical_stage_definition(mapping).to_mapping() == mapping
         assert read_canonical_stage_definition(mapping) == mapping
-        assert mapping["role_profile_ref"] == "technical-lead@2"
+        assert mapping["role_profile_ref"] == "technical-lead@1"
         assert mapping["output_contracts"] == [
-            {"contract_ref": "implementation-unit-context@1", "cardinality": "multiple"}
+            {"contract_ref": "implementation-unit-context@1", "cardinality": "singleton"}
         ]
         assert mapping["outcome_gate_refs"] == {
             "functional_gap": ["functional-gap-valid"],

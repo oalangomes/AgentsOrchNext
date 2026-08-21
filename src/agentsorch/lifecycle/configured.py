@@ -1502,7 +1502,6 @@ class ConfiguredLifecycleRuntime:
                 stage_instance_ref=stage.id,
                 stage_ref=stage.stage_id,
                 scope_ref=stage.scope_ref,
-                reusable_evidence_refs=need.evidence_refs,
                 max_input_tokens=role.default_budget,
                 provenance={
                     "run_ref": run_id,
