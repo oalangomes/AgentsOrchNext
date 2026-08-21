@@ -1,4 +1,4 @@
-"""Architecture regressions for the pre-Slice 03 package boundaries."""
+"""Architecture regressions for context and Slice 03 package boundaries."""
 
 from __future__ import annotations
 
@@ -162,8 +162,11 @@ def test_configured_context_path_and_provider_backends_keep_dependency_direction
     configured_attributes = {
         node.attr for node in ast.walk(configured_tree) if isinstance(node, ast.Attribute)
     }
-    assert "fan_out_by" not in configured_attributes
-    assert not any(
-        isinstance(node, ast.Constant) and node.value == "implementation_units"
+    assert "fan_out_by" in configured_attributes
+    constants = {
+        node.value
         for node in ast.walk(configured_tree)
-    )
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    assert "implementation_units" in constants
+    assert not {"technical-discovery", "implementation-design"} & constants

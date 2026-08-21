@@ -408,12 +408,14 @@ LifecycleMigrationRequested
 ## Versioned native state contracts
 
 Readers validate a state according to its declared schema version. Native v3
-payloads remain readable through the v3 reader and schemas; native v4 is the
-Slice-01 state contract and adds stricter nested records required by that
-slice. v4 preserves the governed semantics needed by the prior contract, but
-it does not claim that every native v3 JSON mapping is itself a valid v4
-mapping. No implicit, lossy v3-to-v4 coercion exists; any future migration
-must be explicit, versioned and proven lossless for the semantics it carries.
+payloads remain readable through the v3 reader and schemas; v4 adds the
+Slice-01 context records, and v5 adds governed Gap/Decision/transition-loop
+state plus explicit StageInstance and Artifact currentness. Native v6 is the
+Slice-03 successor: it persists complete first-class ImplementationUnits, the
+current deterministic unit-set reference/member identity, and scoped
+LifecycleContextView v2 records. Versions v1-v5 remain readable and are not
+reinterpreted. Promotion from v5 to v6 is an explicit persisted lifecycle
+migration event; no lossy coercion exists.
 
 ## Conceptual shape
 

@@ -250,10 +250,10 @@ def to_canonical_demand_state(
     _validate_demand_status(state.demand_status)
     for stage in state.stage_instances:
         _validate_stage_status(stage.status)
-    if state.state_schema_version == 5:
+    if state.state_schema_version in {5, 6}:
         return {
-            "schema_version": 5,
-            "state_schema_version": 5,
+            "schema_version": state.state_schema_version,
+            "state_schema_version": state.state_schema_version,
             "demand_id": state.demand_id,
             "lifecycle_instance": state.lifecycle_instance.to_mapping(),
             "state_version": state.state_version,
@@ -272,6 +272,16 @@ def to_canonical_demand_state(
             "legacy_event_refs": list(state.legacy_event_refs),
             "legacy_receipt_refs": list(state.legacy_receipt_refs),
             "implementation_units": list(state.implementation_units),
+            **(
+                {
+                    "implementation_unit_set_ref": state.implementation_unit_set_ref,
+                    "implementation_unit_set_members": list(
+                        state.implementation_unit_set_members
+                    ),
+                }
+                if state.state_schema_version >= 6
+                else {}
+            ),
             "context_need_refs": list(state.context_need_refs),
             "pending_actions": list(state.pending_actions),
             "human_input_refs": list(state.human_input_refs),
@@ -390,6 +400,9 @@ def read_canonical_demand_state(mapping: Mapping[str, object]) -> dict[str, obje
         return dict(mapping)
     if version == 5:
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
+        return dict(mapping)
+    if version == 6:
+        validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=6)
         return dict(mapping)
     raise ValueError(f"unsupported canonical demand state schema version: {version!r}")
 

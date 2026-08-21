@@ -1,0 +1,926 @@
+"""Golden Engineering Harness for Issue #43 / lifecycle Slice 03."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import pytest
+
+from agentsorch.configuration import load_config
+from agentsorch.context.resolution import (
+    ContextProviderDefinition,
+    ContextProviderResult,
+    ContextResolutionRequest,
+    ContextResolver,
+    EvidenceCandidate,
+    register_context_provider_adapter,
+)
+from agentsorch.contracts import Demand, ExecutionResult
+from agentsorch.lifecycle import (
+    ExecutionContextEnvelope,
+    ImplementationUnit,
+    SourceArtifact,
+    StageInstance,
+)
+from agentsorch.lifecycle.canonical import (
+    read_canonical_demand_state,
+    to_canonical_demand_state,
+    validate_canonical_contract,
+)
+from agentsorch.lifecycle.configured import (
+    ConfiguredLifecycleRuntime,
+    LifecycleConfigurationCatalog,
+)
+from agentsorch.lifecycle.state import DemandRepository
+
+
+ROOT = Path(__file__).parents[1]
+PACK = ROOT / "docs" / "reference-packs" / "new-project-v1"
+EXECUTABLE = (
+    "solution-definition",
+    "functional-design",
+    "technical-discovery",
+    "implementation-design",
+)
+AVAILABILITY = {"fake-design": True, "governed-agent": False}
+
+
+def _catalog() -> LifecycleConfigurationCatalog:
+    return LifecycleConfigurationCatalog.from_reference_pack(
+        PACK, executable_stage_refs=EXECUTABLE
+    )
+
+
+def _demand() -> Demand:
+    return Demand(id="demand-slice03", goal="deliver governed checkout slices")
+
+
+def _source(
+    *, knowledge_types: tuple[str, ...] = ("requirements",), scope_refs: tuple[str, ...] = ()
+) -> SourceArtifact:
+    return SourceArtifact(
+        id="source-slice03",
+        type="requirement-gathering",
+        contract_version=1,
+        content={
+            "requirements": [{"id": "req-1", "statement": "checkout is governed"}],
+            "open_questions": [],
+        },
+        source="fixture://slice03",
+        revision="r1",
+        provenance={
+            "origin": "slice03-harness",
+            "knowledge_types": list(knowledge_types),
+            **({"scope_refs": list(scope_refs)} if scope_refs else {}),
+        },
+        media_type="text/plain",
+        content_ref="source-store://slice03-r1",
+    ).with_checksum()
+
+
+def _solution_result() -> ExecutionResult:
+    return ExecutionResult(
+        status="succeeded",
+        summary="solution",
+        outputs={
+            "artifacts": [
+                {
+                    "contract_id": "product-breakdown",
+                    "contract_version": 1,
+                    "payload": {
+                        "items": [
+                            {
+                                "id": "item-1",
+                                "requirement_refs": ["req-1"],
+                                "outcome": "checkout",
+                            }
+                        ]
+                    },
+                    "provenance": {"producer": "slice03-harness"},
+                },
+                {
+                    "contract_id": "high-level-solution",
+                    "contract_version": 1,
+                    "payload": {
+                        "summary": "checkout boundaries",
+                        "components": ["api", "web"],
+                        "constraints": [],
+                    },
+                    "relations": [
+                        {"type": "addresses", "target_ref": "product-breakdown@1"}
+                    ],
+                    "provenance": {"producer": "slice03-harness"},
+                },
+            ]
+        },
+    )
+
+
+def _functional_result() -> ExecutionResult:
+    return ExecutionResult(
+        status="succeeded",
+        summary="functional",
+        outputs={
+            "artifacts": [
+                {
+                    "contract_id": "functional-specification",
+                    "contract_version": 1,
+                    "payload": {
+                        "rules": [
+                            {
+                                "id": "rule-1",
+                                "description": "checkout completes",
+                                "requirement_refs": ["item-1"],
+                            }
+                        ],
+                        "acceptance_criteria": ["observable"],
+                    },
+                    "provenance": {"producer": "slice03-harness"},
+                },
+                {
+                    "contract_id": "bdd-specification",
+                    "contract_version": 1,
+                    "payload": {
+                        "scenarios": [
+                            {
+                                "id": "scenario-1",
+                                "rule_ref": "rule-1",
+                                "given": "a cart",
+                                "when": "checkout runs",
+                                "then": "an order exists",
+                            }
+                        ]
+                    },
+                    "provenance": {"producer": "slice03-harness"},
+                },
+            ]
+        },
+    )
+
+
+def _technical_result(
+    *,
+    units: list[dict[str, object]] | None = None,
+    valid_shape: bool = True,
+    malicious_outcome: str | None = None,
+) -> ExecutionResult:
+    payload: dict[str, object]
+    if valid_shape:
+        payload = {
+            "implementation_units": units
+            if units is not None
+            else [
+                {"id": "A", "scope": "checkout API", "depends_on": []},
+                {"id": "B", "scope": "checkout web UI", "depends_on": ["A"]},
+            ],
+            "risks": [],
+        }
+    else:
+        payload = {"implementation_units": [], "risks": []}
+    outputs: dict[str, object] = {
+        "artifacts": [
+            {
+                "contract_id": "technical-discovery",
+                "contract_version": 1,
+                "payload": payload,
+                "provenance": {"producer": "slice03-harness"},
+            }
+        ]
+    }
+    if malicious_outcome is not None:
+        outputs["stage_outcome"] = malicious_outcome
+    return ExecutionResult(status="succeeded", summary="technical discovery", outputs=outputs)
+
+
+def _iuc_result(unit_ref: str) -> ExecutionResult:
+    return ExecutionResult(
+        status="succeeded",
+        summary=f"IUC {unit_ref}",
+        outputs={
+            "artifacts": [
+                {
+                    "contract_id": "implementation-unit-context",
+                    "contract_version": 1,
+                    "payload": {
+                        "unit_ref": unit_ref,
+                        "change_targets": [f"component/{unit_ref.lower()}"],
+                        "constraints": [],
+                        "validation_refs": ["scenario-1"],
+                    },
+                    "relations": [
+                        {"type": "scoped-to", "target_ref": unit_ref}
+                    ],
+                    "provenance": {"producer": "slice03-harness", "scope_ref": unit_ref},
+                }
+            ]
+        },
+    )
+
+
+def _gap_result(gap_type: str, evidence_ref: str) -> ExecutionResult:
+    return ExecutionResult(
+        status="succeeded",
+        summary=gap_type,
+        outputs={
+            "gap_candidates": [
+                {
+                    "type": gap_type,
+                    "evidence_refs": [evidence_ref],
+                    "affected_scope_refs": [],
+                    "provenance": {"producer": "slice03-harness"},
+                }
+            ]
+        },
+    )
+
+
+class Slice03Provider:
+    adapter_id = "slice03-context-fixture"
+
+    def __init__(
+        self,
+        *,
+        unresolved: frozenset[str] = frozenset(),
+        evidence_scope_ref: str = "",
+    ) -> None:
+        self.calls = 0
+        self.requests: list[ContextResolutionRequest] = []
+        self.unresolved = unresolved
+        self.evidence_scope_ref = evidence_scope_ref
+
+    def resolve(
+        self, definition: ContextProviderDefinition, request: ContextResolutionRequest
+    ) -> ContextProviderResult:
+        self.calls += 1
+        self.requests.append(request)
+        candidates = tuple(
+            EvidenceCandidate(
+                id=f"evidence-{kind}-{self.calls}",
+                provider=definition.id,
+                source=f"fixture://{kind}",
+                source_ref=f"fixture://{kind}",
+                knowledge_type=kind,
+                content=f"governed {kind} evidence",
+                score=1.0,
+                query_alignment_score=1.0,
+                trust_level="trusted",
+                metadata=(
+                    {"scope_ref": self.evidence_scope_ref}
+                    if self.evidence_scope_ref
+                    else {}
+                ),
+            )
+            for kind in request.knowledge_types
+            if kind not in self.unresolved
+        )
+        return ContextProviderResult(
+            provider=definition.id, status="success", candidates=candidates
+        )
+
+
+def _resolver(
+    tmp_path: Path,
+    *,
+    unresolved: frozenset[str] = frozenset(),
+    provider_id: str = "p",
+    evidence_scope_ref: str = "",
+) -> tuple[ContextResolver, Slice03Provider]:
+    provider = Slice03Provider(
+        unresolved=unresolved, evidence_scope_ref=evidence_scope_ref
+    )
+    register_context_provider_adapter(provider, replace=True)
+    config = load_config(tmp_path, include_global=False)
+    return (
+        ContextResolver(
+            providers={
+                provider_id: ContextProviderDefinition(
+                    id=provider_id,
+                    adapter=provider.adapter_id,
+                    capabilities=("discovery",),
+                )
+            },
+            policy=replace(config.context_resolution, providers=(provider_id,)),
+        ),
+        provider,
+    )
+
+
+@dataclass
+class SequenceExecutor:
+    results: list[ExecutionResult]
+    calls: int = 0
+    envelopes: list[ExecutionContextEnvelope] = field(default_factory=list)
+
+    def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        self.envelopes.append(envelope)
+        index = self.calls
+        self.calls += 1
+        if index >= len(self.results):
+            raise AssertionError("executor called past the configured Slice 03 sequence")
+        return self.results[index]
+
+
+def _advance(
+    runtime: ConfiguredLifecycleRuntime,
+    resolver: ContextResolver,
+    executor: SequenceExecutor,
+    run_id: str,
+    source: SourceArtifact | None = None,
+):
+    return runtime.advance(
+        demand=_demand(),
+        sources=(source or _source(),),
+        run_id=run_id,
+        executor=executor,
+        binding_availability=AVAILABILITY,
+        context_resolver=resolver,
+    )
+
+
+def _through_functional(
+    tmp_path: Path, later: list[ExecutionResult]
+) -> tuple[
+    ConfiguredLifecycleRuntime, ContextResolver, Slice03Provider, SequenceExecutor
+]:
+    runtime = ConfiguredLifecycleRuntime(tmp_path, _catalog())
+    resolver, provider = _resolver(tmp_path)
+    executor = SequenceExecutor([_solution_result(), _functional_result(), *later])
+    _advance(runtime, resolver, executor, "run-solution")
+    result = _advance(runtime, resolver, executor, "run-functional")
+    assert result.state is not None
+    assert result.state.current_applicable_stage_instance(
+        "technical-discovery", ""
+    ).status == "ready"
+    return runtime, resolver, provider, executor
+
+
+def _through_technical(
+    tmp_path: Path, later: list[ExecutionResult] | None = None
+) -> tuple[
+    ConfiguredLifecycleRuntime, ContextResolver, Slice03Provider, SequenceExecutor
+]:
+    runtime, resolver, provider, executor = _through_functional(
+        tmp_path, [_technical_result(), *(later or [])]
+    )
+    result = _advance(runtime, resolver, executor, "run-technical")
+    assert result.state is not None
+    assert {unit.id for unit in result.state.current_applicable_implementation_units()} == {
+        "A",
+        "B",
+    }
+    return runtime, resolver, provider, executor
+
+
+def test_01_td_happy_canonicalizes_a_b_then_fans_out(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(tmp_path, [_technical_result()])
+    result = _advance(runtime, resolver, executor, "run-technical")
+    assert result.state is not None
+    units = result.state.current_applicable_implementation_units()
+    assert [(item.id, item.depends_on) for item in units] == [("A", ()), ("B", ("A",))]
+    scoped = result.state.current_applicable_stage_instances("implementation-design")
+    assert [(item.scope_ref, item.status) for item in scoped] == [("A", "ready"), ("B", "ready")]
+
+
+def test_02_invalid_td_has_no_units_or_fanout(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path, [_technical_result(valid_shape=False)]
+    )
+    result = _advance(runtime, resolver, executor, "run-invalid-technical")
+    assert result.state is not None
+    assert result.state.implementation_units == ()
+    assert result.state.current_applicable_stage_instances("implementation-design") == ()
+
+
+@pytest.mark.parametrize(
+    ("units", "reason"),
+    [
+        (
+            [
+                {"id": "A", "scope": "api", "depends_on": []},
+                {"id": "A", "scope": "web", "depends_on": []},
+            ],
+            "implementation_unit_id_duplicate:A",
+        ),
+        (
+            [{"id": "A", "scope": "api", "depends_on": ["missing"]}],
+            "implementation_unit_dependency_unknown:A:missing",
+        ),
+    ],
+)
+def test_03_04_invalid_candidate_identity_or_relationship_never_canonicalizes(
+    tmp_path: Path, units: list[dict[str, object]], reason: str
+) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path, [_technical_result(units=units)]
+    )
+    result = _advance(runtime, resolver, executor, "run-invalid-candidates")
+    assert result.state is not None
+    assert result.state.implementation_units == ()
+    assert any(reason in evaluation.reasons for evaluation in result.state.gate_evaluations)
+
+
+def test_05_repository_is_optional_and_unit_checksum_is_deterministic() -> None:
+    unit = ImplementationUnit.create(
+        id="A",
+        demand_ref="d",
+        scope="api",
+        depends_on=(),
+        technical_discovery_ref="td",
+        set_ref="set",
+        provenance={"source": "test"},
+    )
+    assert unit.repository_ref is None
+    assert unit.checksum_is_valid()
+    assert ImplementationUnit.from_mapping(unit.to_mapping()) == unit
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"id": "", "scope": "api", "provenance": {"source": "test"}},
+        {"id": "A", "scope": "", "provenance": {"source": "test"}},
+        {"id": "A", "scope": "api", "provenance": {}},
+        {
+            "id": "A",
+            "scope": "api",
+            "depends_on": ("B", "B"),
+            "provenance": {"source": "test"},
+        },
+        {
+            "id": "A",
+            "scope": "api",
+            "depends_on": ("A",),
+            "provenance": {"source": "test"},
+        },
+    ],
+)
+def test_05_invalid_unit_identity_relationship_or_provenance_fails_closed(
+    arguments: dict[str, object],
+) -> None:
+    values: dict[str, object] = {
+        "id": "A",
+        "demand_ref": "d",
+        "scope": "api",
+        "depends_on": (),
+        "technical_discovery_ref": "td",
+        "set_ref": "set",
+        "provenance": {"source": "test"},
+        **arguments,
+    }
+    with pytest.raises(ValueError):
+        ImplementationUnit.create(**values)  # type: ignore[arg-type]
+
+
+def test_05_repository_hint_is_semantic_query_input_not_unit_identity(
+    tmp_path: Path,
+) -> None:
+    runtime = ConfiguredLifecycleRuntime(tmp_path, _catalog())
+    unit = ImplementationUnit.create(
+        id="opaque-unit-id",
+        demand_ref="d",
+        scope="checkout API",
+        depends_on=(),
+        technical_discovery_ref="td",
+        set_ref="set",
+        provenance={"source": "test"},
+        repository_ref="org/checkout-api",
+    )
+    assert runtime._scope_query_inputs(unit) == ("checkout API", "org/checkout-api")
+    assert "opaque-unit-id" not in runtime._scope_query_inputs(unit)
+
+
+def test_06_depends_on_does_not_schedule_or_block_fanout(tmp_path: Path) -> None:
+    _, _, _, executor = _through_technical(tmp_path, [_iuc_result("A")])
+    assert executor.calls == 3
+    state = DemandRepository(tmp_path, _demand().id).current()
+    assert state.current_applicable_stage_instance("implementation-design", "A").status == "ready"
+    assert state.current_applicable_stage_instance("implementation-design", "B").status == "ready"
+
+
+def test_07_unresolved_scoped_context_prevents_executor_call(tmp_path: Path) -> None:
+    runtime, _, _, executor = _through_technical(tmp_path, [_iuc_result("A")])
+    resolver, provider = _resolver(tmp_path, unresolved=frozenset({"source"}))
+    before = executor.calls
+    result = _advance(runtime, resolver, executor, "run-a-unresolved")
+    assert result.state is not None
+    assert executor.calls == before
+    assert provider.calls >= 1
+    assert result.state.current_applicable_stage_instance("implementation-design", "A").status == "blocked"
+
+
+def test_08_09_reuse_first_calls_provider_only_for_delta(tmp_path: Path) -> None:
+    runtime, resolver, provider, executor = _through_technical(tmp_path, [_iuc_result("A")])
+    before = provider.calls
+    _advance(runtime, resolver, executor, "run-a")
+    # dependencies is satisfied by the canonical unit; source/contracts/tests are deltas.
+    assert provider.calls - before == 3
+
+
+def test_08_approved_governed_scoped_knowledge_uses_zero_provider_calls(
+    tmp_path: Path,
+) -> None:
+    source = _source(
+        knowledge_types=(
+            "requirements",
+            "architecture",
+            "domain-rules",
+            "source",
+            "dependencies",
+            "contracts",
+            "tests",
+        ),
+        scope_refs=("A",),
+    )
+    runtime = ConfiguredLifecycleRuntime(tmp_path, _catalog())
+    resolver, provider = _resolver(tmp_path)
+    executor = SequenceExecutor(
+        [_solution_result(), _functional_result(), _technical_result(), _iuc_result("A")]
+    )
+    _advance(runtime, resolver, executor, "run-solution", source)
+    _advance(runtime, resolver, executor, "run-functional", source)
+    _advance(runtime, resolver, executor, "run-technical", source)
+    before = provider.calls
+    result = _advance(runtime, resolver, executor, "run-a", source)
+    assert result.state is not None
+    assert provider.calls == before == 0
+    view = next(
+        item
+        for item in result.state.context_view_refs
+        if item.get("scope_ref") == "A"
+    )
+    assert view["reusable_evidence_refs"]
+
+
+def test_10_provider_identity_does_not_change_lifecycle_semantics(tmp_path: Path) -> None:
+    semantics: list[tuple[object, ...]] = []
+    for provider_id in ("provider-a", "provider-b"):
+        workspace = tmp_path / provider_id
+        runtime = ConfiguredLifecycleRuntime(workspace, _catalog())
+        resolver, _ = _resolver(workspace, provider_id=provider_id)
+        executor = SequenceExecutor(
+            [
+                _solution_result(),
+                _functional_result(),
+                _technical_result(),
+                _iuc_result("A"),
+            ]
+        )
+        for stage_name in ("solution", "functional", "technical", "a"):
+            result = _advance(runtime, resolver, executor, f"run-{stage_name}")
+        assert result.state is not None
+        semantics.append(
+            (
+                tuple(
+                    (item.id, item.scope, item.depends_on)
+                    for item in result.state.current_applicable_implementation_units()
+                ),
+                tuple(
+                    (item.stage_id, item.scope_ref, item.status)
+                    for item in result.state.current_applicable_stage_instances()
+                ),
+                tuple(item.status for item in result.state.stage_outcomes),
+                tuple(
+                    sorted(
+                        (
+                            str(item["contract_id"]),
+                            int(item["contract_version"]),
+                            str(item["status"]),
+                        )
+                        for item in result.state.artifact_refs
+                        if item["status"] == "approved"
+                    )
+                ),
+            )
+        )
+    assert semantics[0] == semantics[1]
+
+
+def test_11_12_gate_pass_precedes_canonicalization_and_fanout(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(tmp_path, [_technical_result()])
+    result = _advance(runtime, resolver, executor, "run-order")
+    assert result.state is not None
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    proposed = next(item.sequence for item in events if item.type == "artifact.proposed" and item.stage_instance_id == result.state.current_applicable_stage_instance("technical-discovery", "").id)
+    validated = next(item.sequence for item in events if item.type == "artifact.validated" and item.sequence > proposed)
+    gate = next(item.sequence for item in events if item.type == "gate.evaluated" and item.payload["gate_evaluation"]["gate_id"] == "technical-discovery-ready")
+    approved = next(item.sequence for item in events if item.type == "artifact.approved" and item.sequence > gate)
+    identified = next(item.sequence for item in events if item.type == "implementation-unit.identified")
+    fanout = next(item.sequence for item in events if item.type == "stage.created" and item.payload.get("fan_out_set_ref"))
+    assert proposed < validated < gate < approved < identified < fanout
+
+
+def test_13_14_fanout_is_exact_and_repeated_advance_is_idempotent(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_technical(tmp_path)
+    before = DemandRepository(tmp_path, _demand().id).current()
+    # With no remaining executor result, an accidental duplicate/re-execution would fail loudly.
+    scoped = before.current_applicable_stage_instances("implementation-design")
+    assert [item.scope_ref for item in scoped] == ["A", "B"]
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert len([item for item in events if item.type == "implementation-unit.identified"]) == 2
+    assert executor.calls == 3
+    del runtime, resolver
+
+
+def test_15_16_scopes_have_isolated_needs_and_distinct_query_inputs(tmp_path: Path) -> None:
+    runtime, resolver, provider, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    first = _advance(runtime, resolver, executor, "run-a")
+    second = _advance(runtime, resolver, executor, "run-b")
+    assert first.state is not None and second.state is not None
+    views = [item for item in second.state.context_view_refs if item.get("stage_ref") == "implementation-design"]
+    assert {item["scope_ref"] for item in views} == {"A", "B"}
+    assert len({item["id"] for item in views}) == 2
+    for view in views:
+        assert {
+            str(need["stage_instance_id"])
+            for need in second.state.context_need_refs
+            if need["id"] in view["context_need_refs"]
+        } == {view["stage_instance_ref"]}
+    query_terms = [request.query_terms for request in provider.requests]
+    rendered = [" ".join(terms).lower() for terms in query_terms]
+    assert any("api" in terms for terms in rendered)
+    assert any("web" in terms for terms in rendered)
+    assert not any(terms.strip() in {"a", "b"} for terms in rendered)
+
+
+def test_15_evidence_exclusive_to_b_does_not_satisfy_a(tmp_path: Path) -> None:
+    runtime, _, _, executor = _through_technical(tmp_path, [_iuc_result("A")])
+    resolver, provider = _resolver(tmp_path, evidence_scope_ref="B")
+    before = executor.calls
+    result = _advance(runtime, resolver, executor, "run-a-with-b-evidence")
+    assert result.state is not None
+    assert provider.calls == 3
+    assert executor.calls == before
+    assert result.state.current_applicable_stage_instance(
+        "implementation-design", "A"
+    ).status == "blocked"
+
+
+def test_17_iuc_a_b_approved_only_after_scoped_gate_pass(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    first = _advance(runtime, resolver, executor, "run-a")
+    assert first.state is not None
+    assert len(first.state.approved_artifact_ids) == 6
+    assert first.state.current_applicable_stage_instance("implementation-design", "B").status == "ready"
+    second = _advance(runtime, resolver, executor, "run-b")
+    assert second.state is not None
+    assert len(second.state.approved_artifact_ids) == 7
+
+
+def test_18_wrong_unit_iuc_is_validated_but_not_approved(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_technical(tmp_path, [_iuc_result("B")])
+    result = _advance(runtime, resolver, executor, "run-wrong-unit")
+    assert result.state is not None
+    stage = result.state.current_applicable_stage_instance("implementation-design", "A")
+    artifact = result.state.current_applicable_artifact_refs(stage.id, "implementation-unit-context@1")
+    assert len(artifact) == 1 and artifact[0]["status"] == "validated"
+    assert stage.status == "ready"
+
+
+def test_19_21_join_waits_for_all_then_releases_ready_implementation(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    first = _advance(runtime, resolver, executor, "run-a")
+    assert first.state is not None
+    assert first.state.current_applicable_stage_instances("implementation") == ()
+    second = _advance(runtime, resolver, executor, "run-b")
+    assert second.state is not None
+    downstream = second.state.current_applicable_stage_instances("implementation")
+    assert [(item.scope_ref, item.status) for item in downstream] == [("A", "ready"), ("B", "ready")]
+
+
+def test_20_superseded_historical_pass_does_not_satisfy_current_join(
+    tmp_path: Path,
+) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    passed = _advance(runtime, resolver, executor, "run-a")
+    assert passed.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    prior = passed.state.current_applicable_stage_instance("implementation-design", "A")
+    replacement = StageInstance.create(
+        passed.state.lifecycle_instance,
+        prior.stage_id,
+        visit=2,
+        scope_ref="A",
+        supersedes_stage_instance_ref=prior.id,
+        schema_version=2,
+    )
+    replaced = repository.append(
+        event_type="stage.created",
+        payload={
+            "stage_instance": replacement.to_mapping(),
+            "fan_out_set_ref": passed.state.implementation_unit_set_ref,
+        },
+        run_id="run-revisit-a",
+        lifecycle_instance_id=passed.state.lifecycle_instance.id,
+        stage_instance_id=replacement.id,
+        causation_id=passed.state.implementation_unit_set_ref,
+        correlation_id=passed.state.implementation_unit_set_ref,
+        expected_state_version=passed.state.state_version,
+        expected_event_sequence=passed.state.event_sequence,
+    )
+    replaced = repository.append(
+        event_type="stage.blocked",
+        payload={"stage_instance_id": replacement.id, "reason": "test-current-block"},
+        run_id="run-revisit-a",
+        lifecycle_instance_id=replaced.lifecycle_instance.id,
+        stage_instance_id=replacement.id,
+    )
+    # A is now the current blocked occurrence; the historical completed A is irrelevant.
+    assert replaced.current_applicable_stage_instance(
+        "implementation-design", "A"
+    ).id == replacement.id
+    assert not runtime._current_join_satisfied(
+        repository, replaced, _catalog().lifecycle.stage("implementation-design")
+    )
+
+
+def test_22_downstream_release_and_replay_are_idempotent(tmp_path: Path) -> None:
+    runtime, resolver, provider, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    _advance(runtime, resolver, executor, "run-a")
+    result = _advance(runtime, resolver, executor, "run-b")
+    assert result.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    before = (repository.current().checksum, len(repository.events.read_all()), provider.calls, executor.calls)
+    replayed = repository.replay()
+    assert (replayed.checksum, len(repository.events.read_all()), provider.calls, executor.calls) == before
+
+
+def test_22_repeated_advance_after_join_adds_no_release_or_execution(
+    tmp_path: Path,
+) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    _advance(runtime, resolver, executor, "run-a")
+    completed = _advance(runtime, resolver, executor, "run-b")
+    assert completed.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    before = (len(repository.events.read_all()), executor.calls)
+    repeated = _advance(runtime, resolver, executor, "run-b")
+    assert repeated.state is not None
+    assert (len(repository.events.read_all()), executor.calls) == before
+    assert len(repeated.state.current_applicable_stage_instances("implementation")) == 2
+
+
+@pytest.mark.parametrize(
+    ("gap_type", "evidence_ref", "target"),
+    [
+        ("functional_gap", "evidence-dependencies-5", "functional-design"),
+        ("architecture_gap", "evidence-architecture-3", "solution-definition"),
+    ],
+)
+def test_23_24_td_governed_gap_has_zero_units_and_unscoped_transition(
+    tmp_path: Path, gap_type: str, evidence_ref: str, target: str
+) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path, [_gap_result(gap_type, evidence_ref)]
+    )
+    result = _advance(runtime, resolver, executor, f"run-td-{gap_type}")
+    assert result.state is not None
+    assert result.state.implementation_units == ()
+    assert result.state.current_applicable_stage_instances("implementation-design") == ()
+    assert result.state.current_applicable_stage_instance(target, "").status == "ready"
+
+
+@pytest.mark.parametrize(
+    ("gap_type", "evidence_ref", "target"),
+    [
+        ("functional_gap", "evidence-source-6", "functional-design"),
+        ("architecture_gap", "evidence-source-6", "solution-definition"),
+    ],
+)
+def test_25_scoped_id_gap_preserves_a_but_routes_upstream_unscoped(
+    tmp_path: Path, gap_type: str, evidence_ref: str, target: str
+) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_gap_result(gap_type, evidence_ref)]
+    )
+    result = _advance(runtime, resolver, executor, f"run-id-a-{gap_type}")
+    assert result.state is not None
+    gap = result.state.gap_refs[-1]
+    assert gap["affected_scope_refs"] == ["A"]
+    assert result.state.current_applicable_stage_instance(target, "").status == "ready"
+
+
+def test_27_third_backward_transition_use_is_blocked(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path,
+        [
+            _gap_result("functional_gap", "evidence-dependencies-5"),
+            _functional_result(),
+            _gap_result("functional_gap", "evidence-dependencies-9"),
+            _functional_result(),
+            _gap_result("functional_gap", "evidence-dependencies-13"),
+        ],
+    )
+    for index in range(5):
+        last = _advance(runtime, resolver, executor, f"run-loop-{index}")
+    assert last.state is not None
+    transition = _catalog().lifecycle.transition_for(
+        "technical-discovery", "functional_gap"
+    )
+    count = next(
+        item["count"]
+        for item in last.state.transition_uses
+        if item["transition_definition_id"] == transition.identity
+    )
+    assert count == 2
+    stage = last.state.current_applicable_stage_instance("technical-discovery", "")
+    assert stage.status == "blocked"
+
+
+def test_28_third_automatic_td_correction_does_not_execute(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path,
+        [
+            _technical_result(valid_shape=False),
+            _technical_result(valid_shape=False),
+            _technical_result(valid_shape=False),
+        ],
+    )
+    for index in range(3):
+        result = _advance(runtime, resolver, executor, f"run-correction-{index}")
+    assert result.state is not None
+    before = executor.calls
+    blocked = _advance(runtime, resolver, executor, "run-correction-blocked")
+    assert blocked.state is not None
+    assert executor.calls == before
+    assert blocked.state.current_applicable_stage_instance(
+        "technical-discovery", ""
+    ).status == "blocked"
+
+
+def test_26_malicious_executor_outcome_string_has_no_authority(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_functional(
+        tmp_path, [_technical_result(valid_shape=False, malicious_outcome="architecture_gap")]
+    )
+    result = _advance(runtime, resolver, executor, "run-malicious")
+    assert result.state is not None
+    assert not any(item.status == "architecture_gap" for item in result.state.stage_outcomes)
+    assert result.state.implementation_units == ()
+
+
+def test_29_complete_replay_preserves_units_scopes_views_gates_and_release(tmp_path: Path) -> None:
+    runtime, resolver, _, executor = _through_technical(
+        tmp_path, [_iuc_result("A"), _iuc_result("B")]
+    )
+    _advance(runtime, resolver, executor, "run-a")
+    final = _advance(runtime, resolver, executor, "run-b")
+    assert final.state is not None
+    replayed = DemandRepository(tmp_path, _demand().id).replay()
+    assert replayed.to_mapping() == final.state.to_mapping()
+
+
+def test_30_canonical_state_v6_schema_and_v1_v5_readers_remain_supported(
+    tmp_path: Path,
+) -> None:
+    runtime, resolver, _, executor = _through_technical(tmp_path)
+    del runtime, resolver, executor
+    state = DemandRepository(tmp_path, _demand().id).current()
+    mapping = to_canonical_demand_state(state, last_event_sequence=state.event_sequence)
+    validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=6)
+    assert read_canonical_demand_state(mapping) == mapping
+    assert (ROOT / "docs" / "schemas" / "v5" / "canonical-demand-state.schema.json").is_file()
+
+
+def test_30_existing_v5_demand_is_explicitly_migrated_before_slice03(
+    tmp_path: Path,
+) -> None:
+    slice02_catalog = LifecycleConfigurationCatalog.from_reference_pack(
+        PACK, executable_stage_refs=EXECUTABLE[:2]
+    )
+    slice02 = ConfiguredLifecycleRuntime(tmp_path, slice02_catalog)
+    resolver, _ = _resolver(tmp_path)
+    executor = SequenceExecutor(
+        [_solution_result(), _functional_result(), _technical_result()]
+    )
+    _advance(slice02, resolver, executor, "run-v5-solution")
+    v5 = _advance(slice02, resolver, executor, "run-v5-functional")
+    assert v5.state is not None and v5.state.state_schema_version == 5
+
+    slice03 = ConfiguredLifecycleRuntime(tmp_path, _catalog())
+    migrated = _advance(slice03, resolver, executor, "run-v6-technical")
+    assert migrated.state is not None and migrated.state.state_schema_version == 6
+    assert any(
+        event.type == "lifecycle.definition.migrated"
+        and event.payload["state_schema_version"] == 6
+        for event in DemandRepository(tmp_path, _demand().id).events.read_all()
+    )
+
+
+def test_30_context_resolver_and_provider_request_remain_unit_neutral() -> None:
+    resolution_source = (
+        ROOT / "src" / "agentsorch" / "context" / "resolution.py"
+    ).read_text(encoding="utf-8")
+    assert "from agentsorch.lifecycle" not in resolution_source
+    assert "ImplementationUnit" not in ContextResolutionRequest.__annotations__

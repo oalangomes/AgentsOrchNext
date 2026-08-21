@@ -26,22 +26,36 @@
   allowed_outcomes: [completed, architecture_gap]
   max_correction_attempts: 2
   context_need_kinds: [domain-rules]
-- schema_version: 1
+- schema_version: 5
   id: technical-discovery
-  role_profile_ref: technical-lead
+  role_profile_ref: technical-lead@2
   execution_policy_ref: technical-lead-default
   required_inputs: [functional-specification@1, bdd-specification@1]
   outputs: [technical-discovery@1]
+  output_contracts:
+    - {contract_ref: technical-discovery@1, cardinality: singleton}
   completion_gate_refs: [technical-discovery-ready]
+  outcome_gate_refs:
+    functional_gap: [functional-gap-valid]
+    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, functional_gap, architecture_gap]
-- schema_version: 1
+  max_correction_attempts: 2
+  context_need_kinds: [architecture, source, dependencies]
+- schema_version: 5
   id: implementation-design
-  role_profile_ref: technical-lead
+  role_profile_ref: technical-lead@2
   execution_policy_ref: technical-lead-default
   required_inputs: [technical-discovery@1]
   outputs: [implementation-unit-context@1]
+  output_contracts:
+    - {contract_ref: implementation-unit-context@1, cardinality: singleton}
   completion_gate_refs: [implementation-unit-ready]
+  outcome_gate_refs:
+    functional_gap: [functional-gap-valid]
+    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, functional_gap, architecture_gap]
+  max_correction_attempts: 2
+  context_need_kinds: [source, dependencies, contracts, tests]
   fan_out_by: implementation_units
   join: all
 - schema_version: 1
