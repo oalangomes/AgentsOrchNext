@@ -15,9 +15,15 @@ from pathlib import Path
 
 import yaml
 
-from agentsorch.context import ContextItem, ContextProjector
-from agentsorch.context.resolution import ContextResolutionReport, ContextResolver, EvidenceCandidate
-from agentsorch.contracts import CanonicalContextState, Decision, Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProjector
+from agentsorch.context.resolution import (
+    ContextResolutionInput,
+    ContextResolutionReport,
+    ContextResolutionRequirement,
+    ContextResolver,
+    EvidenceCandidate,
+)
+from agentsorch.contracts import Decision, Demand, ExecutionResult, content_checksum, stable_id
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ArtifactContract,
@@ -44,7 +50,6 @@ from agentsorch.lifecycle.state import (
     DemandMutationLock,
     DemandRepository,
 )
-from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, ExecutionPlan, PlanStep
 
 
 CONTEXT_NEED_STATUSES = frozenset(
@@ -182,15 +187,15 @@ class ContextNeed:
         if self.status not in CONTEXT_NEED_STATUSES:
             raise ValueError("ContextNeed status is not canonical")
 
-    def evidence_requirement(self) -> EvidenceRequirement:
-        return EvidenceRequirement(
+    def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
+        return ContextResolutionRequirement(
             id=self.id,
             knowledge_type=self.kind,
             required=self.requirement == "required",
-            minimum_relevant=1,
-            target=1,
-            priority=100 if self.requirement == "required" else 0,
-            min_alignment_score=0.45,
+            stage_instance_ref=self.stage_instance_id,
+            scope_ref=scope_ref,
+            derivation=self.derivation,
+            provenance=self.provenance,
         )
 
     @classmethod
@@ -222,7 +227,6 @@ class ContextNeed:
             "derivation": self.derivation,
             "provenance": self.provenance,
         }
-
 
 @dataclass(frozen=True)
 class HumanInput:
@@ -355,30 +359,142 @@ class AdmissionStore:
 
 
 @dataclass(frozen=True)
-class ResolvedContextView:
-    """Internal persisted projection record, deliberately distinct from ContextNeed."""
+class LifecycleContextView:
+    """Persisted lifecycle/scoped projection, deliberately distinct from ContextNeed."""
 
     id: str
     checksum: str
     evidence_refs: tuple[str, ...]
     coverage_lost: tuple[str, ...] = ()
+    schema_version: int = 1
+    demand_ref: str = ""
+    lifecycle_instance_ref: str = ""
+    stage_instance_ref: str = ""
+    stage_ref: str = ""
+    scope_ref: str = ""
+    context_need_refs: tuple[str, ...] = ()
+    requirement_refs: tuple[str, ...] = ()
+    reusable_evidence_refs: tuple[str, ...] = ()
+    projection: dict[str, object] = field(default_factory=dict)
+    budget_usage: dict[str, int] = field(default_factory=dict)
+    limits: dict[str, int] = field(default_factory=dict)
+    provenance: dict[str, object] = field(default_factory=dict)
 
     @classmethod
-    def create(cls, *, stage_instance_id: str, items: tuple[ContextItem, ...], coverage_lost: tuple[str, ...]) -> ResolvedContextView:
+    def create(
+        cls,
+        *,
+        demand_ref: str,
+        lifecycle_instance_ref: str,
+        stage_instance_ref: str,
+        stage_ref: str,
+        scope_ref: str,
+        context_need_refs: tuple[str, ...],
+        requirement_refs: tuple[str, ...],
+        items: tuple[ContextItem, ...],
+        reusable_evidence_refs: tuple[str, ...],
+        coverage_lost: tuple[str, ...],
+        projection: Mapping[str, object],
+        budget_usage: Mapping[str, int],
+        limits: Mapping[str, int],
+        provenance: Mapping[str, object],
+    ) -> LifecycleContextView:
+        evidence_refs = tuple(item.id for item in items)
         canonical = {
-            "stage_instance_id": stage_instance_id,
-            "evidence_refs": tuple(item.id for item in items),
-            "coverage_lost": coverage_lost,
+            "schema_version": 2,
+            "demand_ref": demand_ref,
+            "lifecycle_instance_ref": lifecycle_instance_ref,
+            "stage_instance_ref": stage_instance_ref,
+            "stage_ref": stage_ref,
+            "scope_ref": scope_ref,
+            "context_need_refs": list(context_need_refs),
+            "requirement_refs": list(requirement_refs),
+            "evidence_refs": list(evidence_refs),
+            "reusable_evidence_refs": list(reusable_evidence_refs),
+            "projection": dict(projection),
+            "coverage_lost": list(coverage_lost),
+            "budget_usage": dict(budget_usage),
+            "limits": dict(limits),
+            "provenance": dict(provenance),
         }
         return cls(
             id=stable_id("context-view", canonical),
             checksum=content_checksum(canonical),
-            evidence_refs=tuple(item.id for item in items),
+            evidence_refs=evidence_refs,
             coverage_lost=coverage_lost,
+            schema_version=2,
+            demand_ref=demand_ref,
+            lifecycle_instance_ref=lifecycle_instance_ref,
+            stage_instance_ref=stage_instance_ref,
+            stage_ref=stage_ref,
+            scope_ref=scope_ref,
+            context_need_refs=context_need_refs,
+            requirement_refs=requirement_refs,
+            reusable_evidence_refs=reusable_evidence_refs,
+            projection=dict(projection),
+            budget_usage=dict(budget_usage),
+            limits=dict(limits),
+            provenance=dict(provenance),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {"id": self.id, "checksum": self.checksum, "evidence_refs": list(self.evidence_refs), "coverage_lost": list(self.coverage_lost)}
+        if self.schema_version == 1:
+            return {"id": self.id, "checksum": self.checksum, "evidence_refs": list(self.evidence_refs), "coverage_lost": list(self.coverage_lost)}
+        return {
+            "schema_version": self.schema_version,
+            "id": self.id,
+            "checksum": self.checksum,
+            "demand_ref": self.demand_ref,
+            "lifecycle_instance_ref": self.lifecycle_instance_ref,
+            "stage_instance_ref": self.stage_instance_ref,
+            "stage_ref": self.stage_ref,
+            "scope_ref": self.scope_ref,
+            "context_need_refs": list(self.context_need_refs),
+            "requirement_refs": list(self.requirement_refs),
+            "evidence_refs": list(self.evidence_refs),
+            "reusable_evidence_refs": list(self.reusable_evidence_refs),
+            "projection": self.projection,
+            "coverage_lost": list(self.coverage_lost),
+            "budget_usage": self.budget_usage,
+            "limits": self.limits,
+            "provenance": self.provenance,
+        }
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> LifecycleContextView:
+        """Read historical schema-less refs without recomputing their checksum."""
+
+        schema_version = int(str(data.get("schema_version", 1)))
+        if schema_version not in {1, 2}:
+            raise ValueError("unsupported lifecycle ContextView schema version")
+        return cls(
+            id=str(data["id"]),
+            checksum=str(data["checksum"]),
+            evidence_refs=_strings(data.get("evidence_refs", [])),
+            coverage_lost=_strings(data.get("coverage_lost", [])),
+            schema_version=schema_version,
+            demand_ref=str(data.get("demand_ref", "")),
+            lifecycle_instance_ref=str(data.get("lifecycle_instance_ref", "")),
+            stage_instance_ref=str(data.get("stage_instance_ref", "")),
+            stage_ref=str(data.get("stage_ref", "")),
+            scope_ref=str(data.get("scope_ref", "")),
+            context_need_refs=_strings(data.get("context_need_refs", [])),
+            requirement_refs=_strings(data.get("requirement_refs", [])),
+            reusable_evidence_refs=_strings(data.get("reusable_evidence_refs", [])),
+            projection=_mapping(data.get("projection", {})),
+            budget_usage={
+                str(key): int(str(value))
+                for key, value in _mapping(data.get("budget_usage", {})).items()
+            },
+            limits={
+                str(key): int(str(value))
+                for key, value in _mapping(data.get("limits", {})).items()
+            },
+            provenance=_mapping(data.get("provenance", {})),
+        )
+
+
+ResolvedContextView = LifecycleContextView
 
 
 @dataclass(frozen=True)
@@ -845,7 +961,14 @@ class ConfiguredLifecycleRuntime:
                 causation_id=resolved_by,
             )
             stage = state.stage(stage.id)
-        context_view = self._project_context(stage=stage, role=role, needs=needs, evidence=evidence)
+        context_view = self._project_context(
+            state=state,
+            stage=stage,
+            role=role,
+            needs=needs,
+            evidence=evidence,
+            context_resolver=context_resolver,
+        )
         if context_view.coverage_lost:
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "projection_coverage_lost"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
             return Slice01AdvanceResult(admission=admission, state=state)
@@ -1247,7 +1370,10 @@ class ConfiguredLifecycleRuntime:
             trust_level=str(semantics.get("trust_level", "untrusted")),
             authority_hints=_strings(semantics.get("authority_hints", [])),
             source_type="human_input",
-            metadata={"human_input_semantics": "declared"},
+            metadata={
+                "human_input_semantics": "declared",
+                "reused_governed_evidence": True,
+            },
         )
 
     def _resolve_context(self, *, repository: DemandRepository, state: CanonicalDemandState, demand: Demand, stage: StageInstance, definition: StageDefinition, role: RoleProfile, sources: tuple[SourceArtifact, ...], run_id: str, context_resolver: ContextResolver) -> tuple[CanonicalDemandState, tuple[ContextNeed, ...], tuple[EvidenceCandidate, ...]]:
@@ -1261,6 +1387,7 @@ class ConfiguredLifecycleRuntime:
                     provider="governed-source", source=source.content_ref or source.source,
                     source_ref=source.content_ref or source.source, knowledge_type=kind,
                     score=1.0, query_alignment_score=1.0, trust_level="trusted",
+                    metadata={"reused_governed_evidence": True},
                 )
                 for source in sources
                 if kind in _strings(source.provenance.get("knowledge_types", []))
@@ -1341,7 +1468,10 @@ class ConfiguredLifecycleRuntime:
         evidence: tuple[EvidenceCandidate, ...],
     ) -> bool:
         satisfactions = context_resolver.evaluate_existing_evidence(
-            candidates=evidence, requirements=(need.evidence_requirement(),)
+            candidates=evidence,
+            requirements=(
+                context_resolver.evidence_requirement(need.resolution_requirement()),
+            ),
         )
         return any(item.satisfied for item in satisfactions.values())
 
@@ -1355,33 +1485,115 @@ class ConfiguredLifecycleRuntime:
         run_id: str,
         need: ContextNeed,
     ) -> ContextResolutionReport:
-        """Losslessly adapt a ContextNeed to the established resolver request."""
+        """Resolve one governed need without manufacturing bootstrap contracts."""
 
-        step = PlanStep(
-            id=f"context-{stage.id}", objective=f"Resolve governed knowledge: {need.kind}",
-            profile=role.ref, executor="context-resolution", max_context_tokens=role.default_budget,
-            sandbox="read-only", timeout_seconds=30,
+        return context_resolver.resolve_input(
+            ContextResolutionInput(
+                demand=demand,
+                request_ref=f"context-{stage.id}",
+                workspace=self.workspace,
+                revision=None,
+                provider_ids=tuple(context_resolver.providers),
+                knowledge_types=(need.kind,),
+                requirements=(
+                    need.resolution_requirement(scope_ref=stage.scope_ref),
+                ),
+                lifecycle_instance_ref=need.lifecycle_instance_id,
+                stage_instance_ref=stage.id,
+                stage_ref=stage.stage_id,
+                scope_ref=stage.scope_ref,
+                max_input_tokens=role.default_budget,
+                provenance={
+                    "run_ref": run_id,
+                    "role_profile_ref": role.ref,
+                    "context_need_ref": need.id,
+                },
+            )
         )
-        plan = ExecutionPlan(id=stable_id("context-plan", {"demand": demand.id, "stage": stage.id}), demand_id=demand.id, steps=(step,))
-        state = CanonicalContextState.initial(run_id=run_id, demand=demand, plan=plan)
-        profile = ContextProfileDefinition(
-            id=f"projection-{role.ref}", providers=tuple(context_resolver.providers),
-            knowledge_types=(need.kind,), max_items=100,
+
+    def _project_context(
+        self,
+        *,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        role: RoleProfile,
+        needs: tuple[ContextNeed, ...],
+        evidence: tuple[EvidenceCandidate, ...],
+        context_resolver: ContextResolver,
+    ) -> LifecycleContextView:
+        requirements = tuple(
+            context_resolver.evidence_requirement(
+                need.resolution_requirement(scope_ref=stage.scope_ref)
+            )
+            for need in needs
+            if need.status == "satisfied"
+        )
+        policy = ContextProjectionPolicy(
+            max_items=100,
             max_input_tokens=role.default_budget,
-            evidence_requirements=(need.evidence_requirement(),), priorities={need.kind: 100},
+            evidence_requirements=requirements,
+            priorities={need.kind: 100 for need in needs},
         )
-        return context_resolver.resolve(
-            demand=demand, step=step, state=state, profile=profile,
-            workspace=self.workspace, revision=None,
+        items = [
+            ContextItem(
+                id=item.id,
+                knowledge_type=item.knowledge_type,
+                source=item.source_identity,
+                content=item.content,
+                metadata={
+                    "knowledge_identity": f"{item.source_identity}:{item.knowledge_type}",
+                    "satisfied_requirements": [
+                        need.id
+                        for need in needs
+                        if need.kind == item.knowledge_type and need.status == "satisfied"
+                    ],
+                    "reused_governed_evidence": bool(
+                        item.metadata.get("reused_governed_evidence", False)
+                    ),
+                },
+            )
+            for item in evidence
+        ]
+        projection = self.projector.compose(
+            items=items, profile=policy, max_tokens=role.default_budget
         )
-
-    def _project_context(self, *, stage: StageInstance, role: RoleProfile, needs: tuple[ContextNeed, ...], evidence: tuple[EvidenceCandidate, ...]) -> ResolvedContextView:
-        requirements = tuple(need.evidence_requirement() for need in needs if need.status == "satisfied")
-        profile = ContextProfileDefinition(id=f"projection-{role.ref}", max_items=100, max_input_tokens=role.default_budget, evidence_requirements=requirements, priorities={need.kind: 100 for need in needs})
-        items = [ContextItem(id=item.id, knowledge_type=item.knowledge_type, source=item.source_identity, content=item.content, metadata={"knowledge_identity": f"{item.source_identity}:{item.knowledge_type}", "satisfied_requirements": [need.id for need in needs if need.kind == item.knowledge_type and need.status == "satisfied"]}) for item in evidence]
-        projection = self.projector.compose(items=items, profile=profile, max_tokens=role.default_budget)
         lost = _strings(projection.telemetry.get("coverage_requirements_lost", []))
-        return ResolvedContextView.create(stage_instance_id=stage.id, items=projection.items, coverage_lost=lost)
+        reusable = tuple(
+            item.id
+            for item in projection.items
+            if item.metadata.get("reused_governed_evidence") is True
+        )
+        return LifecycleContextView.create(
+            demand_ref=state.demand_id,
+            lifecycle_instance_ref=state.lifecycle_instance.id,
+            stage_instance_ref=stage.id,
+            stage_ref=stage.stage_id,
+            scope_ref=stage.scope_ref,
+            context_need_refs=tuple(need.id for need in needs),
+            requirement_refs=tuple(requirement.id for requirement in requirements),
+            items=projection.items,
+            reusable_evidence_refs=reusable,
+            coverage_lost=lost,
+            projection=projection.telemetry,
+            budget_usage=projection.budget_usage,
+            limits={"max_items": policy.max_items, "max_input_tokens": role.default_budget},
+            provenance={
+                "role_profile_ref": role.ref,
+                "projection_owner": "configured-lifecycle",
+                "context_needs": [
+                    {
+                        "id": need.id,
+                        "derivation": need.derivation,
+                        "provenance": need.provenance,
+                    }
+                    for need in needs
+                ],
+                "selected_evidence_sources": [
+                    {"id": item.id, "source": item.source}
+                    for item in projection.items
+                ],
+            },
+        )
 
     @staticmethod
     def _allocate_execution(*, state: CanonicalDemandState, stage: StageInstance, run_id: str, binding: CapabilityBinding) -> dict[str, object]:

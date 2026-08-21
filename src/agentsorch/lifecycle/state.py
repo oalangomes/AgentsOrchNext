@@ -843,8 +843,15 @@ class DemandStateReducer:
                 {"status": "resolved", "resolved_by": decision.id},
             )
         elif event.type == "context.view.recorded":
+            context_view = _mapping(event.payload.get("context_view", {}))
             context_views = _append_unique_mapping(
-                context_views, _mapping(event.payload.get("context_view", {})), key="id"
+                context_views,
+                {
+                    key: context_view[key]
+                    for key in ("id", "checksum", "evidence_refs", "coverage_lost")
+                    if key in context_view
+                },
+                key="id",
             )
         elif event.type == "stage.correction.recorded":
             correction_attempts = _replace_or_append_mapping_by_id(

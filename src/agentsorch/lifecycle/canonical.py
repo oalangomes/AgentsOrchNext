@@ -132,17 +132,17 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
         "completion_gate_refs": list(stage.completion_gate_refs),
         "allowed_outcomes": list(stage.allowed_outcomes),
     }
-    if stage.schema_version == 1:
+    if stage.schema_version in {1, 5}:
         if stage.fan_out_by is not None:
             mapping["fan_out_by"] = stage.fan_out_by
         if stage.join is not None:
             mapping["join"] = stage.join
-    if stage.schema_version in {2, 3, 4}:
+    if stage.schema_version in {2, 3, 4, 5}:
         mapping["output_contracts"] = [item.to_mapping() for item in stage.output_contracts]
         mapping["max_correction_attempts"] = stage.max_correction_attempts
-    if stage.schema_version in {3, 4}:
+    if stage.schema_version in {3, 4, 5}:
         mapping["context_need_kinds"] = list(stage.context_need_kinds)
-    if stage.schema_version == 4:
+    if stage.schema_version in {4, 5}:
         mapping["outcome_gate_refs"] = {outcome: list(refs) for outcome, refs in stage.outcome_gate_refs.items()}
     validate_canonical_contract("stage-definition.schema.json", mapping, version=stage.schema_version)
     return mapping
@@ -158,7 +158,7 @@ def read_canonical_stage_definition(mapping: Mapping[str, object]) -> dict[str, 
     """Read the frozen v1 stage contract without guessing unresolved semantics."""
 
     version = mapping.get("schema_version")
-    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3, 4}:
+    if isinstance(version, int) and not isinstance(version, bool) and version in {1, 2, 3, 4, 5}:
         validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
         return dict(mapping)
     raise ValueError(f"unsupported canonical stage definition schema version: {version!r}")

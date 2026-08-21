@@ -18,14 +18,13 @@ from agentsorch.context.resolution import (
     _detect_conflicts,
     detect_references,
 )
-from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.contracts import Demand
 from agentsorch.context.providers.github_issues import (
     GitHubIssueClientError,
     GitHubIssuesProvider,
     GitHubRESTIssueClient,
     extract_issue_relationships,
 )
-from agentsorch.models import PlanStep
 
 
 class FakeGitHubClient:
@@ -106,23 +105,6 @@ def _request(
     tmp_path: Path, *, mode: Literal["reference", "discovery"]
 ) -> ContextResolutionRequest:
     demand = Demand(id="demand", goal="Implement get_medication_history", repository="owner/repo")
-    state = CanonicalContextState(
-        run_id="run",
-        demand_id=demand.id,
-        plan_id="plan",
-        plan_version=1,
-        version=0,
-        scope={"repositories": ["owner/repo"]},
-    ).with_checksum()
-    step = PlanStep(
-        id="execute",
-        objective="Implement",
-        profile="developer",
-        executor="codex",
-        max_context_tokens=1000,
-        sandbox="read-only",
-        timeout_seconds=30,
-    )
     reference = ContextReference(
         provider="github-issues",
         source_type="issue",
@@ -133,8 +115,6 @@ def _request(
     )
     return ContextResolutionRequest(
         demand=demand,
-        step=step,
-        state=state,
         workspace=tmp_path,
         revision="abc123",
         query=ContextQuery(

@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 19 de agosto de 2026.
+Data de referencia: 20 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -62,6 +62,19 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - ContextNeed canonico com estados lossless, reutilizacao de evidencia,
   resolucao/projecao obrigatoria, PendingAction/HumanInput e retomada da mesma
   etapa sem incorporar conteudo humano ou de fonte ao estado;
+- StageDefinition v5 preserva integralmente a semantica moderna de v4 e adiciona
+  declaracoes opcionais e limitadas `fan_out_by=implementation_units`/`join=all`;
+  a declaracao e lossless, mas fan-out/join runtime continuam nao implementados;
+- o lifecycle configurado resolve ContextNeeds diretamente por um input neutro
+  do Context Resolver, sem fabricar PlanStep, ExecutionPlan,
+  CanonicalContextState ou ContextProfileDefinition; callers bootstrap usam um
+  adapter de compatibilidade explicito e o request de providers preserva
+  `Demand`; `step`/`state` permanecem opcionais apenas para providers bootstrap
+  legados e sao sempre `None` no caminho lifecycle-native;
+- novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
+  Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
+  decisoes e budget de projecao e checksum deterministico; eventos historicos
+  schema-less continuam legiveis sem rehash e o CDS mantem seu indice compacto;
 - Envelope v4 imutavel e independente do executor para RoleProfile exato,
   ContextView projetada, referencias separadas de contratos/instancias de input
   e multiplos contratos de saida; v3 permanece como predecessor legivel;
@@ -176,6 +189,11 @@ A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverag
 `85.22%`, Ruff, mypy, build, repository guidance e core canonical contracts em
 PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
 autoridade de merge sobre o head publicado.
+
+O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
+coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
+`git diff --check` e repository guidance em PASS. O recorte prepara contratos e
+fronteiras; nao executa Technical Discovery nem fan-out/join.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

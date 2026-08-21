@@ -95,7 +95,7 @@ def _contracts() -> tuple[Demand, PlanStep, ExecutionPlan, CanonicalContextState
 
 
 def _request(root: Path) -> ContextResolutionRequest:
-    demand, step, _, state = _contracts()
+    demand, _, _, _ = _contracts()
     signal = QuerySignal(
         value="NeedleIdentifier",
         type="exact",
@@ -118,8 +118,6 @@ def _request(root: Path) -> ContextResolutionRequest:
     )
     return ContextResolutionRequest(
         demand=demand,
-        step=step,
-        state=state,
         workspace=root,
         revision="fixture-revision",
         query=ContextQuery(exact_terms=(signal.value,), signals=(signal,)),

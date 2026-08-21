@@ -129,6 +129,48 @@ class ContextQuery:
 
 
 @dataclass(frozen=True)
+class ContextResolutionRequirement:
+    """Neutral knowledge requirement with stable governed-work provenance."""
+
+    id: str
+    knowledge_type: str
+    required: bool
+    stage_instance_ref: str = ""
+    scope_ref: str = ""
+    derivation: dict[str, object] = field(default_factory=dict)
+    provenance: dict[str, object] = field(default_factory=dict)
+    resolution_requirement: EvidenceRequirement | None = None
+
+
+@dataclass(frozen=True)
+class ContextRequirementDefaults:
+    """Explicit resolution-policy ownership for semantic ContextNeed defaults."""
+
+    minimum_relevant: int = 1
+    target: int = 1
+    required_priority: int = 100
+    optional_priority: int = 0
+    min_alignment_score: float = 0.45
+
+    def evidence_requirement(
+        self, requirement: ContextResolutionRequirement
+    ) -> EvidenceRequirement:
+        if requirement.resolution_requirement is not None:
+            return requirement.resolution_requirement
+        return EvidenceRequirement(
+            id=requirement.id,
+            knowledge_type=requirement.knowledge_type,
+            required=requirement.required,
+            minimum_relevant=self.minimum_relevant,
+            target=self.target,
+            priority=(
+                self.required_priority if requirement.required else self.optional_priority
+            ),
+            min_alignment_score=self.min_alignment_score,
+        )
+
+
+@dataclass(frozen=True)
 class ContextProviderDefinition:
     id: str
     adapter: str
@@ -215,6 +257,9 @@ class ContextResolutionPolicy:
     min_discovery_relevance: float
     max_targeted_passes: int
     cross_repository: CrossRepositoryPolicy
+    requirement_defaults: ContextRequirementDefaults = field(
+        default_factory=ContextRequirementDefaults
+    )
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> ContextResolutionPolicy:
@@ -298,8 +343,6 @@ class ContextResolutionPolicy:
 @dataclass(frozen=True)
 class ContextResolutionRequest:
     demand: Demand
-    step: PlanStep
-    state: CanonicalContextState
     workspace: Path
     revision: str | None
     query: ContextQuery
@@ -311,10 +354,115 @@ class ContextResolutionRequest:
     required_knowledge_types: tuple[str, ...] = ()
     evidence_requirements: tuple[EvidenceRequirement, ...] = ()
     knowledge_manifest: RepositoryKnowledgeManifest | None = None
+    step: PlanStep | None = None
+    state: CanonicalContextState | None = None
 
     @property
     def query_terms(self) -> tuple[str, ...]:
         return self.query.terms
+
+
+@dataclass(frozen=True)
+class ContextResolutionInput:
+    """Lifecycle-neutral resolver input; no planning or runtime object is required."""
+
+    demand: Demand
+    request_ref: str
+    workspace: Path
+    revision: str | None
+    provider_ids: tuple[str, ...]
+    knowledge_types: tuple[str, ...]
+    requirements: tuple[ContextResolutionRequirement, ...] = ()
+    lifecycle_instance_ref: str = ""
+    stage_instance_ref: str = ""
+    stage_ref: str = ""
+    scope_ref: str = ""
+    scope_query_inputs: tuple[str, ...] = ()
+    relevant_files: tuple[str, ...] = ()
+    symbols: tuple[str, ...] = ()
+    max_input_tokens: int = 24_000
+    provenance: dict[str, object] = field(default_factory=dict)
+
+
+class BootstrapContextResolutionAdapter:
+    """Compatibility adapter from the original bootstrap resolver contracts."""
+
+    @staticmethod
+    def to_input(
+        *,
+        demand: Demand,
+        step: PlanStep,
+        state: CanonicalContextState,
+        profile: ContextProfileDefinition,
+        workspace: Path,
+        revision: str | None,
+    ) -> ContextResolutionInput:
+        return ContextResolutionInput(
+            demand=demand,
+            request_ref=step.id,
+            workspace=workspace,
+            revision=revision,
+            provider_ids=profile.providers,
+            knowledge_types=profile.knowledge_types,
+            requirements=tuple(
+                ContextResolutionRequirement(
+                    id=requirement.id,
+                    knowledge_type=requirement.knowledge_type,
+                    required=requirement.required,
+                    resolution_requirement=requirement,
+                    provenance={"compatibility_origin": "bootstrap-context-profile"},
+                )
+                for requirement in profile.evidence_requirements
+            ),
+            relevant_files=state.relevant_files,
+            symbols=state.symbols,
+            max_input_tokens=min(step.max_context_tokens, profile.max_input_tokens),
+            provenance={
+                "compatibility_origin": "bootstrap",
+                "plan_ref": state.plan_id,
+                "state_version": state.version,
+                "state_checksum": state.checksum,
+            },
+        )
+
+
+@dataclass(frozen=True)
+class _ProviderCompatibility:
+    """Bootstrap-only fields retained for documented legacy providers."""
+
+    step: PlanStep | None = None
+    state: CanonicalContextState | None = None
+
+
+def _provider_request(
+    *,
+    resolution_input: ContextResolutionInput,
+    query: ContextQuery,
+    max_candidates: int,
+    mode: ResolutionMode,
+    references: tuple[ContextReference, ...] = (),
+    resolution_depth: int = 0,
+    required_knowledge_types: tuple[str, ...] = (),
+    evidence_requirements: tuple[EvidenceRequirement, ...] = (),
+    knowledge_manifest: RepositoryKnowledgeManifest | None = None,
+    compatibility: _ProviderCompatibility,
+) -> ContextResolutionRequest:
+    return ContextResolutionRequest(
+        demand=resolution_input.demand,
+        workspace=resolution_input.workspace,
+        revision=resolution_input.revision,
+        query=query,
+        knowledge_types=resolution_input.knowledge_types,
+        max_candidates=max_candidates,
+        mode=mode,
+        references=references,
+        resolution_depth=resolution_depth,
+        required_knowledge_types=required_knowledge_types,
+        evidence_requirements=evidence_requirements,
+        knowledge_manifest=knowledge_manifest,
+        step=compatibility.step,
+        state=compatibility.state,
+    )
 
 
 @dataclass(frozen=True)
@@ -741,12 +889,51 @@ class ContextResolver:
         workspace: Path,
         revision: str | None,
     ) -> ContextResolutionReport:
+        """Compatibility entry point for the original bootstrap contracts."""
+
+        return self._resolve_input(
+            BootstrapContextResolutionAdapter.to_input(
+                demand=demand,
+                step=step,
+                state=state,
+                profile=profile,
+                workspace=workspace,
+                revision=revision,
+            ),
+            compatibility=_ProviderCompatibility(step=step, state=state),
+        )
+
+    def resolve_input(
+        self, resolution_input: ContextResolutionInput
+    ) -> ContextResolutionReport:
+        """Resolve governed evidence from a lifecycle-neutral input contract."""
+
+        return self._resolve_input(
+            resolution_input,
+            compatibility=_ProviderCompatibility(),
+        )
+
+    def _resolve_input(
+        self,
+        resolution_input: ContextResolutionInput,
+        *,
+        compatibility: _ProviderCompatibility,
+    ) -> ContextResolutionReport:
         started = time.monotonic()
+        demand = resolution_input.demand
+        workspace = resolution_input.workspace
+        revision = resolution_input.revision
+        evidence_requirements = tuple(
+            self.evidence_requirement(requirement)
+            for requirement in resolution_input.requirements
+        )
         repository_hint = _repository_hint(demand.repository, workspace)
         knowledge_manifest = self.knowledge_manifest or load_repository_knowledge(workspace)
-        query = build_context_query(
+        query = _build_context_query_from_inputs(
             demand=demand,
-            state=state,
+            scope_query_inputs=resolution_input.scope_query_inputs,
+            symbols=resolution_input.symbols,
+            relevant_files=resolution_input.relevant_files,
             repository=repository_hint,
             limit=self.policy.max_query_terms,
             repository_identity_terms=knowledge_manifest.identity_terms,
@@ -755,7 +942,7 @@ class ContextResolver:
             query_planning=self.query_planning,
             query_translator=self.query_translator,
         )
-        provider_ids = profile.providers or self.policy.providers
+        provider_ids = resolution_input.provider_ids or self.policy.providers
         if not self.policy.enabled:
             provider_ids = ()
         provider_results: list[ContextProviderResult] = []
@@ -836,19 +1023,15 @@ class ContextResolver:
                 result = self._invoke_provider(
                     adapter=adapter,
                     definition=definition,
-                    request=ContextResolutionRequest(
-                        demand=demand,
-                        step=step,
-                        state=state,
-                        workspace=workspace,
-                        revision=revision,
+                    request=_provider_request(
+                        resolution_input=resolution_input,
                         query=query,
-                        knowledge_types=profile.knowledge_types,
                         max_candidates=self.policy.max_candidates_per_provider,
                         mode="reference",
                         references=tuple(authorized_references),
-                        evidence_requirements=profile.evidence_requirements,
+                        evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
+                        compatibility=compatibility,
                     ),
                 )
                 provider_results.append(result)
@@ -919,18 +1102,14 @@ class ContextResolver:
                     result = self._invoke_provider(
                         adapter=adapter,
                         definition=definition,
-                        request=ContextResolutionRequest(
-                            demand=demand,
-                            step=step,
-                            state=state,
-                            workspace=workspace,
-                            revision=revision,
+                        request=_provider_request(
+                            resolution_input=resolution_input,
                             query=query,
-                            knowledge_types=profile.knowledge_types,
                             max_candidates=self.policy.max_candidates_per_provider,
                             mode="discovery",
-                            evidence_requirements=profile.evidence_requirements,
+                            evidence_requirements=evidence_requirements,
                             knowledge_manifest=knowledge_manifest,
+                            compatibility=compatibility,
                         ),
                     )
                     provider_results.append(result)
@@ -952,17 +1131,17 @@ class ContextResolver:
         preliminary_satisfactions = _build_satisfaction_matrix(
             preliminary_ranked,
             preliminary_evaluations,
-            profile.evidence_requirements,
+            evidence_requirements,
             query=query,
         )
         preliminary_selected, _, _ = self._select(
             preliminary_ranked,
             preliminary_evaluations,
-            requirements=profile.evidence_requirements,
+            requirements=evidence_requirements,
             satisfactions=preliminary_satisfactions,
         )
         preliminary_coverage = self._build_coverage(
-            requirements=profile.evidence_requirements,
+            requirements=evidence_requirements,
             candidates=preliminary_ranked,
             evaluations=preliminary_evaluations,
             selected=preliminary_selected,
@@ -975,16 +1154,13 @@ class ContextResolver:
             targeted_results, targeted_passes = self._targeted_retrieve(
                 gaps=preliminary_coverage.gaps,
                 query=query,
-                demand=demand,
-                step=step,
-                state=state,
-                profile=profile,
-                workspace=workspace,
-                revision=revision,
+                resolution_input=resolution_input,
+                evidence_requirements=evidence_requirements,
                 provider_ids=provider_ids,
                 knowledge_manifest=knowledge_manifest,
                 initial_candidates=tuple(candidates),
                 initial_provider_results=tuple(provider_results),
+                compatibility=compatibility,
             )
             provider_results.extend(targeted_results)
             for result in targeted_results:
@@ -993,15 +1169,12 @@ class ContextResolver:
         expanded, expansion_results, followed, not_followed = self._expand_relationships(
             initial=tuple(candidates),
             query=query,
-            demand=demand,
-            step=step,
-            state=state,
-            profile=profile,
-            workspace=workspace,
-            revision=revision,
+            resolution_input=resolution_input,
+            evidence_requirements=evidence_requirements,
             provider_ids=provider_ids,
             repository_hint=repository_hint,
             knowledge_manifest=knowledge_manifest,
+            compatibility=compatibility,
         )
         provider_results.extend(expansion_results)
         candidates.extend(expanded)
@@ -1011,17 +1184,17 @@ class ContextResolver:
         satisfactions = _build_satisfaction_matrix(
             ranked,
             evaluations,
-            profile.evidence_requirements,
+            evidence_requirements,
             query=query,
         )
         selected, selection_discarded, evaluations = self._select(
             ranked,
             evaluations,
-            requirements=profile.evidence_requirements,
+            requirements=evidence_requirements,
             satisfactions=satisfactions,
         )
         coverage = self._build_coverage(
-            requirements=profile.evidence_requirements,
+            requirements=evidence_requirements,
             candidates=ranked,
             evaluations=evaluations,
             selected=selected,
@@ -1042,7 +1215,7 @@ class ContextResolver:
         )
         duration_ms = int((time.monotonic() - started) * 1000)
         return ContextResolutionReport(
-            step_id=step.id,
+            step_id=resolution_input.request_ref,
             queries=query.terms,
             provider_results=tuple(provider_results),
             selected=selected,
@@ -1082,7 +1255,7 @@ class ContextResolver:
                 "goal": demand.goal,
                 "repository": demand.repository,
                 "repository_hint": repository_hint,
-                "step_id": step.id,
+                "step_id": resolution_input.request_ref,
                 "revision": revision,
             },
             query=query,
@@ -1146,26 +1319,30 @@ class ContextResolver:
         ranked, evaluations = self._evaluate_and_rank(normalized)
         return _build_satisfaction_matrix(ranked, evaluations, requirements)
 
+    def evidence_requirement(
+        self, requirement: ContextResolutionRequirement
+    ) -> EvidenceRequirement:
+        """Resolve semantic need defaults under the configured policy owner."""
+
+        return self.policy.requirement_defaults.evidence_requirement(requirement)
+
     def _targeted_retrieve(
         self,
         *,
         gaps: tuple[EvidenceCoverage, ...],
         query: ContextQuery,
-        demand: Demand,
-        step: PlanStep,
-        state: CanonicalContextState,
-        profile: ContextProfileDefinition,
-        workspace: Path,
-        revision: str | None,
+        resolution_input: ContextResolutionInput,
+        evidence_requirements: tuple[EvidenceRequirement, ...],
         provider_ids: tuple[str, ...],
         knowledge_manifest: RepositoryKnowledgeManifest,
         initial_candidates: tuple[EvidenceCandidate, ...],
         initial_provider_results: tuple[ContextProviderResult, ...],
+        compatibility: _ProviderCompatibility,
     ) -> tuple[list[ContextProviderResult], tuple[dict[str, object], ...]]:
         results: list[ContextProviderResult] = []
         audit: list[dict[str, object]] = []
         remaining = {item.requirement_id: item.missing for item in gaps}
-        requirements = {item.id: item for item in profile.evidence_requirements}
+        requirements = {item.id: item for item in evidence_requirements}
         accumulated_candidates = list(initial_candidates)
         accumulated_results = list(initial_provider_results)
         ordered_providers = sorted(
@@ -1199,14 +1376,9 @@ class ContextResolver:
                     result = self._invoke_provider(
                         adapter=get_context_provider_adapter(definition.adapter),
                         definition=definition,
-                        request=ContextResolutionRequest(
-                            demand=demand,
-                            step=step,
-                            state=state,
-                            workspace=workspace,
-                            revision=revision,
+                        request=_provider_request(
+                            resolution_input=resolution_input,
                             query=focused_query,
-                            knowledge_types=profile.knowledge_types,
                             max_candidates=self.policy.max_candidates_per_provider,
                             mode="targeted",
                             required_knowledge_types=tuple(
@@ -1214,6 +1386,7 @@ class ContextResolver:
                             ),
                             evidence_requirements=provider_requirements,
                             knowledge_manifest=knowledge_manifest,
+                            compatibility=compatibility,
                         ),
                     )
                 results.append(result)
@@ -1227,17 +1400,17 @@ class ContextResolver:
                 satisfactions = _build_satisfaction_matrix(
                     ranked,
                     evaluations,
-                    profile.evidence_requirements,
+                    evidence_requirements,
                     query=query,
                 )
                 selected, _, _ = self._select(
                     ranked,
                     evaluations,
-                    requirements=profile.evidence_requirements,
+                    requirements=evidence_requirements,
                     satisfactions=satisfactions,
                 )
                 current_coverage = self._build_coverage(
-                    requirements=profile.evidence_requirements,
+                    requirements=evidence_requirements,
                     candidates=ranked,
                     evaluations=evaluations,
                     selected=selected,
@@ -1395,15 +1568,12 @@ class ContextResolver:
         *,
         initial: tuple[EvidenceCandidate, ...],
         query: ContextQuery,
-        demand: Demand,
-        step: PlanStep,
-        state: CanonicalContextState,
-        profile: ContextProfileDefinition,
-        workspace: Path,
-        revision: str | None,
+        resolution_input: ContextResolutionInput,
+        evidence_requirements: tuple[EvidenceRequirement, ...],
         provider_ids: tuple[str, ...],
         repository_hint: str | None,
         knowledge_manifest: RepositoryKnowledgeManifest,
+        compatibility: _ProviderCompatibility,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -1506,20 +1676,16 @@ class ContextResolver:
                 result = self._invoke_provider(
                     adapter=adapter,
                     definition=definition,
-                    request=ContextResolutionRequest(
-                        demand=demand,
-                        step=step,
-                        state=state,
-                        workspace=workspace,
-                        revision=revision,
+                    request=_provider_request(
+                        resolution_input=resolution_input,
                         query=query,
-                        knowledge_types=profile.knowledge_types,
                         max_candidates=self.policy.max_candidates_per_provider,
                         mode="reference",
                         references=(reference,),
                         resolution_depth=depth + 1,
-                        evidence_requirements=profile.evidence_requirements,
+                        evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
+                        compatibility=compatibility,
                     ),
                 )
                 results.append(result)
@@ -1733,13 +1899,44 @@ def build_context_query(
 ) -> ContextQuery:
     """Build a deterministic governed query ranked by retrieval value."""
 
+    return _build_context_query_from_inputs(
+        demand=demand,
+        symbols=state.symbols,
+        relevant_files=state.relevant_files,
+        repository=repository,
+        limit=limit,
+        repository_identity_terms=repository_identity_terms,
+        domain_terms=domain_terms,
+        aliases=aliases,
+        query_planning=query_planning,
+        query_translator=query_translator,
+    )
+
+
+def _build_context_query_from_inputs(
+    *,
+    demand: Demand,
+    scope_query_inputs: tuple[str, ...] = (),
+    symbols: tuple[str, ...] = (),
+    relevant_files: tuple[str, ...] = (),
+    repository: str | None = None,
+    limit: int = 16,
+    repository_identity_terms: tuple[str, ...] = (),
+    domain_terms: tuple[str, ...] = (),
+    aliases: dict[str, tuple[str, ...]] | None = None,
+    query_planning: QueryPlanningPolicy | None = None,
+    query_translator: QueryTranslator | None = None,
+) -> ContextQuery:
+    """Build the same governed query without requiring bootstrap state."""
+
     values = [
         QueryInput(demand.goal, "demand_goal"),
         QueryInput(demand.intent or "", "demand_intent"),
         QueryInput(demand.target or "", "demand_target"),
         *(QueryInput(item, "demand_constraint") for item in demand.constraints),
-        *(QueryInput(item, "state_symbol") for item in state.symbols),
-        *(QueryInput(item, "state_relevant_file") for item in state.relevant_files),
+        *(QueryInput(item, "scope_query_context") for item in scope_query_inputs),
+        *(QueryInput(item, "state_symbol") for item in symbols),
+        *(QueryInput(item, "state_relevant_file") for item in relevant_files),
     ]
     combined = "\n".join(item.text for item in values if item.text.strip())
     references = detect_references(combined, repository=repository)

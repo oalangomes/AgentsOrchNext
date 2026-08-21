@@ -7,6 +7,14 @@ The former documented import path `agentsorch.context_resolution` remains a
 compatibility facade for existing provider and custom integrations; new code
 should use the owning package.
 
+`ContextResolutionRequest` continues to expose the canonical `demand` and the
+provider fields documented below. Its optional `step` and `state` fields exist
+only for compatibility with providers called through the bootstrap
+`ContextResolver.resolve(...)` API. New providers must not depend on them:
+lifecycle-native `resolve_input(...)` calls always leave both fields as `None`.
+The current provider interface is the governed query, evidence requirements,
+references, workspace/revision, knowledge types, mode and limits.
+
 ## Minimal adapter
 
 ```python

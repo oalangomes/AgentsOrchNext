@@ -30,6 +30,26 @@ ContextComposer / Projector → ContextView → Executor
 Providers retrieve and normalize evidence. They do not decide final authority,
 write canonical state, or build executor views.
 
+## Lifecycle-neutral resolution input
+
+Configured lifecycles call the Resolver through `ContextResolutionInput`, using
+stable demand/lifecycle/stage/scope references and neutral requirements instead
+of manufacturing bootstrap planning/state objects. `scope_ref` is identity and
+audit metadata only: it is never added to a search query automatically because
+it may be an opaque stable identifier. A caller that has semantic retrieval
+intent for a scope supplies it separately through `scope_query_inputs`. Those
+values enter the same governed query planner as other inputs, retain the
+`scope_query_context` origin, and receive the existing identifier/path
+classification and bounded protection rules. The Resolver does not interpret
+the concrete type that produced those terms.
+
+The original `ContextResolver.resolve(...)` API remains supported through the
+bootstrap adapter. Provider requests emitted from that entry point retain the
+caller's real `step` and `state` as compatibility-only fields. Requests emitted
+from lifecycle-neutral `resolve_input(...)` always expose `step=None` and
+`state=None`; current providers use query signals, evidence requirements,
+references, workspace/revision, modes and limits instead.
+
 ## Governed query planning
 
 Query planning is deterministic and does not call an LLM, embeddings, or an

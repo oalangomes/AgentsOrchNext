@@ -399,16 +399,26 @@ class StageDefinition:
             raise ValueError("canonical StageDefinition requires at least one completion gate")
         if not self.allowed_outcomes:
             raise ValueError("canonical StageDefinition requires at least one allowed outcome")
-        if self.schema_version not in {1, 2, 3, 4}:
+        if self.schema_version not in {1, 2, 3, 4, 5}:
             raise ValueError("unsupported StageDefinition schema version")
         if self.schema_version == 1:
             if self.fan_out_by not in {None, "implementation_units"}:
                 raise ValueError("unsupported v1 StageDefinition fan_out_by")
             if self.join not in {None, "all"}:
                 raise ValueError("unsupported v1 StageDefinition join")
-        elif self.fan_out_by is not None or self.join is not None:
+        elif self.schema_version in {2, 3, 4} and (
+            self.fan_out_by is not None or self.join is not None
+        ):
             raise ValueError("v2-v4 StageDefinition cannot carry v1 fan-out declarations")
-        if self.schema_version in {2, 3, 4}:
+        elif self.schema_version == 5:
+            if self.fan_out_by not in {None, "implementation_units"}:
+                raise ValueError("unsupported v5 StageDefinition fan_out_by")
+            if self.join not in {None, "all"}:
+                raise ValueError("unsupported v5 StageDefinition join")
+            identifier, separator, version = self.role_profile_ref.rpartition("@")
+            if not separator or not identifier or not version.isdecimal() or int(version) < 1:
+                raise ValueError("v5 StageDefinition requires a versioned role_profile_ref")
+        if self.schema_version in {2, 3, 4, 5}:
             refs = tuple(item.contract_ref for item in self.output_contracts)
             if refs != self.outputs:
                 raise ValueError("v2 stage output contracts must exactly describe outputs")
@@ -422,7 +432,7 @@ class StageDefinition:
             raise ValueError("v1 stage cannot carry v2 output cardinality or correction policy")
         if self.schema_version < 4 and self.outcome_gate_refs:
             raise ValueError("v1-v3 StageDefinition cannot carry outcome gate refs")
-        if self.schema_version == 4:
+        if self.schema_version in {4, 5}:
             for outcome, refs in self.outcome_gate_refs.items():
                 if outcome not in self.allowed_outcomes:
                     raise ValueError("outcome gate refs require an allowed semantic outcome")
@@ -442,9 +452,9 @@ class StageDefinition:
             "completion_gate_refs", "allowed_outcomes", "max_correction_attempts",
             "context_need_kinds",
         }
-        if schema_version == 1:
+        if schema_version in {1, 5}:
             allowed_fields.update({"fan_out_by", "join"})
-        if schema_version == 4:
+        if schema_version in {4, 5}:
             allowed_fields.add("outcome_gate_refs")
         unknown = set(data) - allowed_fields
         if unknown:
@@ -488,23 +498,23 @@ class StageDefinition:
             "completion_gate_refs": list(self.completion_gate_refs),
             "allowed_outcomes": list(self.allowed_outcomes),
         }
-        if self.schema_version == 1:
+        if self.schema_version in {1, 5}:
             if self.fan_out_by is not None:
                 mapping["fan_out_by"] = self.fan_out_by
             if self.join is not None:
                 mapping["join"] = self.join
-        if self.schema_version in {2, 3, 4}:
+        if self.schema_version in {2, 3, 4, 5}:
             mapping["schema_version"] = self.schema_version
             mapping["output_contracts"] = [item.to_mapping() for item in self.output_contracts]
             mapping["max_correction_attempts"] = self.max_correction_attempts
-        if self.schema_version in {3, 4}:
+        if self.schema_version in {3, 4, 5}:
             mapping["context_need_kinds"] = list(self.context_need_kinds)
-        if self.schema_version == 4:
+        if self.schema_version in {4, 5}:
             mapping["outcome_gate_refs"] = {outcome: list(refs) for outcome, refs in self.outcome_gate_refs.items()}
         return mapping
 
     def output_contract(self, contract_ref: str) -> OutputContract:
-        if self.schema_version not in {2, 3, 4}:
+        if self.schema_version not in {2, 3, 4, 5}:
             raise ValueError("output cardinality is not expressed by a v1 StageDefinition")
         for output in self.output_contracts:
             if output.contract_ref == contract_ref:

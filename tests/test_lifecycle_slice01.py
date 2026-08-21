@@ -10,7 +10,8 @@ import pytest
 from jsonschema.exceptions import ValidationError
 
 from agentsorch.contracts import Demand, ExecutionResult, content_checksum
-from agentsorch.context.resolution import EvidenceCandidate
+from agentsorch.context import ContextItem
+from agentsorch.context.resolution import ContextResolutionInput, EvidenceCandidate
 from agentsorch.configuration import load_config
 from agentsorch.context.resolution import (
     ContextProviderDefinition,
@@ -44,6 +45,7 @@ from agentsorch.lifecycle.configured import (
     ContextNeed,
     ExecutionPolicy,
     LifecycleConfigurationCatalog,
+    LifecycleContextView,
     RoleProfile,
     ResolvedContextView,
     _aggregate_all,
@@ -217,6 +219,122 @@ def test_context_reuses_governed_source_knowledge_before_resolution(tmp_path: Pa
     assert executor.calls == 1
     assert resolver.calls == 0
     assert advanced.state.context_need_refs == ()
+    recorded = next(
+        event
+        for event in DemandRepository(tmp_path, _demand().id).events.read_all()
+        if event.type == "context.view.recorded"
+    )
+    view = LifecycleContextView.from_mapping(recorded.payload["context_view"])
+    assert view.reusable_evidence_refs == view.evidence_refs
+
+
+def test_configured_resolution_input_preserves_governed_stage_and_need_refs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolver, provider = _resolver(tmp_path)
+    captured: list[ContextResolutionInput] = []
+    original = resolver.resolve_input
+
+    def capture(resolution_input: ContextResolutionInput):
+        captured.append(resolution_input)
+        return original(resolution_input)
+
+    monkeypatch.setattr(resolver, "resolve_input", capture)
+    _, _, _, advanced = _advance(tmp_path, resolver=(resolver, provider))
+
+    assert advanced.state is not None
+    assert len(captured) == 1
+    resolution_input = captured[0]
+    stage = advanced.state.stage_instances[0]
+    need = advanced.state.context_need_refs[0]
+    assert resolution_input.lifecycle_instance_ref == advanced.state.lifecycle_instance.id
+    assert resolution_input.stage_instance_ref == stage.id
+    assert resolution_input.stage_ref == stage.stage_id
+    assert resolution_input.scope_ref == stage.scope_ref == ""
+    assert resolution_input.requirements[0].id == need["id"]
+    assert resolution_input.requirements[0].stage_instance_ref == stage.id
+    assert resolution_input.requirements[0].scope_ref == ""
+
+
+def _scoped_view(*, scope_ref: str, need_ref: str) -> LifecycleContextView:
+    item = ContextItem(
+        id="evidence-shared",
+        knowledge_type="architecture",
+        source="fixture://shared",
+        content="shared governed evidence",
+    )
+    return LifecycleContextView.create(
+        demand_ref="demand",
+        lifecycle_instance_ref="lifecycle",
+        stage_instance_ref=f"stage:{scope_ref}",
+        stage_ref="generic-stage",
+        scope_ref=scope_ref,
+        context_need_refs=(need_ref,),
+        requirement_refs=(need_ref,),
+        items=(item,),
+        reusable_evidence_refs=(item.id,),
+        coverage_lost=(),
+        projection={"actions": [{"item_id": item.id, "action": "included"}]},
+        budget_usage={"architecture": 6},
+        limits={"max_items": 100, "max_input_tokens": 8000},
+        provenance={"projection_owner": "configured-lifecycle"},
+    )
+
+
+def test_lifecycle_context_view_identity_includes_scope_stage_instance_and_need() -> None:
+    scope_a = _scoped_view(scope_ref="scope-a", need_ref="need-a")
+    scope_b = _scoped_view(scope_ref="scope-b", need_ref="need-a")
+    other_need = _scoped_view(scope_ref="scope-a", need_ref="need-b")
+
+    assert len({scope_a.id, scope_b.id, other_need.id}) == 3
+    assert len({scope_a.checksum, scope_b.checksum, other_need.checksum}) == 3
+    assert LifecycleContextView.from_mapping(scope_a.to_mapping()) == scope_a
+
+
+def test_lifecycle_context_view_v2_event_is_full_but_cds_keeps_legacy_ref_index(
+    tmp_path: Path,
+) -> None:
+    _, _, _, advanced = _advance(tmp_path)
+    assert advanced.state is not None
+    repository = DemandRepository(tmp_path, _demand().id)
+    recorded = next(
+        event for event in repository.events.read_all() if event.type == "context.view.recorded"
+    )
+    mapping = recorded.payload["context_view"]
+    view = LifecycleContextView.from_mapping(mapping)
+
+    assert view.schema_version == 2
+    assert view.demand_ref == advanced.state.demand_id
+    assert view.lifecycle_instance_ref == advanced.state.lifecycle_instance.id
+    assert view.stage_instance_ref == advanced.state.stage_instances[0].id
+    assert view.stage_ref == advanced.state.stage_instances[0].stage_id
+    assert view.context_need_refs == view.requirement_refs
+    assert view.projection["coverage_requirements_lost"] == []
+    assert view.limits == {"max_items": 100, "max_input_tokens": 8000}
+    assert advanced.state.context_view_refs == (
+        {
+            "id": view.id,
+            "checksum": view.checksum,
+            "evidence_refs": list(view.evidence_refs),
+            "coverage_lost": [],
+        },
+    )
+    assert repository.replay().context_view_refs == advanced.state.context_view_refs
+
+
+def test_historical_lifecycle_context_view_mapping_is_read_without_rehashing() -> None:
+    mapping = {
+        "id": "context-view-legacy",
+        "checksum": "sha256:historical",
+        "evidence_refs": ["evidence-legacy"],
+        "coverage_lost": [],
+    }
+
+    restored = LifecycleContextView.from_mapping(mapping)
+
+    assert restored.schema_version == 1
+    assert restored.to_mapping() == mapping
+    assert restored.checksum == "sha256:historical"
 
 
 def test_reference_pack_solution_definition_uses_source_as_input_only() -> None:

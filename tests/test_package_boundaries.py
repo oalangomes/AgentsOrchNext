@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import ast
 from pathlib import Path
 
 import agentsorch
@@ -12,11 +13,12 @@ from agentsorch import context, lifecycle
 
 ROOT = Path(__file__).parents[1]
 PRODUCT_ROOT = ROOT / "src" / "agentsorch"
-PUBLIC_API_SIZE_BEFORE_REFACTOR = 145
-PUBLIC_API_SHA256_BEFORE_REFACTOR = (
-    "768740eab8424caea0b872467dc8de16b3e9d395edb3d5a6b216592047036713"
+PUBLIC_API_SIZE_AFTER_CONTEXT_CONVERGENCE = 151
+PUBLIC_API_SHA256_AFTER_CONTEXT_CONVERGENCE = (
+    "8eb8bdcb9c3ed7b0d9ceb2dc4a41f5332c4c44059bde7b4226ccbac4a81805d3"
 )
 LEGACY_CONTEXT_RESOLUTION_API = (
+    "BootstrapContextResolutionAdapter",
     "CapabilitySource",
     "ContextProvider",
     "ContextProviderDefinition",
@@ -25,10 +27,13 @@ LEGACY_CONTEXT_RESOLUTION_API = (
     "ContextQualityMetrics",
     "ContextQuery",
     "ContextReference",
+    "ContextRequirementDefaults",
     "ContextResolutionError",
+    "ContextResolutionInput",
     "ContextResolutionPolicy",
     "ContextResolutionReport",
     "ContextResolutionRequest",
+    "ContextResolutionRequirement",
     "ContextResolver",
     "CoverageReport",
     "CrossRepositoryPolicy",
@@ -59,10 +64,11 @@ def test_public_api_export_set_and_facade_identity_are_preserved() -> None:
     exports = set(agentsorch.__all__)
     digest = hashlib.sha256("\n".join(sorted(exports)).encode()).hexdigest()
 
-    assert len(agentsorch.__all__) == len(exports) == PUBLIC_API_SIZE_BEFORE_REFACTOR
-    assert digest == PUBLIC_API_SHA256_BEFORE_REFACTOR
+    assert len(agentsorch.__all__) == len(exports) == PUBLIC_API_SIZE_AFTER_CONTEXT_CONVERGENCE
+    assert digest == PUBLIC_API_SHA256_AFTER_CONTEXT_CONVERGENCE
     assert agentsorch.StageDefinition is lifecycle.StageDefinition
     assert agentsorch.ContextView is context.ContextView
+    assert agentsorch.ContextProjectionPolicy is context.ContextProjectionPolicy
 
 
 def test_domain_implementations_reside_under_their_owning_packages() -> None:
@@ -106,3 +112,58 @@ def test_generated_runtime_audit_directory_is_ignored() -> None:
     ignored = set((ROOT / ".agentsorch" / ".gitignore").read_text(encoding="utf-8").splitlines())
 
     assert "audit/" in ignored
+
+
+def _imported_names(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.ImportFrom, ast.Import)):
+            imported.update(alias.name for alias in node.names)
+    return imported
+
+
+def test_configured_context_path_and_provider_backends_keep_dependency_direction() -> None:
+    configured = _imported_names(PRODUCT_ROOT / "lifecycle" / "configured.py")
+    assert not {
+        "CanonicalContextState",
+        "ContextProfileDefinition",
+        "ExecutionPlan",
+        "PlanStep",
+    } & configured
+
+    context_imports = _imported_names(PRODUCT_ROOT / "context" / "resolution.py")
+    assert not {
+        "ConfiguredLifecycleRuntime",
+        "ImplementationUnit",
+        "StageDefinition",
+    } & context_imports
+
+    forbidden_provider_semantics = {
+        "LifecycleDefinition",
+        "StageOutcome",
+        "Transition",
+        "ImplementationUnit",
+    }
+    provider_paths = (
+        PRODUCT_ROOT / "context" / "providers" / "github_issues.py",
+        PRODUCT_ROOT / "knowledge" / "search.py",
+        PRODUCT_ROOT / "knowledge" / "backends" / "local_semantic.py",
+        PRODUCT_ROOT / "knowledge" / "backends" / "solr.py",
+    )
+    assert all(
+        not forbidden_provider_semantics & _imported_names(path)
+        for path in provider_paths
+    )
+
+    configured_tree = ast.parse(
+        (PRODUCT_ROOT / "lifecycle" / "configured.py").read_text(encoding="utf-8")
+    )
+    configured_attributes = {
+        node.attr for node in ast.walk(configured_tree) if isinstance(node, ast.Attribute)
+    }
+    assert "fan_out_by" not in configured_attributes
+    assert not any(
+        isinstance(node, ast.Constant) and node.value == "implementation_units"
+        for node in ast.walk(configured_tree)
+    )

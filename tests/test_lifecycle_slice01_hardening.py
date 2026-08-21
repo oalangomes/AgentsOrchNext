@@ -287,9 +287,12 @@ def test_context_need_preserves_canonical_minimum_alignment(tmp_path: Path) -> N
         kind="architecture",
         requirement="required",
     )
-    assert need.evidence_requirement().min_alignment_score == pytest.approx(0.45)
-
     resolver = _resolver(tmp_path, architecture=False)[0]
+    requirement = resolver.evidence_requirement(need.resolution_requirement())
+    assert requirement.minimum_relevant == 1
+    assert requirement.target == 1
+    assert requirement.priority == 100
+    assert requirement.min_alignment_score == pytest.approx(0.45)
     misaligned = EvidenceCandidate(
         id="misaligned",
         provider="fixture",
@@ -305,6 +308,16 @@ def test_context_need_preserves_canonical_minimum_alignment(tmp_path: Path) -> N
 
     assert not ConfiguredLifecycleRuntime._satisfies(resolver, need, (misaligned,))
     assert ConfiguredLifecycleRuntime._satisfies(resolver, need, (aligned,))
+
+    optional = replace(need, id="need-optional", requirement="optional")
+    optional_requirement = resolver.evidence_requirement(
+        optional.resolution_requirement(scope_ref="scope-a")
+    )
+    assert optional_requirement.minimum_relevant == 1
+    assert optional_requirement.target == 1
+    assert optional_requirement.priority == 0
+    assert optional_requirement.min_alignment_score == pytest.approx(0.45)
+    assert optional.resolution_requirement(scope_ref="scope-a").scope_ref == "scope-a"
 
 
 def test_execution_context_envelope_v4_keeps_strict_contract_shapes() -> None:
