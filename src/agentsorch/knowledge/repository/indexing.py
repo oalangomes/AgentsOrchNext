@@ -732,43 +732,52 @@ def _chunks(
                 for item in symbols
                 if 1 <= item.line_start <= item.line_end <= len(lines)
             ),
-            key=lambda item: (item.line_start, item.line_end, item.symbol_type, item.name),
+            # Stable sorting preserves source order for simple declarators that
+            # intentionally share one source span.
+            key=lambda item: (item.line_start, item.line_end),
         )
     )
     chunks: list[_Chunk] = []
     cursor = 1
     non_symbol_region = 0
     symbol_occurrences: Counter[tuple[str, str]] = Counter()
-    for symbol in valid_symbols:
-        if cursor < symbol.line_start:
+    for symbol_group in _co_located_symbols(valid_symbols):
+        primary = symbol_group[0]
+        if primary.line_start < cursor:
+            raise ValueError(
+                "partially overlapping symbol spans are not safe for structural "
+                f"chunking: symbol={primary.name!r}, line_start={primary.line_start}, "
+                f"cursor={cursor}"
+            )
+        if cursor < primary.line_start:
             chunks.extend(
                 _line_chunks(
                     lines,
                     cursor,
-                    symbol.line_start - 1,
+                    primary.line_start - 1,
                     max_lines=max_lines,
                     overlap=overlap,
                     discriminator_prefix=f"lines:region:{non_symbol_region}",
                 )
             )
             non_symbol_region += 1
-        symbol_key = (symbol.symbol_type, symbol.name)
+        symbol_key = (primary.symbol_type, primary.name)
         occurrence = symbol_occurrences[symbol_key]
         symbol_occurrences[symbol_key] += 1
         chunks.extend(
             _line_chunks(
                 lines,
-                symbol.line_start,
-                symbol.line_end,
+                primary.line_start,
+                primary.line_end,
                 max_lines=max_lines,
                 overlap=overlap,
-                symbol=symbol,
+                symbols=symbol_group,
                 discriminator_prefix=(
-                    f"symbol:{symbol.symbol_type}:{symbol.name}:occurrence:{occurrence}"
+                    f"symbol:{primary.symbol_type}:{primary.name}:occurrence:{occurrence}"
                 ),
             )
         )
-        cursor = max(cursor, symbol.line_end + 1)
+        cursor = primary.line_end + 1
     if cursor <= len(lines):
         chunks.extend(
             _line_chunks(
@@ -783,6 +792,24 @@ def _chunks(
     return tuple(sorted(chunks, key=lambda item: (item.line_start, item.line_end, item.discriminator)))
 
 
+def _co_located_symbols(
+    symbols: tuple[SymbolSpan, ...],
+) -> tuple[tuple[SymbolSpan, ...], ...]:
+    groups: list[tuple[SymbolSpan, ...]] = []
+    current: list[SymbolSpan] = []
+    current_span: tuple[int, int] | None = None
+    for symbol in symbols:
+        span = (symbol.line_start, symbol.line_end)
+        if current_span is not None and span != current_span:
+            groups.append(tuple(current))
+            current = []
+        current.append(symbol)
+        current_span = span
+    if current:
+        groups.append(tuple(current))
+    return tuple(groups)
+
+
 def _line_chunks(
     lines: list[str],
     first: int,
@@ -790,7 +817,7 @@ def _line_chunks(
     *,
     max_lines: int,
     overlap: int,
-    symbol: SymbolSpan | None = None,
+    symbols: tuple[SymbolSpan, ...] = (),
     discriminator_prefix: str | None = None,
 ) -> tuple[_Chunk, ...]:
     chunks: list[_Chunk] = []
@@ -808,8 +835,8 @@ def _line_chunks(
                     content=rendered,
                     line_start=start,
                     line_end=end,
-                    symbols=(symbol,) if symbol is not None else (),
-                    strategy="source-symbol" if symbol is not None else "source-lines",
+                    symbols=symbols,
+                    strategy="source-symbol" if symbols else "source-lines",
                 )
             )
         if end >= last:

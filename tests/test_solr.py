@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -212,6 +213,7 @@ def _document(
     checksum: str = "chunk-checksum",
     repository: str = "example/repo",
     symbols: tuple[str, ...] = ("OrderHistoryService",),
+    language: str | None = "typescript",
 ) -> KnowledgeDocument:
     source_ref = f"repo://{repository}/{path}"
     return KnowledgeDocument(
@@ -224,7 +226,7 @@ def _document(
         revision=revision,
         path=path,
         filename=Path(path).name,
-        language="typescript",
+        language=language,
         knowledge_type=knowledge_type,
         technical_role="service",
         symbols=symbols,
@@ -303,6 +305,118 @@ def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() 
         list[str], projection["content_identifiers_exact"]
     )
     assert reconstructed == document
+
+
+def test_js_exact_content_identifiers_exclude_strings_comments_and_keep_code() -> None:
+    content = (
+        "// UserService should call UserRepository\n"
+        "export const prompt = {\n"
+        "  taskPrompt: () => {\n"
+        "    return 'You are an empathetic neurocoach specialized in ADHD';\n"
+        "  },\n"
+        "  createError: `${MEDICATION_MESSAGES_PREFIX}.createError`,\n"
+        "  nested: { something: other },\n"
+        "  'quoted-key': textualValue\n"
+        "};\n"
+        "const value = repository.findUser(id);\n"
+    )
+    document = _document(
+        path="src/constants/messages/prompt.js",
+        content=content,
+        symbols=("prompt",),
+        language="javascript",
+    )
+
+    projection = SolrDocumentMapper().to_solr(document)
+    content_identifiers = set(cast(list[str], projection["content_identifiers_exact"]))
+    identifiers = set(cast(list[str], projection["identifiers_exact"]))
+
+    assert {
+        "prompt",
+        "taskprompt",
+        "return",
+        "createerror",
+        "medication_messages_prefix",
+        "nested",
+        "something",
+        "other",
+        "textualvalue",
+        "value",
+        "repository",
+        "finduser",
+        "id",
+    } <= content_identifiers
+    assert {
+        "userservice",
+        "userrepository",
+        "you",
+        "are",
+        "an",
+        "empathetic",
+        "neurocoach",
+        "specialized",
+        "adhd",
+        "quoted",
+        "key",
+        "$",
+    }.isdisjoint(content_identifiers)
+    assert "prompt.js" not in content_identifiers
+    assert "prompt" in identifiers
+    assert "messages" in identifiers
+    assert projection["content"] == content
+    canonical = json.loads(str(projection["canonical_payload"]))
+    assert canonical["content"] == content
+
+
+def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -> None:
+    python = _document(
+        path="src/service.py",
+        language="python",
+        symbols=(),
+        content=(
+            "# UserRepository should be called\n"
+            "def find_user(user_id):\n"
+            "    message = 'You are empathetic'\n"
+            "    return repository.find(user_id)\n"
+        ),
+    )
+    java = _document(
+        path="src/Service.java",
+        language="java",
+        symbols=(),
+        content=(
+            "// HiddenRepository\n"
+            "String prompt = \"\"\"You are an empathetic neurocoach\n"
+            "specialized in ADHD\"\"\";\n"
+            "return repository.findUser(id);\n"
+        ),
+    )
+    markdown = _document(
+        path="README.md",
+        language="markdown",
+        knowledge_type="documentation",
+        symbols=(),
+        content="You are an empathetic neurocoach",
+    )
+
+    python_ids = set(extract_content_identifiers(python))
+    java_ids = set(extract_content_identifiers(java))
+    markdown_ids = set(extract_content_identifiers(markdown))
+
+    assert {"def", "find_user", "user_id", "return", "repository", "find"} <= python_ids
+    assert {"userrepository", "you", "are", "empathetic"}.isdisjoint(python_ids)
+    assert {"string", "prompt", "return", "repository", "finduser", "id"} <= java_ids
+    assert {
+        "hiddenrepository",
+        "you",
+        "are",
+        "an",
+        "empathetic",
+        "neurocoach",
+        "specialized",
+        "adhd",
+    }.isdisjoint(java_ids)
+    assert {"you", "are", "an", "empathetic", "neurocoach"} <= markdown_ids
 
 
 def test_code_and_tests_remain_distinct_in_the_same_projection() -> None:

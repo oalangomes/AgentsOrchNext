@@ -256,6 +256,42 @@ def test_node_source_document_carries_observed_structure_methods_and_chunk_relat
     )
 
 
+def test_exported_constants_carry_primary_symbol_and_file_export_evidence(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "src/constants/messages/medicationMessages.js"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "export const MEDICATION_MESSAGES_PREFIX = 'medication';\n\n"
+        "export const MEDICATION_MESSAGES = {\n"
+        "  createError: `${MEDICATION_MESSAGES_PREFIX}.createError`\n"
+        "};\n",
+        encoding="utf-8",
+    )
+
+    documents = _indexer().index(tmp_path).documents
+    by_symbol = {item.symbols[0]: item for item in documents if item.symbols}
+
+    assert set(by_symbol) == {"MEDICATION_MESSAGES_PREFIX", "MEDICATION_MESSAGES"}
+    messages = by_symbol["MEDICATION_MESSAGES"]
+    assert messages.symbol_types == ("constant",)
+    assert messages.evidence.symbol == SymbolEvidence(
+        name="MEDICATION_MESSAGES",
+        kind="constant",
+        line_start=3,
+        line_end=5,
+        qualified_name="constants.messages.medicationMessages.MEDICATION_MESSAGES",
+        visibility="public",
+        signature="export const MEDICATION_MESSAGES =",
+        modifiers=("export",),
+    )
+    assert messages.evidence.structure.exports == (
+        "MEDICATION_MESSAGES",
+        "MEDICATION_MESSAGES_PREFIX",
+    )
+    assert "evidence" not in messages.metadata
+
+
 def test_typescript_document_keeps_unresolved_receiver_call_as_syntax_evidence(
     tmp_path: Path,
 ) -> None:
@@ -380,8 +416,36 @@ def test_express_source_line_chunk_promotes_route_behavior(tmp_path: Path) -> No
             resolution="framework_pattern",
         ),
     )
-    assert all(document.evidence.relations.references == () for document in documents)
-    assert all(document.evidence.relations.calls == () for document in documents)
+    references = tuple(
+        reference
+        for document in documents
+        for reference in document.evidence.relations.references
+    )
+    calls = tuple(
+        call for document in documents for call in document.evidence.relations.calls
+    )
+    assert references == (
+        ReferenceEvidence(
+            source_symbol="modules.medication.routes.index.router",
+            name="express",
+            target="express",
+            source="express",
+            kind="identifier",
+            line=4,
+            resolution="import_binding",
+        ),
+    )
+    assert calls == (
+        CallEvidence(
+            source_symbol="modules.medication.routes.index.router",
+            callee="express.Router",
+            target="express.Router",
+            source="express",
+            kind="member_call",
+            line=4,
+            resolution="import_binding",
+        ),
+    )
 
 
 def test_unparsed_import_source_falls_back_to_legacy_without_losing_dependency(
@@ -513,7 +577,11 @@ def test_solr_projection_v2_preserves_framework_behavior(tmp_path: Path) -> None
         "router.get('/health', handler);\n",
         encoding="utf-8",
     )
-    document = next(iter(_indexer().index(tmp_path).documents))
+    document = next(
+        item
+        for item in _indexer().index(tmp_path).documents
+        if item.evidence.behavior.routes
+    )
     mapper = SolrDocumentMapper()
 
     projected = mapper.to_solr(document)

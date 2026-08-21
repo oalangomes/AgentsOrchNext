@@ -31,6 +31,7 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
     RepositoryIndexResult,
 )
+from agentsorch.knowledge.repository.lexical import extract_lexical_code_identifiers
 
 
 SOLR_PROJECTION_VERSION = "2"
@@ -489,10 +490,18 @@ class UrllibSolrTransport:
 def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract whole programming identifiers without domain-specific vocabulary."""
 
+    content_identifiers = extract_content_identifiers(document)
+    return _aggregate_identifiers(document, content_identifiers)
+
+
+def _aggregate_identifiers(
+    document: KnowledgeDocument,
+    content_identifiers: tuple[str, ...],
+) -> tuple[str, ...]:
     candidates: list[str] = [*document.symbols, document.filename]
     candidates.extend(Path(document.path).parts)
-    candidates.append(document.content)
-    return _identifiers_from_values(candidates)
+    structural_identifiers = _identifiers_from_values(candidates)
+    return tuple(dict.fromkeys((*structural_identifiers, *content_identifiers)))
 
 
 def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
@@ -507,7 +516,14 @@ def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
 def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
-    return _identifiers_from_values((document.content,))
+    observed = extract_lexical_code_identifiers(document.language, document.content)
+    if observed is None:
+        return _identifiers_from_values((document.content,))
+    return _casefold_identifiers(observed)
+
+
+def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value.casefold() for value in values if value))
 
 
 class SolrDocumentMapper:
@@ -517,6 +533,8 @@ class SolrDocumentMapper:
         self.projection_version = projection_version
 
     def to_solr(self, document: KnowledgeDocument) -> dict[str, object]:
+        content_identifiers = extract_content_identifiers(document)
+        identifiers = _aggregate_identifiers(document, content_identifiers)
         return {
             "id": document.id,
             "record_kind": "knowledge",
@@ -538,8 +556,8 @@ class SolrDocumentMapper:
             "line_end": document.line_end,
             "checksum": document.checksum,
             "source_checksum": document.provenance.source_checksum,
-            "identifiers_exact": list(extract_identifiers(document)),
-            "content_identifiers_exact": list(extract_content_identifiers(document)),
+            "identifiers_exact": list(identifiers),
+            "content_identifiers_exact": list(content_identifiers),
             "filename_exact": document.filename.casefold(),
             "path_text": document.path,
             "canonical_payload": json.dumps(

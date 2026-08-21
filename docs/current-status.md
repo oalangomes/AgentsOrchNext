@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 20 de agosto de 2026.
+Data de referencia: 21 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -111,6 +111,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   opcional;
 - projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
   sync incremental seguro, rebuild e Docker Compose local pinado;
+- indexing contract v9 com declaracoes JS/TS top-level simples para
+  `const`/`let`/`var`, coalescencia de bindings no mesmo statement e exports
+  ESM/CommonJS diretamente observaveis; identificadores exatos de Python,
+  JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
+  `${...}` de templates, enquanto schema e projection Solr permanecem v2;
 
 O adapter do GitHub Copilot usa a mesma `ContextView` do Codex. A diferenca fica
 confinada ao contrato de executor: prompt via stdin, execucao programatica sem
@@ -194,6 +199,12 @@ O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
 coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
+
+O hardening de Repository Knowledge 10.1/10.2 passou com `719 passed, 1 skipped`,
+branch coverage `84.91%`, Ruff, mypy, build, repository guidance e rebuild real
+do NeuroTrack em PASS. O snapshot `ready` contem 9.540 documentos, fingerprint
+SHA-256 produzido pelo indexing contract v9 e projection Solr v2; um segundo
+dry-run confirmou `up_to_date` sem escritas.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

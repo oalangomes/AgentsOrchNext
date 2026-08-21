@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 from agentsorch.knowledge.repository.indexing import SymbolExtractor, SymbolSpan
+from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
 
 
 _IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
@@ -170,11 +171,11 @@ class JavaScriptTypeScriptStructuralExtractor:
         path: str | None = None,
     ) -> SourceStructure:
         module = _module_from_path(path)
-        masked = _mask_non_code(content)
+        masked = mask_c_like_non_code(content)
         depths = _brace_depths(masked)
         symbols: list[StructuralSymbolSpan] = []
         chunks: list[StructuralSymbolSpan] = []
-        exports = set(_js_exports(content))
+        exports = set(_js_exports(masked, depths))
 
         declaration_pattern = re.compile(
             rf"(?m)^[ \t]*(?P<export>export\s+)?(?P<default>default\s+)?"
@@ -251,26 +252,19 @@ class JavaScriptTypeScriptStructuralExtractor:
             if match.group("export"):
                 exports.add(match.group("name"))
 
-        arrow_pattern = re.compile(
-            rf"(?m)^[ \t]*(?P<export>export\s+)?(?:declare\s+)?"
-            rf"(?P<const>const|let|var)\s+(?P<name>{_IDENTIFIER})\s*"
-            rf"(?:\:[^=\n]+)?=\s*(?P<async>async\s+)?"
-            rf"(?:\((?P<params>[^)]*)\)|(?P<single>{_IDENTIFIER}))\s*=>"
+        variable_symbols = _js_variable_symbols(
+            content,
+            masked,
+            depths,
+            language=self.language,
+            module=module,
         )
-        for match in arrow_pattern.finditer(masked):
-            if depths[match.start()] != 0:
-                continue
-            symbol = _js_callable_symbol(
-                content,
-                masked,
-                match,
-                module=module,
-                kind="function",
-            )
-            symbols.append(symbol)
-            chunks.append(symbol)
-            if match.group("export"):
-                exports.add(match.group("name"))
+        symbols.extend(variable_symbols)
+        chunks.extend(variable_symbols)
+        exports.update(
+            item.name for item in variable_symbols if "export" in item.modifiers
+        )
+        exports.update(_js_identifier_exports(masked, depths))
 
         imports = _js_imports(content)
         return SourceStructure(
@@ -296,7 +290,7 @@ class JavaStructuralExtractor:
         path: str | None = None,
     ) -> SourceStructure:
         del path
-        masked = _mask_non_code(content)
+        masked = mask_c_like_non_code(content)
         depths = _brace_depths(masked)
         package_match = re.search(rf"(?m)^\s*package\s+({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*)\s*;", masked)
         package = package_match.group(1) if package_match else None
@@ -473,9 +467,11 @@ def _js_imports(content: str) -> tuple[str, ...]:
     return tuple(sorted(imports))
 
 
-def _js_exports(content: str) -> tuple[str, ...]:
+def _js_exports(masked: str, depths: list[int]) -> tuple[str, ...]:
     exports: set[str] = set()
-    for match in re.finditer(r"(?m)^\s*export\s*\{([^}]+)\}", content):
+    for match in re.finditer(r"(?m)^\s*export\s*\{([^}]+)\}", masked):
+        if depths[match.start()] != 0:
+            continue
         for raw in match.group(1).split(","):
             token = raw.strip()
             if not token:
@@ -485,6 +481,268 @@ def _js_exports(content: str) -> tuple[str, ...]:
             else:
                 exports.add(token)
     return tuple(sorted(exports))
+
+
+def _js_identifier_exports(masked: str, depths: list[int]) -> tuple[str, ...]:
+    """Return only export identities directly named by bounded assignment syntax."""
+
+    exports: set[str] = set()
+    patterns = (
+        re.compile(
+            rf"(?m)^[ \t]*export\s+default\s+(?P<name>{_IDENTIFIER})"
+            rf"[ \t]*;?[ \t]*(?:\n|$)"
+        ),
+        re.compile(
+            rf"(?m)^[ \t]*module\.exports\s*=\s*(?P<name>{_IDENTIFIER})"
+            rf"[ \t]*;?[ \t]*(?:\n|$)"
+        ),
+        re.compile(
+            rf"(?m)^[ \t]*exports\.(?P<name>{_IDENTIFIER})\s*=(?!=)"
+        ),
+    )
+    for pattern in patterns:
+        for match in pattern.finditer(masked):
+            if depths[match.start()] == 0:
+                exports.add(match.group("name"))
+    return tuple(sorted(exports))
+
+
+def _js_variable_symbols(
+    content: str,
+    masked: str,
+    depths: list[int],
+    *,
+    language: str,
+    module: str | None,
+) -> tuple[StructuralSymbolSpan, ...]:
+    declaration_pattern = re.compile(
+        r"(?m)^[ \t]*(?P<export>export\s+)?(?P<declare>declare\s+)?"
+        r"(?P<kind>const|let|var)\b"
+    )
+    symbols: list[StructuralSymbolSpan] = []
+    for match in declaration_pattern.finditer(masked):
+        if depths[match.start()] != 0:
+            continue
+        declared = bool(match.group("declare"))
+        if declared and language != "typescript":
+            continue
+        statement_end = _js_declaration_end(masked, match.end())
+        if statement_end <= match.end():
+            continue
+        declarators = _js_declarator_ranges(masked, match.end(), statement_end)
+        for start, end in declarators:
+            observed = _js_simple_binding(
+                masked[start:end],
+                declaration_kind=match.group("kind"),
+                declared=declared,
+                language=language,
+            )
+            if observed is None:
+                continue
+            name, symbol_type, parameters, is_async = observed
+            modifiers = tuple(
+                value
+                for value, enabled in (
+                    ("export", bool(match.group("export"))),
+                    ("declare", declared),
+                    ("async", is_async),
+                )
+                if enabled
+            )
+            line_start = _line_number(content, match.start())
+            symbols.append(
+                StructuralSymbolSpan(
+                    name=name,
+                    symbol_type=symbol_type,
+                    line_start=_decorated_line_start(content, line_start),
+                    line_end=_line_number(
+                        content,
+                        max(match.start(), statement_end - 1),
+                    ),
+                    qualified_name=_qualified(module, name),
+                    visibility="public" if match.group("export") else "module",
+                    signature=_line_signature(content, match.start(), statement_end),
+                    parameters=parameters,
+                    modifiers=modifiers,
+                    decorators=_decorators_before(content, line_start),
+                )
+            )
+    return tuple(symbols)
+
+
+def _js_simple_binding(
+    declarator: str,
+    *,
+    declaration_kind: str,
+    declared: bool,
+    language: str,
+) -> tuple[str, str, tuple[str, ...], bool] | None:
+    name_match = re.match(rf"\s*(?P<name>{_IDENTIFIER})\b", declarator)
+    if name_match is None:
+        return None
+    name = name_match.group("name")
+    remainder = declarator[name_match.end() :]
+    assignment = _js_top_level_assignment(remainder)
+    declaration_suffix = (
+        remainder if assignment is None else remainder[:assignment]
+    ).strip()
+    if declaration_suffix:
+        if language != "typescript":
+            return None
+        if not re.fullmatch(r"[!?]?\s*:\s*[\s\S]+", declaration_suffix):
+            return None
+    has_initializer = assignment is not None
+    if declared and has_initializer:
+        return None
+    if declaration_kind == "const" and not has_initializer and not declared:
+        return None
+    initializer = remainder[assignment + 1 :] if assignment is not None else ""
+    arrow = re.match(
+        rf"\s*(?P<async>async\s+)?"
+        rf"(?:\((?P<params>[^)]*)\)|(?P<single>{_IDENTIFIER}))\s*=>",
+        initializer,
+    )
+    if arrow is not None:
+        raw_parameters = arrow.group("params") or arrow.group("single") or ""
+        return (
+            name,
+            "function",
+            _parameter_names(raw_parameters),
+            bool(arrow.group("async")),
+        )
+    symbol_type = "constant" if declaration_kind == "const" else "variable"
+    return name, symbol_type, (), False
+
+
+def _js_declaration_end(masked: str, start: int) -> int:
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    angle_depth = 0
+    seen_assignment = False
+    index = start
+    while index < len(masked):
+        char = masked[index]
+        following = masked[index + 1] if index + 1 < len(masked) else ""
+        previous = masked[index - 1] if index > start else ""
+        if char == "(":
+            round_depth += 1
+        elif char == ")" and round_depth:
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]" and square_depth:
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}" and brace_depth:
+            brace_depth -= 1
+        elif not seen_assignment and char == "<":
+            angle_depth += 1
+        elif not seen_assignment and char == ">" and angle_depth:
+            angle_depth -= 1
+        elif (
+            char == "="
+            and following not in {"=", ">"}
+            and previous not in {"=", "!", "<", ">"}
+            and not any((round_depth, square_depth, brace_depth, angle_depth))
+        ):
+            seen_assignment = True
+
+        at_top_level = not any((round_depth, square_depth, brace_depth, angle_depth))
+        if char == ";" and at_top_level:
+            return index + 1
+        if char == "\n" and at_top_level:
+            prior = masked[start:index].rstrip()
+            if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
+                return index
+        index += 1
+    return len(masked)
+
+
+def _js_declarator_ranges(
+    masked: str,
+    start: int,
+    end: int,
+) -> tuple[tuple[int, int], ...]:
+    ranges: list[tuple[int, int]] = []
+    current = start
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    angle_depth = 0
+    seen_assignment = False
+    for index in range(start, end):
+        char = masked[index]
+        following = masked[index + 1] if index + 1 < end else ""
+        previous = masked[index - 1] if index > current else ""
+        if char == "(":
+            round_depth += 1
+        elif char == ")" and round_depth:
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]" and square_depth:
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}" and brace_depth:
+            brace_depth -= 1
+        elif not seen_assignment and char == "<":
+            angle_depth += 1
+        elif not seen_assignment and char == ">" and angle_depth:
+            angle_depth -= 1
+        elif (
+            char == "="
+            and following not in {"=", ">"}
+            and previous not in {"=", "!", "<", ">"}
+            and not any((round_depth, square_depth, brace_depth, angle_depth))
+        ):
+            seen_assignment = True
+        elif char == "," and not any(
+            (round_depth, square_depth, brace_depth, angle_depth)
+        ):
+            ranges.append((current, index))
+            current = index + 1
+            seen_assignment = False
+            angle_depth = 0
+    terminal = end - 1 if end > start and masked[end - 1] == ";" else end
+    ranges.append((current, terminal))
+    return tuple(ranges)
+
+
+def _js_top_level_assignment(value: str) -> int | None:
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    angle_depth = 0
+    for index, char in enumerate(value):
+        following = value[index + 1] if index + 1 < len(value) else ""
+        previous = value[index - 1] if index else ""
+        if char == "(":
+            round_depth += 1
+        elif char == ")" and round_depth:
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]" and square_depth:
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}" and brace_depth:
+            brace_depth -= 1
+        elif char == "<":
+            angle_depth += 1
+        elif char == ">" and angle_depth:
+            angle_depth -= 1
+        elif (
+            char == "="
+            and following not in {"=", ">"}
+            and previous not in {"=", "!", "<", ">"}
+            and not any((round_depth, square_depth, brace_depth, angle_depth))
+        ):
+            return index
+    return None
 
 
 def _js_callable_symbol(
@@ -647,74 +905,12 @@ def _ordered_symbols(values: list[StructuralSymbolSpan]) -> tuple[StructuralSymb
     return tuple(
         sorted(
             values,
-            key=lambda item: (item.line_start, item.line_end, item.symbol_type, item.name),
+            # Extraction order is source order for co-located declarators. Python's
+            # stable sort preserves that order while still interleaving extractor
+            # passes by their source span.
+            key=lambda item: (item.line_start, item.line_end),
         )
     )
-
-
-def _mask_non_code(content: str) -> str:
-    chars = list(content)
-    index = 0
-    state = "code"
-    quote = ""
-    while index < len(chars):
-        current = chars[index]
-        nxt = chars[index + 1] if index + 1 < len(chars) else ""
-        if state == "code":
-            if current == "/" and nxt == "/":
-                chars[index] = chars[index + 1] = " "
-                index += 2
-                state = "line_comment"
-                continue
-            if current == "/" and nxt == "*":
-                chars[index] = chars[index + 1] = " "
-                index += 2
-                state = "block_comment"
-                continue
-            if current in {"'", '"', "`"}:
-                quote = current
-                chars[index] = " "
-                index += 1
-                state = "string"
-                continue
-            index += 1
-            continue
-        if state == "line_comment":
-            if current == "\n":
-                state = "code"
-            else:
-                chars[index] = " "
-            index += 1
-            continue
-        if state == "block_comment":
-            if current == "*" and nxt == "/":
-                chars[index] = chars[index + 1] = " "
-                index += 2
-                state = "code"
-            else:
-                if current != "\n":
-                    chars[index] = " "
-                index += 1
-            continue
-        if state == "string":
-            if current == "\\":
-                chars[index] = " "
-                if index + 1 < len(chars):
-                    if chars[index + 1] != "\n":
-                        chars[index + 1] = " "
-                    index += 2
-                else:
-                    index += 1
-                continue
-            if current == quote:
-                chars[index] = " "
-                index += 1
-                state = "code"
-                continue
-            if current != "\n":
-                chars[index] = " "
-            index += 1
-    return "".join(chars)
 
 
 def _brace_depths(masked: str) -> list[int]:

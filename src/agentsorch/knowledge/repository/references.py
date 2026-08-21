@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from agentsorch.knowledge.repository.imports import ImportEvidence
+from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
 
 
 _IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
@@ -199,87 +200,12 @@ def _python_identifiers(content: str, *, line_start: int) -> tuple[tuple[str, in
 
 
 def _c_like_identifiers(content: str, *, line_start: int) -> tuple[tuple[str, int], ...]:
-    masked = _mask_c_like(content)
+    masked = mask_c_like_non_code(content)
     values: list[tuple[str, int]] = []
     for offset, source_line in enumerate(masked.splitlines(), start=0):
         line = line_start + offset
         values.extend((match.group(0), line) for match in _IDENTIFIER.finditer(source_line))
     return tuple(values)
-
-
-def _mask_c_like(content: str) -> str:
-    """Mask comments and quoted literals while preserving line/column geometry."""
-
-    result = list(content)
-    index = 0
-    state = "code"
-    quote = ""
-    while index < len(content):
-        current = content[index]
-        following = content[index + 1] if index + 1 < len(content) else ""
-
-        if state == "code":
-            if current == "/" and following == "/":
-                result[index] = " "
-                result[index + 1] = " "
-                index += 2
-                state = "line-comment"
-                continue
-            if current == "/" and following == "*":
-                result[index] = " "
-                result[index + 1] = " "
-                index += 2
-                state = "block-comment"
-                continue
-            if current in {"'", '"', "`"}:
-                quote = current
-                result[index] = " "
-                index += 1
-                state = "string"
-                continue
-            index += 1
-            continue
-
-        if state == "line-comment":
-            if current == "\n":
-                state = "code"
-            else:
-                result[index] = " "
-            index += 1
-            continue
-
-        if state == "block-comment":
-            if current == "*" and following == "/":
-                result[index] = " "
-                result[index + 1] = " "
-                index += 2
-                state = "code"
-                continue
-            if current != "\n":
-                result[index] = " "
-            index += 1
-            continue
-
-        if state == "string":
-            if current == "\\" and index + 1 < len(content):
-                if current != "\n":
-                    result[index] = " "
-                if content[index + 1] != "\n":
-                    result[index + 1] = " "
-                index += 2
-                continue
-            if current == quote:
-                result[index] = " "
-                index += 1
-                state = "code"
-                continue
-            if current != "\n":
-                result[index] = " "
-            index += 1
-
-    return "".join(result)
-
-
 def _ordered(values: Iterable[ReferenceEvidence]) -> tuple[ReferenceEvidence, ...]:
     unique: dict[tuple[object, ...], ReferenceEvidence] = {}
     for item in values:

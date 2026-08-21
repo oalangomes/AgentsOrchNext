@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from agentsorch.knowledge.repository.index_contract import (
+    INDEXING_CONTRACT_VERSION,
     IndexContractSolrSnapshot,
     indexing_contract_fingerprint,
 )
@@ -41,6 +42,18 @@ def test_fingerprint_changes_when_corpus_policy_changes() -> None:
     assert changed_chunking != baseline
     assert changed_excludes != baseline
     assert changed_chunking != changed_excludes
+
+
+def test_contract_v9_changes_v8_fingerprint_without_changing_projection_version() -> None:
+    fingerprint = indexing_contract_fingerprint(_indexer())
+
+    assert INDEXING_CONTRACT_VERSION == "9"
+    assert fingerprint.startswith("sha256:")
+    assert len(fingerprint.removeprefix("sha256:")) == 64
+    assert fingerprint != (
+        "sha256:e6be2bf9d826c3e6e152556a0081b10eaac8bda4494bce877baf4ab501552126"
+    )
+    assert SOLR_PROJECTION_VERSION == "2"
 
 
 def test_snapshot_round_trip_preserves_indexing_fingerprint() -> None:

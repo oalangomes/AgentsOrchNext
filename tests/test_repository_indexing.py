@@ -16,6 +16,7 @@ from agentsorch.knowledge.repository.indexing import (
     SymbolSpan,
     TechnicalRoleRule,
 )
+from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 
 
 FIXED_TIME = "2026-08-13T12:00:00+00:00"
@@ -230,6 +231,77 @@ def test_symbol_and_non_symbol_regions_have_unique_stable_identities(
     assert [document.id for document in second.documents] == [
         document.id for document in first.documents
     ]
+
+
+def test_colocated_js_bindings_share_one_chunk_and_keep_stable_arrow_identity(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "values.js").write_text(
+        "export const alpha = 1, beta = 2;\n"
+        "export const getUser = async (id) => repository.findById(id);\n",
+        encoding="utf-8",
+    )
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    first = indexer.index(tmp_path)
+    second = indexer.index(tmp_path)
+
+    assert [item.symbols for item in first.documents] == [
+        ("alpha", "beta"),
+        ("getUser",),
+    ]
+    assert [item.symbol_types for item in first.documents] == [
+        ("constant", "constant"),
+        ("function",),
+    ]
+    assert first.documents[0].evidence.symbol is not None
+    assert first.documents[0].evidence.symbol.name == "alpha"
+    assert first.documents[1].metadata["chunk_discriminator"] == (
+        "symbol:function:getUser:occurrence:0:segment:0"
+    )
+    assert [item.id for item in first.documents] == [item.id for item in second.documents]
+
+
+def test_large_js_constant_uses_existing_bounded_overlap_without_duplicates(
+    tmp_path: Path,
+) -> None:
+    content = "export const CONFIG = {\n" + "".join(
+        f"  key{number}: value{number},\n" for number in range(1, 25)
+    ) + "};\n"
+    (tmp_path / "config.js").write_text(content, encoding="utf-8")
+    indexer = _indexer(
+        _config(max_chunk_lines=10, chunk_overlap_lines=2),
+        symbol_extractors=default_structural_symbol_extractors(),
+    )
+
+    result = indexer.index(tmp_path)
+
+    assert [(item.line_start, item.line_end) for item in result.documents] == [
+        (1, 10),
+        (9, 18),
+        (17, 26),
+    ]
+    assert all(item.symbols == ("CONFIG",) for item in result.documents)
+    assert len({item.id for item in result.documents}) == 3
+    assert len({item.chunk_ref for item in result.documents}) == 3
+    assert len(
+        {str(item.metadata["chunk_discriminator"]) for item in result.documents}
+    ) == 3
+
+
+def test_partially_overlapping_symbol_spans_fail_closed(tmp_path: Path) -> None:
+    class UnsafeExtractor:
+        def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+            assert content
+            return (
+                SymbolSpan("first", "function", 1, 3),
+                SymbolSpan("second", "function", 2, 4),
+            )
+
+    (tmp_path / "unsafe.go").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="partially overlapping symbol spans"):
+        _indexer(symbol_extractors={"go": UnsafeExtractor()}).index(tmp_path)
 
 
 def test_duplicate_chunk_discriminator_fails_explicitly(

@@ -220,3 +220,29 @@ def test_reference_evidence_legacy_mapping_does_not_invent_provenance() -> None:
     assert evidence.source is None
     assert evidence.line is None
     assert evidence.resolution == "legacy"
+
+
+def test_javascript_template_interpolation_preserves_reference_code_only() -> None:
+    imports = (
+        ImportEvidence(name="User", source="../models/user.js", kind="default", line=1),
+    )
+
+    references = extract_reference_evidence(
+        "javascript",
+        "const message = `User prose ${User.findById(id)} tail User`;\n",
+        imports,
+        source_symbol="message",
+        line_start=20,
+    )
+
+    assert references == (
+        ReferenceEvidence(
+            source_symbol="message",
+            name="User",
+            target="User",
+            source="../models/user.js",
+            kind="identifier",
+            line=20,
+            resolution="import_binding",
+        ),
+    )

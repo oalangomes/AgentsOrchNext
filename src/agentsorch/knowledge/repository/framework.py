@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from agentsorch.knowledge.repository.imports import ImportEvidence
-from agentsorch.knowledge.repository.references import _mask_c_like
+from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
 
 
 _HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"})
@@ -292,7 +292,7 @@ def _express_routes(
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
 ) -> tuple[RouteEvidence, ...]:
-    masked = _mask_c_like(content)
+    masked = mask_c_like_non_code(content)
     newline_offsets = _newline_offsets(content)
     values: list[RouteEvidence] = []
     for match in _EXPRESS_ROUTE.finditer(content):
@@ -422,7 +422,7 @@ def _spring_kafka_produced(
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
 ) -> tuple[EventEvidence, ...]:
-    masked = _mask_c_like(content)
+    masked = mask_c_like_non_code(content)
     receivers = {
         match.group("name")
         for match in _KAFKA_TEMPLATE_DECLARATION.finditer(masked)

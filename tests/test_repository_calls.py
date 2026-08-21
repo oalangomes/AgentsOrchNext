@@ -324,3 +324,29 @@ def test_call_evidence_legacy_mapping_does_not_invent_provenance() -> None:
     assert evidence.source is None
     assert evidence.line is None
     assert evidence.resolution == "legacy"
+
+
+def test_javascript_template_interpolation_preserves_call_code_only() -> None:
+    imports = (
+        ImportEvidence(name="User", source="../models/user.js", kind="default", line=1),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "const message = `User.findFake() ${User.findById(id)} tail`;\n",
+        imports,
+        source_symbol="message",
+        line_start=30,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="message",
+            callee="User.findById",
+            target="User.findById",
+            source="../models/user.js",
+            kind="member_call",
+            line=30,
+            resolution="import_binding",
+        ),
+    )
