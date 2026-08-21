@@ -13,8 +13,7 @@ from agentsorch.context.resolution import (
     ContextQuery,
     ContextResolutionRequest,
 )
-from agentsorch.contracts import CanonicalContextState, Demand
-from agentsorch.models import PlanStep
+from agentsorch.contracts import Demand
 from agentsorch.knowledge.repository.knowledge import (
     KnowledgeArtifact,
     KnowledgeSource,
@@ -131,28 +130,9 @@ repository_knowledge:
 
 def _request(workspace: Path) -> ContextResolutionRequest:
     demand = Demand(id="demand", goal="use get_medication_history")
-    state = CanonicalContextState(
-        run_id="run",
-        demand_id="demand",
-        plan_id="plan",
-        plan_version=1,
-        version=0,
-        scope={},
-    ).with_checksum()
-    step = PlanStep(
-        id="execute",
-        objective="implement",
-        profile="developer",
-        executor="codex",
-        max_context_tokens=1000,
-        sandbox="read-only",
-        timeout_seconds=10,
-    )
     manifest = load_repository_knowledge(workspace, include_global=False)
     return ContextResolutionRequest(
         demand=demand,
-        step=step,
-        state=state,
         workspace=workspace,
         revision="abc",
         query=ContextQuery(exact_terms=("get_medication_history",)),

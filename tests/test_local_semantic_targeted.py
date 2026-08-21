@@ -57,11 +57,9 @@ def _request(
     mode: ResolutionMode = "targeted",
     max_candidates: int = 2,
 ) -> ContextResolutionRequest:
-    demand, state, step = _contracts()
+    demand, _, _ = _contracts()
     return ContextResolutionRequest(
         demand=demand,
-        step=step,
-        state=state,
         workspace=root,
         revision="fixture-revision",
         query=ContextQuery(

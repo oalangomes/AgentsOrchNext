@@ -161,21 +161,21 @@ and delegates to the same projection implementation.
 
 | AC | Behavior to prove | Test(s) | Evidence/file | Status |
 |---|---|---|---|---|
-| AC-01 | v1-v4 remain lossless and unchanged | version-parametrized canonical regression | `tests/test_lifecycle_canonical.py` | pending |
-| AC-02 | v5 represents v4 with and without bounded fan-out/join | schema/model/canonical round-trip tests | `tests/test_lifecycle_canonical.py` | pending |
-| AC-03 | fan-out/join participate in deterministic lifecycle checksum | checksum variants | `tests/test_lifecycle_canonical.py` | pending |
-| AC-04 | invalid v5 role/outcomes/fan-out/join fail closed | negative schema/model tests | `tests/test_lifecycle_canonical.py` | pending |
-| AC-05 | future implementation-design shape is representable but not executable | contract fixture test plus zero execution assertion | focused lifecycle canonical test | pending |
-| AC-06 | bootstrap and neutral resolver inputs select equivalent evidence | resolver equivalence regression | focused context test | pending |
-| AC-07 | provider request is neutral and provider imports remain independent | structural field/import guards | package/context boundary tests | pending |
-| AC-08 | configured lifecycle creates none of the four bootstrap bridge contracts | dependency/monkeypatch guard plus happy paths | Slice 01/02 focused tests | pending |
-| AC-09 | ContextNeed defaults retain exact behavior with explicit owner | policy/default regression | Slice 01 hardening/context tests | pending |
-| AC-10 | lifecycle view preserves scope, need, evidence, reuse, projection and budget audit data | mapping/checksum tests | focused lifecycle context tests | pending |
-| AC-11 | distinct scope or needs cannot collide with identical evidence | identity/checksum variants | focused lifecycle context tests | pending |
-| AC-12 | unresolved context and projection coverage loss still prevent execution | existing and strengthened negative tests | Slice 01 tests | pending |
-| AC-13 | human-input resume and sufficient reuse keep provider effects bounded | existing/strengthened call-count tests | Slice 01 hardening tests | pending |
-| AC-14 | replay preserves state/view refs and causes zero provider/executor/events | replay regressions | Slice 01/02 replay tests | pending |
-| AC-15 | legacy documented facade and existing exports remain available | identity/export regression | `tests/test_package_boundaries.py` | pending |
+| AC-01 | v1-v4 remain lossless and unchanged | `test_stage_definition_prior_versions_remain_lossless` | `tests/test_lifecycle_canonical.py` | complete |
+| AC-02 | v5 represents v4 with and without bounded fan-out/join | `test_stage_definition_v5_modern_shape_round_trips_with_optional_fan_out` | `tests/test_lifecycle_canonical.py` | complete |
+| AC-03 | fan-out/join participate in deterministic lifecycle checksum | `test_stage_definition_v5_fan_out_and_join_each_change_lifecycle_checksum` | `tests/test_lifecycle_canonical.py` | complete |
+| AC-04 | invalid v5 role/outcomes/fan-out/join fail closed | `test_stage_definition_v5_rejects_invalid_modern_or_fan_out_semantics` | `tests/test_lifecycle_canonical.py` | complete |
+| AC-05 | future implementation-design shape is representable but not executable | v5 modern-shape fixture plus configured-runtime AST guard | `tests/test_lifecycle_canonical.py`, `tests/test_package_boundaries.py` | complete |
+| AC-06 | bootstrap and neutral resolver inputs select equivalent evidence | `test_bootstrap_adapter_and_neutral_input_select_identical_evidence` | `tests/test_context_resolution.py` | complete |
+| AC-07 | provider request is neutral and provider imports remain independent | request-field and structural import guards | `tests/test_context_resolution.py`, `tests/test_package_boundaries.py` | complete |
+| AC-08 | configured lifecycle creates none of the four bootstrap bridge contracts | configured input capture and structural import guard | `tests/test_lifecycle_slice01.py`, `tests/test_package_boundaries.py` | complete |
+| AC-09 | ContextNeed defaults retain exact behavior with explicit owner | `test_context_need_preserves_canonical_minimum_alignment` | `tests/test_lifecycle_slice01_hardening.py` | complete |
+| AC-10 | lifecycle view preserves scope, need, evidence, reuse, projection and budget audit data | v2 event and reuse regressions | `tests/test_lifecycle_slice01.py` | complete |
+| AC-11 | distinct scope or needs cannot collide with identical evidence | `test_lifecycle_context_view_identity_includes_scope_stage_instance_and_need` | `tests/test_lifecycle_slice01.py` | complete |
+| AC-12 | unresolved context and projection coverage loss still prevent execution | unresolved and projection-loss negative tests | `tests/test_lifecycle_slice01.py` | complete |
+| AC-13 | human-input resume and sufficient reuse keep provider effects bounded | reuse/human-input regressions | `tests/test_lifecycle_slice01.py`, `tests/test_lifecycle_slice01_hardening.py` | complete |
+| AC-14 | replay preserves state/view refs and causes zero provider/executor/events | Slice 01/02 effect-free replay regressions | `tests/test_lifecycle_slice01.py`, `tests/test_lifecycle_slice02.py` | complete |
+| AC-15 | legacy documented facade and existing exports remain available | facade identity and public API digest regression | `tests/test_package_boundaries.py` | complete |
 
 ## Negative assertions
 
@@ -228,6 +228,13 @@ included with the first commit because it records the pre-implementation
 baseline and decisions. Do not migrate the concrete reference-pack stages to v5;
 use a synthetic contract fixture representing the required future shape.
 
+Implementation followed that boundary. The v5 contract is additive over v4;
+configured resolution delegates directly to `ContextResolutionInput`; bootstrap
+resolution delegates through `BootstrapContextResolutionAdapter`; provider
+requests retain canonical `Demand` compatibility but no longer carry bootstrap
+plan/state objects. Newly recorded lifecycle views use explicit version 2 while
+the reducer continues materializing the historical compact CDS reference index.
+
 ## Validation
 
 ```bash
@@ -243,8 +250,43 @@ python scripts/verify_repository_guidance.py
 Environment-equivalent commands described in Baseline are used when the system
 image does not expose the repository command directly.
 
+Final local results:
+
+- `git diff --check`: PASS;
+- `ruff check src tests`: PASS;
+- `mypy src/agentsorch`: PASS, 55 source files;
+- `pytest -q`: PASS, 700 passed and 1 skipped;
+- branch coverage: PASS, 84.73%, above the 84.63% baseline;
+- build: PASS, sdist and wheel;
+- repository guidance: PASS.
+
+## Architecture Guardian REVIEW/AUDIT
+
+No blocking finding remains. The review explicitly confirmed:
+
+1. no concrete stage name entered runtime behavior;
+2. no concrete provider entered the lifecycle;
+3. no lifecycle-specific concept entered Solr, LocalSemantic or GitHub providers;
+4. v1-v4 schemas and version-specific semantics are unchanged;
+5. no public export was lost and the documented legacy facade preserves identity;
+6. bootstrap resolution delegates through the explicit compatibility adapter;
+7. configured lifecycle context no longer creates PlanStep, ExecutionPlan,
+   CanonicalContextState or ContextProfileDefinition;
+8. stage instance and scope participate in lifecycle-view identity/checksum;
+9. ContextNeed/requirement refs participate in lifecycle-view identity/checksum;
+10. replay remains deterministic and side-effect free, with the v2 event payload
+    reduced to the existing compact CDS reference index;
+11. no Technical Discovery, ImplementationUnit, runtime fan-out/join,
+    ImplementationUnitContext or Developer execution behavior was implemented.
+
+One compatibility risk found during review was corrected before validation:
+the neutral provider request retains canonical `Demand`, so documented custom
+providers can continue reading `request.demand`; only bootstrap plan/state
+contracts were removed from the provider boundary.
+
 ## Completion record
 
-- final status: pending
+- final status: implementation and local validation complete; PR/CI pending
 - merged PR: pending
-- residual risks: pending
+- residual risks: none within the preparatory scope; Issue #43 runtime work remains
+  intentionally pending

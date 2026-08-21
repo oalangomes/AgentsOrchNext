@@ -12,10 +12,9 @@ from agentsorch.context.resolution import (
     ContextQuery,
     ContextResolutionRequest,
 )
-from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.contracts import Demand
 from agentsorch.knowledge.backends.local_semantic import LocalSemanticCodeProvider
 from benchmarks.tools.local_semantic_benchmark import evaluate_local_semantic_retrieval
-from agentsorch.models import PlanStep
 from agentsorch.knowledge.repository.safe_scan import SafeScanResult, scan_repository_text
 
 
@@ -28,27 +27,8 @@ def _request(
     max_candidates: int = 10,
 ) -> ContextResolutionRequest:
     demand = Demand(id="demand-local", goal="local retrieval regression")
-    state = CanonicalContextState(
-        run_id="run-local",
-        demand_id=demand.id,
-        plan_id="plan-local",
-        plan_version=1,
-        version=0,
-        scope={},
-    ).with_checksum()
-    step = PlanStep(
-        id="execute",
-        objective="retrieve local evidence",
-        profile="developer",
-        executor="codex",
-        max_context_tokens=10_000,
-        sandbox="read-only",
-        timeout_seconds=30,
-    )
     return ContextResolutionRequest(
         demand=demand,
-        step=step,
-        state=state,
         workspace=root,
         revision="fixture-revision",
         query=ContextQuery(exact_terms=exact, semantic_terms=semantic, hints=hints),

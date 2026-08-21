@@ -116,6 +116,19 @@ class ContextProjection:
 
 
 @dataclass(frozen=True)
+class ContextProjectionPolicy:
+    """Context-owned projection limits, independent of bootstrap profiles."""
+
+    max_items: int = 40
+    max_input_tokens: int = 24_000
+    state_include: tuple[str, ...] = ()
+    state_exclude: tuple[str, ...] = ()
+    category_budgets: dict[str, int] = field(default_factory=dict)
+    priorities: dict[str, int] = field(default_factory=dict)
+    evidence_requirements: tuple[EvidenceRequirement, ...] = ()
+
+
+@dataclass(frozen=True)
 class ProjectionRecallMetrics:
     selected_total: int
     projected_total: int
@@ -162,7 +175,7 @@ class ContextProjector:
         self,
         *,
         items: list[ContextItem],
-        profile: ContextProfileDefinition,
+        profile: ContextProfileDefinition | ContextProjectionPolicy,
         max_tokens: int,
     ) -> ContextProjection:
         included = set(profile.state_include)
@@ -564,7 +577,7 @@ def _estimate_tokens(content: str) -> int:
 
 
 def _composition_order(
-    item: ContextItem, profile: ContextProfileDefinition
+    item: ContextItem, profile: ContextProfileDefinition | ContextProjectionPolicy
 ) -> tuple[float | int | str, ...]:
     evaluation = item.metadata.get("evaluation", {})
     evaluated = evaluation if isinstance(evaluation, dict) else {}

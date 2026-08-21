@@ -7,6 +7,11 @@ The former documented import path `agentsorch.context_resolution` remains a
 compatibility facade for existing provider and custom integrations; new code
 should use the owning package.
 
+`ContextResolutionRequest` continues to expose the canonical `demand` and the
+provider fields documented below. Bootstrap-only `PlanStep` and
+`CanonicalContextState` are intentionally no longer part of the provider
+request; old bootstrap resolver callers are adapted before provider dispatch.
+
 ## Minimal adapter
 
 ```python

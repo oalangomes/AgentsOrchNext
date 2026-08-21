@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from dataclasses import fields
 
 import pytest
 
 from agentsorch.configuration import AgentsOrchConfig, load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context.resolution import (
+    BootstrapContextResolutionAdapter,
+    ContextResolutionRequest,
     ContextResolver,
     build_query_terms,
     evaluate_context_quality,
@@ -146,6 +149,67 @@ def test_benchmark_002_offline_regression_discovers_authoritative_context(
     if composed_legacy:
         evaluations = {item.candidate_id: item for item in report.evaluations}
         assert all(evaluations[item.id].trust == 0 for item in composed_legacy)
+
+
+def test_bootstrap_adapter_and_neutral_input_select_identical_evidence(
+    tmp_path: Path,
+) -> None:
+    _write_benchmark_002_corpus(tmp_path)
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(
+        text="Implement the payment client retry policy with idempotency and backoff"
+    )
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    step = plan.steps[0]
+    state = CanonicalContextState.initial(run_id="run-equivalence", demand=demand, plan=plan)
+    profile = config.context_profiles[step.profile]
+    resolver = ContextResolver(
+        providers=config.context_providers,
+        policy=config.context_resolution,
+    )
+
+    bootstrap = resolver.resolve(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+    neutral_input = BootstrapContextResolutionAdapter.to_input(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+    neutral = resolver.resolve_input(neutral_input)
+
+    assert neutral.query == bootstrap.query
+    assert neutral.selected == bootstrap.selected
+    assert neutral.coverage == bootstrap.coverage
+    assert [item.status for item in neutral.provider_results] == [
+        item.status for item in bootstrap.provider_results
+    ]
+
+
+def test_provider_request_contract_contains_only_retrieval_neutral_fields() -> None:
+    assert {item.name for item in fields(ContextResolutionRequest)} == {
+        "demand",
+        "workspace",
+        "revision",
+        "query",
+        "knowledge_types",
+        "max_candidates",
+        "mode",
+        "references",
+        "resolution_depth",
+        "required_knowledge_types",
+        "evidence_requirements",
+        "knowledge_manifest",
+    }
 
 
 def test_local_provider_preserves_provenance_redaction_and_scan_audit(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@ The implementation owner is :mod:`agentsorch.context.resolution`.
 """
 
 from agentsorch.context.resolution import (
+    BootstrapContextResolutionAdapter,
     CapabilitySource,
     ContextProvider,
     ContextProviderDefinition,
@@ -12,9 +13,12 @@ from agentsorch.context.resolution import (
     ContextQualityMetrics,
     ContextQuery,
     ContextReference,
+    ContextRequirementDefaults,
     ContextResolutionError,
+    ContextResolutionInput,
     ContextResolutionPolicy,
     ContextResolutionReport,
+    ContextResolutionRequirement,
     ContextResolutionRequest,
     ContextResolver,
     CoverageReport,
@@ -36,6 +40,7 @@ from agentsorch.context.resolution import (
 )
 
 __all__ = [
+    "BootstrapContextResolutionAdapter",
     "CapabilitySource",
     "ContextProvider",
     "ContextProviderDefinition",
@@ -44,10 +49,13 @@ __all__ = [
     "ContextQualityMetrics",
     "ContextQuery",
     "ContextReference",
+    "ContextRequirementDefaults",
     "ContextResolutionError",
+    "ContextResolutionInput",
     "ContextResolutionPolicy",
     "ContextResolutionReport",
     "ContextResolutionRequest",
+    "ContextResolutionRequirement",
     "ContextResolver",
     "CoverageReport",
     "CrossRepositoryPolicy",
