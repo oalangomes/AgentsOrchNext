@@ -924,6 +924,13 @@ class DemandStateReducer:
                 raise StateConflictError(
                     "ImplementationUnit requires an approved governing discovery"
                 )
+            if (
+                implementation_unit_set_ref == unit.set_ref
+                and unit.id not in implementation_unit_set_members
+            ):
+                raise StateConflictError(
+                    "activated ImplementationUnit set membership is immutable"
+                )
             existing_unit = next(
                 (
                     item
@@ -1721,6 +1728,51 @@ class DemandRepository:
                 f"{event_type} requires state and event optimistic preconditions"
             )
         state = self._current_locked()
+        if event_type == "implementation-unit.identified":
+            unit = ImplementationUnit.from_mapping(
+                _mapping(payload.get("implementation_unit", {}))
+            )
+            persisted = self.events.read_all()
+            activation = next(
+                (
+                    event
+                    for event in persisted
+                    if event.type == "implementation-unit-set.activated"
+                    and event.payload.get("set_ref") == unit.set_ref
+                ),
+                None,
+            )
+            if activation is not None:
+                activated_members = set(
+                    _string_tuple(activation.payload.get("members", []))
+                )
+                prior_identification = next(
+                    (
+                        event
+                        for event in persisted
+                        if event.type == "implementation-unit.identified"
+                        and event.correlation_id == unit.set_ref
+                        and _mapping(
+                            event.payload.get("implementation_unit", {})
+                        ).get("id")
+                        == unit.id
+                    ),
+                    None,
+                )
+                if unit.id not in activated_members or prior_identification is None:
+                    raise StateConflictError(
+                        "activated ImplementationUnit set membership is immutable"
+                    )
+                prior_unit = ImplementationUnit.from_mapping(
+                    _mapping(
+                        prior_identification.payload.get("implementation_unit", {})
+                    )
+                )
+                if prior_unit.to_mapping() != unit.to_mapping():
+                    raise StateConflictError(
+                        "activated ImplementationUnit set member is immutable"
+                    )
+                return state
         if event_type == "implementation-unit-set.activated":
             set_ref = str(payload.get("set_ref", ""))
             prior = next(
