@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from typing import Protocol, cast
 
 from agentsorch.knowledge.repository.calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.knowledge.repository.documentation import (
+    DocumentationEvidence,
+    documentation_evidence_from_mapping,
+    extract_documentation_evidence,
+)
 from agentsorch.knowledge.repository.framework import (
     BehaviorScope,
     EventEvidence,
@@ -206,6 +211,7 @@ class KnowledgeEvidence:
     section: SectionEvidence | None = None
     behavior: BehaviorEvidence = field(default_factory=BehaviorEvidence)
     relations: RelationEvidence = field(default_factory=RelationEvidence)
+    documentation: tuple[DocumentationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -214,6 +220,7 @@ class KnowledgeEvidence:
             "section": None if self.section is None else self.section.to_mapping(),
             "behavior": self.behavior.to_mapping(),
             "relations": self.relations.to_mapping(),
+            "documentation": [item.to_mapping() for item in self.documentation],
         }
 
     @classmethod
@@ -250,6 +257,7 @@ class KnowledgeEvidence:
                 if isinstance(raw_relations, Mapping)
                 else RelationEvidence()
             ),
+            documentation=documentation_evidence_from_mapping(data.get("documentation")),
         )
 
 
@@ -307,6 +315,9 @@ class _StructureObservation(Protocol):
     @property
     def chunk_symbols(self) -> tuple[_SymbolObservation, ...]: ...
 
+    @property
+    def documentation(self) -> tuple[DocumentationEvidence, ...]: ...
+
 
 @dataclass(frozen=True)
 class _EnrichedStructureObservation:
@@ -319,6 +330,7 @@ class _EnrichedStructureObservation:
     exports: tuple[str, ...]
     symbols: tuple[_SymbolObservation, ...]
     chunk_symbols: tuple[_SymbolObservation, ...]
+    documentation: tuple[DocumentationEvidence, ...]
 
 
 class _ExtractStructure(Protocol):
@@ -336,7 +348,7 @@ def extract_source_structure(
     *,
     path: str,
 ) -> _StructureObservation | None:
-    """Invoke rich structure and enrich observed imports for canonical evidence."""
+    """Invoke rich structure and enrich observed imports/documentation."""
 
     if extractor is None:
         return None
@@ -347,6 +359,11 @@ def extract_source_structure(
     structure = method(content, path=path)
     observed = extract_import_evidence(structure.language, content)
     typed_imports = _complete_import_evidence(structure.imports, observed)
+    documentation = extract_documentation_evidence(
+        structure.language,
+        content,
+        structure.symbols,
+    )
     return _EnrichedStructureObservation(
         language=structure.language,
         module=structure.module,
@@ -357,6 +374,7 @@ def extract_source_structure(
         exports=structure.exports,
         symbols=structure.symbols,
         chunk_symbols=structure.chunk_symbols,
+        documentation=documentation,
     )
 
 
@@ -378,6 +396,7 @@ def build_knowledge_evidence(
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
+    documentation: tuple[DocumentationEvidence, ...] = ()
     framework = FrameworkEvidence()
 
     if structure is not None:
@@ -399,6 +418,18 @@ def build_knowledge_evidence(
                     and item.symbol_type in {"method", "constructor"}
                 )
                 if observed is not None
+            )
+            owned_symbols = {
+                symbol.qualified_name or symbol.name,
+                *(
+                    method.qualified_name or method.name
+                    for method in methods
+                ),
+            }
+            documentation = tuple(
+                item
+                for item in structure.documentation
+                if item.source_symbol in owned_symbols
             )
 
         if chunk_content:
@@ -482,6 +513,7 @@ def build_knowledge_evidence(
             references=references,
             calls=calls,
         ),
+        documentation=documentation,
     )
 
 
