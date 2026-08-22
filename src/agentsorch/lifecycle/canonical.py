@@ -274,6 +274,7 @@ def to_canonical_demand_state(
             "implementation_units": list(state.implementation_units),
             **(
                 {
+                    "implementation_unit_sets": list(state.implementation_unit_sets),
                     "implementation_unit_set_ref": state.implementation_unit_set_ref,
                     "implementation_unit_set_members": list(
                         state.implementation_unit_set_members
