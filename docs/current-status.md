@@ -118,6 +118,13 @@ Demand -> ExecutionPlan -> CanonicalContextState
   JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
   `${...}` de templates e derivando o estado lexical do source completo antes
   de projetar cada chunk, enquanto schema e projection Solr permanecem v2;
+- hardening adicional de spans JS/TS mantém o invariant de chunking sem overlap:
+  tipos multiline precisam provar seu terminador e callables multiline nao podem
+  consumir uma declaracao top-level seguinte; regressions reproduzem os casos
+  reais observados em React/TSX e TypeScript com callback tipado;
+- a policy local de AgentsOrchNext exclui `docs/validation/**` do corpus para que
+  evidencias geradas pelo harness nao sejam autoindexadas; Markdown continua
+  elegivel por padrao, inclusive ADRs, exec plans e documentacao de engenharia.
 
 O adapter do GitHub Copilot usa a mesma `ContextView` do Codex. A diferenca fica
 confinada ao contrato de executor: prompt via stdin, execucao programatica sem
@@ -202,15 +209,19 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-O hardening de Repository Knowledge 10.1/10.2, incluindo os findings finais de
-revisao, passou com `734 passed, 1 skipped`, branch coverage `85.09%`, Ruff,
-mypy, build e repository guidance. A validacao local multi-repository inspecionou
-32.088 documentos persistidos com zero violacoes objetivas de payload, metadata,
-checksum ou projection; sete rebuilds passaram e tres failures externos
-permanecem registrados sem relaxar safety. O snapshot `ready` de NeuroTrack_MS
-contem 9.538 documentos, fingerprint SHA-256 produzido pelo indexing contract v9
-e projection Solr v2. Coverage gaps como Dart continuam observacoes fora do
-escopo, sem suporte novo nesta branch.
+Repository Knowledge 10.1/10.2 permanece em **revalidacao final de corpus**. Os
+gates anteriores ao ultimo remediation haviam passado com `734 passed, 1 skipped`
+e branch coverage `85.09%`, mas a primeira bateria multi-repository revelou dois
+defeitos reais de structural span em TypeScript/TSX (`NeuroTrack_Web` e
+`open-notebook`) e mostrou que o agregado de `32.088` documentos misturava
+snapshots anteriores de rebuilds que falharam. Esse agregado foi superseded e nao
+e mais criterio de aceite. A branch agora contem correcoes bounded para os dois
+patterns, regressions baseados nos sources reais e um harness que separa
+`CURRENT_RUN_VALIDATED` de snapshots stale, mede documentos por source path e por
+`knowledge_type`, e trata `docsNeurotrackAPP` como `documentation-corpus` para
+interpretacao de cardinalidade. Um novo run local e novo Architecture Guardian
+AUDIT sao obrigatorios antes de restaurar o status de concluido. Dart e variantes
+MJS/CJS/MTS permanecem observacoes fora do escopo; projection Solr continua v2.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
