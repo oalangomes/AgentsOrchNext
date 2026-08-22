@@ -150,9 +150,22 @@ git diff --check \
   >"$STAGE/logs/gates/git-diff-check.log" 2>&1
 GIT_DIFF_CODE=$?
 
-"$PYTHON_BIN" -m ruff check src tests \
+"$PYTHON_BIN" -m ruff check \
+  src \
+  tests \
+  scripts/part10_local_validation \
   >"$STAGE/logs/gates/ruff.log" 2>&1
 RUFF_CODE=$?
+
+"$PYTHON_BIN" -m py_compile \
+  scripts/part10_local_validation/inventory.py \
+  scripts/part10_local_validation/capture_solr.py \
+  >"$STAGE/logs/gates/scripts-py-compile.log" 2>&1
+SCRIPTS_COMPILE_CODE=$?
+
+bash -n scripts/part10_local_validation/run.sh \
+  >"$STAGE/logs/gates/bash-syntax.log" 2>&1
+BASH_SYNTAX_CODE=$?
 
 "$PYTHON_BIN" -m mypy src/agentsorch \
   >"$STAGE/logs/gates/mypy.log" 2>&1
@@ -184,6 +197,8 @@ cat > "$STAGE/logs/gates/summary.tsv" <<EOF
 gate	exit_code
 git_diff_check	$GIT_DIFF_CODE
 ruff	$RUFF_CODE
+scripts_py_compile	$SCRIPTS_COMPILE_CODE
+bash_syntax	$BASH_SYNTAX_CODE
 mypy	$MYPY_CODE
 pytest	$PYTEST_CODE
 pytest_coverage	$COVERAGE_CODE
@@ -193,6 +208,8 @@ EOF
 
 if [ "$GIT_DIFF_CODE" -ne 0 ] || \
    [ "$RUFF_CODE" -ne 0 ] || \
+   [ "$SCRIPTS_COMPILE_CODE" -ne 0 ] || \
+   [ "$BASH_SYNTAX_CODE" -ne 0 ] || \
    [ "$MYPY_CODE" -ne 0 ] || \
    [ "$PYTEST_CODE" -ne 0 ] || \
    [ "$COVERAGE_CODE" -ne 0 ] || \
