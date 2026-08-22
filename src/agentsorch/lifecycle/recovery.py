@@ -1,8 +1,8 @@
 """Crash-safe reconciliation for governed lifecycle outcomes and transitions.
 
 The mixin keeps recovery semantics generic and configuration-driven. It never
-re-evaluates executor output: it only resumes a command whose governed
-StageOutcome and authorizing GateEvaluations are already persisted.
+re-evaluates executor output: it only resumes commands whose governed facts are
+already persisted.
 """
 
 from __future__ import annotations
@@ -298,6 +298,76 @@ class ConfiguredLifecycleRecoveryMixin:
             for transition in state.transitions
         )
 
+    def _reconcile_applied_transition_effect(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        run_id: str,
+    ) -> tuple[CanonicalDemandState, bool]:
+        """Repair a persisted transition whose terminal/release effect was interrupted.
+
+        Fan-out targets remain delegated to the causal-set reconciler in the
+        configured runtime. This method closes the equivalent crash window for
+        unscoped targets and terminal transitions.
+        """
+
+        events = repository.events.read_all()
+        lifecycle = self._recovery_catalog().lifecycle
+        for event in reversed(events):
+            if event.type != "transition.applied":
+                continue
+            transition = Transition.from_mapping(
+                _mapping(event.payload.get("transition", {}))
+            )
+            if transition.terminal_status is not None:
+                terminated = any(
+                    candidate.type in {"lifecycle.terminated", "lifecycle.completed"}
+                    and candidate.causation_id == transition.id
+                    for candidate in events
+                )
+                if terminated:
+                    continue
+                return (
+                    repository.append(
+                        event_type="lifecycle.terminated",
+                        payload={"status": transition.terminal_status},
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=transition.stage_instance_id,
+                        execution_id=event.execution_id,
+                        causation_id=transition.id,
+                    ),
+                    True,
+                )
+
+            target_ref = str(transition.target_stage_id or "")
+            if not target_ref:
+                raise StateConflictError("recorded Transition has no target effect")
+            target = lifecycle.stage(target_ref)
+            if target.fan_out_by is not None:
+                continue
+            released = any(
+                candidate.type == "stage.created"
+                and candidate.causation_id == transition.id
+                and _mapping(candidate.payload.get("stage_instance", {})).get("stage_id")
+                == target_ref
+                for candidate in events
+            )
+            if released:
+                continue
+            return (
+                self._release_target_stages(
+                    repository=repository,
+                    state=state,
+                    target_ref=target_ref,
+                    run_id=run_id,
+                    causation_id=transition.id,
+                ),
+                True,
+            )
+        return state, False
+
     def _reconcile_recorded_outcome_transition(
         self,
         *,
@@ -305,7 +375,15 @@ class ConfiguredLifecycleRecoveryMixin:
         state: CanonicalDemandState,
         run_id: str,
     ) -> CanonicalDemandState:
-        """Resume one current governed outcome whose transition was interrupted."""
+        """Resume interrupted governed routing before runnable selection."""
+
+        state, repaired_effect = self._reconcile_applied_transition_effect(
+            repository=repository,
+            state=state,
+            run_id=run_id,
+        )
+        if repaired_effect:
+            return state
 
         events = repository.events.read_all()
         lifecycle = self._recovery_catalog().lifecycle
