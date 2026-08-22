@@ -1003,18 +1003,29 @@ def _js_type_declaration_end(masked: str, start: int) -> int | None:
 
 
 def _block_or_statement_end(masked: str, start: int) -> int:
-    brace = masked.find("{", start)
-    semicolon = masked.find(";", start)
-    newline = masked.find("\n", start)
-    stopping = [value for value in (semicolon, newline) if value >= 0]
-    first_stop = min(stopping) if stopping else len(masked)
-    if brace >= 0 and brace <= first_stop:
-        matched = _matching_brace(masked, brace)
-        if matched is not None:
-            return matched + 1
-    if semicolon >= 0:
-        return semicolon + 1
-    return newline + 1 if newline >= 0 else len(masked)
+    """Bound a JS/TS callable without letting multiline signatures eat later declarations."""
+
+    line_breaks = 0
+    index = start
+    while index < len(masked):
+        char = masked[index]
+        if char == "{":
+            matched = _matching_brace(masked, index)
+            return matched + 1 if matched is not None else index
+        if char == ";":
+            return index + 1
+        if char == "\n":
+            line_breaks += 1
+            if line_breaks > 64:
+                return index
+            next_line_end = masked.find("\n", index + 1)
+            if next_line_end < 0:
+                next_line_end = len(masked)
+            next_line = masked[index + 1 : next_line_end].lstrip()
+            if _JS_TOP_LEVEL_DECLARATION_START.match(next_line):
+                return index
+        index += 1
+    return len(masked)
 
 
 def _line_number(content: str, index: int) -> int:
