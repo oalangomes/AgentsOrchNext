@@ -39,33 +39,23 @@ class _RecoveryCatalog(Protocol):
     def lifecycle(self) -> LifecycleDefinition: ...
 
 
-class ConfiguredLifecycleRecoveryMixin:
-    """Reusable recovery mechanics for ``ConfiguredLifecycleRuntime``.
+class _RecoveryRuntimeDependencies(Protocol):
+    @property
+    def catalog(self) -> _RecoveryCatalog: ...
 
-    The concrete runtime supplies the catalog, transition resolver, current
-    applicability helpers and target-release primitive. Keeping those
-    dependencies inverted prevents recovery from becoming a second lifecycle
-    engine.
-    """
-
-    def _recovery_catalog(self) -> _RecoveryCatalog:
-        return cast(_RecoveryCatalog, getattr(self, "catalog"))
-
-    def _recovery_transition_resolver(self) -> TransitionResolver:
-        return cast(TransitionResolver, getattr(self, "transition_resolver"))
+    @property
+    def transition_resolver(self) -> TransitionResolver: ...
 
     def _transition_use_count(
         self, state: CanonicalDemandState, definition_id: str
-    ) -> int:
-        raise NotImplementedError
+    ) -> int: ...
 
     def _current_join_satisfied(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         definition: StageDefinition,
-    ) -> bool:
-        raise NotImplementedError
+    ) -> bool: ...
 
     def is_stage_instance_applicable(
         self,
@@ -73,16 +63,14 @@ class ConfiguredLifecycleRecoveryMixin:
         state: CanonicalDemandState,
         stage: StageInstance,
         definition: StageDefinition | None = None,
-    ) -> bool:
-        raise NotImplementedError
+    ) -> bool: ...
 
     def current_applicable_stage_instances_for_execution(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         stage_ref: str | None = None,
-    ) -> tuple[StageInstance, ...]:
-        raise NotImplementedError
+    ) -> tuple[StageInstance, ...]: ...
 
     def _release_target_stages(
         self,
@@ -92,8 +80,20 @@ class ConfiguredLifecycleRecoveryMixin:
         target_ref: str,
         run_id: str,
         causation_id: str,
-    ) -> CanonicalDemandState:
-        raise NotImplementedError
+    ) -> CanonicalDemandState: ...
+
+
+class ConfiguredLifecycleRecoveryMixin:
+    """Reusable recovery mechanics for ``ConfiguredLifecycleRuntime``.
+
+    The concrete runtime supplies the catalog, transition resolver, current
+    applicability helpers and target-release primitive. Keeping those
+    dependencies inverted prevents recovery from becoming a second lifecycle
+    engine.
+    """
+
+    def _recovery_runtime(self) -> _RecoveryRuntimeDependencies:
+        return cast(_RecoveryRuntimeDependencies, self)
 
     @staticmethod
     def _transition_for_outcome(
@@ -164,7 +164,8 @@ class ConfiguredLifecycleRecoveryMixin:
         if any(item.stage_instance_id != stage.id for item in governing_gates):
             raise StateConflictError("recorded StageOutcome gate provenance is inconsistent")
 
-        lifecycle = self._recovery_catalog().lifecycle
+        runtime = self._recovery_runtime()
+        lifecycle = runtime.catalog.lifecycle
         transition_definition = lifecycle.transition_for(stage.stage_id, outcome.outcome)
         if transition_definition.max_uses is not None:
             recorded_use = self._recorded_transition_use_for_outcome(
@@ -174,7 +175,7 @@ class ConfiguredLifecycleRecoveryMixin:
                 transition_definition=transition_definition,
             )
             if recorded_use is None:
-                used = self._transition_use_count(state, transition_definition.identity)
+                used = runtime._transition_use_count(state, transition_definition.identity)
                 if used >= transition_definition.max_uses:
                     raise StateConflictError(
                         "recorded StageOutcome exceeds configured transition use limit"
@@ -193,7 +194,7 @@ class ConfiguredLifecycleRecoveryMixin:
                     causation_id=outcome.id,
                 )
             else:
-                current = self._transition_use_count(
+                current = runtime._transition_use_count(
                     state, transition_definition.identity
                 )
                 if current < recorded_use:
@@ -201,7 +202,7 @@ class ConfiguredLifecycleRecoveryMixin:
                         "transition use projection is behind its causal event"
                     )
 
-        transition = self._recovery_transition_resolver().resolve(
+        transition = runtime.transition_resolver.resolve(
             lifecycle=lifecycle,
             stage_instance=state.stage(stage.id),
             stage_outcome=outcome,
@@ -226,7 +227,7 @@ class ConfiguredLifecycleRecoveryMixin:
                 execution_id=execution_id,
                 causation_id=transition.id,
             )
-        return self._release_target_stages(
+        return runtime._release_target_stages(
             repository=repository,
             state=state,
             target_ref=str(transition.target_stage_id),
@@ -284,12 +285,13 @@ class ConfiguredLifecycleRecoveryMixin:
         definition: StageDefinition,
         outcome: StageOutcome,
     ) -> bool:
-        transition_definition = self._recovery_catalog().lifecycle.transition_for(
+        runtime = self._recovery_runtime()
+        transition_definition = runtime.catalog.lifecycle.transition_for(
             definition.id, outcome.outcome
         )
         cohort = {
             item.id
-            for item in self.current_applicable_stage_instances_for_execution(
+            for item in runtime.current_applicable_stage_instances_for_execution(
                 repository, state, definition.id
             )
         }
@@ -318,7 +320,8 @@ class ConfiguredLifecycleRecoveryMixin:
         """
 
         events = repository.events.read_all()
-        lifecycle = self._recovery_catalog().lifecycle
+        runtime = self._recovery_runtime()
+        lifecycle = runtime.catalog.lifecycle
         for event in reversed(events):
             if event.type != "transition.applied":
                 continue
@@ -362,7 +365,7 @@ class ConfiguredLifecycleRecoveryMixin:
             if released:
                 continue
             return (
-                self._release_target_stages(
+                runtime._release_target_stages(
                     repository=repository,
                     state=state,
                     target_ref=target_ref,
@@ -391,7 +394,8 @@ class ConfiguredLifecycleRecoveryMixin:
             return state
 
         events = repository.events.read_all()
-        lifecycle = self._recovery_catalog().lifecycle
+        runtime = self._recovery_runtime()
+        lifecycle = runtime.catalog.lifecycle
         for event in reversed(events):
             if event.type != "stage.outcome.recorded":
                 continue
@@ -412,13 +416,13 @@ class ConfiguredLifecycleRecoveryMixin:
                 continue
             if (
                 definition.fan_out_by == "implementation_units"
-                and not self.is_stage_instance_applicable(
+                and not runtime.is_stage_instance_applicable(
                     repository, state, stage, definition
                 )
             ):
                 continue
             if outcome.outcome == "completed" and definition.join == "all":
-                if not self._current_join_satisfied(repository, state, definition):
+                if not runtime._current_join_satisfied(repository, state, definition):
                     continue
                 if self._join_cohort_already_transitioned(
                     repository=repository,
