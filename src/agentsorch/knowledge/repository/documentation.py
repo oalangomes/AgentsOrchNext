@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 
 @dataclass(frozen=True)
@@ -137,7 +137,7 @@ def extract_documentation_evidence(
 
     for symbol in sorted(
         symbols,
-        key=lambda item: (item.line_start, item.line_end, item.name),
+        key=lambda item: (item.line_start, item.line_end),
     ):
         span = (symbol.line_start, symbol.line_end)
         if span in seen_spans:
@@ -352,6 +352,6 @@ def _optional_string(value: object) -> str | None:
 
 def _integer(value: object, *, default: int) -> int:
     try:
-        return int(value)  # type: ignore[arg-type]
+        return int(cast(int | float | str, value))
     except (TypeError, ValueError):
         return default
