@@ -24,6 +24,7 @@
     "legacy_event_refs",
     "legacy_receipt_refs",
     "implementation_units",
+    "implementation_unit_sets",
     "context_need_refs",
     "pending_actions",
     "human_input_refs",
@@ -146,6 +147,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/implementation_unit"
+      }
+    },
+    "implementation_unit_sets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/implementation_unit_set"
       }
     },
     "implementation_unit_set_ref": {
@@ -845,6 +852,44 @@
         },
         "provenance": {
           "type": "object"
+        },
+        "checksum": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "implementation_unit_set": {
+      "type": "object",
+      "required": [
+        "set_ref",
+        "members",
+        "technical_discovery_ref",
+        "producer_stage_instance_ref",
+        "checksum"
+      ],
+      "properties": {
+        "set_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "technical_discovery_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "producer_stage_instance_ref": {
+          "type": "string",
+          "minLength": 1
         },
         "checksum": {
           "type": "string",
