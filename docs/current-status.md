@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 20 de agosto de 2026.
+Data de referencia: 21 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -65,7 +65,8 @@ Demand -> ExecutionPlan -> CanonicalContextState
   etapa sem incorporar conteudo humano ou de fonte ao estado;
 - StageDefinition v5 preserva integralmente a semantica moderna de v4 e adiciona
   declaracoes opcionais e limitadas `fan_out_by=implementation_units`/`join=all`;
-  a declaracao e lossless, mas fan-out/join runtime continuam nao implementados;
+  o Slice 03 consome essas declaracoes no mesmo runtime configurado, sem DSL
+  generica de DAG ou scheduler derivado de `depends_on`;
 - o lifecycle configurado resolve ContextNeeds diretamente por um input neutro
   do Context Resolver, sem fabricar PlanStep, ExecutionPlan,
   CanonicalContextState ou ContextProfileDefinition; callers bootstrap usam um
@@ -92,11 +93,17 @@ Demand -> ExecutionPlan -> CanonicalContextState
   READY;
 - Slice 03 executa Technical Discovery real, avalia candidates antes de
   canonicalizar `ImplementationUnit`, separa materializacao identificada da
-  ativacao atomica do current unit-set no CDS v6, expande
-  `implementation-design` por `(stage_ref, scope_ref)`, resolve ContextNeeds
-  com `scope_query_inputs`, aprova um ImplementationUnitContext por gate
-  scoped, aplica runnable/join sobre lineage heads do current causal set e
-  libera `implementation/<unit>` apenas como READY, sem executar Developer;
+  ativacao atomica do current unit-set no CDS v6, persiste o registry imutavel de
+  todos os unit-sets ativados, expande `implementation-design` por
+  `(stage_ref, scope_ref)`, resolve ContextNeeds com `scope_query_inputs`, aprova
+  um ImplementationUnitContext por gate scoped, aplica runnable/join sobre
+  lineage heads do current causal set e libera `implementation/<unit>` apenas
+  como READY, sem executar Developer;
+- a cadeia governada de routing do Slice 03 e retomavel entre persistencias:
+  `StageOutcome -> transition use -> TransitionApplied -> target release` possui
+  reconciliation idempotente antes do scheduling; releases fan-out e unscoped
+  interrompidas sao completadas sem reexecutar o Stage produtor, sem duplicar
+  transition-use e sem usar StageInstance historica para satisfazer join;
 - `Gap v1`, outcome-specific gates, TransitionDefinition v2/LifecycleDefinition
   v3, StageInstance v2 e CanonicalDemandState v5 tornam o loop
   `functional-design -> architecture_gap -> solution-definition` first-class,
@@ -197,14 +204,15 @@ Replay nao repete provider, executor, eventos, artifacts nem transitions.
 
 A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverage
 `85.22%`, Ruff, mypy, build, repository guidance e core canonical contracts em
-PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
-autoridade de merge sobre o head publicado.
+PASS antes da publicacao do hardening final.
 
 O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
-coverage `84.74%`. O Slice 03 e seu hardening final passaram localmente com
-`751 passed, 1 skipped`, branch coverage `84.85%`, Golden Harness completo, Ruff, mypy, build,
-`git diff --check` e repository guidance em PASS. O CI do head publicado
-permanece a autoridade final de merge.
+coverage `84.74%`. O baseline do Slice 03 anterior a remediation final de
+durabilidade passou localmente com `751 passed, 1 skipped`, branch coverage
+`84.85%`, Golden Harness completo, Ruff, mypy, build, `git diff --check` e
+repository guidance em PASS. O head atual acrescenta as regressions de recovery
+`TR-*`/`RC-*` e imutabilidade `SI-*`; o router de CI esta intencionalmente
+desligado, portanto este arquivo nao declara uma execucao de CI do head atual.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
