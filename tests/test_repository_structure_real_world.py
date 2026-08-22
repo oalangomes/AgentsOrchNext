@@ -76,20 +76,25 @@ NeuroButton.displayName = 'NeuroButton';
     assert any("NeuroButton" in item.symbols for item in documents)
 
 
-def test_multiline_interface_does_not_consume_following_function_statement(
+def test_nested_callback_parameter_does_not_extend_function_into_next_declaration(
     tmp_path: Path,
 ) -> None:
-    source = tmp_path / "src/markdown/references.ts"
+    source = tmp_path / "src/lib/utils/source-references.tsx"
     source.parent.mkdir(parents=True)
     source.write_text(
-        """interface MarkdownReferenceOptions
-  extends Pick<ReferenceOptions, 'id' | 'title'>,
-    Partial<LinkOptions> {}
+        """export type ReferenceType = 'source' | 'note' | 'source_insight'
 
-export function convertReferencesToMarkdownLinks(
-  references: MarkdownReferenceOptions[],
-): string[] {
-  return references.map((item) => item.title);
+export function convertSourceReferences(
+  text: string,
+  onReferenceClick: (type: ReferenceType, id: string) => void
+): React.ReactNode {
+  onReferenceClick('source', text)
+  return text
+}
+
+export function convertReferencesToMarkdownLinks(text: string): string {
+  const refPattern = /(source_insight|note|source):([a-zA-Z0-9_]+)/g
+  return text.replace(refPattern, 'reference')
 }
 """,
         encoding="utf-8",
@@ -97,24 +102,28 @@ export function convertReferencesToMarkdownLinks(
 
     structure = JavaScriptTypeScriptStructuralExtractor("typescript").extract_structure(
         source.read_text(encoding="utf-8"),
-        path="src/markdown/references.ts",
+        path="src/lib/utils/source-references.tsx",
     )
 
     spans = {
         item.name: (item.line_start, item.line_end)
         for item in structure.chunk_symbols
     }
-    assert spans["MarkdownReferenceOptions"] == (1, 3)
-    assert spans["convertReferencesToMarkdownLinks"] == (5, 9)
-    assert spans["MarkdownReferenceOptions"][1] < spans[
+    assert spans["convertSourceReferences"] == (3, 9)
+    assert spans["convertReferencesToMarkdownLinks"] == (11, 14)
+    assert spans["convertSourceReferences"][1] < spans[
         "convertReferencesToMarkdownLinks"
     ][0]
 
     result = _typescript_indexer().index(tmp_path)
-    assert any(
-        item.path == "src/markdown/references.ts"
-        and "convertReferencesToMarkdownLinks" in item.symbols
+    documents = [
+        item
         for item in result.documents
+        if item.path == "src/lib/utils/source-references.tsx"
+    ]
+    assert any("convertSourceReferences" in item.symbols for item in documents)
+    assert any(
+        "convertReferencesToMarkdownLinks" in item.symbols for item in documents
     )
 
 
