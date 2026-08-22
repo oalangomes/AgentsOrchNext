@@ -8,7 +8,7 @@ StageOutcome and authorizing GateEvaluations are already persisted.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Protocol
+from typing import Protocol, cast
 
 from agentsorch.lifecycle.definitions import (
     GateEvaluation,
@@ -48,8 +48,11 @@ class ConfiguredLifecycleRecoveryMixin:
     engine.
     """
 
-    catalog: _RecoveryCatalog
-    transition_resolver: TransitionResolver
+    def _recovery_catalog(self) -> _RecoveryCatalog:
+        return cast(_RecoveryCatalog, getattr(self, "catalog"))
+
+    def _recovery_transition_resolver(self) -> TransitionResolver:
+        return cast(TransitionResolver, getattr(self, "transition_resolver"))
 
     def _transition_use_count(
         self, state: CanonicalDemandState, definition_id: str
@@ -156,9 +159,8 @@ class ConfiguredLifecycleRecoveryMixin:
         if any(item.stage_instance_id != stage.id for item in governing_gates):
             raise StateConflictError("recorded StageOutcome gate provenance is inconsistent")
 
-        transition_definition = self.catalog.lifecycle.transition_for(
-            stage.stage_id, outcome.outcome
-        )
+        lifecycle = self._recovery_catalog().lifecycle
+        transition_definition = lifecycle.transition_for(stage.stage_id, outcome.outcome)
         if transition_definition.max_uses is not None:
             recorded_use = self._recorded_transition_use_for_outcome(
                 repository=repository,
@@ -194,8 +196,8 @@ class ConfiguredLifecycleRecoveryMixin:
                         "transition use projection is behind its causal event"
                     )
 
-        transition = self.transition_resolver.resolve(
-            lifecycle=self.catalog.lifecycle,
+        transition = self._recovery_transition_resolver().resolve(
+            lifecycle=lifecycle,
             stage_instance=state.stage(stage.id),
             stage_outcome=outcome,
             gate_evaluations=governing_gates,
@@ -277,7 +279,7 @@ class ConfiguredLifecycleRecoveryMixin:
         definition: StageDefinition,
         outcome: StageOutcome,
     ) -> bool:
-        transition_definition = self.catalog.lifecycle.transition_for(
+        transition_definition = self._recovery_catalog().lifecycle.transition_for(
             definition.id, outcome.outcome
         )
         cohort = {
@@ -306,6 +308,7 @@ class ConfiguredLifecycleRecoveryMixin:
         """Resume one current governed outcome whose transition was interrupted."""
 
         events = repository.events.read_all()
+        lifecycle = self._recovery_catalog().lifecycle
         for event in reversed(events):
             if event.type != "stage.outcome.recorded":
                 continue
@@ -319,7 +322,7 @@ class ConfiguredLifecycleRecoveryMixin:
                 lineage_head = state.current_applicable_stage_instance(
                     stage.stage_id, stage.scope_ref
                 )
-                definition = self.catalog.lifecycle.stage(stage.stage_id)
+                definition = lifecycle.stage(stage.stage_id)
             except ValueError:
                 continue
             if lineage_head.id != stage.id or stage.status != outcome.status:
