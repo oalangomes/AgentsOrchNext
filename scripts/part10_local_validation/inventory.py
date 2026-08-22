@@ -8,6 +8,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 
+_VALIDATION_OUTPUT_PREFIX = "docs/validation/repository-knowledge-part10-local-corpus/"
+
+
 def run_git(path: Path, *args: str) -> str:
     completed = subprocess.run(
         ["git", "-C", str(path), *args],
@@ -69,6 +72,12 @@ def working_files(path: Path) -> list[str]:
     ]
 
 
+def validation_files(files: list[str], *, current_workspace: bool) -> list[str]:
+    if not current_workspace:
+        return files
+    return [item for item in files if not item.startswith(_VALIDATION_OUTPUT_PREFIX)]
+
+
 def extension_counts(files: list[str]) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for raw in files:
@@ -102,6 +111,13 @@ def purpose_for(identity: str, path: Path) -> tuple[str, str]:
     if "neurotrack" in marker:
         return "neurotrack", "agentsorch-neurotrack"
     return "local-code", "agentsorch-knowledge"
+
+
+def corpus_role_for(identity: str, path: Path) -> str:
+    marker = f"{identity} {path.name}".casefold()
+    if "docsneurotrackapp" in marker:
+        return "documentation-corpus"
+    return "mixed-source"
 
 
 def yaml_string(value: str) -> str:
@@ -140,6 +156,7 @@ def main() -> None:
         )
         chosen = paths[0]
         purpose, collection = purpose_for(identity, chosen)
+        corpus_role = corpus_role_for(identity, chosen)
 
         try:
             branch = run_git(chosen, "branch", "--show-current")
@@ -156,7 +173,11 @@ def main() -> None:
         except subprocess.CalledProcessError:
             status = "<unavailable>"
 
-        files = working_files(chosen)
+        current_workspace = chosen.resolve() == current.resolve()
+        files = validation_files(
+            working_files(chosen),
+            current_workspace=current_workspace,
+        )
 
         selected.append(
             {
@@ -168,6 +189,8 @@ def main() -> None:
                 "dirty": bool(status),
                 "purpose": purpose,
                 "collection": collection,
+                "corpus_role": corpus_role,
+                "validation_output_excluded_from_inventory": current_workspace,
                 "working_file_count": len(files),
                 "extensions": extension_counts(files),
             }
