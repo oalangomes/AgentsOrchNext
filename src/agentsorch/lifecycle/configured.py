@@ -45,6 +45,7 @@ from agentsorch.lifecycle import (
 )
 from agentsorch.lifecycle.runtime import LifecycleExecutor
 from agentsorch.lifecycle.canonical import validate_canonical_contract
+from agentsorch.lifecycle.recovery import ConfiguredLifecycleRecoveryMixin
 from agentsorch.lifecycle.state import (
     CanonicalDemandState,
     CurrentApplicabilityConflictError,
@@ -762,7 +763,7 @@ class Slice01AdvanceResult:
     state: CanonicalDemandState | None
 
 
-class ConfiguredLifecycleRuntime:
+class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
     """Admission-first runtime for a configured lifecycle's first executable Stage."""
 
     def __init__(self, workspace: Path, catalog: LifecycleConfigurationCatalog, *, projector: ContextProjector | None = None) -> None:
@@ -871,6 +872,11 @@ class ConfiguredLifecycleRuntime:
                 stage_instance_id=initial.id, expected_state_version=state.state_version,
                 expected_event_sequence=state.event_sequence,
             )
+        state = self._reconcile_recorded_outcome_transition(
+            repository=repository,
+            state=state,
+            run_id=run_id,
+        )
         state = self._reconcile_current_fan_out_release(
             repository=repository,
             state=state,
@@ -1233,20 +1239,15 @@ class ConfiguredLifecycleRuntime:
             and not self._current_join_satisfied(repository, state, definition)
         ):
             return Slice01AdvanceResult(admission=admission, state=state)
-        if transition_definition.max_uses is not None:
-            state = repository.append(event_type="transition.use.recorded", payload={"transition_use": {"transition_definition_id": transition_definition.identity, "count": used + 1}}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=outcome.id)
-        transition = self.transition_resolver.resolve(lifecycle=self.catalog.lifecycle, stage_instance=state.stage(stage.id), stage_outcome=outcome, gate_evaluations=governing_gates)
-        state = repository.append(event_type="transition.applied", payload={"transition": transition.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=outcome.id)
-        if transition.terminal_status is not None:
-            state = repository.append(event_type="lifecycle.terminated", payload={"status": transition.terminal_status}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=transition.id)
-        else:
-            state = self._release_target_stages(
-                repository=repository,
-                state=state,
-                target_ref=str(transition.target_stage_id),
-                run_id=run_id,
-                causation_id=transition.id,
-            )
+        state = self._apply_recorded_outcome_transition(
+            repository=repository,
+            state=state,
+            stage=state.stage(stage.id),
+            outcome=outcome,
+            governing_gates=governing_gates,
+            run_id=run_id,
+            execution_id=str(execution["id"]),
+        )
         return Slice01AdvanceResult(admission=admission, state=state)
 
     @staticmethod
