@@ -26,6 +26,12 @@ _JAVA_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
 _CONTROL_NAMES = frozenset(
     {"if", "for", "while", "switch", "catch", "return", "throw", "new", "do", "else"}
 )
+_JS_TOP_LEVEL_DECLARATION_START = re.compile(
+    r"(?:(?:export\s+(?:default\s+)?)?(?:abstract\s+)?"
+    r"(?:class|interface|enum|function)\b|"
+    r"(?:export\s+)?(?:declare\s+)?(?:const|let|var)\b|"
+    r"(?:export\s+)?type\b|import\b|(?:namespace|module)\b|@)"
+)
 
 
 @dataclass(frozen=True)
@@ -193,7 +199,9 @@ class JavaScriptTypeScriptStructuralExtractor:
                 continue
             name = match.group("name")
             kind = match.group("kind")
-            end_index = _block_or_statement_end(masked, match.end())
+            end_index = _js_type_declaration_end(masked, match.end())
+            if end_index is None:
+                continue
             line_start = _decorated_line_start(content, _line_number(content, match.start()))
             line_end = _line_number(content, max(match.start(), end_index - 1))
             decorators = _decorators_before(content, _line_number(content, match.start()))
@@ -948,6 +956,49 @@ def _matching_brace(masked: str, open_index: int) -> int | None:
             depth -= 1
             if depth == 0:
                 return index
+    return None
+
+
+def _js_type_declaration_end(masked: str, start: int) -> int | None:
+    """Return a proven multiline JS/TS type span without consuming a later declaration."""
+
+    round_depth = 0
+    square_depth = 0
+    angle_depth = 0
+    line_breaks = 0
+    index = start
+    while index < len(masked):
+        char = masked[index]
+        if char == "(":
+            round_depth += 1
+        elif char == ")" and round_depth:
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]" and square_depth:
+            square_depth -= 1
+        elif char == "<":
+            angle_depth += 1
+        elif char == ">" and angle_depth:
+            angle_depth -= 1
+
+        at_top_level = not any((round_depth, square_depth, angle_depth))
+        if char == "{" and at_top_level:
+            matched = _matching_brace(masked, index)
+            return matched + 1 if matched is not None else None
+        if char == ";" and at_top_level:
+            return index + 1
+        if char == "\n" and at_top_level:
+            line_breaks += 1
+            if line_breaks > 64:
+                return None
+            next_line_end = masked.find("\n", index + 1)
+            if next_line_end < 0:
+                next_line_end = len(masked)
+            next_line = masked[index + 1 : next_line_end].lstrip()
+            if _JS_TOP_LEVEL_DECLARATION_START.match(next_line):
+                return None
+        index += 1
     return None
 
 
