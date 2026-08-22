@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pytest import MonkeyPatch
+
+from agentsorch.knowledge.repository import index_contract
 from agentsorch.knowledge.repository.index_contract import (
     INDEXING_CONTRACT_VERSION,
     IndexContractSolrSnapshot,
@@ -44,15 +47,19 @@ def test_fingerprint_changes_when_corpus_policy_changes() -> None:
     assert changed_chunking != changed_excludes
 
 
-def test_contract_v9_changes_v8_fingerprint_without_changing_projection_version() -> None:
-    fingerprint = indexing_contract_fingerprint(_indexer())
+def test_contract_v10_changes_v9_fingerprint_without_changing_projection_version(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    indexer = _indexer()
+    current = indexing_contract_fingerprint(indexer)
 
-    assert INDEXING_CONTRACT_VERSION == "9"
-    assert fingerprint.startswith("sha256:")
-    assert len(fingerprint.removeprefix("sha256:")) == 64
-    assert fingerprint != (
-        "sha256:e6be2bf9d826c3e6e152556a0081b10eaac8bda4494bce877baf4ab501552126"
-    )
+    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "9")
+    previous = indexing_contract_fingerprint(indexer)
+
+    assert INDEXING_CONTRACT_VERSION == "10"
+    assert current.startswith("sha256:")
+    assert len(current.removeprefix("sha256:")) == 64
+    assert current != previous
     assert SOLR_PROJECTION_VERSION == "2"
 
 
