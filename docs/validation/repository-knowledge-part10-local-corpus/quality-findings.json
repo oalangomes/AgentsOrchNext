@@ -1,147 +1,26 @@
 {
-  "objective_findings": [],
-  "coverage_observations": [
-    {
-      "repository": "oalangomes/agentsorch",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".example",
-        ".png",
-        ".puml",
-        ".rego",
-        ".rules"
-      ]
-    },
-    {
-      "repository": "oalangomes/AgentsOrchNext",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".puml",
-        ".rego",
-        ".rules"
-      ]
-    },
-    {
-      "repository": "oalangomes/docsNeurotrackAPP",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".css",
-        ".pdf",
-        ".png",
-        ".puml",
-        ".svg",
-        ".template"
-      ]
-    },
-    {
-      "repository": "oalangomes/ea-fc-sheffield-hub",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".csv",
-        ".json",
-        ".md",
-        ".py",
-        ".tsv",
-        ".xlsx",
-        ".yml"
-      ]
-    },
-    {
-      "repository": "oalangomes/neurotrack-app",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".cjs",
-        ".dart",
-        ".env",
-        ".example",
-        ".gradle",
-        ".info",
-        ".lock",
-        ".log",
-        ".nix",
-        ".pdf",
-        ".png",
-        ".svg"
-      ]
-    },
-    {
-      "repository": "oalangomes/NeuroTrack_Integrations",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".example",
-        ".mjs",
-        ".mts"
-      ]
-    },
-    {
-      "repository": "oalangomes/NeuroTrack_MS",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".backup",
-        ".bak-2026-02-04t12-18-44-060z",
-        ".bak-2026-02-04t13-50-26-809z",
-        ".bat",
-        ".cjs",
-        ".csv",
-        ".example",
-        ".html",
-        ".mjs",
-        ".png",
-        ".puml",
-        ".rego",
-        ".svg",
-        ".test"
-      ]
-    },
+  "artifact_status": "superseded_after_review",
+  "authoritative_for_merge": false,
+  "supersession_reason": "The original capture counted stale Solr snapshots for NeuroTrack_Web and open-notebook after their forced rebuilds failed with TypeScript/TSX structural span overlaps.",
+  "historical_reported_documents": 32088,
+  "historical_stale_documents_included": 6045,
+  "historical_reported_finding_count": 0,
+  "review_findings": [
     {
       "repository": "oalangomes/NeuroTrack_Web",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".css",
-        ".example",
-        ".ico",
-        ".mjs",
-        ".svg"
-      ]
+      "finding": "typescript_structural_span_overlap",
+      "detail": "A multiline interface consumed the following exported React const declaration."
     },
     {
       "repository": "oalangomes/open-notebook",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".conf",
-        ".css",
-        ".example",
-        ".ico",
-        ".jinja",
-        ".lock",
-        ".mjs",
-        ".png",
-        ".single",
-        ".surrealql",
-        ".svg"
-      ]
+      "finding": "typescript_structural_span_overlap",
+      "detail": "A multiline function with a callback-typed parameter stopped matching at an inner parenthesis and consumed the following function declaration."
     },
     {
-      "repository": "oalangomes/roboapostas",
-      "observation": "source_extensions_without_indexed_paths",
-      "extensions": [
-        ".0",
-        ".bin",
-        ".crt",
-        ".css",
-        ".csv",
-        ".example",
-        ".html",
-        ".local",
-        ".pem",
-        ".png",
-        ".production",
-        ".ready",
-        ".rego",
-        ".sql"
-      ]
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "finding": "safe_rebuild_refusal",
+      "detail": "The repository remained unmodified because max_files and unsafe_path_or_symlink made the snapshot observation incomplete."
     }
   ],
-  "finding_count": 0,
-  "sample_count": 138
+  "next_authority": "Run scripts/part10_local_validation/run.sh from the latest branch. The corrected harness will replace this file with current-run-only findings and will separate rebuild failures from canonical payload violations."
 }
