@@ -1,90 +1,69 @@
 # Architecture Guardian — Repository Knowledge Part 10.1/10.2
 
 - mode: `AUDIT`
-- status: `PASS`
+- status: `NEEDS_REVALIDATION`
 - reviewed at: `2026-08-21`
-- rules checked: `AG-03`, `AG-04`, `AG-09`, `AG-12`, `AG-16`, `AG-19`, `AG-20`
+- rules to recheck: `AG-03`, `AG-04`, `AG-09`, `AG-12`, `AG-16`, `AG-19`, `AG-20`
 
-## Authority read
+## Why the previous PASS is superseded
 
-- `AGENTS.md`
-- `CODEX_RULES.md`
-- `docs/document-authority.md`
-- closest `src/`, `tests/` and `docs/` subtree instructions
-- `docs/exec-plans/repository-indexing-evolution-10.1-10.2-js-identifier-hardening.md`
-- `skills/agentsorch-architecture-guardian/SKILL.md`
-- `skills/agentsorch-architecture-guardian/references/architecture-invariants.md`
+The first local multi-repository corpus run exposed two source-invalid failures
+that were initially documented as external observations:
 
-## Affected primitives and boundaries
+- `oalangomes/NeuroTrack_Web` failed on a partially overlapping `NeuroButton`
+  span. The root cause was an incorrect multiline TypeScript `interface` span
+  that consumed a following exported `const` declaration.
+- `oalangomes/open-notebook` failed on a partially overlapping
+  `convertReferencesToMarkdownLinks` span. Inspection of the real source showed
+  a preceding multiline TypeScript function whose callback-typed parameter
+  contains a nested `)`. The lightweight function matcher stopped at that inner
+  parenthesis and its statement-boundary helper then consumed source from the
+  following declaration.
 
-- `RepositoryIndexResult` carries a non-serialized, backend-neutral lexical
-  observation sidecar during projection.
-- `KnowledgeDocument` and `KnowledgeEvidence` retain their canonical shapes.
-- `RepositoryIndexer` remains backend-neutral; Solr consumes the transient
-  observation explicitly at the projection boundary.
-- JS/TS structural spans reuse full-source lexical observations; Python masks an
-  unsafe tokenization frontier through EOF.
-- Solr remains a rebuildable projection with indexing contract `9` and
-  projection version `2`.
+Those are branch-level structural extraction defects revealed by external
+corpora, not defects in the external repositories.
 
-## Audit findings
+The same run also counted persisted documents from stale snapshots after those
+rebuilds failed. The former `32,088 documents / zero findings` aggregate therefore
+mixed current-v9 rebuilds with historical projections and cannot authorize merge.
 
-No architecture finding was identified.
+## Remediation now present in the branch
 
-| Rule | Result | Evidence |
-|---|---|---|
-| AG-03 | PASS | Malformed Python and ambiguous/overlapping source cases fail closed; no unsafe state is persisted as canonical evidence. |
-| AG-04 | PASS | Full-source masking, span termination and Solr mapping are separated; the mapper receives an explicit sidecar rather than semantic metadata. |
-| AG-09 | PASS | Required source/chunk/provenance fields remain present; full corpus capture found zero malformed canonical payloads or checksums. |
-| AG-12 | PASS | Rebuild and incremental paths share `RepositoryIndexResult`; no second indexing path or benchmark shortcut was introduced. |
-| AG-16 | PASS | New regressions cover metadata absence, multiline spans, ownership, malformed Python and full-source Solr projection. |
-| AG-19 | PASS | The repository indexer has no Solr import/reference; only the backend adapter consumes projection observations. |
-| AG-20 | PASS | No user-approval or governance semantic was introduced or collapsed by this indexing-only slice. |
+- TypeScript class/interface/enum spans use a bounded, fail-closed multiline
+  declaration terminator and stop rather than consuming a later top-level
+  declaration.
+- JS/TS callable statement discovery is bounded across multiline signatures so a
+  nested callback parameter does not cause a function to consume the next
+  declaration.
+- Real-world regressions reproduce both the NeuroTrack Web interface/React case
+  and the open-notebook callback-typed multiline function case without relaxing
+  the chunker's partial-overlap invariant.
+- `.agentsorch/indexing.yaml` excludes `docs/validation/**` for AgentsOrchNext;
+  Markdown is not globally excluded.
+- the validation harness stages artifacts under `/tmp`, labels
+  `docsNeurotrackAPP` as `documentation-corpus`, and publishes only after corpus
+  capture;
+- stale snapshots from failed rebuilds are explicitly excluded from current-run
+  document totals and representative samples;
+- documents-per-source-path metrics are emitted overall and by knowledge type.
 
-## Explicit boundary checks
+## Invariants that remain intentional
 
-1. Metadata remains operational: all 32,088 inspected documents used only
-   `chunk_discriminator`, `chunk_strategy`, `source_checksum`,
-   `source_size_bytes` and `symbol_extractor`.
-2. Evidence remains first-class at `canonical_payload.evidence`; neither
-   `metadata.evidence` nor `metadata.lexical_identifiers` was observed.
-3. Solr remains rebuildable projection; both collections bootstrapped at
-   projection version `2`, and successful snapshots are `ready`.
-4. `RepositoryIndexer` contains no dependency on Solr.
-5. No second indexing path was introduced; full and incremental stores consume
-   the same result sidecar.
-6. No Part 10.3 field, schema, ranking or query change is present.
-7. Language coverage gaps are inventory observations only; no repository-name,
-   benchmark or Dart special case entered production code.
-
-## Missing regression proof
-
-None for the approved Part 10.1/10.2 findings. Complete JavaScript grammar and
-ambiguous regex parsing remain explicit non-goals without a parser. Two external
-repositories exposed partially overlapping source spans and were rejected
-fail-closed; those observations are retained as follow-up evidence rather than
-silently weakening the overlap invariant.
-
-## Scope drift
-
-None. Part 10.3, CommonJS enrichment, destructuring and new language support were
-not implemented.
+1. `KnowledgeDocument.metadata` remains operational only.
+2. `KnowledgeEvidence` remains first-class canonical evidence.
+3. Solr remains a rebuildable projection; projection version stays `2`.
+4. `RepositoryIndexer` remains backend-neutral.
+5. the chunker still rejects partially overlapping structural spans; production
+   extractors must prove safe spans rather than weakening that guard.
+6. Part 10.3 fields/ranking/schema changes remain out of scope.
+7. Dart, MJS/CJS/MTS and other coverage observations are not implemented here.
+8. documentation cardinality is measured separately from code structural quality;
+   `.md` remains eligible repository knowledge unless repository policy excludes
+   a specific generated path.
 
 ## Required next action
 
-None before this commit. External repository coverage and partial-span overlap
-observations may be triaged in future bounded slices.
-
-## Decision-log entries
-
-- Keep lexical identifiers transient in `RepositoryIndexResult` and exclude the
-  sidecar from canonical serialization.
-- Preserve fail-closed behavior when full-source lexical proof is unavailable.
-- Record external rebuild failures without relaxing scanner or overlap safety.
-
-## Explicit uncertainties
-
-- Lightweight JS regex recognition proves only the deterministic contexts
-  covered by regression tests; it is not a complete grammar.
-- Coverage observations do not establish that every unindexed extension should
-  become a supported language.
+Run the corrected local corpus harness from the updated worktree, inspect the new
+`CURRENT_RUN_VALIDATED`/stale classifications, confirm the two TypeScript/TSX
+repositories rebuild successfully, and then repeat the Architecture Guardian
+AUDIT. Only that new audit may restore `PASS` for this delivery.
