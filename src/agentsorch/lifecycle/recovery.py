@@ -1,6 +1,6 @@
 """Crash-safe reconciliation for governed lifecycle outcomes and transitions.
 
-The mixin keeps recovery semantics generic and configuration-driven.  It never
+The mixin keeps recovery semantics generic and configuration-driven. It never
 re-evaluates executor output: it only resumes a command whose governed
 StageOutcome and authorizing GateEvaluations are already persisted.
 """
@@ -12,12 +12,19 @@ from typing import Protocol
 
 from agentsorch.lifecycle.definitions import (
     GateEvaluation,
+    LifecycleDefinition,
     StageDefinition,
+    StageInstance,
     StageOutcome,
+    Transition,
     TransitionDefinition,
     TransitionResolver,
 )
-from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
+from agentsorch.lifecycle.state import (
+    CanonicalDemandState,
+    DemandEvent,
+    DemandRepository,
+)
 from agentsorch.state import StateConflictError
 
 
@@ -29,14 +36,14 @@ def _mapping(value: object) -> dict[str, object]:
 
 class _RecoveryCatalog(Protocol):
     @property
-    def lifecycle(self): ...
+    def lifecycle(self) -> LifecycleDefinition: ...
 
 
 class ConfiguredLifecycleRecoveryMixin:
     """Reusable recovery mechanics for ``ConfiguredLifecycleRuntime``.
 
     The concrete runtime supplies the catalog, transition resolver, current
-    applicability helpers and target-release primitive.  Keeping those
+    applicability helpers and target-release primitive. Keeping those
     dependencies inverted prevents recovery from becoming a second lifecycle
     engine.
     """
@@ -59,7 +66,7 @@ class ConfiguredLifecycleRecoveryMixin:
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
-        stage,
+        stage: StageInstance,
         definition: StageDefinition | None = None,
     ) -> bool: ...
 
@@ -68,7 +75,7 @@ class ConfiguredLifecycleRecoveryMixin:
         repository: DemandRepository,
         state: CanonicalDemandState,
         stage_ref: str | None = None,
-    ): ...
+    ) -> tuple[StageInstance, ...]: ...
 
     def _release_target_stages(
         self,
@@ -83,7 +90,7 @@ class ConfiguredLifecycleRecoveryMixin:
     @staticmethod
     def _transition_for_outcome(
         state: CanonicalDemandState, outcome_id: str
-    ):
+    ) -> Transition | None:
         return next(
             (item for item in state.transitions if item.outcome_id == outcome_id),
             None,
@@ -131,7 +138,7 @@ class ConfiguredLifecycleRecoveryMixin:
         *,
         repository: DemandRepository,
         state: CanonicalDemandState,
-        stage,
+        stage: StageInstance,
         outcome: StageOutcome,
         governing_gates: tuple[GateEvaluation, ...],
         run_id: str,
@@ -224,7 +231,7 @@ class ConfiguredLifecycleRecoveryMixin:
         self,
         *,
         repository: DemandRepository,
-        outcome_event,
+        outcome_event: DemandEvent,
         outcome: StageOutcome,
         definition: StageDefinition,
     ) -> tuple[GateEvaluation, ...]:
@@ -240,7 +247,10 @@ class ConfiguredLifecycleRecoveryMixin:
         for event in reversed(repository.events.read_all()):
             if event.sequence >= outcome_event.sequence:
                 continue
-            if event.type != "gate.evaluated" or event.stage_instance_id != outcome.stage_instance_id:
+            if (
+                event.type != "gate.evaluated"
+                or event.stage_instance_id != outcome.stage_instance_id
+            ):
                 continue
             evaluation = GateEvaluation.from_mapping(
                 _mapping(event.payload.get("gate_evaluation", {}))
@@ -314,8 +324,11 @@ class ConfiguredLifecycleRecoveryMixin:
                 continue
             if lineage_head.id != stage.id or stage.status != outcome.status:
                 continue
-            if definition.fan_out_by == "implementation_units" and not self.is_stage_instance_applicable(
-                repository, state, stage, definition
+            if (
+                definition.fan_out_by == "implementation_units"
+                and not self.is_stage_instance_applicable(
+                    repository, state, stage, definition
+                )
             ):
                 continue
             if outcome.outcome == "completed" and definition.join == "all":
