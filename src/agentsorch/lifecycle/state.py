@@ -248,6 +248,7 @@ class CanonicalDemandState:
     gap_refs: tuple[dict[str, object], ...] = ()
     transition_uses: tuple[dict[str, object], ...] = ()
     implementation_units: tuple[dict[str, object], ...] = ()
+    implementation_unit_sets: tuple[dict[str, object], ...] = ()
     implementation_unit_set_ref: str = ""
     implementation_unit_set_members: tuple[str, ...] = ()
     updated_at: str = ""
@@ -313,6 +314,7 @@ class CanonicalDemandState:
             gap_refs=_mapping_tuple(data.get("gap_refs", [])),
             transition_uses=_mapping_tuple(data.get("transition_uses", [])),
             implementation_units=_mapping_tuple(data.get("implementation_units", [])),
+            implementation_unit_sets=_mapping_tuple(data.get("implementation_unit_sets", [])),
             implementation_unit_set_ref=str(data.get("implementation_unit_set_ref", "")),
             implementation_unit_set_members=_string_tuple(
                 data.get("implementation_unit_set_members", [])
@@ -361,6 +363,7 @@ class CanonicalDemandState:
             if self.state_schema_version >= 6:
                 data.update(
                     {
+                        "implementation_unit_sets": list(self.implementation_unit_sets),
                         "implementation_unit_set_ref": self.implementation_unit_set_ref,
                         "implementation_unit_set_members": list(
                             self.implementation_unit_set_members
@@ -415,6 +418,7 @@ class CanonicalDemandState:
         if self.state_schema_version >= 6:
             semantic.update(
                 {
+                    "implementation_unit_sets": list(self.implementation_unit_sets),
                     "implementation_unit_set_ref": self.implementation_unit_set_ref,
                     "implementation_unit_set_members": list(
                         self.implementation_unit_set_members
@@ -435,6 +439,16 @@ class CanonicalDemandState:
         actual = {item.id for item in units}
         if actual != expected or len(units) != len(expected):
             raise StateConflictError("current ImplementationUnit set is incomplete or ambiguous")
+        activation = next(
+            (
+                item
+                for item in self.implementation_unit_sets
+                if item.get("set_ref") == self.implementation_unit_set_ref
+            ),
+            None,
+        )
+        if activation is None or set(_string_tuple(activation.get("members", []))) != expected:
+            raise StateConflictError("current ImplementationUnit set lacks immutable activation state")
         return tuple(sorted(units, key=lambda item: item.id))
 
     def current_applicable_stage_instance(self, stage_ref: str, scope_ref: str = "") -> StageInstance:
@@ -547,6 +561,7 @@ class DemandStateReducer:
         gaps = state.gap_refs
         transition_uses = state.transition_uses
         implementation_units = state.implementation_units
+        implementation_unit_sets = state.implementation_unit_sets
         implementation_unit_set_ref = state.implementation_unit_set_ref
         implementation_unit_set_members = state.implementation_unit_set_members
         state_schema_version = state.state_schema_version
@@ -924,13 +939,6 @@ class DemandStateReducer:
                 raise StateConflictError(
                     "ImplementationUnit requires an approved governing discovery"
                 )
-            if (
-                implementation_unit_set_ref == unit.set_ref
-                and unit.id not in implementation_unit_set_members
-            ):
-                raise StateConflictError(
-                    "activated ImplementationUnit set membership is immutable"
-                )
             existing_unit = next(
                 (
                     item
@@ -940,7 +948,25 @@ class DemandStateReducer:
                 ),
                 None,
             )
-            if existing_unit is not None and existing_unit.get("checksum") != unit.checksum:
+            activated_set = next(
+                (
+                    item
+                    for item in implementation_unit_sets
+                    if item.get("set_ref") == unit.set_ref
+                ),
+                None,
+            )
+            if activated_set is not None:
+                members = set(_string_tuple(activated_set.get("members", [])))
+                if unit.id not in members or existing_unit is None:
+                    raise StateConflictError(
+                        "activated ImplementationUnit set membership is immutable"
+                    )
+                if existing_unit.get("checksum") != unit.checksum:
+                    raise StateConflictError(
+                        "activated ImplementationUnit set member is immutable"
+                    )
+            elif existing_unit is not None and existing_unit.get("checksum") != unit.checksum:
                 raise StateConflictError(
                     "ImplementationUnit identity conflicts within one set"
                 )
@@ -1017,14 +1043,30 @@ class DemandStateReducer:
                     raise StateConflictError(
                         "ImplementationUnit relationship target is not governed"
                     )
-            if implementation_unit_set_ref == set_ref:
-                if implementation_unit_set_members != members:
+            activation_record: dict[str, object] = {
+                "set_ref": set_ref,
+                "members": list(members),
+                "technical_discovery_ref": technical_discovery_ref,
+                "producer_stage_instance_ref": producer_stage_ref,
+            }
+            activation_record["checksum"] = content_checksum(activation_record)
+            prior_activation = next(
+                (
+                    item
+                    for item in implementation_unit_sets
+                    if item.get("set_ref") == set_ref
+                ),
+                None,
+            )
+            if prior_activation is not None:
+                if prior_activation != activation_record:
                     raise StateConflictError(
-                        "ImplementationUnit set members changed for one set ref"
+                        "ImplementationUnit set activation changed for one set ref"
                     )
             else:
-                implementation_unit_set_ref = set_ref
-                implementation_unit_set_members = members
+                implementation_unit_sets = (*implementation_unit_sets, activation_record)
+            implementation_unit_set_ref = set_ref
+            implementation_unit_set_members = members
         elif event.type == "decision.recorded":
             decision = Decision.from_mapping(_mapping(event.payload.get("decision", {})))
             validate_decision_evidence(decision)
@@ -1111,6 +1153,7 @@ class DemandStateReducer:
             gap_refs=gaps,
             transition_uses=transition_uses,
             implementation_units=implementation_units,
+            implementation_unit_sets=implementation_unit_sets,
             implementation_unit_set_ref=implementation_unit_set_ref,
             implementation_unit_set_members=implementation_unit_set_members,
             state_schema_version=state_schema_version,
@@ -1732,42 +1775,32 @@ class DemandRepository:
             unit = ImplementationUnit.from_mapping(
                 _mapping(payload.get("implementation_unit", {}))
             )
-            persisted = self.events.read_all()
             activation = next(
                 (
-                    event
-                    for event in persisted
-                    if event.type == "implementation-unit-set.activated"
-                    and event.payload.get("set_ref") == unit.set_ref
+                    item
+                    for item in state.implementation_unit_sets
+                    if item.get("set_ref") == unit.set_ref
                 ),
                 None,
             )
             if activation is not None:
                 activated_members = set(
-                    _string_tuple(activation.payload.get("members", []))
+                    _string_tuple(activation.get("members", []))
                 )
-                prior_identification = next(
+                prior_mapping = next(
                     (
-                        event
-                        for event in persisted
-                        if event.type == "implementation-unit.identified"
-                        and event.correlation_id == unit.set_ref
-                        and _mapping(
-                            event.payload.get("implementation_unit", {})
-                        ).get("id")
-                        == unit.id
+                        item
+                        for item in state.implementation_units
+                        if item.get("set_ref") == unit.set_ref
+                        and item.get("id") == unit.id
                     ),
                     None,
                 )
-                if unit.id not in activated_members or prior_identification is None:
+                if unit.id not in activated_members or prior_mapping is None:
                     raise StateConflictError(
                         "activated ImplementationUnit set membership is immutable"
                     )
-                prior_unit = ImplementationUnit.from_mapping(
-                    _mapping(
-                        prior_identification.payload.get("implementation_unit", {})
-                    )
-                )
+                prior_unit = ImplementationUnit.from_mapping(prior_mapping)
                 if prior_unit.to_mapping() != unit.to_mapping():
                     raise StateConflictError(
                         "activated ImplementationUnit set member is immutable"
@@ -1777,16 +1810,15 @@ class DemandRepository:
             set_ref = str(payload.get("set_ref", ""))
             prior = next(
                 (
-                    event
-                    for event in self.events.read_all()
-                    if event.type == event_type
-                    and event.payload.get("set_ref") == set_ref
+                    item
+                    for item in state.implementation_unit_sets
+                    if item.get("set_ref") == set_ref
                 ),
                 None,
             )
             if prior is not None:
                 prior_members = tuple(
-                    sorted(_string_tuple(prior.payload.get("members", [])))
+                    sorted(_string_tuple(prior.get("members", [])))
                 )
                 requested_members = tuple(
                     sorted(_string_tuple(payload.get("members", [])))
@@ -1796,9 +1828,9 @@ class DemandRepository:
                         "ImplementationUnit set members changed for one set ref"
                     )
                 if (
-                    prior.payload.get("technical_discovery_ref")
+                    prior.get("technical_discovery_ref")
                     != payload.get("technical_discovery_ref")
-                    or prior.payload.get("producer_stage_instance_ref")
+                    or prior.get("producer_stage_instance_ref")
                     != payload.get("producer_stage_instance_ref")
                 ):
                     raise StateConflictError(
