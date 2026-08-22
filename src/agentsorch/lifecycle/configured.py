@@ -871,6 +871,11 @@ class ConfiguredLifecycleRuntime:
                 stage_instance_id=initial.id, expected_state_version=state.state_version,
                 expected_event_sequence=state.event_sequence,
             )
+        state = self._reconcile_current_fan_out_release(
+            repository=repository,
+            state=state,
+            run_id=run_id,
+        )
         configured_order = self.catalog.executable_stage_refs or (
             self.catalog.lifecycle.entry_stage,
         )
@@ -1317,6 +1322,89 @@ class ConfiguredLifecycleRuntime:
             for stage in state.current_applicable_stage_instances(stage_ref)
             if self.is_stage_instance_applicable(repository, state, stage)
         )
+
+    def _reconcile_current_fan_out_release(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        run_id: str,
+    ) -> CanonicalDemandState:
+        """Complete an interrupted release for the activated causal unit set."""
+
+        current_set_ref = state.implementation_unit_set_ref
+        if not current_set_ref:
+            return state
+        expected_scopes = {
+            unit.id for unit in state.current_applicable_implementation_units()
+        }
+        events = repository.events.read_all()
+        for event in reversed(events):
+            if event.type != "transition.applied":
+                continue
+            transition = _mapping(event.payload.get("transition", {}))
+            target_value = transition.get("target_stage_id")
+            transition_value = transition.get("id")
+            producer_value = transition.get("stage_instance_id")
+            if (
+                not isinstance(target_value, str)
+                or not target_value
+                or not isinstance(transition_value, str)
+                or not transition_value
+                or not isinstance(producer_value, str)
+                or not producer_value
+            ):
+                continue
+            target_ref = target_value
+            transition_id = transition_value
+            producer_stage_id = producer_value
+            try:
+                target = self.catalog.lifecycle.stage(target_ref)
+                producer = state.stage(producer_stage_id)
+            except ValueError:
+                continue
+            if target.fan_out_by != "implementation_units":
+                continue
+            producer_definition = self.catalog.lifecycle.stage(producer.stage_id)
+            if producer_definition.fan_out_by == "implementation_units":
+                producer_set_ref = self._stage_fan_out_set_ref(
+                    repository, producer.id
+                )
+            else:
+                activation = next(
+                    (
+                        candidate
+                        for candidate in reversed(events)
+                        if candidate.sequence < event.sequence
+                        and candidate.type == "implementation-unit-set.activated"
+                        and candidate.stage_instance_id == producer.id
+                    ),
+                    None,
+                )
+                producer_set_ref = (
+                    str(activation.payload.get("set_ref", ""))
+                    if activation is not None
+                    else ""
+                )
+            if producer_set_ref != current_set_ref:
+                continue
+            released_scopes = {
+                candidate.scope_ref
+                for candidate in state.stage_instances
+                if candidate.stage_id == target_ref
+                and self._stage_fan_out_set_ref(repository, candidate.id)
+                == current_set_ref
+            }
+            if released_scopes == expected_scopes:
+                return state
+            return self._release_target_stages(
+                repository=repository,
+                state=state,
+                target_ref=target_ref,
+                run_id=run_id,
+                causation_id=transition_id,
+            )
+        return state
 
     def _current_join_satisfied(
         self,
