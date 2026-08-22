@@ -56,14 +56,16 @@ class ConfiguredLifecycleRecoveryMixin:
 
     def _transition_use_count(
         self, state: CanonicalDemandState, definition_id: str
-    ) -> int: ...
+    ) -> int:
+        raise NotImplementedError
 
     def _current_join_satisfied(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         definition: StageDefinition,
-    ) -> bool: ...
+    ) -> bool:
+        raise NotImplementedError
 
     def is_stage_instance_applicable(
         self,
@@ -71,14 +73,16 @@ class ConfiguredLifecycleRecoveryMixin:
         state: CanonicalDemandState,
         stage: StageInstance,
         definition: StageDefinition | None = None,
-    ) -> bool: ...
+    ) -> bool:
+        raise NotImplementedError
 
     def current_applicable_stage_instances_for_execution(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         stage_ref: str | None = None,
-    ) -> tuple[StageInstance, ...]: ...
+    ) -> tuple[StageInstance, ...]:
+        raise NotImplementedError
 
     def _release_target_stages(
         self,
@@ -88,7 +92,8 @@ class ConfiguredLifecycleRecoveryMixin:
         target_ref: str,
         run_id: str,
         causation_id: str,
-    ) -> CanonicalDemandState: ...
+    ) -> CanonicalDemandState:
+        raise NotImplementedError
 
     @staticmethod
     def _transition_for_outcome(
