@@ -16,6 +16,13 @@ from pathlib import Path
 from typing import Protocol, cast
 from urllib.parse import quote, urlparse
 
+from agentsorch.knowledge.repository.corpus_policy import (
+    CorpusPurposeRule,
+    SourceOriginRule,
+    resolve_corpus_purpose,
+    resolve_source_origin,
+    validate_corpus_policy,
+)
 from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     _StructureObservation,
@@ -95,10 +102,18 @@ class KnowledgeDocument:
     metadata: dict[str, object]
     indexed_at: str
     evidence: KnowledgeEvidence = field(default_factory=KnowledgeEvidence)
+    corpus_purpose: str = "unknown"
+    source_origin: str = "unknown"
 
     def __post_init__(self) -> None:
         """Hydrate legacy evidence and normalize metadata to the current contract."""
 
+        validate_corpus_policy(
+            default_purpose=self.corpus_purpose,
+            default_origin=self.source_origin,
+            purpose_rules=(),
+            origin_rules=(),
+        )
         raw_evidence = self.metadata.get("evidence")
         if self.evidence == KnowledgeEvidence() and isinstance(raw_evidence, Mapping):
             object.__setattr__(
@@ -124,6 +139,8 @@ class KnowledgeDocument:
             "filename": self.filename,
             "language": self.language,
             "knowledge_type": self.knowledge_type,
+            "corpus_purpose": self.corpus_purpose,
+            "source_origin": self.source_origin,
             "technical_role": self.technical_role,
             "symbols": list(self.symbols),
             "symbol_types": list(self.symbol_types),
@@ -361,6 +378,10 @@ class RepositoryIndexConfig:
     exclude_patterns: tuple[str, ...] = DEFAULT_EXCLUDE_PATTERNS
     classification_rules: tuple[ClassificationRule, ...] = DEFAULT_CLASSIFICATION_RULES
     technical_role_rules: tuple[TechnicalRoleRule, ...] = DEFAULT_TECHNICAL_ROLE_RULES
+    default_corpus_purpose: str = "unknown"
+    default_source_origin: str = "unknown"
+    corpus_purpose_rules: tuple[CorpusPurposeRule, ...] = ()
+    source_origin_rules: tuple[SourceOriginRule, ...] = ()
     max_files: int = 1_000
     max_file_bytes: int = 1_000_000
     max_total_bytes: int = 32_000_000
@@ -378,6 +399,12 @@ class RepositoryIndexConfig:
             raise ValueError("chunk_overlap_lines must be non-negative and smaller than max_chunk_lines")
         if not self.include_patterns:
             raise ValueError("include_patterns must not be empty")
+        validate_corpus_policy(
+            default_purpose=self.default_corpus_purpose,
+            default_origin=self.default_source_origin,
+            purpose_rules=self.corpus_purpose_rules,
+            origin_rules=self.source_origin_rules,
+        )
 
 
 @dataclass(frozen=True)
@@ -723,6 +750,16 @@ class RepositoryIndexer:
             knowledge_type,
             self.config,
         )
+        corpus_purpose = resolve_corpus_purpose(
+            source.relative,
+            default=self.config.default_corpus_purpose,
+            rules=self.config.corpus_purpose_rules,
+        )
+        source_origin = resolve_source_origin(
+            source.relative,
+            default=self.config.default_source_origin,
+            rules=self.config.source_origin_rules,
+        )
         checksum = _checksum(chunk.content.encode("utf-8"))
         provenance = KnowledgeProvenance(
             source_ref=source_ref,
@@ -773,6 +810,8 @@ class RepositoryIndexer:
             metadata=metadata,
             indexed_at=indexed_at,
             evidence=evidence,
+            corpus_purpose=corpus_purpose,
+            source_origin=source_origin,
         )
 
 
