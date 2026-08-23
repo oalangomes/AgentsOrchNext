@@ -1,11 +1,9 @@
 name: Part 10 Gap 3 bounded patch
 
 on:
-  push:
+  pull_request:
     branches:
       - temp-gap3-action-run
-    paths:
-      - .github/workflows/part10-gap3-patch.yml
 
 permissions:
   contents: write
@@ -16,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: temp-gap3-action-run
+          ref: feat/repository-indexing-evolution-10-1-10-2
           fetch-depth: 0
       - name: Apply bounded structural patch
         shell: bash
@@ -52,7 +50,7 @@ def _java_members(
         if match.group("async"):
             modifiers.append("async")
         end_index = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
-        if end_index <= match.end():
+        if end_index is None:
             continue
         raw_parameters = match.group("params") or match.group("single") or ""
         start_line = _line_number(content, match.start())
@@ -74,30 +72,47 @@ def _java_members(
     return _ordered_symbols(members)
 
 
-def _js_class_field_arrow_end(masked: str, start: int, *, body_end: int) -> int:
+def _js_class_field_arrow_end(masked: str, start: int, *, body_end: int) -> int | None:
     """Return a proven class-field arrow boundary without crossing the class body."""
+
+    index = start
+    while index < body_end and masked[index].isspace():
+        index += 1
+    if index >= body_end:
+        return None
+
+    if masked[index] == "{":
+        matched = _matching_brace(masked, index)
+        if matched is None or matched >= body_end:
+            return None
+        end = matched + 1
+        while end < body_end and masked[end] in " \\t":
+            end += 1
+        return end + 1 if end < body_end and masked[end] == ";" else end
 
     round_depth = 0
     square_depth = 0
     brace_depth = 0
-    index = start
     while index < body_end:
         char = masked[index]
         if char == "(":
             round_depth += 1
-        elif char == ")" and round_depth:
+        elif char == ")":
+            if not round_depth:
+                return None
             round_depth -= 1
         elif char == "[":
             square_depth += 1
-        elif char == "]" and square_depth:
+        elif char == "]":
+            if not square_depth:
+                return None
             square_depth -= 1
         elif char == "{":
             brace_depth += 1
         elif char == "}":
-            if brace_depth:
-                brace_depth -= 1
-            else:
-                return index
+            if not brace_depth:
+                return None
+            brace_depth -= 1
 
         at_top_level = not any((round_depth, square_depth, brace_depth))
         if char == ";" and at_top_level:
@@ -107,7 +122,7 @@ def _js_class_field_arrow_end(masked: str, start: int, *, body_end: int) -> int:
             if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
                 return index
         index += 1
-    return body_end
+    return None
 
 
 def _java_members(
@@ -116,11 +131,11 @@ def _java_members(
           PY
           git diff --check
           python -m py_compile src/agentsorch/knowledge/repository/structure.py
-      - name: Commit patch
+      - name: Commit patch to working branch
         shell: bash
         run: |
           git config user.name 'AgentsOrch corpus conformance'
           git config user.email 'actions@users.noreply.github.com'
           git add src/agentsorch/knowledge/repository/structure.py
           git commit -m 'feat(knowledge): extract class-field arrow members'
-          git push origin HEAD:temp-gap3-action-run
+          git push origin HEAD:feat/repository-indexing-evolution-10-1-10-2
