@@ -24,7 +24,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "12"
+INDEXING_CONTRACT_VERSION = "13"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
