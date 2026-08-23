@@ -144,7 +144,7 @@ class SymbolExtractor(Protocol):
 
 
 class PythonSymbolExtractor:
-    """Extract top-level Python functions and classes with the standard AST."""
+    """Extract top-level Python functions and classes with the standard-library AST."""
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
         try:
@@ -186,6 +186,8 @@ DEFAULT_INCLUDE_PATTERNS = (
     "*.pyi",
     "*.js",
     "*.jsx",
+    "*.mjs",
+    "*.cjs",
     "*.ts",
     "*.tsx",
     "*.java",
@@ -912,6 +914,8 @@ def _detect_language(relative: str) -> str | None:
         ".pyi": "python",
         ".js": "javascript",
         ".jsx": "javascript",
+        ".mjs": "javascript",
+        ".cjs": "javascript",
         ".ts": "typescript",
         ".tsx": "typescript",
         ".java": "java",
