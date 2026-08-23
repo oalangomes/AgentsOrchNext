@@ -27,7 +27,16 @@ from agentsorch.knowledge.repository.lexical import (
     LexicalChunkProjection,
     analyze_lexical_source,
 )
-from agentsorch.knowledge.repository.safe_scan import SafeScanResult, SafeSource, scan_repository_text
+from agentsorch.knowledge.repository.safe_scan import (
+    SafeScanResult,
+    SafeSource,
+    scan_repository_text,
+    source_kind,
+)
+from agentsorch.knowledge.repository.source_coverage import (
+    RepositorySourceCoverage,
+    SourceLanguageCoverage,
+)
 
 
 _INTENTIONAL_INELIGIBILITY_REASONS = frozenset(
@@ -441,6 +450,7 @@ class RepositoryIndexTelemetry:
     documents_by_knowledge_type: dict[str, int]
     documents_by_technical_role: dict[str, int]
     documents_per_source: dict[str, int]
+    source_coverage: RepositorySourceCoverage
     truncated_files: int
     scan_truncated: bool
     scan_traversal_complete: bool
@@ -454,7 +464,9 @@ class RepositoryIndexTelemetry:
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["source_coverage"] = self.source_coverage.to_mapping()
+        return payload
 
 
 @dataclass(frozen=True)
@@ -589,6 +601,8 @@ class RepositoryIndexer:
             scan=scan,
             documents=documents,
             changes=changes,
+            config=self.config,
+            symbol_extractors=self.symbol_extractors,
             removal_detection_blockers=removal_detection_blockers,
             duration_ms=max(0, round((self.timer() - started) * 1_000)),
         )
@@ -1098,6 +1112,8 @@ def _telemetry(
     scan: SafeScanResult,
     documents: tuple[KnowledgeDocument, ...],
     changes: RepositoryIndexChanges,
+    config: RepositoryIndexConfig,
+    symbol_extractors: Mapping[str, SymbolExtractor],
     removal_detection_blockers: tuple[str, ...],
     duration_ms: int,
 ) -> RepositoryIndexTelemetry:
@@ -1107,6 +1123,12 @@ def _telemetry(
     truncated_files = sum(
         scan.skipped.get(reason, 0)
         for reason in ("max_file_bytes", "changed_or_oversized")
+    )
+    source_coverage = _source_coverage(
+        scan=scan,
+        documents=documents,
+        config=config,
+        symbol_extractors=symbol_extractors,
     )
     return RepositoryIndexTelemetry(
         repository=repository,
@@ -1123,6 +1145,7 @@ def _telemetry(
         documents_by_knowledge_type=dict(sorted(by_type.items())),
         documents_by_technical_role=dict(sorted(by_role.items())),
         documents_per_source=dict(sorted(per_source.items())),
+        source_coverage=source_coverage,
         truncated_files=truncated_files,
         scan_truncated=scan.truncated,
         scan_traversal_complete=scan.unvisited_files == 0,
@@ -1134,6 +1157,90 @@ def _telemetry(
         removal_detection_complete=changes.removal_detection_complete,
         removal_detection_blockers=removal_detection_blockers,
         duration_ms=duration_ms,
+    )
+
+
+def _source_coverage(
+    *,
+    scan: SafeScanResult,
+    documents: tuple[KnowledgeDocument, ...],
+    config: RepositoryIndexConfig,
+    symbol_extractors: Mapping[str, SymbolExtractor],
+) -> RepositorySourceCoverage:
+    indexed_paths = {item.path for item in documents}
+    symbol_paths = {item.path for item in documents if item.symbols}
+    documents_by_path = Counter(item.path for item in documents)
+    language_counts: dict[str, Counter[str]] = {}
+    without_documents_by_source_kind: Counter[str] = Counter()
+    implementation_files_read = 0
+    implementation_files_indexed = 0
+    structural_capability = 0
+    textual_only = 0
+    implementation_with_symbols = 0
+    knowledge_files_read = 0
+
+    for source in scan.sources:
+        language = _detect_language(source.relative) or "unknown"
+        knowledge_type = _classify(source.relative, config.classification_rules)
+        implementation = knowledge_type not in {"documentation", "configuration"}
+        indexed = source.relative in indexed_paths
+        structural = implementation and language in symbol_extractors
+        has_symbols = implementation and source.relative in symbol_paths
+        counts = language_counts.setdefault(language, Counter())
+        counts["files_read"] += 1
+        counts["documents"] += documents_by_path.get(source.relative, 0)
+        if indexed:
+            counts["files_indexed"] += 1
+        else:
+            without_documents_by_source_kind[source_kind(source.relative)] += 1
+        if implementation:
+            implementation_files_read += 1
+            counts["implementation_files"] += 1
+            if indexed:
+                implementation_files_indexed += 1
+            if structural:
+                structural_capability += 1
+                counts["structural_capability_files"] += 1
+            else:
+                textual_only += 1
+                counts["textual_only_implementation_files"] += 1
+            if has_symbols:
+                implementation_with_symbols += 1
+                counts["files_with_symbol_chunks"] += 1
+        else:
+            knowledge_files_read += 1
+
+    by_language = {
+        language: SourceLanguageCoverage(
+            files_read=counts["files_read"],
+            files_indexed=counts["files_indexed"],
+            implementation_files=counts["implementation_files"],
+            structural_capability_files=counts["structural_capability_files"],
+            textual_only_implementation_files=counts["textual_only_implementation_files"],
+            files_with_symbol_chunks=counts["files_with_symbol_chunks"],
+            documents=counts["documents"],
+        )
+        for language, counts in language_counts.items()
+    }
+    skipped = scan.coverage.skipped_by_reason_and_source_kind
+    return RepositorySourceCoverage(
+        files_read=len(scan.sources),
+        files_indexed=len(indexed_paths),
+        files_without_documents=max(0, len(scan.sources) - len(indexed_paths)),
+        implementation_files_read=implementation_files_read,
+        implementation_files_indexed=implementation_files_indexed,
+        implementation_files_structural_capability=structural_capability,
+        implementation_files_textual_only=textual_only,
+        implementation_files_with_symbol_chunks=implementation_with_symbols,
+        knowledge_files_read=knowledge_files_read,
+        by_language=by_language,
+        discovered_by_source_kind=scan.coverage.discovered_by_source_kind,
+        eligible_by_source_kind=scan.coverage.eligible_by_source_kind,
+        read_by_source_kind=scan.coverage.read_by_source_kind,
+        files_without_documents_by_source_kind=dict(without_documents_by_source_kind),
+        not_included_by_source_kind=skipped.get("not_included", {}),
+        excluded_by_source_kind=skipped.get("excluded", {}),
+        unvisited_by_source_kind=scan.coverage.unvisited_by_source_kind,
     )
 
 

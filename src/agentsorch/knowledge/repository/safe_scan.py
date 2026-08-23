@@ -25,6 +25,29 @@ class SafeSource:
 
 
 @dataclass(frozen=True)
+class SafeScanCoverage:
+    """Deterministic source-kind coverage for one safe repository traversal."""
+
+    discovered_by_source_kind: dict[str, int]
+    eligible_by_source_kind: dict[str, int]
+    read_by_source_kind: dict[str, int]
+    unvisited_by_source_kind: dict[str, int]
+    skipped_by_reason_and_source_kind: dict[str, dict[str, int]]
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "discovered_by_source_kind": dict(sorted(self.discovered_by_source_kind.items())),
+            "eligible_by_source_kind": dict(sorted(self.eligible_by_source_kind.items())),
+            "read_by_source_kind": dict(sorted(self.read_by_source_kind.items())),
+            "unvisited_by_source_kind": dict(sorted(self.unvisited_by_source_kind.items())),
+            "skipped_by_reason_and_source_kind": {
+                reason: dict(sorted(values.items()))
+                for reason, values in sorted(self.skipped_by_reason_and_source_kind.items())
+            },
+        }
+
+
+@dataclass(frozen=True)
 class SafeScanResult:
     """Safe sources plus deterministic coverage and truncation telemetry."""
 
@@ -34,6 +57,7 @@ class SafeScanResult:
     eligible_files: int
     bytes_read: int
     skipped: dict[str, int]
+    coverage: SafeScanCoverage
     truncated: bool
     truncation_reasons: tuple[str, ...]
 
@@ -50,6 +74,7 @@ class SafeScanResult:
             "files_read": len(self.sources),
             "bytes_read": self.bytes_read,
             "skipped": dict(sorted(self.skipped.items())),
+            "coverage": self.coverage.to_mapping(),
             "truncated": self.truncated,
             "truncation_reasons": list(self.truncation_reasons),
         }
@@ -73,60 +98,73 @@ def scan_repository_text(
     excludes = tuple(exclude_patterns)
     sources: list[SafeSource] = []
     skipped: Counter[str] = Counter()
+    skipped_by_reason_and_source_kind: dict[str, Counter[str]] = {}
     truncation_reasons: list[str] = []
+    eligible_by_source_kind: Counter[str] = Counter()
+    read_by_source_kind: Counter[str] = Counter()
+    evaluated_by_source_kind: Counter[str] = Counter()
+
+    def record_skip(reason: str, relative: str) -> None:
+        skipped[reason] += 1
+        bucket = skipped_by_reason_and_source_kind.setdefault(reason, Counter())
+        bucket[source_kind(relative)] += 1
     eligible = 0
     evaluated = 0
     bytes_read = 0
 
     repository_paths = _repository_paths(root)
+    discovered_by_source_kind = Counter(source_kind(item) for item in repository_paths)
     for raw_path in repository_paths:
         evaluated += 1
+        evaluated_by_source_kind[source_kind(raw_path)] += 1
         relative = _safe_relative_path(raw_path)
         if relative is None:
-            skipped["invalid_path"] += 1
+            record_skip("invalid_path", raw_path)
             continue
         if _excluded(relative, excludes):
-            skipped["excluded"] += 1
+            record_skip("excluded", relative)
             continue
         if not _matches_file(relative, includes):
-            skipped["not_included"] += 1
+            record_skip("not_included", relative)
             continue
         eligible += 1
+        eligible_by_source_kind[source_kind(relative)] += 1
         if len(sources) >= max_files:
-            skipped["max_files"] += 1
+            record_skip("max_files", relative)
             _append_unique(truncation_reasons, "max_files")
             break
 
         candidate = root / relative
         safe_path = _validated_regular_path(root, candidate)
         if safe_path is None:
-            skipped["unsafe_path_or_symlink"] += 1
+            record_skip("unsafe_path_or_symlink", relative)
             continue
         try:
             file_size = safe_path.stat(follow_symlinks=False).st_size
         except OSError:
-            skipped["io_error"] += 1
+            record_skip("io_error", relative)
             continue
         if file_size > max_file_bytes:
-            skipped["max_file_bytes"] += 1
+            record_skip("max_file_bytes", relative)
             _append_unique(truncation_reasons, "max_file_bytes")
             continue
         remaining = max_total_bytes - bytes_read
         if file_size > remaining:
-            skipped["max_total_bytes"] += 1
+            record_skip("max_total_bytes", relative)
             _append_unique(truncation_reasons, "max_total_bytes")
             break
 
         try:
             payload = _read_regular_file(safe_path, limit=min(max_file_bytes, remaining))
         except (OSError, ValueError):
-            skipped["io_error"] += 1
+            record_skip("io_error", relative)
             continue
         if payload is None:
-            skipped["changed_or_oversized"] += 1
+            record_skip("changed_or_oversized", relative)
             _append_unique(truncation_reasons, "changed_or_oversized")
             continue
         bytes_read += len(payload)
+        read_by_source_kind[source_kind(relative)] += 1
         sources.append(
             SafeSource(
                 path=safe_path,
@@ -137,6 +175,22 @@ def scan_repository_text(
             )
         )
 
+    unvisited_by_source_kind = {
+        kind: count - evaluated_by_source_kind.get(kind, 0)
+        for kind, count in discovered_by_source_kind.items()
+        if count - evaluated_by_source_kind.get(kind, 0) > 0
+    }
+    coverage = SafeScanCoverage(
+        discovered_by_source_kind=dict(discovered_by_source_kind),
+        eligible_by_source_kind=dict(eligible_by_source_kind),
+        read_by_source_kind=dict(read_by_source_kind),
+        unvisited_by_source_kind=unvisited_by_source_kind,
+        skipped_by_reason_and_source_kind={
+            reason: dict(values)
+            for reason, values in skipped_by_reason_and_source_kind.items()
+        },
+    )
+
     return SafeScanResult(
         sources=tuple(sources),
         discovered_files=len(repository_paths),
@@ -144,6 +198,7 @@ def scan_repository_text(
         eligible_files=eligible,
         bytes_read=bytes_read,
         skipped=dict(skipped),
+        coverage=coverage,
         truncated=bool(truncation_reasons),
         truncation_reasons=tuple(truncation_reasons),
     )
@@ -251,6 +306,19 @@ def _matches_file(relative: str, patterns: tuple[str, ...]) -> bool:
     return any(
         fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(relative, pattern) for pattern in patterns
     )
+
+
+def source_kind(relative: str) -> str:
+    """Return a deterministic extension/basename bucket for coverage diagnostics."""
+
+    path = Path(relative)
+    suffix = path.suffix.lower()
+    if suffix:
+        return suffix
+    name = path.name
+    if name.startswith(".") or name in {"Dockerfile", "Makefile"}:
+        return name
+    return "<no-extension>"
 
 
 def _append_unique(values: list[str], value: str) -> None:

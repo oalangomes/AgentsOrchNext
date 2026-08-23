@@ -10,7 +10,7 @@ regression coverage. Full local Solr corpus rebuild remains a separate integrati
 | `.mjs` / `.cjs` JavaScript variants | implemented — validation pending | NeuroTrack_Integrations / NeuroTrack_MS |
 | class-field arrow members | implemented — validation pending | legacy React/JS corpus |
 | Groovy baseline | pending | Scripts-Sinistros / SAP Commerce scripts |
-| source/corpus coverage diagnostics | pending | multi-language corpus |
+| source/corpus coverage diagnostics | implemented — validation pending | multi-language corpus; source visibility vs structural capability |
 | documentation-corpus purpose / generated-doc policy | pending | docsNeurotrackAPP, c4Gen, AgentsOrch docs |
 | Dart/Flutter structural support | pending | neurotrack-app |
 | generated/cache/source duplication diagnostics | pending | c4Gen, Neurotrackmobile, caverna-cortes |
@@ -84,3 +84,17 @@ method evidence for already-indexable source, `INDEXING_CONTRACT_VERSION` moves 
 The implementation is committed with regression coverage and direct real-source proof. It
 remains `validation pending` until the full repository suite/local corpus gate is executed
 or equivalent CI evidence is available.
+
+## Gap 4 — source/corpus coverage diagnostics
+
+Repository indexing telemetry now separates source visibility from structural understanding.
+Safe-scan coverage records discovered/eligible/read/unvisited files by source kind and keeps
+`not_included` separate from intentional `excluded` files. Index telemetry then reports
+implementation-like files with registered structural capability, implementation indexed as
+text only, files producing symbol chunks, selected sources producing no documents, and
+per-language distributions.
+
+This is observational telemetry only: canonical knowledge, chunk identities, selection
+policy, indexing contract 12 and Solr projection remain unchanged. The implementation is
+committed with regression coverage and remains `validation pending` until the full local
+corpus/Solr gate is executed.
