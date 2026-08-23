@@ -147,19 +147,18 @@ class ExecutionAttemptPolicy:
             raise ValueError(
                 f"execution attempt policy missing fields: {sorted(missing)!r}"
             )
-        numeric = (
-            data["lease_seconds"],
-            data["heartbeat_seconds"],
-            data["max_attempts"],
-        )
-        if any(isinstance(value, bool) or not isinstance(value, int) for value in numeric):
-            raise ValueError(
-                "execution attempt policy integer fields must be integers"
-            )
+
+        def strict_integer(value: object) -> int:
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(
+                    "execution attempt policy integer fields must be integers"
+                )
+            return value
+
         return cls(
-            lease_seconds=data["lease_seconds"],
-            heartbeat_seconds=data["heartbeat_seconds"],
-            max_attempts=data["max_attempts"],
+            lease_seconds=strict_integer(data["lease_seconds"]),
+            heartbeat_seconds=strict_integer(data["heartbeat_seconds"]),
+            max_attempts=strict_integer(data["max_attempts"]),
             abandoned_action=str(data["abandoned_action"]),
         )
 
