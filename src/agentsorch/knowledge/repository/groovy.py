@@ -172,6 +172,50 @@ def _methods(
         rf"(?:throws\s+[^{{;\n]+)?(?P<end>[{{;])"
     )
     values: list[StructuralSymbolSpan] = []
+    if container is not None:
+        constructor_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private)\s+)*)"
+            rf"{re.escape(container)}\s*\((?P<params>[^)]*)\)\s*"
+            rf"(?:throws\s+[^{{;\n]+)?(?P<end>[{{;])"
+        )
+        for constructor in constructor_pattern.finditer(masked, start, end):
+            if depths[constructor.start()] != target_depth:
+                continue
+            if constructor.group("end") == "{":
+                open_index = masked.find("{", constructor.start(), constructor.end())
+                matched_end = (
+                    _matching_brace(masked, open_index) if open_index >= 0 else None
+                )
+                if matched_end is None or matched_end > end:
+                    continue
+                constructor_end = matched_end + 1
+            else:
+                constructor_end = constructor.end()
+            modifiers = tuple(constructor.group("prefix").split())
+            start_line = _line_number(content, constructor.start())
+            parent = _qualified(package, container)
+            values.append(
+                StructuralSymbolSpan(
+                    name=container,
+                    symbol_type="constructor",
+                    line_start=_decorated_line_start(content, start_line),
+                    line_end=_line_number(
+                        content,
+                        max(constructor.start(), constructor_end - 1),
+                    ),
+                    qualified_name=_qualified(parent, container),
+                    visibility=_visibility(modifiers, default="public"),
+                    container=container,
+                    signature=_line_signature(
+                        content,
+                        constructor.start(),
+                        constructor_end,
+                    ),
+                    parameters=_parameter_names(constructor.group("params")),
+                    modifiers=modifiers,
+                    annotations=_annotations_before(content, start_line),
+                )
+            )
     for match in pattern.finditer(masked, start, end):
         if depths[match.start()] != target_depth:
             continue

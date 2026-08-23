@@ -93,7 +93,7 @@ class CatalogJob {
 
     assert [item.name for item in structure.chunk_symbols] == ["CatalogJob"]
     assert set(members) == {"CatalogJob", "runJob"}
-    assert members["CatalogJob"].symbol_type == "method"
+    assert members["CatalogJob"].symbol_type == "constructor"
     assert members["runJob"].symbol_type == "method"
     assert members["runJob"].visibility == "protected"
     assert members["runJob"].parameters == ("ids",)

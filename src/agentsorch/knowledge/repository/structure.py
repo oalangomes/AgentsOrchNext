@@ -384,11 +384,16 @@ class JavaStructuralExtractor:
 def default_structural_symbol_extractors() -> dict[str, SymbolExtractor]:
     """Return the default priority-language extractor registry."""
 
+    # Local import avoids a module cycle: the Groovy extractor reuses the
+    # canonical SourceStructure/StructuralSymbolSpan contracts defined here.
+    from agentsorch.knowledge.repository.groovy import GroovyStructuralExtractor
+
     return {
         "python": PythonStructuralExtractor(),
         "javascript": JavaScriptTypeScriptStructuralExtractor("javascript"),
         "typescript": JavaScriptTypeScriptStructuralExtractor("typescript"),
         "java": JavaStructuralExtractor(),
+        "groovy": GroovyStructuralExtractor(),
     }
 
 
