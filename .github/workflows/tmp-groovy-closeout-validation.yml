@@ -1,0 +1,183 @@
+name: Temporary Groovy closeout validation
+
+on:
+  pull_request:
+    branches:
+      - feat/repository-indexing-evolution-10-1-10-2
+
+permissions:
+  contents: read
+
+jobs:
+  full-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact product branch
+        uses: actions/checkout@v5
+        with:
+          ref: feat/repository-indexing-evolution-10-1-10-2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+      - name: Ruff
+        run: ruff check src tests
+      - name: Mypy
+        run: mypy src/agentsorch
+      - name: Full tests and coverage
+        run: pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+      - name: Core contract tests
+        run: pytest -q tests/test_lifecycle_canonical.py tests/test_lifecycle_slice0.py tests/test_architecture_contracts.py tests/test_completed_adrs.py
+      - name: Build package
+        run: python -m build
+      - name: Repository guidance
+        run: python scripts/verify_repository_guidance.py
+      - name: Diff check
+        run: git diff --check
+
+  scripts-sinistros-solr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SOLR_PORT: '18983'
+      SOLR_URL: http://localhost:18983/solr
+      SOLR_COLLECTION: agentsorch-groovy-validation
+    steps:
+      - name: Checkout exact AgentsOrch product branch
+        uses: actions/checkout@v5
+        with:
+          ref: feat/repository-indexing-evolution-10-1-10-2
+          path: agentsorch
+
+      - name: Checkout private Scripts-Sinistros corpus
+        uses: actions/checkout@v5
+        with:
+          repository: oalangomes/Scripts-Sinistros
+          ref: main
+          path: corpus
+          fetch-depth: 0
+          token: ${{ secrets.ACTIONS_ADMIN_READ_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install AgentsOrch
+        run: python -m pip install -e './agentsorch[dev]'
+
+      - name: Prepare validation-only corpus policy
+        shell: bash
+        run: |
+          mkdir -p corpus/.agentsorch
+          cat > corpus/.agentsorch/indexing.yaml <<'YAML'
+          version: 1
+          limits:
+            max_files: 10000
+            max_file_bytes: 4194304
+            max_total_bytes: 536870912
+          YAML
+
+      - name: Inventory Groovy corpus
+        id: inventory
+        shell: bash
+        run: |
+          count="$(find corpus -type f -name '*.groovy' -not -path '*/.git/*' | wc -l | tr -d ' ')"
+          echo "groovy_files=$count" >> "$GITHUB_OUTPUT"
+          echo "Groovy source files observed: $count"
+          test "$count" -gt 0
+
+      - name: Start pinned Solr
+        working-directory: agentsorch
+        run: docker compose up -d --wait
+
+      - name: Bootstrap schema
+        run: agentsorch-solr bootstrap
+
+      - name: Rebuild real corpus
+        id: rebuild
+        shell: bash
+        run: |
+          revision="$(git -C corpus rev-parse HEAD)"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          agentsorch-solr rebuild \
+            --workspace corpus \
+            --repository oalangomes/Scripts-Sinistros \
+            --branch main \
+            --revision "$revision" | tee /tmp/rebuild.json
+
+      - name: Read back Groovy projection
+        shell: bash
+        env:
+          EXPECTED_GROOVY_FILES: ${{ steps.inventory.outputs.groovy_files }}
+          CORPUS_REVISION: ${{ steps.rebuild.outputs.revision }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          base = 'http://localhost:18983/solr/agentsorch-groovy-validation/select'
+          params = [
+              ('q', '*:*'),
+              ('fq', 'record_kind:document'),
+              ('fq', 'repository:"oalangomes/Scripts-Sinistros"'),
+              ('fq', 'language:groovy'),
+              ('rows', '10'),
+              ('fl', 'id,language,symbols,symbol_types,canonical_payload'),
+              ('sort', 'id asc'),
+              ('wt', 'json'),
+          ]
+          with urllib.request.urlopen(base + '?' + urllib.parse.urlencode(params), timeout=30) as response:
+              payload = json.load(response)
+
+          count = int(payload['response']['numFound'])
+          docs = payload['response']['docs']
+          if count <= 0 or not docs:
+              raise SystemExit('No Groovy KnowledgeDocuments found after real-corpus rebuild')
+
+          structural = 0
+          for doc in docs:
+              if doc.get('language') != 'groovy':
+                  raise SystemExit('Read-back contains non-Groovy document')
+              raw = doc.get('canonical_payload')
+              if not isinstance(raw, str):
+                  raise SystemExit('canonical_payload missing from Groovy document')
+              canonical = json.loads(raw)
+              evidence = canonical.get('evidence')
+              if not isinstance(evidence, dict):
+                  raise SystemExit('top-level evidence missing from canonical payload')
+              symbol = evidence.get('symbol')
+              if isinstance(symbol, dict) and symbol.get('name'):
+                  structural += 1
+
+          if structural == 0:
+              raise SystemExit('Sampled Groovy documents contain no structural symbol evidence')
+
+          print(json.dumps({
+              'status': 'PASS',
+              'repository': 'oalangomes/Scripts-Sinistros',
+              'revision': os.environ['CORPUS_REVISION'],
+              'groovy_source_files': int(os.environ['EXPECTED_GROOVY_FILES']),
+              'groovy_documents_in_solr': count,
+              'sample_documents_checked': len(docs),
+              'sample_documents_with_symbol_evidence': structural,
+          }, indent=2, sort_keys=True))
+          PY
+
+      - name: Validate snapshot status
+        shell: bash
+        run: |
+          revision="$(git -C corpus rev-parse HEAD)"
+          agentsorch-solr status \
+            --workspace corpus \
+            --repository oalangomes/Scripts-Sinistros \
+            --branch main \
+            --revision "$revision"
+
+      - name: Stop Solr
+        if: always()
+        working-directory: agentsorch
+        run: docker compose down --volumes
