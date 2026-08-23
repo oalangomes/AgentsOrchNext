@@ -1,0 +1,39 @@
+name: Temporary Groovy baseline PR validation
+
+on:
+  pull_request:
+    branches:
+      - tmp/groovy-baseline-validation
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: tmp/groovy-baseline-validation
+          fetch-depth: 0
+      - name: Apply bounded patch
+        run: python scripts/tmp_apply_groovy_baseline.py
+      - name: Static validation
+        run: |
+          git diff --check
+          python -m py_compile \
+            src/agentsorch/knowledge/repository/groovy.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            src/agentsorch/knowledge/repository/lexical.py \
+            src/agentsorch/knowledge/repository/structure.py \
+            src/agentsorch/knowledge/repository/index_contract.py \
+            tests/test_repository_groovy.py \
+            tests/test_repository_index_contract.py \
+            tests/test_repository_class_field_arrows.py
+      - name: Commit validated patch to temporary base
+        run: |
+          git config user.name 'AgentsOrch corpus conformance'
+          git config user.email 'actions@users.noreply.github.com'
+          git add src/agentsorch/knowledge/repository tests/test_repository_groovy.py tests/test_repository_index_contract.py tests/test_repository_class_field_arrows.py
+          git commit -m 'feat(knowledge): integrate Groovy repository baseline'
+          git push origin HEAD:tmp/groovy-baseline-validation
