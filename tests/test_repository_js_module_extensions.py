@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
 from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_INCLUDE_PATTERNS,
@@ -9,7 +10,6 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
 )
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
 
 
 def _indexer(config: RepositoryIndexConfig | None = None) -> RepositoryIndexer:
@@ -39,18 +39,22 @@ def test_mjs_uses_existing_javascript_structure_and_lexical_pipeline(tmp_path: P
         "import { validateWorkspace } from './workspace-policy.mjs';\n\n"
         "const violations = await validateWorkspace(cwd());\n\n"
         "if (violations.length > 0) {\n"
-        "  console.error('workspace invalid');\n"
+        "  console.error(`- ${violations.length}`);\n"
         "}\n",
         encoding="utf-8",
     )
 
     result = _indexer().index(tmp_path)
-    documents = [item for item in result.documents if item.path == target.relative_to(tmp_path).as_posix()]
+    relative = target.relative_to(tmp_path).as_posix()
+    documents = [item for item in result.documents if item.path == relative]
 
     assert documents
     assert {item.language for item in documents} == {"javascript"}
     assert {item.knowledge_type for item in documents} == {"code"}
-    assert any(item.evidence.symbol and item.evidence.symbol.name == "violations" for item in documents)
+    assert any(
+        item.evidence.symbol and item.evidence.symbol.name == "violations"
+        for item in documents
+    )
     assert all(
         item.metadata["symbol_extractor"] == "JavaScriptTypeScriptStructuralExtractor"
         for item in documents
@@ -58,14 +62,16 @@ def test_mjs_uses_existing_javascript_structure_and_lexical_pipeline(tmp_path: P
     assert result.lexical_identifier_observations
 
 
-def test_cjs_uses_existing_javascript_pipeline_without_inventing_commonjs_exports(
+def test_cjs_is_indexed_as_javascript_without_inventing_commonjs_exports(
     tmp_path: Path,
 ) -> None:
     target = tmp_path / "stryker.config.cjs"
     target.write_text(
-        "// production mutation configuration\n"
-        "const config = { reporters: ['html', 'clear-text'] };\n"
-        "module.exports = config;\n",
+        "module.exports = {\n"
+        "  // Muta apenas código de produção. Evite mutar testes.\n"
+        "  reporters: ['html', 'clear-text'],\n"
+        "  coverageAnalysis: 'off'\n"
+        "};\n",
         encoding="utf-8",
     )
 
@@ -74,16 +80,24 @@ def test_cjs_uses_existing_javascript_pipeline_without_inventing_commonjs_export
 
     assert documents
     assert {item.language for item in documents} == {"javascript"}
-    assert any(item.evidence.symbol and item.evidence.symbol.name == "config" for item in documents)
     assert all(item.evidence.structure.exports == () for item in documents)
-    assert all("production" not in values for values in result.lexical_identifier_observations.values())
-    assert all("mutation" not in values for values in result.lexical_identifier_observations.values())
+    assert all(item.evidence.symbol is None for item in documents)
+
+    identifiers = {
+        identifier
+        for values in result.lexical_identifier_observations.values()
+        for identifier in values
+    }
+    assert {"module", "exports", "reporters", "coverageAnalysis"} <= identifiers
+    assert identifiers.isdisjoint({"Muta", "apenas", "código", "produção", "Evite", "testes"})
 
 
 def test_default_extension_expansion_changes_fingerprint_through_config_not_contract_version() -> None:
     current = _indexer()
     legacy_patterns = tuple(
-        pattern for pattern in DEFAULT_INCLUDE_PATTERNS if pattern not in {"*.mjs", "*.cjs"}
+        pattern
+        for pattern in DEFAULT_INCLUDE_PATTERNS
+        if pattern not in {"*.mjs", "*.cjs"}
     )
     legacy = _indexer(
         RepositoryIndexConfig(
