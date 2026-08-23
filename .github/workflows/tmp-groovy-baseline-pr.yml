@@ -16,12 +16,101 @@ jobs:
         with:
           ref: tmp/groovy-baseline-validation
           fetch-depth: 0
-      - name: Apply bounded patch
-        run: python scripts/tmp_apply_groovy_baseline.py
-      - name: Static validation
+
+      - name: Harden Groovy lexical and boundary regressions
+        shell: bash
         run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          lexical = Path('src/agentsorch/knowledge/repository/lexical.py')
+          text = lexical.read_text(encoding='utf-8')
+          marker = '''        if state == "code":
+            if current == "/" and following == "/":
+'''
+          replacement = '''        if state == "code":
+            if current == "$" and following == "/":
+                delimiter = "/$"
+                _mask_range(result, index, index + 2)
+                result[index] = "0"
+                previous_code_index = index
+                after_control_paren = False
+                index += 2
+                state = "string"
+                continue
+            if current == "/" and following == "/":
+'''
+          if text.count(marker) != 1:
+              raise SystemExit(f'lexical marker count={text.count(marker)}')
+          lexical.write_text(text.replace(marker, replacement), encoding='utf-8')
+
+          tests = Path('tests/test_repository_groovy.py')
+          test_text = tests.read_text(encoding='utf-8')
+          anchor = '''def test_groovy_baseline_uses_contract_12_and_projection_2() -> None:
+'''
+          if test_text.count(anchor) != 1:
+              raise SystemExit('Groovy test anchor is not unique')
+          extra = '''def test_groovy_slashy_literals_do_not_leak_exact_identifiers(tmp_path: Path) -> None:
+    target = tmp_path / "slashy.groovy"
+    target.write_text(
+        "def execute() {\\n"
+        "  def slashy = /fakeIdentifierInsideSlashy/\\n"
+        "  def dollarSlashy = $/fakeIdentifierInsideDollarSlashy/$\\n"
+        "  realService.execute()\\n"
+        "}\\n",
+        encoding="utf-8",
+    )
+
+    result = _indexer().index(tmp_path)
+    identifiers = {
+        identifier
+        for values in result.lexical_identifier_observations.values()
+        for identifier in values
+    }
+
+    assert {"realService", "execute"} <= identifiers
+    assert "fakeIdentifierInsideSlashy" not in identifiers
+    assert "fakeIdentifierInsideDollarSlashy" not in identifiers
+
+
+def test_malformed_groovy_type_does_not_consume_later_script_function() -> None:
+    source = """\\
+class Broken
+
+def execute() {
+    return true
+}
+"""
+
+    structure = GroovyStructuralExtractor().extract_structure(
+        source,
+        path="scripts/broken.groovy",
+    )
+
+    assert [item.name for item in structure.chunk_symbols] == ["execute"]
+    assert all(item.name != "Broken" for item in structure.symbols)
+
+
+'''
+          tests.write_text(test_text.replace(anchor, extra + anchor), encoding='utf-8')
+          PY
+
           git diff --check
-          python -m py_compile \
+
+      - name: Install development dependencies
+        run: python -m pip install -e '.[dev]'
+
+      - name: Focused regression suite
+        run: |
+          python -m pytest -q \
+            tests/test_repository_groovy.py \
+            tests/test_repository_index_contract.py \
+            tests/test_repository_class_field_arrows.py \
+            tests/test_repository_structure.py
+
+      - name: Static quality gates
+        run: |
+          ruff check \
             src/agentsorch/knowledge/repository/groovy.py \
             src/agentsorch/knowledge/repository/indexing.py \
             src/agentsorch/knowledge/repository/lexical.py \
@@ -30,10 +119,20 @@ jobs:
             tests/test_repository_groovy.py \
             tests/test_repository_index_contract.py \
             tests/test_repository_class_field_arrows.py
-      - name: Commit validated patch to temporary base
+          mypy \
+            src/agentsorch/knowledge/repository/groovy.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            src/agentsorch/knowledge/repository/lexical.py \
+            src/agentsorch/knowledge/repository/structure.py \
+            src/agentsorch/knowledge/repository/index_contract.py
+
+      - name: Commit validated hardening to temporary base
         run: |
           git config user.name 'AgentsOrch corpus conformance'
           git config user.email 'actions@users.noreply.github.com'
-          git add src/agentsorch/knowledge/repository tests/test_repository_groovy.py tests/test_repository_index_contract.py tests/test_repository_class_field_arrows.py
-          git commit -m 'feat(knowledge): integrate Groovy repository baseline'
+          git add \
+            src/agentsorch/knowledge/repository/groovy.py \
+            src/agentsorch/knowledge/repository/lexical.py \
+            tests/test_repository_groovy.py
+          git commit -m 'fix(knowledge): harden Groovy lexical boundaries'
           git push origin HEAD:tmp/groovy-baseline-validation
