@@ -9,9 +9,9 @@ regression coverage. Full local Solr corpus rebuild remains a separate integrati
 | JavaDoc/JSDoc canonical symbol documentation | implemented — validation pending | Java Spring and TS/TSX real corpus |
 | `.mjs` / `.cjs` JavaScript variants | implemented — validation pending | NeuroTrack_Integrations / NeuroTrack_MS |
 | class-field arrow members | implemented — validation pending | legacy React/JS corpus |
-| Groovy baseline | pending | Scripts-Sinistros / SAP Commerce scripts |
+| Groovy baseline | pending review | implementation exists; real Scripts-Sinistros / SAP Commerce validation still required |
 | source/corpus coverage diagnostics | implemented — validation pending | multi-language corpus; source visibility vs structural capability |
-| documentation-corpus purpose / generated-doc policy | pending | docsNeurotrackAPP, c4Gen, AgentsOrch docs |
+| documentation-corpus purpose / generated-doc policy | implemented — validation pending | generic repository-local purpose/origin policy; no repository hardcoding |
 | Dart/Flutter structural support | pending | neurotrack-app |
 | generated/cache/source duplication diagnostics | pending | c4Gen, Neurotrackmobile, caverna-cortes |
 | Next.js route semantics | pending | outfit-store |
@@ -98,3 +98,22 @@ This is observational telemetry only: canonical knowledge, chunk identities, sel
 policy, indexing contract 12 and Solr projection remain unchanged. The implementation is
 committed with regression coverage and remains `validation pending` until the full local
 corpus/Solr gate is executed.
+
+## Gap 5 — documentation corpus purpose / generated-doc policy
+
+Canonical `KnowledgeDocument` now carries `corpus_purpose` and `source_origin`, both
+resolved from generic repository-local policy rather than repository identities. Without
+explicit policy both values remain `unknown`, so the core does not guess whether a repo is
+source code, product documentation, engineering documentation, authored, generated,
+runtime, or mirrored.
+
+`source_origin=generated` is descriptive metadata and does not itself exclude content.
+Selection/exclusion remains an independent concern. Existing default path exclusions are
+unchanged here; generated/cache/source duplication diagnostics remains a separate gap.
+
+Because purpose/origin become canonical source facts, `INDEXING_CONTRACT_VERSION` moves
+from 12 to 13. Solr projection remains 2 and stores the values only through the existing
+lossless `canonical_payload`; ranking and dedicated projection fields remain out of scope.
+
+The implementation has regression coverage and remains `validation pending` until the full
+local corpus/Solr integration gate is run.
