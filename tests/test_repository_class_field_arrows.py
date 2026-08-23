@@ -160,5 +160,5 @@ class Example {
 
 
 def test_class_field_arrow_evolution_uses_contract_11_and_projection_2() -> None:
-    assert INDEXING_CONTRACT_VERSION == "11"
+    assert int(INDEXING_CONTRACT_VERSION) >= 11
     assert SOLR_PROJECTION_VERSION == "2"

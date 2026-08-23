@@ -93,7 +93,7 @@ class CatalogJob {
 
     assert [item.name for item in structure.chunk_symbols] == ["CatalogJob"]
     assert set(members) == {"CatalogJob", "runJob"}
-    assert members["CatalogJob"].symbol_type == "method"
+    assert members["CatalogJob"].symbol_type == "constructor"
     assert members["runJob"].symbol_type == "method"
     assert members["runJob"].visibility == "protected"
     assert members["runJob"].parameters == ("ids",)
@@ -163,6 +163,47 @@ def test_groovy_multiline_strings_do_not_create_exact_identifiers(tmp_path: Path
     assert {"realService", "execute"} <= identifiers
     assert "fakeIdentifierInsideTripleSingle" not in identifiers
     assert "fakeIdentifierInsideTripleDouble" not in identifiers
+
+
+def test_groovy_slashy_literals_do_not_leak_exact_identifiers(tmp_path: Path) -> None:
+    target = tmp_path / "slashy.groovy"
+    target.write_text(
+        "def execute() {\n"
+        "  def slashy = /fakeIdentifierInsideSlashy/\n"
+        "  def dollarSlashy = $/fakeIdentifierInsideDollarSlashy/$\n"
+        "  realService.execute()\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = _indexer().index(tmp_path)
+    identifiers = {
+        identifier
+        for values in result.lexical_identifier_observations.values()
+        for identifier in values
+    }
+
+    assert {"realService", "execute"} <= identifiers
+    assert "fakeIdentifierInsideSlashy" not in identifiers
+    assert "fakeIdentifierInsideDollarSlashy" not in identifiers
+
+
+def test_malformed_groovy_type_does_not_consume_later_script_function() -> None:
+    source = """\
+class Broken
+
+def execute() {
+    return true
+}
+"""
+
+    structure = GroovyStructuralExtractor().extract_structure(
+        source,
+        path="scripts/broken.groovy",
+    )
+
+    assert [item.name for item in structure.chunk_symbols] == ["execute"]
+    assert all(item.name != "Broken" for item in structure.symbols)
 
 
 def test_groovy_baseline_uses_contract_12_and_projection_2() -> None:

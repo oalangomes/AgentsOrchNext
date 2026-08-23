@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 _C_LIKE_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 _LEXICALLY_SUPPORTED_LANGUAGES = frozenset(
-    {"python", "javascript", "typescript", "java"}
+    {"python", "javascript", "typescript", "java", "groovy"}
 )
 _JS_CONTROL_PAREN_KEYWORDS = frozenset(
     {"catch", "for", "if", "switch", "while", "with"}
@@ -156,6 +156,15 @@ def _analyze_c_like(content: str) -> tuple[str, frozenset[int]]:
         following = content[index + 1] if index + 1 < len(content) else ""
 
         if state == "code":
+            if current == "$" and following == "/":
+                delimiter = "/$"
+                _mask_range(result, index, index + 2)
+                result[index] = "0"
+                previous_code_index = index
+                after_control_paren = False
+                index += 2
+                state = "string"
+                continue
             if current == "/" and following == "/":
                 _mask_range(result, index, index + 2)
                 index += 2
@@ -179,8 +188,16 @@ def _analyze_c_like(content: str) -> tuple[str, frozenset[int]]:
                 state = "regex"
                 delimiter = ""
                 continue
-            if content.startswith('"""', index):
-                delimiter = '"""'
+            triple_delimiter = next(
+                (
+                    candidate
+                    for candidate in ('"""', "'''")
+                    if content.startswith(candidate, index)
+                ),
+                None,
+            )
+            if triple_delimiter is not None:
+                delimiter = triple_delimiter
                 _mask_range(result, index, index + 3)
                 result[index] = "0"
                 previous_code_index = index

@@ -20,6 +20,11 @@ _QUALIFIED = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
 _RESERVED_RETURN_WORDS = frozenset(
     {"return", "throw", "new", "if", "for", "while", "switch", "catch", "try", "else"}
 )
+_GROOVY_DECLARATION_START = re.compile(
+    rf"(?:(?:public|protected|private|abstract|static|final|synchronized)\s+)*"
+    rf"(?:class|interface|enum|trait|def|package|import)\b|@|"
+    rf"(?:{_IDENTIFIER}(?:[.$<>\[\],? ]*{_IDENTIFIER})?)\s+{_IDENTIFIER}\s*\("
+)
 
 
 class GroovyStructuralExtractor:
@@ -131,8 +136,8 @@ def _top_level_types(
     for match in pattern.finditer(masked):
         if depths[match.start()] != 0:
             continue
-        body_open = masked.find("{", match.end())
-        if body_open < 0:
+        body_open = _type_body_open(masked, depths, match.end())
+        if body_open is None:
             continue
         body_end = _matching_brace(masked, body_open)
         if body_end is None:
@@ -154,6 +159,33 @@ def _top_level_types(
     return tuple(values)
 
 
+def _type_body_open(masked: str, depths: list[int], start: int) -> int | None:
+    """Find a type body without consuming a later top-level declaration."""
+
+    line_breaks = 0
+    index = start
+    while index < len(masked):
+        char = masked[index]
+        if depths[index] != 0:
+            return None
+        if char == "{":
+            return index
+        if char == ";":
+            return None
+        if char == "\n":
+            line_breaks += 1
+            if line_breaks > 64:
+                return None
+            next_end = masked.find("\n", index + 1)
+            if next_end < 0:
+                next_end = len(masked)
+            next_line = masked[index + 1 : next_end].lstrip()
+            if next_line and _GROOVY_DECLARATION_START.match(next_line):
+                return None
+        index += 1
+    return None
+
+
 def _methods(
     content: str,
     masked: str,
@@ -172,6 +204,50 @@ def _methods(
         rf"(?:throws\s+[^{{;\n]+)?(?P<end>[{{;])"
     )
     values: list[StructuralSymbolSpan] = []
+    if container is not None:
+        constructor_pattern = re.compile(
+            rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private)\s+)*)"
+            rf"{re.escape(container)}\s*\((?P<params>[^)]*)\)\s*"
+            rf"(?:throws\s+[^{{;\n]+)?(?P<end>[{{;])"
+        )
+        for constructor in constructor_pattern.finditer(masked, start, end):
+            if depths[constructor.start()] != target_depth:
+                continue
+            if constructor.group("end") == "{":
+                open_index = masked.find("{", constructor.start(), constructor.end())
+                matched_end = (
+                    _matching_brace(masked, open_index) if open_index >= 0 else None
+                )
+                if matched_end is None or matched_end > end:
+                    continue
+                constructor_end = matched_end + 1
+            else:
+                constructor_end = constructor.end()
+            modifiers = tuple(constructor.group("prefix").split())
+            start_line = _line_number(content, constructor.start())
+            parent = _qualified(package, container)
+            values.append(
+                StructuralSymbolSpan(
+                    name=container,
+                    symbol_type="constructor",
+                    line_start=_decorated_line_start(content, start_line),
+                    line_end=_line_number(
+                        content,
+                        max(constructor.start(), constructor_end - 1),
+                    ),
+                    qualified_name=_qualified(parent, container),
+                    visibility=_visibility(modifiers, default="public"),
+                    container=container,
+                    signature=_line_signature(
+                        content,
+                        constructor.start(),
+                        constructor_end,
+                    ),
+                    parameters=_parameter_names(constructor.group("params")),
+                    modifiers=modifiers,
+                    annotations=_annotations_before(content, start_line),
+                )
+            )
     for match in pattern.finditer(masked, start, end):
         if depths[match.start()] != target_depth:
             continue
