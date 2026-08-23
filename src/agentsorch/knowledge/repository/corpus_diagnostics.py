@@ -20,10 +20,23 @@ _MAX_PATH_SAMPLES_PER_SIGNAL = 20
 _PATH_SIGNAL_TOKENS: dict[str, frozenset[str]] = {
     "generated_like": frozenset({"generated"}),
     "cache_like": frozenset({"cache", "caches"}),
-    "output_like": frozenset({"output", "outputs", "out", "build", "dist", "target", "coverage"}),
+    "output_like": frozenset(
+        {"output", "outputs", "out", "build", "dist", "target", "coverage"}
+    ),
     "extracted_like": frozenset({"extract", "extracted", "extraction"}),
     "mirror_like": frozenset({"mirror", "mirrored", "vendor"}),
-    "runtime_like": frozenset({"runtime", "validation", "artifact", "artifacts", "report", "reports", "tmp", "temp"}),
+    "runtime_like": frozenset(
+        {
+            "runtime",
+            "validation",
+            "artifact",
+            "artifacts",
+            "report",
+            "reports",
+            "tmp",
+            "temp",
+        }
+    ),
 }
 _PATH_TOKEN_SPLIT = re.compile(r"[._-]+")
 
@@ -105,7 +118,9 @@ class CorpusDuplicationDiagnostics:
                 signal: list(paths)
                 for signal, paths in sorted(self.path_signal_samples.items())
             },
-            "inconsistent_source_metadata_paths": list(self.inconsistent_source_metadata_paths),
+            "inconsistent_source_metadata_paths": list(
+                self.inconsistent_source_metadata_paths
+            ),
         }
 
 
