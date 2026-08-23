@@ -1,11 +1,10 @@
 name: Gap 7 Dart structural support patch
 
 on:
-  push:
+  pull_request:
+    types: [edited]
     branches:
       - feat/repository-indexing-evolution-10-1-10-2
-    paths:
-      - .github/workflows/gap7-dart-structural-support-patch.yml
 
 permissions:
   contents: write
