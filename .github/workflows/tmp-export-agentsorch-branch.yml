@@ -39,6 +39,12 @@ jobs:
 
           dart = Path('src/agentsorch/knowledge/repository/dart.py')
           text = dart.read_text(encoding='utf-8')
+          old_import = 'from agentsorch.knowledge.repository.indexing import SymbolExtractor, SymbolSpan'
+          new_import = 'from agentsorch.knowledge.repository.indexing import SymbolSpan'
+          if old_import not in text:
+              raise SystemExit('Dart indexing import marker changed unexpectedly')
+          text = text.replace(old_import, new_import, 1)
+
           type_marker = '''_TYPE_START = re.compile(
               r"(?:(?:(?:abstract|base|final|interface|sealed)\\s+)*)"
               r"(?:class|mixin|enum)\\b"
