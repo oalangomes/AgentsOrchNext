@@ -1,3 +1,4 @@
+# one-shot branch-scoped patch workflow
 name: Gap 6 corpus duplication diagnostics patch
 
 on:
