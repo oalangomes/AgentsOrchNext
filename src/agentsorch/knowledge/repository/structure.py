@@ -867,11 +867,11 @@ def _js_class_members(
         if depths[match.start()] != target_depth:
             continue
         name = match.group("name")
-        modifiers = list(match.group("prefix").split())
+        arrow_modifiers = list(match.group("prefix").split())
         if match.group("async"):
-            modifiers.append("async")
-        end_index = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
-        if end_index is None:
+            arrow_modifiers.append("async")
+        arrow_end = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
+        if arrow_end is None:
             continue
         raw_parameters = match.group("params") or match.group("single") or ""
         start_line = _line_number(content, match.start())
@@ -880,13 +880,13 @@ def _js_class_members(
                 name=name,
                 symbol_type="method",
                 line_start=_decorated_line_start(content, start_line),
-                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                line_end=_line_number(content, max(match.start(), arrow_end - 1)),
                 qualified_name=_qualified(_qualified(module, class_name), name),
-                visibility=_member_visibility(tuple(modifiers), default="public"),
+                visibility=_member_visibility(tuple(arrow_modifiers), default="public"),
                 container=class_name,
-                signature=_line_signature(content, match.start(), end_index),
+                signature=_line_signature(content, match.start(), arrow_end),
                 parameters=_parameter_names(raw_parameters),
-                modifiers=tuple(modifiers),
+                modifiers=tuple(arrow_modifiers),
                 decorators=_decorators_before(content, start_line),
             )
         )

@@ -156,6 +156,15 @@ def _analyze_c_like(content: str) -> tuple[str, frozenset[int]]:
         following = content[index + 1] if index + 1 < len(content) else ""
 
         if state == "code":
+            if current == "$" and following == "/":
+                delimiter = "/$"
+                _mask_range(result, index, index + 2)
+                result[index] = "0"
+                previous_code_index = index
+                after_control_paren = False
+                index += 2
+                state = "string"
+                continue
             if current == "/" and following == "/":
                 _mask_range(result, index, index + 2)
                 index += 2
