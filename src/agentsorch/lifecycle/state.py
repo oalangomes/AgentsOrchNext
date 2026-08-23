@@ -140,6 +140,14 @@ def _string_tuple(value: object) -> tuple[str, ...]:
     return tuple(str(item) for item in value)
 
 
+def _strict_string_tuple(value: object, *, field: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise StateConflictError(f"{field} must be an array")
+    if any(not isinstance(item, str) for item in value):
+        raise StateConflictError(f"{field} must contain only strings")
+    return tuple(value)
+
+
 @dataclass(frozen=True)
 class DemandEvent:
     """One immutable domain event in a Demand-owned ordered event stream."""
@@ -978,7 +986,14 @@ class DemandStateReducer:
                     "ImplementationUnit set activation requires CanonicalDemandState v6"
                 )
             set_ref = str(event.payload.get("set_ref", "")).strip()
-            members = tuple(sorted(_string_tuple(event.payload.get("members", []))))
+            members = tuple(
+                sorted(
+                    _strict_string_tuple(
+                        event.payload.get("members", []),
+                        field="ImplementationUnit set activation members",
+                    )
+                )
+            )
             technical_discovery_ref = str(
                 event.payload.get("technical_discovery_ref", "")
             ).strip()
@@ -1807,6 +1822,14 @@ class DemandRepository:
                     )
                 return state
         if event_type == "implementation-unit-set.activated":
+            requested_members = tuple(
+                sorted(
+                    _strict_string_tuple(
+                        payload.get("members", []),
+                        field="ImplementationUnit set activation members",
+                    )
+                )
+            )
             set_ref = str(payload.get("set_ref", ""))
             prior = next(
                 (
@@ -1819,9 +1842,6 @@ class DemandRepository:
             if prior is not None:
                 prior_members = tuple(
                     sorted(_string_tuple(prior.get("members", [])))
-                )
-                requested_members = tuple(
-                    sorted(_string_tuple(payload.get("members", [])))
                 )
                 if prior_members != requested_members:
                     raise StateConflictError(
@@ -1892,7 +1912,14 @@ class DemandRepository:
         is always a conflict.
         """
 
-        normalized_members = tuple(sorted(members))
+        normalized_members = tuple(
+            sorted(
+                _strict_string_tuple(
+                    members,
+                    field="ImplementationUnit set activation members",
+                )
+            )
+        )
         with self._lock:
             state = self._current_locked()
             return self._append_locked(
