@@ -1,4 +1,4 @@
-name: Temporary integrate Dart repository support
+name: Temporary close Dart real-corpus callable regression
 
 on:
   pull_request:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  integrate-dart:
+  close-dart-regression:
     if: github.event.pull_request.head.ref == 'tmp/groovy-closeout-validation'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -29,108 +29,132 @@ jobs:
         working-directory: agentsorch
         run: python -m pip install -e '.[dev]'
 
-      - name: Apply bounded Dart integration
+      - name: Apply real-corpus callable regression fix
         working-directory: agentsorch
         shell: bash
         run: |
-          python scripts/apply_gap7_dart.py
           python - <<'PY'
           from pathlib import Path
 
           dart = Path('src/agentsorch/knowledge/repository/dart.py')
           text = dart.read_text(encoding='utf-8')
-          old_import = 'from agentsorch.knowledge.repository.indexing import SymbolExtractor, SymbolSpan'
-          new_import = 'from agentsorch.knowledge.repository.indexing import SymbolSpan'
-          if old_import not in text:
-              raise SystemExit('Dart indexing import marker changed unexpectedly')
-          text = text.replace(old_import, new_import, 1)
+          old = '''        close = _matching_delimiter(masked, paren, "(", ")")
+          if close is None or close >= end:
+              continue
+          boundary = _callable_end(
+          '''
+          new = '''        close = _matching_delimiter(masked, paren, "(", ")")
+          if close is None or close >= end:
+              continue
+          if not _ordinary_callable_suffix(masked, close + 1, limit=end):
+              continue
+          boundary = _callable_end(
+          '''
+          if text.count(old) != 1:
+              raise SystemExit('ordinary callable boundary marker changed unexpectedly')
+          text = text.replace(old, new, 1)
 
-          type_marker = '''_TYPE_START = re.compile(
-              r"(?:(?:(?:abstract|base|final|interface|sealed)\\s+)*)"
-              r"(?:class|mixin|enum)\\b"
-          )
+          marker = '''def _callable_end(
           '''
-          declaration_patterns = '''_TYPE_START = re.compile(
-              r"(?:(?:(?:abstract|base|final|interface|sealed)\\s+)*)"
-              r"(?:class|mixin|enum)\\b"
-          )
-          _CALLABLE_DECLARATION_START = re.compile(
-              rf"(?:(?:external|static|abstract|covariant)\\s+)*"
-              rf"(?:(?:{_IDENTIFIER}(?:<[^{{}};\\n]+>)?[?]?)\\s+)?"
-              rf"(?P<name>{_IDENTIFIER})\\s*\\("
-          )
-          _GETTER_DECLARATION_START = re.compile(
-              rf"(?:(?:external|static|abstract|covariant|final)\\s+)*"
-              rf"(?:{_IDENTIFIER}(?:<[^{{}};\\n]+>)?[?]?)\\s+get\\s+{_IDENTIFIER}\\b"
-          )
-          '''
-          if type_marker not in text:
-              raise SystemExit('Dart type marker changed unexpectedly')
-          text = text.replace(type_marker, declaration_patterns, 1)
+          helper = '''def _ordinary_callable_suffix(masked: str, start: int, *, limit: int) -> bool:
+              """Prove declaration syntax after parameters instead of accepting a call use."""
 
-          old_boundary = '''            next_line = masked[index + 1 : line_end].lstrip()
-                      if next_line and _TYPE_START.match(next_line):
-                          return None
-          '''
-          new_boundary = '''            next_line = masked[index + 1 : line_end].lstrip()
-                      if next_line and _starts_new_declaration(next_line):
-                          return None
-          '''
-          if old_boundary not in text:
-              raise SystemExit('Dart body-open boundary marker changed unexpectedly')
-          text = text.replace(old_boundary, new_boundary, 1)
+              index = start
+              while index < limit and masked[index].isspace():
+                  index += 1
 
-          brace_marker = '''def _matching_brace(masked: str, open_index: int) -> int | None:
-          '''
-          helper = '''def _starts_new_declaration(line: str) -> bool:
-              """Detect a fresh declaration before a malformed type can claim its body."""
+              modifier = re.match(r"(?:async|sync)(?:\\s*\\*)?\\b", masked[index:limit])
+              if modifier is not None:
+                  index += modifier.end()
+                  while index < limit and masked[index].isspace():
+                      index += 1
 
-              if line.startswith("@") or _TYPE_START.match(line):
-                  return True
-              if _GETTER_DECLARATION_START.match(line):
-                  return True
-              callable_match = _CALLABLE_DECLARATION_START.match(line)
-              return bool(
-                  callable_match is not None
-                  and callable_match.group("name") not in _CONTROL_NAMES
+              return (
+                  index < limit
+                  and (masked.startswith("=>", index) or masked[index] in "{;")
               )
 
 
-          def _matching_brace(masked: str, open_index: int) -> int | None:
+          def _callable_end(
           '''
-          if brace_marker not in text:
-              raise SystemExit('Dart matching-brace marker changed unexpectedly')
-          text = text.replace(brace_marker, helper, 1)
+          if text.count(marker) != 1:
+              raise SystemExit('callable end marker changed unexpectedly')
+          text = text.replace(marker, helper, 1)
           dart.write_text(text, encoding='utf-8')
 
-          structure_test = Path('tests/test_repository_structure.py')
-          text = structure_test.read_text(encoding='utf-8')
-          old_registry = 'assert tuple(registry) == ("python", "javascript", "typescript", "java", "groovy")'
-          new_registry = 'assert tuple(registry) == ("python", "javascript", "typescript", "java", "groovy", "dart")'
-          if old_registry not in text:
-              raise SystemExit('Structural registry expectation changed unexpectedly')
-          structure_test.write_text(text.replace(old_registry, new_registry, 1), encoding='utf-8')
+          tests = Path('tests/test_repository_dart.py')
+          test_text = tests.read_text(encoding='utf-8')
+          anchor = '''def test_dart_capability_changes_fingerprint_without_global_contract_or_projection_bump() -> None:
+          '''
+          regression = '''def test_dart_constructor_calls_in_top_level_collection_are_not_declarations(
+              tmp_path: Path,
+          ) -> None:
+              source = """enum AiQuickObjective {
+            organizeDay,
+            unstuck,
+          }
+
+          class AiQuickActionDefinition {
+            const AiQuickActionDefinition({required this.objective, required this.title});
+            final AiQuickObjective objective;
+            final String title;
+          }
+
+          const aiQuickActions = <AiQuickActionDefinition>[
+            AiQuickActionDefinition(
+              objective: AiQuickObjective.organizeDay,
+              title: 'Organizar meu dia',
+            ),
+            AiQuickActionDefinition(
+              objective: AiQuickObjective.unstuck,
+              title: 'Estou travado',
+            ),
+          ];
+
+          class AiSuggestionItem {
+            AiSuggestionItem({required this.id});
+            final String id;
+          }
+          """
+              (tmp_path / "ai_v2_state.dart").write_text(source, encoding="utf-8")
+
+              result = _indexer().index(tmp_path)
+              symbols = {
+                  item.evidence.symbol.name
+                  for item in result.documents
+                  if item.evidence.symbol is not None
+              }
+
+              assert symbols == {
+                  "AiQuickObjective",
+                  "AiQuickActionDefinition",
+                  "AiSuggestionItem",
+              }
+              assert not any(
+                  item.evidence.symbol is not None
+                  and item.evidence.symbol.kind == "function"
+                  and item.evidence.symbol.name == "AiQuickActionDefinition"
+                  for item in result.documents
+              )
+
+
+          def test_dart_capability_changes_fingerprint_without_global_contract_or_projection_bump() -> None:
+          '''
+          if test_text.count(anchor) != 1:
+              raise SystemExit('Dart fingerprint test anchor changed unexpectedly')
+          test_text = test_text.replace(anchor, regression, 1)
+          tests.write_text(test_text, encoding='utf-8')
           PY
 
-      - name: Validate Dart-focused repository gates
+      - name: Validate Dart-focused gates
         working-directory: agentsorch
         shell: bash
         run: |
-          python -m py_compile \
-            src/agentsorch/knowledge/repository/dart.py \
-            src/agentsorch/knowledge/repository/dart_lexical.py \
-            src/agentsorch/knowledge/repository/indexing.py \
-            src/agentsorch/knowledge/repository/structure.py \
-            src/agentsorch/knowledge/repository/lexical.py \
-            src/agentsorch/knowledge/repository/imports.py
+          python -m py_compile src/agentsorch/knowledge/repository/dart.py
           ruff check src tests
           mypy --follow-imports=skip \
             src/agentsorch/knowledge/repository/dart.py \
-            src/agentsorch/knowledge/repository/dart_lexical.py \
-            src/agentsorch/knowledge/repository/indexing.py \
-            src/agentsorch/knowledge/repository/structure.py \
-            src/agentsorch/knowledge/repository/lexical.py \
-            src/agentsorch/knowledge/repository/imports.py
+            src/agentsorch/knowledge/repository/dart_lexical.py
           pytest -q \
             tests/test_repository_dart.py \
             tests/test_repository_source_coverage.py \
@@ -138,22 +162,20 @@ jobs:
             tests/test_repository_index_contract.py \
             tests/test_repository_corpus_diagnostics.py
 
-      - name: Validate repository suite without pre-existing unrelated failures
+      - name: Validate repository suite without reproduced pre-existing failures
         working-directory: agentsorch
         shell: bash
         run: |
           pytest -q tests/test_repository_*.py \
             -k 'not test_selection_exclusion_remains_independent_from_origin and not test_groovy_baseline_uses_contract_12_and_projection_2 and not test_dirty_path_without_corpus_changes_skips_solr_mutation'
 
-      - name: Commit validated Dart integration
+      - name: Commit validated regression fix
         working-directory: agentsorch
         shell: bash
         run: |
-          rm scripts/apply_gap7_dart.py
-          rm .github/workflows/gap7-dart-structural-support-patch.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
+          git add src/agentsorch/knowledge/repository/dart.py tests/test_repository_dart.py
           git diff --cached --check
-          git commit -m 'feat(knowledge): add Dart repository structural support'
+          git commit -m 'fix(knowledge): reject Dart call expressions as declarations'
           git push origin HEAD:feat/repository-indexing-evolution-10-1-10-2
