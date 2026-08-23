@@ -20,6 +20,11 @@ _QUALIFIED = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
 _RESERVED_RETURN_WORDS = frozenset(
     {"return", "throw", "new", "if", "for", "while", "switch", "catch", "try", "else"}
 )
+_GROOVY_DECLARATION_START = re.compile(
+    rf"(?:(?:public|protected|private|abstract|static|final|synchronized)\s+)*"
+    rf"(?:class|interface|enum|trait|def|package|import)\b|@|"
+    rf"(?:{_IDENTIFIER}(?:[.$<>\[\],? ]*{_IDENTIFIER})?)\s+{_IDENTIFIER}\s*\("
+)
 
 
 class GroovyStructuralExtractor:
@@ -131,8 +136,8 @@ def _top_level_types(
     for match in pattern.finditer(masked):
         if depths[match.start()] != 0:
             continue
-        body_open = masked.find("{", match.end())
-        if body_open < 0:
+        body_open = _type_body_open(masked, depths, match.end())
+        if body_open is None:
             continue
         body_end = _matching_brace(masked, body_open)
         if body_end is None:
@@ -152,6 +157,33 @@ def _top_level_types(
         )
         values.append((symbol, body_open, body_end))
     return tuple(values)
+
+
+def _type_body_open(masked: str, depths: list[int], start: int) -> int | None:
+    """Find a type body without consuming a later top-level declaration."""
+
+    line_breaks = 0
+    index = start
+    while index < len(masked):
+        char = masked[index]
+        if depths[index] != 0:
+            return None
+        if char == "{":
+            return index
+        if char == ";":
+            return None
+        if char == "\n":
+            line_breaks += 1
+            if line_breaks > 64:
+                return None
+            next_end = masked.find("\n", index + 1)
+            if next_end < 0:
+                next_end = len(masked)
+            next_line = masked[index + 1 : next_end].lstrip()
+            if next_line and _GROOVY_DECLARATION_START.match(next_line):
+                return None
+        index += 1
+    return None
 
 
 def _methods(
