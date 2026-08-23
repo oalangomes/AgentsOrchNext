@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Protocol, cast
 
 from agentsorch.lifecycle.definitions import (
+    ArtifactCandidate,
     GateEvaluation,
     LifecycleDefinition,
     StageDefinition,
@@ -32,6 +33,16 @@ def _mapping(value: object) -> dict[str, object]:
     if not isinstance(value, Mapping):
         return {}
     return {str(key): item for key, item in value.items()}
+
+
+def _aggregate_all(outcomes: tuple[str, ...]) -> str:
+    if any(item == "FAIL" for item in outcomes):
+        return "FAIL"
+    if any(item == "BLOCKED" for item in outcomes):
+        return "BLOCKED"
+    if any(item == "NEEDS_REVISION" for item in outcomes):
+        return "NEEDS_REVISION"
+    return "PASS"
 
 
 class _RecoveryCatalog(Protocol):
@@ -83,6 +94,32 @@ class _RecoveryRuntimeDependencies(Protocol):
     ) -> CanonicalDemandState: ...
 
 
+class _DeriveUnitCandidates(Protocol):
+    def __call__(
+        self,
+        stage: StageInstance,
+        definition: StageDefinition,
+        artifacts: tuple[ArtifactCandidate, ...],
+    ) -> tuple[tuple[object, ...], tuple[str, ...], tuple[str, ...]]: ...
+
+
+class _CanonicalizeUnits(Protocol):
+    def __call__(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+        artifacts: tuple[ArtifactCandidate, ...],
+        candidates: tuple[object, ...],
+        candidate_errors: tuple[str, ...],
+        relationship_errors: tuple[str, ...],
+        run_id: str,
+        execution_id: str,
+    ) -> CanonicalDemandState: ...
+
+
 class ConfiguredLifecycleRecoveryMixin:
     """Reusable recovery mechanics for ``ConfiguredLifecycleRuntime``.
 
@@ -95,6 +132,49 @@ class ConfiguredLifecycleRecoveryMixin:
     def _recovery_runtime(self) -> _RecoveryRuntimeDependencies:
         return cast(_RecoveryRuntimeDependencies, self)
 
+    def _derive_unit_candidates_for_recovery(
+        self,
+        stage: StageInstance,
+        definition: StageDefinition,
+        artifacts: tuple[ArtifactCandidate, ...],
+    ) -> tuple[tuple[object, ...], tuple[str, ...], tuple[str, ...]]:
+        derive = cast(
+            _DeriveUnitCandidates,
+            getattr(self, "_derive_implementation_unit_candidates"),
+        )
+        return derive(stage, definition, artifacts)
+
+    def _canonicalize_units_for_recovery(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+        artifacts: tuple[ArtifactCandidate, ...],
+        candidates: tuple[object, ...],
+        candidate_errors: tuple[str, ...],
+        relationship_errors: tuple[str, ...],
+        run_id: str,
+        execution_id: str,
+    ) -> CanonicalDemandState:
+        canonicalize = cast(
+            _CanonicalizeUnits,
+            getattr(self, "_canonicalize_implementation_units"),
+        )
+        return canonicalize(
+            repository=repository,
+            state=state,
+            stage=stage,
+            definition=definition,
+            artifacts=artifacts,
+            candidates=candidates,
+            candidate_errors=candidate_errors,
+            relationship_errors=relationship_errors,
+            run_id=run_id,
+            execution_id=execution_id,
+        )
+
     @staticmethod
     def _transition_for_outcome(
         state: CanonicalDemandState, outcome_id: str
@@ -103,6 +183,160 @@ class ConfiguredLifecycleRecoveryMixin:
             (item for item in state.transitions if item.outcome_id == outcome_id),
             None,
         )
+
+    @staticmethod
+    def _execution_event_for_outcome(
+        events: tuple[DemandEvent, ...], outcome_event: DemandEvent
+    ) -> DemandEvent:
+        execution_id = outcome_event.execution_id
+        if not execution_id:
+            raise StateConflictError(
+                "recorded StageOutcome lacks execution causality"
+            )
+        execution_event = next(
+            (
+                item
+                for item in reversed(events)
+                if item.type == "execution.recorded"
+                and item.execution_id == execution_id
+                and item.stage_instance_id == outcome_event.stage_instance_id
+                and item.sequence < outcome_event.sequence
+            ),
+            None,
+        )
+        if execution_event is None:
+            raise StateConflictError(
+                "recorded StageOutcome execution history is incomplete"
+            )
+        return execution_event
+
+    @staticmethod
+    def _latest_execution_after_stage_start(
+        events: tuple[DemandEvent, ...], stage: StageInstance
+    ) -> DemandEvent | None:
+        started = next(
+            (
+                item
+                for item in reversed(events)
+                if item.type == "stage.started"
+                and item.stage_instance_id == stage.id
+            ),
+            None,
+        )
+        if started is None:
+            return None
+        return next(
+            (
+                item
+                for item in reversed(events)
+                if item.type == "execution.recorded"
+                and item.stage_instance_id == stage.id
+                and item.sequence > started.sequence
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _execution_succeeded(event: DemandEvent) -> bool:
+        execution = _mapping(event.payload.get("execution", {}))
+        return execution.get("status") == "succeeded"
+
+    @staticmethod
+    def _gate_bundle_for_execution(
+        events: tuple[DemandEvent, ...],
+        *,
+        stage_instance_id: str,
+        execution_event: DemandEvent,
+        upper_sequence: int | None = None,
+    ) -> dict[str, GateEvaluation]:
+        next_execution = next(
+            (
+                item.sequence
+                for item in events
+                if item.type == "execution.recorded"
+                and item.stage_instance_id == stage_instance_id
+                and item.sequence > execution_event.sequence
+            ),
+            None,
+        )
+        limit = upper_sequence
+        if next_execution is not None and (limit is None or next_execution < limit):
+            limit = next_execution
+        by_ref: dict[str, GateEvaluation] = {}
+        for event in events:
+            if event.sequence <= execution_event.sequence:
+                continue
+            if limit is not None and event.sequence >= limit:
+                continue
+            if (
+                event.type != "gate.evaluated"
+                or event.stage_instance_id != stage_instance_id
+            ):
+                continue
+            evaluation = GateEvaluation.from_mapping(
+                _mapping(event.payload.get("gate_evaluation", {}))
+            )
+            by_ref[evaluation.gate_id] = evaluation
+        return by_ref
+
+    @staticmethod
+    def _top_level_gates(
+        bundle: Mapping[str, GateEvaluation], refs: tuple[str, ...]
+    ) -> tuple[GateEvaluation, ...] | None:
+        if not refs or any(ref not in bundle for ref in refs):
+            return None
+        return tuple(bundle[ref] for ref in refs)
+
+    @staticmethod
+    def _execution_artifacts(
+        events: tuple[DemandEvent, ...],
+        *,
+        stage_instance_id: str,
+        execution_id: str,
+    ) -> tuple[ArtifactCandidate, ...]:
+        return tuple(
+            ArtifactCandidate.from_mapping(
+                _mapping(event.payload.get("artifact", {}))
+            )
+            for event in events
+            if event.type == "artifact.proposed"
+            and event.stage_instance_id == stage_instance_id
+            and event.execution_id == execution_id
+        )
+
+    @staticmethod
+    def _valid_artifact_ids(state: CanonicalDemandState) -> set[str]:
+        return {
+            str(item.get("artifact_id", ""))
+            for item in state.validation_refs
+            if item.get("valid") is True and item.get("artifact_id")
+        }
+
+    def _approve_recovered_artifacts(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        artifacts: tuple[ArtifactCandidate, ...],
+        governing_gates: tuple[GateEvaluation, ...],
+        run_id: str,
+        execution_id: str,
+    ) -> CanonicalDemandState:
+        valid_ids = self._valid_artifact_ids(state)
+        for artifact in artifacts:
+            if artifact.id not in valid_ids or artifact.id in state.approved_artifact_ids:
+                continue
+            state = repository.append(
+                event_type="artifact.approved",
+                payload={"artifact_id": artifact.id},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                execution_id=execution_id,
+                causation_id=governing_gates[0].id,
+            )
+        return state
 
     def _recorded_transition_use_for_outcome(
         self,
@@ -251,26 +485,19 @@ class ConfiguredLifecycleRecoveryMixin:
         if not gate_refs:
             raise StateConflictError("recorded StageOutcome has no configured governing gate")
 
-        by_ref: dict[str, GateEvaluation] = {}
-        for event in reversed(repository.events.read_all()):
-            if event.sequence >= outcome_event.sequence:
-                continue
-            if (
-                event.type != "gate.evaluated"
-                or event.stage_instance_id != outcome.stage_instance_id
-            ):
-                continue
-            evaluation = GateEvaluation.from_mapping(
-                _mapping(event.payload.get("gate_evaluation", {}))
+        events = repository.events.read_all()
+        execution_event = self._execution_event_for_outcome(events, outcome_event)
+        bundle = self._gate_bundle_for_execution(
+            events,
+            stage_instance_id=outcome.stage_instance_id,
+            execution_event=execution_event,
+            upper_sequence=outcome_event.sequence,
+        )
+        governing = self._top_level_gates(bundle, gate_refs)
+        if governing is None:
+            raise StateConflictError(
+                "recorded StageOutcome governing gate history is incomplete"
             )
-            if evaluation.gate_id in gate_refs and evaluation.gate_id not in by_ref:
-                by_ref[evaluation.gate_id] = evaluation
-            if len(by_ref) == len(gate_refs):
-                break
-
-        if set(by_ref) != set(gate_refs):
-            raise StateConflictError("recorded StageOutcome governing gate history is incomplete")
-        governing = tuple(by_ref[ref] for ref in gate_refs)
         if any(item.outcome != "PASS" for item in governing):
             raise StateConflictError("recorded StageOutcome is not backed by passing gates")
         if outcome_event.causation_id != governing[0].id:
@@ -312,12 +539,7 @@ class ConfiguredLifecycleRecoveryMixin:
         state: CanonicalDemandState,
         run_id: str,
     ) -> tuple[CanonicalDemandState, bool]:
-        """Repair a persisted transition whose terminal/release effect was interrupted.
-
-        Fan-out targets remain delegated to the causal-set reconciler in the
-        configured runtime. This method closes the equivalent crash window for
-        unscoped targets and terminal transitions.
-        """
+        """Repair a persisted transition whose terminal/release effect was interrupted."""
 
         events = repository.events.read_all()
         runtime = self._recovery_runtime()
@@ -376,6 +598,253 @@ class ConfiguredLifecycleRecoveryMixin:
             )
         return state, False
 
+    def _reconcile_running_stage_governance(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        run_id: str,
+    ) -> tuple[CanonicalDemandState, bool]:
+        """Finish governance already persisted after a successful execution.
+
+        This deliberately starts only after ``execution.recorded`` and a complete
+        top-level gate bundle exist. It never retries an external execution and
+        never re-evaluates gates from executor output.
+        """
+
+        runtime = self._recovery_runtime()
+        lifecycle = runtime.catalog.lifecycle
+        events = repository.events.read_all()
+        for stage in runtime.current_applicable_stage_instances_for_execution(
+            repository, state
+        ):
+            if stage.status != "running":
+                continue
+            execution_event = self._latest_execution_after_stage_start(events, stage)
+            if execution_event is None:
+                continue
+            execution = _mapping(execution_event.payload.get("execution", {}))
+            execution_id = str(execution.get("id", execution_event.execution_id or ""))
+            if not execution_id:
+                raise StateConflictError("running StageInstance execution identity is incomplete")
+            if not self._execution_succeeded(execution_event):
+                return (
+                    repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "execution_unsuccessful",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=execution_id,
+                        causation_id=execution_id,
+                    ),
+                    True,
+                )
+            active_actions = tuple(
+                item
+                for item in state.pending_actions
+                if item.get("stage_instance_id") == stage.id
+                and item.get("status") != "resolved"
+            )
+            if active_actions:
+                return (
+                    repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "human_decision_required",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=execution_id,
+                        causation_id=str(active_actions[0].get("id", execution_id)),
+                    ),
+                    True,
+                )
+
+            definition = lifecycle.stage(stage.stage_id)
+            bundle = self._gate_bundle_for_execution(
+                events,
+                stage_instance_id=stage.id,
+                execution_event=execution_event,
+            )
+            completion_gates = self._top_level_gates(
+                bundle, definition.completion_gate_refs
+            )
+            if completion_gates is None:
+                continue
+            completion_result = _aggregate_all(
+                tuple(item.outcome for item in completion_gates)
+            )
+            valid_outcomes: list[str] = []
+            if completion_result == "PASS":
+                valid_outcomes.append("completed")
+            outcome_gate_results: dict[str, tuple[GateEvaluation, ...]] = {}
+            complete_outcome_bundle = True
+            for outcome_name, gate_refs in definition.outcome_gate_refs.items():
+                gates = self._top_level_gates(bundle, gate_refs)
+                if gates is None:
+                    complete_outcome_bundle = False
+                    break
+                outcome_gate_results[outcome_name] = gates
+                if gates and all(item.outcome == "PASS" for item in gates):
+                    valid_outcomes.append(outcome_name)
+            if not complete_outcome_bundle:
+                continue
+            if len(valid_outcomes) > 1:
+                return (
+                    repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "ambiguous_stage_outcome",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=execution_id,
+                    ),
+                    True,
+                )
+            if not valid_outcomes:
+                failing = next(
+                    (item for item in completion_gates if item.outcome != "PASS"),
+                    completion_gates[0],
+                )
+                if completion_result == "NEEDS_REVISION":
+                    return (
+                        repository.append(
+                            event_type="stage.ready",
+                            payload={
+                                "stage_instance_id": stage.id,
+                                "reason": "gate_needs_revision",
+                            },
+                            run_id=run_id,
+                            lifecycle_instance_id=state.lifecycle_instance.id,
+                            stage_instance_id=stage.id,
+                            execution_id=execution_id,
+                            causation_id=failing.id,
+                        ),
+                        True,
+                    )
+                return (
+                    repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": f"gate_{completion_result.lower()}",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=execution_id,
+                        causation_id=failing.id,
+                    ),
+                    True,
+                )
+
+            selected_outcome = valid_outcomes[0]
+            governing_gates = (
+                completion_gates
+                if selected_outcome == "completed"
+                else outcome_gate_results[selected_outcome]
+            )
+            transition_definition = lifecycle.transition_for(
+                stage.stage_id, selected_outcome
+            )
+            used = runtime._transition_use_count(
+                state, transition_definition.identity
+            )
+            if (
+                transition_definition.max_uses is not None
+                and used >= transition_definition.max_uses
+            ):
+                return (
+                    repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "lifecycle_loop_limit_exceeded",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                        execution_id=execution_id,
+                        causation_id=governing_gates[0].id,
+                    ),
+                    True,
+                )
+
+            if selected_outcome == "completed":
+                artifacts = self._execution_artifacts(
+                    events,
+                    stage_instance_id=stage.id,
+                    execution_id=execution_id,
+                )
+                state = self._approve_recovered_artifacts(
+                    repository=repository,
+                    state=state,
+                    stage=stage,
+                    artifacts=artifacts,
+                    governing_gates=governing_gates,
+                    run_id=run_id,
+                    execution_id=execution_id,
+                )
+                if transition_definition.target_stage_id is not None:
+                    target = lifecycle.stage(transition_definition.target_stage_id)
+                    if target.fan_out_by == "implementation_units":
+                        unit_candidates, candidate_errors, relationship_errors = (
+                            self._derive_unit_candidates_for_recovery(
+                                stage, definition, artifacts
+                            )
+                        )
+                        state = self._canonicalize_units_for_recovery(
+                            repository=repository,
+                            state=state,
+                            stage=stage,
+                            definition=definition,
+                            artifacts=artifacts,
+                            candidates=unit_candidates,
+                            candidate_errors=candidate_errors,
+                            relationship_errors=relationship_errors,
+                            run_id=run_id,
+                            execution_id=execution_id,
+                        )
+
+            outcome = StageOutcome.create(stage.id, selected_outcome)
+            state = repository.append(
+                event_type="stage.outcome.recorded",
+                payload={"stage_outcome": outcome.to_mapping()},
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                execution_id=execution_id,
+                causation_id=governing_gates[0].id,
+            )
+            if (
+                selected_outcome == "completed"
+                and definition.join == "all"
+                and not runtime._current_join_satisfied(
+                    repository, state, definition
+                )
+            ):
+                return state, True
+            state = self._apply_recorded_outcome_transition(
+                repository=repository,
+                state=state,
+                stage=state.stage(stage.id),
+                outcome=outcome,
+                governing_gates=governing_gates,
+                run_id=run_id,
+                execution_id=execution_id,
+            )
+            return state, True
+        return state, False
+
     def _reconcile_recorded_outcome_transition(
         self,
         *,
@@ -384,6 +853,14 @@ class ConfiguredLifecycleRecoveryMixin:
         run_id: str,
     ) -> CanonicalDemandState:
         """Resume interrupted governed routing before runnable selection."""
+
+        state, repaired_governance = self._reconcile_running_stage_governance(
+            repository=repository,
+            state=state,
+            run_id=run_id,
+        )
+        if repaired_governance:
+            return state
 
         state, repaired_effect = self._reconcile_applied_transition_effect(
             repository=repository,
