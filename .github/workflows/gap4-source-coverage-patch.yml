@@ -1,0 +1,226 @@
+name: Gap4 Source Coverage Patch
+
+on:
+  push:
+    branches:
+      - feat/repository-indexing-evolution-10-1-10-2
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/repository-indexing-evolution-10-1-10-2
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Apply bounded source coverage diagnostics
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          def replace_once(text: str, old: str, new: str, *, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected marker once, found {count}")
+              return text.replace(old, new, 1)
+
+          safe_path = Path('src/agentsorch/knowledge/repository/safe_scan.py')
+          safe = safe_path.read_text(encoding='utf-8')
+
+          safe = replace_once(
+              safe,
+              '@dataclass(frozen=True)\nclass SafeScanResult:',
+              '''@dataclass(frozen=True)\nclass SafeScanCoverage:\n    """Deterministic source-kind coverage for one safe repository traversal."""\n\n    discovered_by_source_kind: dict[str, int]\n    eligible_by_source_kind: dict[str, int]\n    read_by_source_kind: dict[str, int]\n    unvisited_by_source_kind: dict[str, int]\n    skipped_by_reason_and_source_kind: dict[str, dict[str, int]]\n\n    def to_mapping(self) -> dict[str, object]:\n        return {\n            "discovered_by_source_kind": dict(sorted(self.discovered_by_source_kind.items())),\n            "eligible_by_source_kind": dict(sorted(self.eligible_by_source_kind.items())),\n            "read_by_source_kind": dict(sorted(self.read_by_source_kind.items())),\n            "unvisited_by_source_kind": dict(sorted(self.unvisited_by_source_kind.items())),\n            "skipped_by_reason_and_source_kind": {\n                reason: dict(sorted(values.items()))\n                for reason, values in sorted(self.skipped_by_reason_and_source_kind.items())\n            },\n        }\n\n\n@dataclass(frozen=True)\nclass SafeScanResult:''',
+              label='insert SafeScanCoverage',
+          )
+          safe = replace_once(
+              safe,
+              '    skipped: dict[str, int]\n    truncated: bool\n',
+              '    skipped: dict[str, int]\n    coverage: SafeScanCoverage\n    truncated: bool\n',
+              label='SafeScanResult coverage field',
+          )
+          safe = replace_once(
+              safe,
+              '            "skipped": dict(sorted(self.skipped.items())),\n            "truncated": self.truncated,\n',
+              '            "skipped": dict(sorted(self.skipped.items())),\n            "coverage": self.coverage.to_mapping(),\n            "truncated": self.truncated,\n',
+              label='audit coverage mapping',
+          )
+          safe = replace_once(
+              safe,
+              '    skipped: Counter[str] = Counter()\n    truncation_reasons: list[str] = []\n',
+              '''    skipped: Counter[str] = Counter()\n    skipped_by_reason_and_source_kind: dict[str, Counter[str]] = {}\n    truncation_reasons: list[str] = []\n    eligible_by_source_kind: Counter[str] = Counter()\n    read_by_source_kind: Counter[str] = Counter()\n    evaluated_by_source_kind: Counter[str] = Counter()\n\n    def record_skip(reason: str, relative: str) -> None:\n        skipped[reason] += 1\n        bucket = skipped_by_reason_and_source_kind.setdefault(reason, Counter())\n        bucket[source_kind(relative)] += 1\n''',
+              label='scan coverage counters',
+          )
+          safe = replace_once(
+              safe,
+              '    repository_paths = _repository_paths(root)\n    for raw_path in repository_paths:\n        evaluated += 1\n',
+              '''    repository_paths = _repository_paths(root)\n    discovered_by_source_kind = Counter(source_kind(item) for item in repository_paths)\n    for raw_path in repository_paths:\n        evaluated += 1\n        evaluated_by_source_kind[source_kind(raw_path)] += 1\n''',
+              label='discovered coverage',
+          )
+          replacements = {
+              '            skipped["invalid_path"] += 1\n': '            record_skip("invalid_path", raw_path)\n',
+              '            skipped["excluded"] += 1\n': '            record_skip("excluded", relative)\n',
+              '            skipped["not_included"] += 1\n': '            record_skip("not_included", relative)\n',
+              '            skipped["max_files"] += 1\n': '            record_skip("max_files", relative)\n',
+              '            skipped["unsafe_path_or_symlink"] += 1\n': '            record_skip("unsafe_path_or_symlink", relative)\n',
+              '            skipped["io_error"] += 1\n': '            record_skip("io_error", relative)\n',
+              '            skipped["max_file_bytes"] += 1\n': '            record_skip("max_file_bytes", relative)\n',
+              '            skipped["max_total_bytes"] += 1\n': '            record_skip("max_total_bytes", relative)\n',
+              '            skipped["changed_or_oversized"] += 1\n': '            record_skip("changed_or_oversized", relative)\n',
+          }
+          for old, new in replacements.items():
+              if old not in safe:
+                  raise SystemExit(f'missing safe-scan skip marker: {old.strip()}')
+              safe = safe.replace(old, new)
+          safe = replace_once(
+              safe,
+              '        eligible += 1\n        if len(sources) >= max_files:\n',
+              '        eligible += 1\n        eligible_by_source_kind[source_kind(relative)] += 1\n        if len(sources) >= max_files:\n',
+              label='eligible coverage',
+          )
+          safe = replace_once(
+              safe,
+              '        bytes_read += len(payload)\n        sources.append(\n',
+              '        bytes_read += len(payload)\n        read_by_source_kind[source_kind(relative)] += 1\n        sources.append(\n',
+              label='read coverage',
+          )
+          safe = replace_once(
+              safe,
+              '    return SafeScanResult(\n        sources=tuple(sources),\n',
+              '''    unvisited_by_source_kind = {\n        kind: count - evaluated_by_source_kind.get(kind, 0)\n        for kind, count in discovered_by_source_kind.items()\n        if count - evaluated_by_source_kind.get(kind, 0) > 0\n    }\n    coverage = SafeScanCoverage(\n        discovered_by_source_kind=dict(discovered_by_source_kind),\n        eligible_by_source_kind=dict(eligible_by_source_kind),\n        read_by_source_kind=dict(read_by_source_kind),\n        unvisited_by_source_kind=unvisited_by_source_kind,\n        skipped_by_reason_and_source_kind={\n            reason: dict(values)\n            for reason, values in skipped_by_reason_and_source_kind.items()\n        },\n    )\n\n    return SafeScanResult(\n        sources=tuple(sources),\n''',
+              label='coverage result construction',
+          )
+          safe = replace_once(
+              safe,
+              '        skipped=dict(skipped),\n        truncated=bool(truncation_reasons),\n',
+              '        skipped=dict(skipped),\n        coverage=coverage,\n        truncated=bool(truncation_reasons),\n',
+              label='coverage result field',
+          )
+          safe = replace_once(
+              safe,
+              '\ndef _append_unique(values: list[str], value: str) -> None:\n',
+              '''\ndef source_kind(relative: str) -> str:\n    """Return a deterministic extension/basename bucket for coverage diagnostics."""\n\n    path = Path(relative)\n    suffix = path.suffix.lower()\n    if suffix:\n        return suffix\n    name = path.name\n    if name.startswith(".") or name in {"Dockerfile", "Makefile"}:\n        return name\n    return "<no-extension>"\n\n\ndef _append_unique(values: list[str], value: str) -> None:\n''',
+              label='source_kind helper',
+          )
+          safe_path.write_text(safe, encoding='utf-8')
+
+          coverage_path = Path('src/agentsorch/knowledge/repository/source_coverage.py')
+          coverage_path.write_text('''"""Backend-neutral repository source/corpus coverage diagnostics."""\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass SourceLanguageCoverage:\n    """Observed coverage for sources mapped to one detected language."""\n\n    files_read: int = 0\n    files_indexed: int = 0\n    implementation_files: int = 0\n    structural_capability_files: int = 0\n    textual_only_implementation_files: int = 0\n    files_with_symbol_chunks: int = 0\n    documents: int = 0\n\n    def to_mapping(self) -> dict[str, int]:\n        return {\n            "files_read": self.files_read,\n            "files_indexed": self.files_indexed,\n            "implementation_files": self.implementation_files,\n            "structural_capability_files": self.structural_capability_files,\n            "textual_only_implementation_files": self.textual_only_implementation_files,\n            "files_with_symbol_chunks": self.files_with_symbol_chunks,\n            "documents": self.documents,\n        }\n\n\n@dataclass(frozen=True)\nclass RepositorySourceCoverage:\n    """Diagnostic view separating source visibility from structural understanding."""\n\n    files_read: int\n    files_indexed: int\n    files_without_documents: int\n    implementation_files_read: int\n    implementation_files_indexed: int\n    implementation_files_structural_capability: int\n    implementation_files_textual_only: int\n    implementation_files_with_symbol_chunks: int\n    knowledge_files_read: int\n    by_language: dict[str, SourceLanguageCoverage]\n    discovered_by_source_kind: dict[str, int]\n    eligible_by_source_kind: dict[str, int]\n    read_by_source_kind: dict[str, int]\n    files_without_documents_by_source_kind: dict[str, int]\n    not_included_by_source_kind: dict[str, int]\n    excluded_by_source_kind: dict[str, int]\n    unvisited_by_source_kind: dict[str, int]\n\n    def to_mapping(self) -> dict[str, object]:\n        return {\n            "files_read": self.files_read,\n            "files_indexed": self.files_indexed,\n            "files_without_documents": self.files_without_documents,\n            "implementation_files_read": self.implementation_files_read,\n            "implementation_files_indexed": self.implementation_files_indexed,\n            "implementation_files_structural_capability": (\n                self.implementation_files_structural_capability\n            ),\n            "implementation_files_textual_only": self.implementation_files_textual_only,\n            "implementation_files_with_symbol_chunks": (\n                self.implementation_files_with_symbol_chunks\n            ),\n            "knowledge_files_read": self.knowledge_files_read,\n            "by_language": {\n                language: coverage.to_mapping()\n                for language, coverage in sorted(self.by_language.items())\n            },\n            "discovered_by_source_kind": dict(sorted(self.discovered_by_source_kind.items())),\n            "eligible_by_source_kind": dict(sorted(self.eligible_by_source_kind.items())),\n            "read_by_source_kind": dict(sorted(self.read_by_source_kind.items())),\n            "files_without_documents_by_source_kind": dict(\n                sorted(self.files_without_documents_by_source_kind.items())\n            ),\n            "not_included_by_source_kind": dict(sorted(self.not_included_by_source_kind.items())),\n            "excluded_by_source_kind": dict(sorted(self.excluded_by_source_kind.items())),\n            "unvisited_by_source_kind": dict(sorted(self.unvisited_by_source_kind.items())),\n        }\n''', encoding='utf-8')
+
+          indexing_path = Path('src/agentsorch/knowledge/repository/indexing.py')
+          indexing = indexing_path.read_text(encoding='utf-8')
+          indexing = replace_once(
+              indexing,
+              'from agentsorch.knowledge.repository.safe_scan import SafeScanResult, SafeSource, scan_repository_text\n',
+              '''from agentsorch.knowledge.repository.safe_scan import (\n    SafeScanResult,\n    SafeSource,\n    scan_repository_text,\n    source_kind,\n)\nfrom agentsorch.knowledge.repository.source_coverage import (\n    RepositorySourceCoverage,\n    SourceLanguageCoverage,\n)\n''',
+              label='indexing coverage imports',
+          )
+          indexing = replace_once(
+              indexing,
+              '    documents_per_source: dict[str, int]\n    truncated_files: int\n',
+              '    documents_per_source: dict[str, int]\n    source_coverage: RepositorySourceCoverage\n    truncated_files: int\n',
+              label='telemetry source_coverage field',
+          )
+          indexing = replace_once(
+              indexing,
+              '    def to_mapping(self) -> dict[str, object]:\n        return asdict(self)\n\n\n@dataclass(frozen=True)\nclass RepositoryIndexResult:',
+              '''    def to_mapping(self) -> dict[str, object]:\n        payload = asdict(self)\n        payload["source_coverage"] = self.source_coverage.to_mapping()\n        return payload\n\n\n@dataclass(frozen=True)\nclass RepositoryIndexResult:''',
+              label='telemetry mapping',
+          )
+          indexing = replace_once(
+              indexing,
+              '            documents=documents,\n            changes=changes,\n            removal_detection_blockers=removal_detection_blockers,\n',
+              '''            documents=documents,\n            changes=changes,\n            config=self.config,\n            symbol_extractors=self.symbol_extractors,\n            removal_detection_blockers=removal_detection_blockers,\n''',
+              label='telemetry call coverage inputs',
+          )
+          indexing = replace_once(
+              indexing,
+              '    documents: tuple[KnowledgeDocument, ...],\n    changes: RepositoryIndexChanges,\n    removal_detection_blockers: tuple[str, ...],\n',
+              '''    documents: tuple[KnowledgeDocument, ...],\n    changes: RepositoryIndexChanges,\n    config: RepositoryIndexConfig,\n    symbol_extractors: Mapping[str, SymbolExtractor],\n    removal_detection_blockers: tuple[str, ...],\n''',
+              label='telemetry signature coverage inputs',
+          )
+          indexing = replace_once(
+              indexing,
+              '    truncated_files = sum(\n        scan.skipped.get(reason, 0)\n        for reason in ("max_file_bytes", "changed_or_oversized")\n    )\n    return RepositoryIndexTelemetry(\n',
+              '''    truncated_files = sum(\n        scan.skipped.get(reason, 0)\n        for reason in ("max_file_bytes", "changed_or_oversized")\n    )\n    source_coverage = _source_coverage(\n        scan=scan,\n        documents=documents,\n        config=config,\n        symbol_extractors=symbol_extractors,\n    )\n    return RepositoryIndexTelemetry(\n''',
+              label='build source coverage',
+          )
+          indexing = replace_once(
+              indexing,
+              '        documents_per_source=dict(sorted(per_source.items())),\n        truncated_files=truncated_files,\n',
+              '        documents_per_source=dict(sorted(per_source.items())),\n        source_coverage=source_coverage,\n        truncated_files=truncated_files,\n',
+              label='telemetry result source coverage',
+          )
+          indexing = replace_once(
+              indexing,
+              '\ndef _repository_identity(workspace: Path) -> str:\n',
+              '''\ndef _source_coverage(\n    *,\n    scan: SafeScanResult,\n    documents: tuple[KnowledgeDocument, ...],\n    config: RepositoryIndexConfig,\n    symbol_extractors: Mapping[str, SymbolExtractor],\n) -> RepositorySourceCoverage:\n    indexed_paths = {item.path for item in documents}\n    symbol_paths = {item.path for item in documents if item.symbols}\n    documents_by_path = Counter(item.path for item in documents)\n    language_counts: dict[str, Counter[str]] = {}\n    without_documents_by_source_kind: Counter[str] = Counter()\n    implementation_files_read = 0\n    implementation_files_indexed = 0\n    structural_capability = 0\n    textual_only = 0\n    implementation_with_symbols = 0\n    knowledge_files_read = 0\n\n    for source in scan.sources:\n        language = _detect_language(source.relative) or "unknown"\n        knowledge_type = _classify(source.relative, config.classification_rules)\n        implementation = knowledge_type not in {"documentation", "configuration"}\n        indexed = source.relative in indexed_paths\n        structural = implementation and language in symbol_extractors\n        has_symbols = implementation and source.relative in symbol_paths\n        counts = language_counts.setdefault(language, Counter())\n        counts["files_read"] += 1\n        counts["documents"] += documents_by_path.get(source.relative, 0)\n        if indexed:\n            counts["files_indexed"] += 1\n        else:\n            without_documents_by_source_kind[source_kind(source.relative)] += 1\n        if implementation:\n            implementation_files_read += 1\n            counts["implementation_files"] += 1\n            if indexed:\n                implementation_files_indexed += 1\n            if structural:\n                structural_capability += 1\n                counts["structural_capability_files"] += 1\n            else:\n                textual_only += 1\n                counts["textual_only_implementation_files"] += 1\n            if has_symbols:\n                implementation_with_symbols += 1\n                counts["files_with_symbol_chunks"] += 1\n        else:\n            knowledge_files_read += 1\n\n    by_language = {\n        language: SourceLanguageCoverage(\n            files_read=counts["files_read"],\n            files_indexed=counts["files_indexed"],\n            implementation_files=counts["implementation_files"],\n            structural_capability_files=counts["structural_capability_files"],\n            textual_only_implementation_files=counts["textual_only_implementation_files"],\n            files_with_symbol_chunks=counts["files_with_symbol_chunks"],\n            documents=counts["documents"],\n        )\n        for language, counts in language_counts.items()\n    }\n    skipped = scan.coverage.skipped_by_reason_and_source_kind\n    return RepositorySourceCoverage(\n        files_read=len(scan.sources),\n        files_indexed=len(indexed_paths),\n        files_without_documents=max(0, len(scan.sources) - len(indexed_paths)),\n        implementation_files_read=implementation_files_read,\n        implementation_files_indexed=implementation_files_indexed,\n        implementation_files_structural_capability=structural_capability,\n        implementation_files_textual_only=textual_only,\n        implementation_files_with_symbol_chunks=implementation_with_symbols,\n        knowledge_files_read=knowledge_files_read,\n        by_language=by_language,\n        discovered_by_source_kind=scan.coverage.discovered_by_source_kind,\n        eligible_by_source_kind=scan.coverage.eligible_by_source_kind,\n        read_by_source_kind=scan.coverage.read_by_source_kind,\n        files_without_documents_by_source_kind=dict(without_documents_by_source_kind),\n        not_included_by_source_kind=skipped.get("not_included", {}),\n        excluded_by_source_kind=skipped.get("excluded", {}),\n        unvisited_by_source_kind=scan.coverage.unvisited_by_source_kind,\n    )\n\n\ndef _repository_identity(workspace: Path) -> str:\n''',
+              label='source coverage builder',
+          )
+          indexing_path.write_text(indexing, encoding='utf-8')
+
+          test_path = Path('tests/test_repository_source_coverage.py')
+          test_path.write_text('''from __future__ import annotations\n\nfrom pathlib import Path\n\nfrom agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION\nfrom agentsorch.knowledge.repository.indexing import (\n    DEFAULT_EXCLUDE_PATTERNS,\n    DEFAULT_INCLUDE_PATTERNS,\n    RepositoryIndexConfig,\n    RepositoryIndexer,\n    SymbolSpan,\n)\nfrom agentsorch.knowledge.repository.safe_scan import scan_repository_text\n\n\ndef _config(**overrides: object) -> RepositoryIndexConfig:\n    values: dict[str, object] = {\n        "repository": "acme/coverage",\n        "branch": "main",\n        "revision": "coverage123",\n    }\n    values.update(overrides)\n    return RepositoryIndexConfig(**values)  # type: ignore[arg-type]\n\n\ndef test_safe_scan_reports_source_kind_visibility_without_treating_excludes_as_blind_spots(\n    tmp_path: Path,\n) -> None:\n    (tmp_path / "node_modules").mkdir()\n    (tmp_path / "main.py").write_text("def run():\\n    return True\\n", encoding="utf-8")\n    (tmp_path / "worker.go").write_text("package main\\n", encoding="utf-8")\n    (tmp_path / "README.md").write_text("# Coverage\\n", encoding="utf-8")\n    (tmp_path / "mobile.dart").write_text("void main() {}\\n", encoding="utf-8")\n    (tmp_path / "node_modules" / "vendor.js").write_text("vendor();\\n", encoding="utf-8")\n\n    scan = scan_repository_text(\n        tmp_path,\n        include_patterns=DEFAULT_INCLUDE_PATTERNS,\n        exclude_patterns=DEFAULT_EXCLUDE_PATTERNS,\n        max_files=100,\n        max_file_bytes=100_000,\n        max_total_bytes=1_000_000,\n    )\n\n    assert scan.coverage.discovered_by_source_kind == {\n        ".dart": 1,\n        ".go": 1,\n        ".js": 1,\n        ".md": 1,\n        ".py": 1,\n    }\n    assert scan.coverage.read_by_source_kind == {".go": 1, ".md": 1, ".py": 1}\n    assert scan.coverage.skipped_by_reason_and_source_kind["not_included"] == {\n        ".dart": 1\n    }\n    assert scan.coverage.skipped_by_reason_and_source_kind["excluded"] == {".js": 1}\n\n\ndef test_index_telemetry_separates_structural_capability_from_textual_only_code(\n    tmp_path: Path,\n) -> None:\n    (tmp_path / "main.py").write_text("def run():\\n    return True\\n", encoding="utf-8")\n    (tmp_path / "worker.go").write_text("package main\\nfunc main() {}\\n", encoding="utf-8")\n    (tmp_path / "README.md").write_text("# Coverage\\n", encoding="utf-8")\n    (tmp_path / "mobile.dart").write_text("void main() {}\\n", encoding="utf-8")\n\n    result = RepositoryIndexer(_config()).index(tmp_path)\n    coverage = result.telemetry.source_coverage\n\n    assert coverage.files_read == 3\n    assert coverage.files_indexed == 3\n    assert coverage.implementation_files_read == 2\n    assert coverage.implementation_files_indexed == 2\n    assert coverage.implementation_files_structural_capability == 1\n    assert coverage.implementation_files_textual_only == 1\n    assert coverage.knowledge_files_read == 1\n    assert coverage.not_included_by_source_kind == {".dart": 1}\n    assert coverage.by_language["python"].structural_capability_files == 1\n    assert coverage.by_language["go"].textual_only_implementation_files == 1\n    assert coverage.by_language["markdown"].implementation_files == 0\n\n\ndef test_custom_extractor_upgrades_language_from_textual_only_to_structural_capability(\n    tmp_path: Path,\n) -> None:\n    class GoExtractor:\n        def extract(self, content: str) -> tuple[SymbolSpan, ...]:\n            assert content\n            return (SymbolSpan("main", "function", 1, 2),)\n\n    (tmp_path / "worker.go").write_text("package main\\nfunc main() {}\\n", encoding="utf-8")\n\n    result = RepositoryIndexer(_config(), symbol_extractors={"go": GoExtractor()}).index(tmp_path)\n    coverage = result.telemetry.source_coverage\n\n    assert coverage.implementation_files_structural_capability == 1\n    assert coverage.implementation_files_textual_only == 0\n    assert coverage.implementation_files_with_symbol_chunks == 1\n    assert coverage.by_language["go"].structural_capability_files == 1\n\n\ndef test_selected_empty_source_is_reported_as_read_but_without_documents(tmp_path: Path) -> None:\n    (tmp_path / "empty.py").write_text("", encoding="utf-8")\n\n    result = RepositoryIndexer(_config()).index(tmp_path)\n    coverage = result.telemetry.source_coverage\n\n    assert coverage.files_read == 1\n    assert coverage.files_indexed == 0\n    assert coverage.files_without_documents == 1\n    assert coverage.files_without_documents_by_source_kind == {".py": 1}\n\n\ndef test_source_coverage_is_exposed_in_result_mapping_without_contract_bump(\n    tmp_path: Path,\n) -> None:\n    (tmp_path / "worker.go").write_text("package main\\n", encoding="utf-8")\n\n    result = RepositoryIndexer(_config()).index(tmp_path)\n    payload = result.to_mapping()\n    telemetry = payload["telemetry"]\n    assert isinstance(telemetry, dict)\n    source_coverage = telemetry["source_coverage"]\n    assert isinstance(source_coverage, dict)\n    assert source_coverage["implementation_files_textual_only"] == 1\n    assert INDEXING_CONTRACT_VERSION == "12"\n''', encoding='utf-8')
+
+          exec_plan = Path('docs/exec-plans/repository-indexing-evolution-10.2.4-source-corpus-coverage-diagnostics.md')
+          exec_plan.write_text('''# Exec plan — Repository indexing evolution 10.2.4: source/corpus coverage diagnostics\n\nstatus: implemented — validation pending\n\n## Problem\n\nA successful repository index currently proves that selected files produced a corpus, but it does not distinguish source visibility from structural understanding. A repository can therefore look healthy while important implementation is either outside the include policy or indexed only as generic text.\n\n## Scope\n\nThis slice adds observational diagnostics only. It does not change canonical `KnowledgeDocument` content/evidence, ranking, Solr projection, source selection policy, or language extractors.\n\n## Contract\n\n`SafeScanResult.coverage` records deterministic counts by source kind for discovered, eligible, read, excluded, not-included and unvisited files.\n\n`RepositoryIndexTelemetry.source_coverage` records:\n\n- read/indexed sources and selected files producing no documents;\n- implementation-like sources versus documentation/configuration;\n- registered structural capability versus textual-only implementation;\n- files that actually produced symbol chunks;\n- per-language distributions;\n- discovered/eligible/read source-kind distributions;\n- `not_included`, `excluded`, and traversal-unvisited source-kind distributions.\n\nThe diagnostics deliberately report facts rather than automatically classifying every unknown extension as a defect. For example, `.dart` can be visible as `not_included` while an intentionally excluded dependency remains under `excluded`.\n\n## Invariants\n\n- telemetry is backend-neutral and observational;\n- no canonical evidence shape changes;\n- no chunk/document identity changes;\n- no selection policy changes;\n- no extractor registry changes;\n- `INDEXING_CONTRACT_VERSION` remains 12;\n- Solr projection remains unchanged;\n- dry-run/full-rebuild operational views inherit the diagnostics through existing `indexing_telemetry`.\n\n## Validation\n\nRegression coverage exercises an intentionally mixed corpus containing supported Python, textual-only Go, documentation, an unselected Dart source, an excluded dependency, a custom Go extractor, and an empty selected source.\n\nFull multi-repository/local Solr corpus validation remains a separate integration gate.\n''', encoding='utf-8')
+
+          matrix_path = Path('docs/validation/repository-knowledge-gap-matrix.md')
+          matrix = matrix_path.read_text(encoding='utf-8')
+          matrix = replace_once(
+              matrix,
+              '| source/corpus coverage diagnostics | pending | multi-language corpus |',
+              '| source/corpus coverage diagnostics | implemented — validation pending | multi-language corpus; source visibility vs structural capability |',
+              label='gap matrix source coverage row',
+          )
+          matrix += '''\n## Gap 4 — source/corpus coverage diagnostics\n\nRepository indexing telemetry now separates source visibility from structural understanding.\nSafe-scan coverage records discovered/eligible/read/unvisited files by source kind and keeps\n`not_included` separate from intentional `excluded` files. Index telemetry then reports\nimplementation-like files with registered structural capability, implementation indexed as\ntext only, files producing symbol chunks, selected sources producing no documents, and\nper-language distributions.\n\nThis is observational telemetry only: canonical knowledge, chunk identities, selection\npolicy, indexing contract 12 and Solr projection remain unchanged. The implementation is\ncommitted with regression coverage and remains `validation pending` until the full local\ncorpus/Solr gate is executed.\n'''
+          matrix_path.write_text(matrix, encoding='utf-8')
+          PY
+
+      - name: Install dev dependencies
+        run: python -m pip install -e '.[dev]'
+
+      - name: Static and targeted regression gates
+        run: |
+          git diff --check
+          python -m py_compile \
+            src/agentsorch/knowledge/repository/safe_scan.py \
+            src/agentsorch/knowledge/repository/source_coverage.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            tests/test_repository_source_coverage.py
+          ruff check \
+            src/agentsorch/knowledge/repository/safe_scan.py \
+            src/agentsorch/knowledge/repository/source_coverage.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            tests/test_repository_source_coverage.py
+          mypy \
+            src/agentsorch/knowledge/repository/safe_scan.py \
+            src/agentsorch/knowledge/repository/source_coverage.py \
+            src/agentsorch/knowledge/repository/indexing.py
+          pytest -q tests/test_repository_source_coverage.py tests/test_repository_indexing.py
+
+      - name: Commit validated patch and remove temporary workflow
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/workflows/gap4-source-coverage-patch.yml
+          git add \
+            src/agentsorch/knowledge/repository/safe_scan.py \
+            src/agentsorch/knowledge/repository/source_coverage.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            tests/test_repository_source_coverage.py \
+            docs/exec-plans/repository-indexing-evolution-10.2.4-source-corpus-coverage-diagnostics.md \
+            docs/validation/repository-knowledge-gap-matrix.md
+          git commit -m 'feat(knowledge): add repository source coverage diagnostics'
+          git push origin HEAD:feat/repository-indexing-evolution-10-1-10-2
