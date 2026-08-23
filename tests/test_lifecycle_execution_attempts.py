@@ -1,0 +1,336 @@
+"""Execution ownership regressions for configured lifecycle attempts."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from agentsorch.contracts import ExecutionResult
+from agentsorch.lifecycle import ExecutionContextEnvelope
+from agentsorch.lifecycle.execution_attempts import (
+    ExecutionAttemptPolicy,
+    ExecutionAttemptStore,
+    execute_with_heartbeat,
+)
+from agentsorch.lifecycle.state import DemandRepository
+from agentsorch.state import StateConflictError
+
+
+_HARNESS_NAME = "_agentsorch_slice03_execution_attempt_harness"
+_HARNESS_PATH = Path(__file__).with_name("test_lifecycle_slice03.py")
+_HARNESS_SPEC = importlib.util.spec_from_file_location(_HARNESS_NAME, _HARNESS_PATH)
+assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
+_HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
+sys.modules[_HARNESS_NAME] = _HARNESS
+_HARNESS_SPEC.loader.exec_module(_HARNESS)
+
+
+class CountingExecutor:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        del envelope
+        self.calls += 1
+        return ExecutionResult(status="succeeded", summary="unused", outputs={})
+
+
+def _technical_stage(tmp_path: Path):
+    runtime, resolver, _, executor = _HARNESS._through_functional(
+        tmp_path,
+        [_HARNESS._technical_result(), _HARNESS._technical_result()],
+    )
+    repository = DemandRepository(tmp_path, _HARNESS._demand().id)
+    state = repository.current()
+    stage = state.current_applicable_stage_instance("technical-discovery", "")
+    policy = runtime.catalog.policy(
+        runtime.catalog.lifecycle.stage(stage.stage_id).execution_policy_ref
+    ).attempt_policy
+    assert policy is not None
+    return runtime, resolver, executor, repository, stage, policy
+
+
+def test_ea_01_expired_reservation_is_fenced_before_executor_call(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+    attempt = store.start(
+        stage_instance_id=stage.id,
+        owner_run_id="stale-owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    executor = CountingExecutor()
+
+    with pytest.raises(
+        StateConflictError, match="expired ExecutionAttempt cannot cross executor boundary"
+    ):
+        execute_with_heartbeat(
+            store=store,
+            attempt=attempt,
+            executor=executor,
+            envelope=cast(ExecutionContextEnvelope, object()),
+        )
+
+    assert executor.calls == 0
+    assert store.latest(stage.id) == attempt
+    assert attempt.phase == "reserved"
+
+
+def test_ea_02_reserved_expiry_is_safe_and_does_not_consume_attempt_budget(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, _ = _technical_stage(tmp_path)
+    policy = ExecutionAttemptPolicy(
+        lease_seconds=2,
+        heartbeat_seconds=1,
+        max_attempts=1,
+        abandoned_action="block",
+    )
+    store = ExecutionAttemptStore(repository.directory)
+    first = store.start(
+        stage_instance_id=stage.id,
+        owner_run_id="reservation-one",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+
+    state, abandoned = store.abandon_if_expired(
+        repository=repository,
+        stage=stage,
+        run_id="reconcile-reservation",
+        now="2000-01-01T00:00:03+00:00",
+    )
+
+    assert abandoned is not None
+    assert abandoned.id == first.id
+    assert abandoned.status == "abandoned"
+    assert abandoned.phase == "reserved"
+    assert abandoned.abandoned_disposition == "retry"
+    assert abandoned.abandoned_reason == "execution_attempt_reservation_expired"
+    assert state.stage(stage.id).status == "ready"
+
+    second = store.start(
+        stage_instance_id=stage.id,
+        owner_run_id="reservation-two",
+        policy=policy,
+        now="2000-01-01T00:00:04+00:00",
+    )
+    assert second.reservation_number == first.reservation_number + 1
+    assert second.cycle_number == first.cycle_number == 0
+    assert second.attempt_number == first.attempt_number == 1
+
+
+def test_ea_03_max_attempts_is_counted_only_after_executor_boundary(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, _ = _technical_stage(tmp_path)
+    policy = ExecutionAttemptPolicy(
+        lease_seconds=2,
+        heartbeat_seconds=1,
+        max_attempts=2,
+        abandoned_action="retry",
+    )
+    store = ExecutionAttemptStore(repository.directory)
+
+    first = store.start(
+        stage_instance_id=stage.id,
+        owner_run_id="owner-one",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    first = store.begin_execution(
+        first.id,
+        owner_run_id="owner-one",
+        now="2000-01-01T00:00:01+00:00",
+    )
+    _, first_abandoned = store.abandon_if_expired(
+        repository=repository,
+        stage=stage,
+        run_id="abandon-one",
+        now="2000-01-01T00:00:04+00:00",
+    )
+    assert first_abandoned is not None
+    assert first_abandoned.phase == "executing"
+    assert first_abandoned.attempt_number == 1
+    assert first_abandoned.abandoned_disposition == "retry"
+
+    second = store.start(
+        stage_instance_id=stage.id,
+        owner_run_id="owner-two",
+        policy=policy,
+        now="2000-01-01T00:00:05+00:00",
+    )
+    second = store.begin_execution(
+        second.id,
+        owner_run_id="owner-two",
+        now="2000-01-01T00:00:06+00:00",
+    )
+    assert second.attempt_number == 2
+    _, second_abandoned = store.abandon_if_expired(
+        repository=repository,
+        stage=stage,
+        run_id="abandon-two",
+        now="2000-01-01T00:00:09+00:00",
+    )
+    assert second_abandoned is not None
+    assert second_abandoned.abandoned_disposition == "block"
+    assert second_abandoned.abandoned_reason == "execution_attempt_limit_exceeded"
+
+    with pytest.raises(
+        StateConflictError, match="execution attempt limit exceeded before reservation"
+    ):
+        store.start(
+            stage_instance_id=stage.id,
+            owner_run_id="owner-three",
+            policy=policy,
+            now="2000-01-01T00:00:10+00:00",
+        )
+
+
+def test_ea_04_crash_after_correction_event_does_not_consume_second_correction(
+    tmp_path: Path,
+) -> None:
+    runtime, resolver, _, executor = _HARNESS._through_functional(
+        tmp_path,
+        [_HARNESS._technical_result(valid_shape=False), _HARNESS._technical_result()],
+    )
+    first = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        "run-technical-needs-revision",
+    )
+    assert first.state is not None
+    repository = DemandRepository(tmp_path, _HARNESS._demand().id)
+    stage = first.state.current_applicable_stage_instance("technical-discovery", "")
+    assert stage.status == "ready"
+    assert runtime._correction_count(first.state, stage.id) == 0
+
+    interrupted = repository.append(
+        event_type="stage.correction.recorded",
+        payload={
+            "correction": {
+                "stage_instance_id": stage.id,
+                "count": 1,
+            }
+        },
+        run_id="run-correction-crash-window",
+        lifecycle_instance_id=first.state.lifecycle_instance.id,
+        stage_instance_id=stage.id,
+    )
+    assert runtime._correction_count(interrupted, stage.id) == 1
+
+    resumed = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        "run-correction-resume",
+    )
+    assert resumed.state is not None
+    assert runtime._correction_count(resumed.state, stage.id) == 1
+
+    attempts = ExecutionAttemptStore(repository.directory).attempts_for_stage(stage.id)
+    correction_attempts = tuple(item for item in attempts if item.cycle_number == 1)
+    assert len(correction_attempts) == 2
+    assert correction_attempts[0].phase == "reserved"
+    assert correction_attempts[0].status == "abandoned"
+    assert correction_attempts[0].abandoned_reason == "execution_attempt_reservation_missing"
+    assert correction_attempts[1].phase == "executing"
+    assert correction_attempts[1].status == "completed"
+    assert correction_attempts[1].attempt_number == 1
+
+
+def test_ea_05_retry_inside_one_correction_cycle_does_not_increment_correction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, resolver, _, executor = _HARNESS._through_functional(
+        tmp_path,
+        [_HARNESS._technical_result(valid_shape=False), _HARNESS._technical_result()],
+    )
+    first = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        "run-technical-needs-revision",
+    )
+    assert first.state is not None
+    stage = first.state.current_applicable_stage_instance("technical-discovery", "")
+
+    original_execute = executor.execute
+
+    def crash_executor(envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        del envelope
+        raise RuntimeError("simulated crash inside executor")
+
+    monkeypatch.setattr(executor, "execute", crash_executor)
+    with pytest.raises(RuntimeError, match="simulated crash inside executor"):
+        _HARNESS._advance(
+            runtime,
+            resolver,
+            executor,
+            "run-correction-executor-crash",
+        )
+
+    repository = DemandRepository(tmp_path, _HARNESS._demand().id)
+    after_crash = repository.current()
+    assert runtime._correction_count(after_crash, stage.id) == 1
+    store = ExecutionAttemptStore(repository.directory)
+    active = store.latest(stage.id)
+    assert active is not None
+    assert active.status == "active"
+    assert active.phase == "executing"
+    assert active.cycle_number == 1
+    assert active.attempt_number == 1
+
+    recovered_stage = after_crash.stage(stage.id)
+    recovered_state, abandoned = store.abandon_if_expired(
+        repository=repository,
+        stage=recovered_stage,
+        run_id="run-correction-executor-abandoned",
+        now="2100-01-01T00:00:00+00:00",
+    )
+    assert recovered_stage.id == stage.id
+    assert abandoned is not None
+    assert abandoned.abandoned_disposition == "retry"
+    assert recovered_state.stage(stage.id).status == "ready"
+
+    monkeypatch.setattr(executor, "execute", original_execute)
+    resumed = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        "run-correction-physical-retry",
+    )
+    assert resumed.state is not None
+    assert runtime._correction_count(resumed.state, stage.id) == 1
+
+    attempts = store.attempts_for_stage(stage.id)
+    executing_cycle_one = tuple(
+        item
+        for item in attempts
+        if item.cycle_number == 1 and item.phase == "executing"
+    )
+    assert tuple(item.attempt_number for item in executing_cycle_one) == (1, 2)
+    assert executing_cycle_one[0].status == "abandoned"
+    assert executing_cycle_one[1].status == "completed"
+
+
+def test_ea_06_attempt_policy_reader_rejects_schema_type_coercion() -> None:
+    with pytest.raises(
+        ValueError, match="execution attempt policy integer fields must be integers"
+    ):
+        ExecutionAttemptPolicy.from_mapping(
+            {
+                "lease_seconds": "300",
+                "heartbeat_seconds": 30,
+                "max_attempts": 2,
+                "abandoned_action": "retry",
+            }
+        )

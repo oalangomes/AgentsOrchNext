@@ -6,6 +6,25 @@ would make deterministic replay depend on operational liveness. The attempt
 store owns only external-execution coordination. Semantic consequences of
 abandonment enter the Demand stream as normal ``stage.ready``/``stage.blocked``
 events, while an accepted executor result enters as ``execution.recorded``.
+
+An attempt has two operational phases while it is active:
+
+``reserved``
+    The runtime owns a local reservation but has not crossed the external
+    executor boundary. Losing this lease is safe to release and never consumes
+    the configured ambiguous-execution retry budget.
+
+``executing``
+    The runtime has synchronously fenced the reservation immediately before the
+    executor call. External execution may have started; losing this lease is
+    therefore governed by the configured retry/block policy.
+
+The local fence deliberately does not claim distributed exactly-once execution:
+a process can still be suspended after a successful local fence and before the
+external system observes the request. Provider-level idempotency/fencing is a
+separate executor concern. This module guarantees that a lease already known to
+be stale never crosses the executor boundary and that reserved-only failures are
+not treated as ambiguous external executions.
 """
 
 from __future__ import annotations
@@ -30,6 +49,7 @@ from agentsorch.state import StateConflictError
 
 
 ATTEMPT_STATUSES = frozenset({"active", "completed", "abandoned"})
+ATTEMPT_PHASES = frozenset({"reserved", "executing"})
 ABANDONED_ACTIONS = frozenset({"retry", "block"})
 ATTEMPT_DISPOSITIONS = frozenset({"retry", "block"})
 
@@ -132,14 +152,14 @@ class ExecutionAttemptPolicy:
             data["heartbeat_seconds"],
             data["max_attempts"],
         )
-        if any(isinstance(value, bool) for value in numeric):
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in numeric):
             raise ValueError(
-                "execution attempt policy integers cannot be booleans"
+                "execution attempt policy integer fields must be integers"
             )
         return cls(
-            lease_seconds=int(str(data["lease_seconds"])),
-            heartbeat_seconds=int(str(data["heartbeat_seconds"])),
-            max_attempts=int(str(data["max_attempts"])),
+            lease_seconds=data["lease_seconds"],
+            heartbeat_seconds=data["heartbeat_seconds"],
+            max_attempts=data["max_attempts"],
             abandoned_action=str(data["abandoned_action"]),
         )
 
@@ -154,7 +174,7 @@ class ExecutionAttemptPolicy:
 
 @dataclass(frozen=True)
 class ExecutionAttempt:
-    """One physical attempt to obtain an external executor result."""
+    """One reservation/execution ownership record for a StageInstance."""
 
     id: str
     stage_instance_id: str
@@ -165,6 +185,10 @@ class ExecutionAttempt:
     heartbeat_at: str
     lease_expires_at: str
     policy: ExecutionAttemptPolicy
+    cycle_number: int = 0
+    reservation_number: int = 1
+    phase: str = "executing"
+    execution_started_at: str = ""
     execution_id: str = ""
     abandoned_at: str = ""
     abandoned_reason: str = ""
@@ -178,14 +202,34 @@ class ExecutionAttempt:
             raise ValueError(
                 "ExecutionAttempt attempt_number must be positive"
             )
+        if self.reservation_number < 1:
+            raise ValueError(
+                "ExecutionAttempt reservation_number must be positive"
+            )
+        if self.cycle_number < 0:
+            raise ValueError("ExecutionAttempt cycle_number must not be negative")
         if self.status not in ATTEMPT_STATUSES:
             raise ValueError("ExecutionAttempt status is invalid")
+        if self.phase not in ATTEMPT_PHASES:
+            raise ValueError("ExecutionAttempt phase is invalid")
         started = _timestamp(self.started_at)
         heartbeat = _timestamp(self.heartbeat_at)
         expires = _timestamp(self.lease_expires_at)
         if heartbeat < started or expires <= heartbeat:
             raise ValueError(
                 "ExecutionAttempt lease timestamps are inconsistent"
+            )
+        if self.phase == "reserved" and self.execution_started_at:
+            raise ValueError(
+                "reserved ExecutionAttempt cannot have execution_started_at"
+            )
+        if self.phase == "executing" and not self.execution_started_at:
+            raise ValueError(
+                "executing ExecutionAttempt requires execution_started_at"
+            )
+        if self.execution_started_at and _timestamp(self.execution_started_at) < started:
+            raise ValueError(
+                "ExecutionAttempt execution_started_at precedes reservation"
             )
         if self.status == "active" and (
             self.abandoned_at
@@ -208,12 +252,15 @@ class ExecutionAttempt:
                 raise ValueError(
                     "abandoned ExecutionAttempt cannot be completed"
                 )
-        if self.status == "completed" and (
-            not self.completed_at or not self.execution_id
-        ):
-            raise ValueError(
-                "completed ExecutionAttempt requires execution identity"
-            )
+        if self.status == "completed":
+            if self.phase != "executing":
+                raise ValueError(
+                    "completed ExecutionAttempt must have crossed executor boundary"
+                )
+            if not self.completed_at or not self.execution_id:
+                raise ValueError(
+                    "completed ExecutionAttempt requires execution identity"
+                )
 
     @classmethod
     def create(
@@ -224,11 +271,15 @@ class ExecutionAttempt:
         owner_run_id: str,
         policy: ExecutionAttemptPolicy,
         now: str | None = None,
+        cycle_number: int = 0,
+        reservation_number: int = 1,
     ) -> ExecutionAttempt:
         started_at = now or utc_now()
         identity = {
             "stage_instance_id": stage_instance_id,
+            "cycle_number": cycle_number,
             "attempt_number": attempt_number,
+            "reservation_number": reservation_number,
             "owner_run_id": owner_run_id,
             "started_at": started_at,
         }
@@ -244,22 +295,41 @@ class ExecutionAttempt:
                 started_at, policy.lease_seconds
             ),
             policy=policy,
+            cycle_number=cycle_number,
+            reservation_number=reservation_number,
+            phase="reserved",
         )
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttempt:
         if not isinstance(data, Mapping):
             raise ValueError("ExecutionAttempt must be an object")
+        status = str(data["status"])
+        started_at = str(data["started_at"])
+        # Store v1 initially had no explicit reservation/execution phase. Such
+        # records are conservatively interpreted as executions that may have
+        # crossed the external boundary.
+        phase = str(data.get("phase", "executing"))
+        attempt_number = int(str(data["attempt_number"]))
+        execution_started_at = str(data.get("execution_started_at", ""))
+        if phase == "executing" and not execution_started_at:
+            execution_started_at = started_at
         return cls(
             id=str(data["id"]),
             stage_instance_id=str(data["stage_instance_id"]),
-            attempt_number=int(str(data["attempt_number"])),
+            attempt_number=attempt_number,
             owner_run_id=str(data["owner_run_id"]),
-            status=str(data["status"]),
-            started_at=str(data["started_at"]),
+            status=status,
+            started_at=started_at,
             heartbeat_at=str(data["heartbeat_at"]),
             lease_expires_at=str(data["lease_expires_at"]),
             policy=ExecutionAttemptPolicy.from_mapping(data["policy"]),
+            cycle_number=int(str(data.get("cycle_number", 0))),
+            reservation_number=int(
+                str(data.get("reservation_number", attempt_number))
+            ),
+            phase=phase,
+            execution_started_at=execution_started_at,
             execution_id=str(data.get("execution_id", "")),
             abandoned_at=str(data.get("abandoned_at", "")),
             abandoned_reason=str(data.get("abandoned_reason", "")),
@@ -274,14 +344,18 @@ class ExecutionAttempt:
             "id": self.id,
             "stage_instance_id": self.stage_instance_id,
             "attempt_number": self.attempt_number,
+            "reservation_number": self.reservation_number,
+            "cycle_number": self.cycle_number,
             "owner_run_id": self.owner_run_id,
             "status": self.status,
+            "phase": self.phase,
             "started_at": self.started_at,
             "heartbeat_at": self.heartbeat_at,
             "lease_expires_at": self.lease_expires_at,
             "policy": self.policy.to_mapping(),
         }
         for key, value in (
+            ("execution_started_at", self.execution_started_at),
             ("execution_id", self.execution_id),
             ("abandoned_at", self.abandoned_at),
             ("abandoned_reason", self.abandoned_reason),
@@ -352,15 +426,33 @@ class ExecutionAttemptStore:
             raise StateConflictError(
                 "execution-attempt ids must be unique"
             )
-        per_stage: dict[str, int] = {}
+        reservation_sequences: dict[str, int] = {}
+        executing_sequences: dict[tuple[str, int], int] = {}
         active: set[str] = set()
         for attempt in attempts:
-            expected = per_stage.get(attempt.stage_instance_id, 0) + 1
-            if attempt.attempt_number != expected:
+            expected_reservation = (
+                reservation_sequences.get(attempt.stage_instance_id, 0) + 1
+            )
+            if attempt.reservation_number != expected_reservation:
                 raise StateConflictError(
-                    "execution-attempt sequence is not contiguous"
+                    "execution-attempt reservation sequence is not contiguous"
                 )
-            per_stage[attempt.stage_instance_id] = expected
+            reservation_sequences[attempt.stage_instance_id] = expected_reservation
+            if attempt.phase == "executing":
+                key = (attempt.stage_instance_id, attempt.cycle_number)
+                expected_attempt = executing_sequences.get(key, 0) + 1
+                if attempt.attempt_number != expected_attempt:
+                    raise StateConflictError(
+                        "execution-attempt execution sequence is not contiguous per cycle"
+                    )
+                executing_sequences[key] = expected_attempt
+            else:
+                key = (attempt.stage_instance_id, attempt.cycle_number)
+                expected_attempt = executing_sequences.get(key, 0) + 1
+                if attempt.attempt_number != expected_attempt:
+                    raise StateConflictError(
+                        "reserved ExecutionAttempt must target the next execution number"
+                    )
             if attempt.status == "active":
                 if attempt.stage_instance_id in active:
                     raise StateConflictError(
@@ -410,6 +502,38 @@ class ExecutionAttemptStore:
             and not item.expired(now=current_time)
         )
 
+    @staticmethod
+    def _correction_cycle(
+        state: CanonicalDemandState, stage_instance_id: str
+    ) -> int:
+        item = next(
+            (
+                value
+                for value in state.correction_attempts
+                if value.get("stage_instance_id") == stage_instance_id
+            ),
+            None,
+        )
+        return int(str(item.get("count", 0))) if item is not None else 0
+
+    @staticmethod
+    def _next_execution_number(
+        values: tuple[ExecutionAttempt, ...],
+        *,
+        stage_instance_id: str,
+        cycle_number: int,
+    ) -> int:
+        return 1 + max(
+            (
+                item.attempt_number
+                for item in values
+                if item.stage_instance_id == stage_instance_id
+                and item.cycle_number == cycle_number
+                and item.phase == "executing"
+            ),
+            default=0,
+        )
+
     def start(
         self,
         *,
@@ -429,15 +553,104 @@ class ExecutionAttemptStore:
                 raise StateConflictError(
                     "StageInstance already has an active execution attempt"
                 )
+            repository = DemandRepository(
+                self.directory.parents[2], self.directory.name
+            )
+            cycle_number = self._correction_cycle(
+                repository.current(), stage_instance_id
+            )
+            attempt_number = self._next_execution_number(
+                values,
+                stage_instance_id=stage_instance_id,
+                cycle_number=cycle_number,
+            )
+            if attempt_number > policy.max_attempts:
+                raise StateConflictError(
+                    "execution attempt limit exceeded before reservation"
+                )
             attempt = ExecutionAttempt.create(
                 stage_instance_id=stage_instance_id,
-                attempt_number=len(stage_values) + 1,
+                attempt_number=attempt_number,
+                reservation_number=len(stage_values) + 1,
+                cycle_number=cycle_number,
                 owner_run_id=owner_run_id,
                 policy=policy,
                 now=now,
             )
             self._write_locked((*values, attempt))
             return attempt
+
+    def begin_execution(
+        self,
+        attempt_id: str,
+        *,
+        owner_run_id: str,
+        now: str | None = None,
+    ) -> ExecutionAttempt:
+        """Synchronously fence one reservation before the executor boundary."""
+
+        execution_started_at = now or utc_now()
+        with self._locked():
+            values = self._read_locked()
+            current = next(
+                (item for item in values if item.id == attempt_id), None
+            )
+            if current is None:
+                raise StateConflictError("unknown ExecutionAttempt")
+            if current.owner_run_id != owner_run_id:
+                raise StateConflictError("ExecutionAttempt owner changed")
+            if current.status != "active":
+                raise StateConflictError(
+                    "only an active ExecutionAttempt can begin execution"
+                )
+            if current.expired(now=execution_started_at):
+                raise StateConflictError(
+                    "expired ExecutionAttempt cannot cross executor boundary"
+                )
+            if current.attempt_number > current.policy.max_attempts:
+                raise StateConflictError(
+                    "execution attempt limit exceeded before executor call"
+                )
+            if current.phase == "reserved":
+                expected = self._next_execution_number(
+                    values,
+                    stage_instance_id=current.stage_instance_id,
+                    cycle_number=current.cycle_number,
+                )
+                if current.attempt_number != expected:
+                    raise StateConflictError(
+                        "ExecutionAttempt reservation lost its execution slot"
+                    )
+                updated = replace(
+                    current,
+                    phase="executing",
+                    execution_started_at=execution_started_at,
+                    heartbeat_at=execution_started_at,
+                    lease_expires_at=_future_timestamp(
+                        execution_started_at, current.policy.lease_seconds
+                    ),
+                )
+            else:
+                if _timestamp(execution_started_at) < _timestamp(
+                    current.heartbeat_at
+                ):
+                    raise StateConflictError(
+                        "ExecutionAttempt fence cannot move backwards"
+                    )
+                updated = replace(
+                    current,
+                    heartbeat_at=execution_started_at,
+                    lease_expires_at=_future_timestamp(
+                        execution_started_at, current.policy.lease_seconds
+                    ),
+                )
+            self._write_locked(
+                tuple(
+                    updated if item.id == attempt_id else item
+                    for item in values
+                )
+            )
+            return updated
 
     def heartbeat(
         self, attempt_id: str, *, now: str | None = None
@@ -450,9 +663,9 @@ class ExecutionAttemptStore:
             )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
-            if current.status != "active":
+            if current.status != "active" or current.phase != "executing":
                 raise StateConflictError(
-                    "only an active ExecutionAttempt can heartbeat"
+                    "only an executing active ExecutionAttempt can heartbeat"
                 )
             if current.expired(now=heartbeat_at):
                 raise StateConflictError(
@@ -487,6 +700,22 @@ class ExecutionAttemptStore:
     ) -> CanonicalDemandState:
         state = repository.current()
         current_stage = state.stage(stage.id)
+        if attempt.phase == "reserved":
+            if current_stage.status == "running":
+                return repository.append(
+                    event_type="stage.ready",
+                    payload={
+                        "stage_instance_id": stage.id,
+                        "reason": attempt.abandoned_reason,
+                        "execution_attempt_id": attempt.id,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=attempt.id,
+                    correlation_id=attempt.id,
+                )
+            return state
         if attempt.abandoned_disposition == "retry":
             if current_stage.status == "running":
                 return repository.append(
@@ -519,6 +748,64 @@ class ExecutionAttemptStore:
             )
         return state
 
+    def _repair_missing_correction_reservation_locked(
+        self,
+        *,
+        repository: DemandRepository,
+        stage: StageInstance,
+        values: tuple[ExecutionAttempt, ...],
+        current_time: str,
+    ) -> tuple[tuple[ExecutionAttempt, ...], ExecutionAttempt | None]:
+        """Bridge correction-recorded -> reservation crash without CDS rewrites."""
+
+        state = repository.current()
+        correction_cycle = self._correction_cycle(state, stage.id)
+        stage_values = tuple(
+            item for item in values if item.stage_instance_id == stage.id
+        )
+        max_cycle = max((item.cycle_number for item in stage_values), default=0)
+        if correction_cycle <= max_cycle:
+            return values, None
+        if correction_cycle != max_cycle + 1:
+            raise StateConflictError(
+                "correction history advanced beyond recoverable execution-attempt cycle"
+            )
+        if state.stage(stage.id).status != "ready":
+            raise StateConflictError(
+                "missing correction reservation requires READY StageInstance"
+            )
+        policy = (
+            stage_values[-1].policy
+            if stage_values
+            else None
+        )
+        if policy is None:
+            return values, None
+        attempt_number = self._next_execution_number(
+            values,
+            stage_instance_id=stage.id,
+            cycle_number=correction_cycle,
+        )
+        recovered = ExecutionAttempt.create(
+            stage_instance_id=stage.id,
+            attempt_number=attempt_number,
+            reservation_number=len(stage_values) + 1,
+            cycle_number=correction_cycle,
+            owner_run_id="recovery-reservation",
+            policy=policy,
+            now=current_time,
+        )
+        recovered = replace(
+            recovered,
+            status="abandoned",
+            abandoned_at=current_time,
+            abandoned_reason="execution_attempt_reservation_missing",
+            abandoned_disposition="retry",
+        )
+        updated = (*values, recovered)
+        self._write_locked(updated)
+        return updated, recovered
+
     def abandon_if_expired(
         self,
         *,
@@ -527,16 +814,27 @@ class ExecutionAttemptStore:
         run_id: str,
         now: str | None = None,
     ) -> tuple[CanonicalDemandState, ExecutionAttempt | None]:
-        """Abandon an expired owner and publish its semantic disposition.
+        """Reconcile expired ownership and publish its semantic disposition.
 
-        The operational attempt is written before the canonical stage effect.
-        Re-entering this method therefore repairs a crash in that tiny split by
-        publishing the missing ``stage.ready``/``stage.blocked`` effect.
+        Reserved-only ownership is safe to release and therefore always returns
+        the Stage to READY (when it had already been claimed). Only an attempt
+        that crossed ``begin_execution`` is subject to ``abandoned_action`` and
+        ``max_attempts``.
+
+        The operational terminal record is written before the canonical stage
+        effect. Re-entry repairs a crash in that split by republishing the
+        missing ``stage.ready``/``stage.blocked`` effect idempotently.
         """
 
         current_time = now or utc_now()
         with self._locked():
             values = self._read_locked()
+            values, recovered = self._repair_missing_correction_reservation_locked(
+                repository=repository,
+                stage=stage,
+                values=values,
+                current_time=current_time,
+            )
             stage_values = tuple(
                 item
                 for item in values
@@ -544,7 +842,7 @@ class ExecutionAttemptStore:
             )
             if not stage_values:
                 return repository.current(), None
-            attempt = stage_values[-1]
+            attempt = recovered or stage_values[-1]
 
             state = repository.current()
             recorded = next(
@@ -556,6 +854,10 @@ class ExecutionAttemptStore:
                 None,
             )
             if recorded is not None:
+                if attempt.phase != "executing":
+                    raise StateConflictError(
+                        "reserved ExecutionAttempt has a recorded execution"
+                    )
                 if attempt.status == "abandoned":
                     raise StateConflictError(
                         "an abandoned ExecutionAttempt has a recorded execution"
@@ -591,17 +893,21 @@ class ExecutionAttemptStore:
             ):
                 return state, attempt
 
-            retry_allowed = (
-                attempt.policy.abandoned_action == "retry"
-                and attempt.attempt_number < attempt.policy.max_attempts
-            )
-            disposition = "retry" if retry_allowed else "block"
-            reason = (
-                "execution_attempt_abandoned"
-                if retry_allowed
-                or attempt.policy.abandoned_action == "block"
-                else "execution_attempt_limit_exceeded"
-            )
+            if attempt.phase == "reserved":
+                disposition = "retry"
+                reason = "execution_attempt_reservation_expired"
+            else:
+                retry_allowed = (
+                    attempt.policy.abandoned_action == "retry"
+                    and attempt.attempt_number < attempt.policy.max_attempts
+                )
+                disposition = "retry" if retry_allowed else "block"
+                reason = (
+                    "execution_attempt_abandoned"
+                    if retry_allowed
+                    or attempt.policy.abandoned_action == "block"
+                    else "execution_attempt_limit_exceeded"
+                )
             abandoned = replace(
                 attempt,
                 status="abandoned",
@@ -637,12 +943,7 @@ class ExecutionAttemptStore:
         stage_instance_id: str,
         causation_id: str,
     ) -> CanonicalDemandState:
-        """Accept a result only while its attempt still owns a live lease.
-
-        Completion and abandonment use the same operational lock. A result that
-        returns after lease expiry is rejected even if no second process has yet
-        persisted ``abandoned``; an expired owner never regains authority.
-        """
+        """Accept a result only while its executing attempt owns a live lease."""
 
         completed_at = utc_now()
         with self._locked():
@@ -652,9 +953,9 @@ class ExecutionAttemptStore:
             )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
-            if current.status != "active":
+            if current.status != "active" or current.phase != "executing":
                 raise StateConflictError(
-                    "execution result belongs to a non-active ExecutionAttempt"
+                    "execution result belongs to a non-executing ExecutionAttempt"
                 )
             if current.expired(now=completed_at):
                 raise StateConflictError(
@@ -695,7 +996,7 @@ class ExecutionAttemptStore:
 
 
 class ExecutionAttemptHeartbeat:
-    """Renew one lease while the runtime process owns the executor call."""
+    """Fence then renew one lease while this process owns the executor call."""
 
     def __init__(
         self,
@@ -713,6 +1014,10 @@ class ExecutionAttemptHeartbeat:
         )
 
     def __enter__(self) -> ExecutionAttemptHeartbeat:
+        self.attempt = self.store.begin_execution(
+            self.attempt.id,
+            owner_run_id=self.attempt.owner_run_id,
+        )
         self._thread.start()
         return self
 
