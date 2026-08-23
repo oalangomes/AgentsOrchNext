@@ -29,36 +29,40 @@ def main() -> None:
         '{"python", "javascript", "typescript", "java"}',
         '{"python", "javascript", "typescript", "java", "groovy"}',
     )
+    old_triple = (
+        "            if content.startswith('\\\"\\\"\\\"', index):\n"
+        "                delimiter = '\\\"\\\"\\\"'\n"
+        "                _mask_range(result, index, index + 3)\n"
+        '                result[index] = "0"\n'
+        "                previous_code_index = index\n"
+        "                after_control_paren = False\n"
+        "                index += 3\n"
+        '                state = "string"\n'
+        "                continue\n"
+    )
+    new_triple = (
+        "            triple_delimiter = next(\n"
+        "                (\n"
+        "                    candidate\n"
+        "                    for candidate in ('\\\"\\\"\\\"', \"'''\")\n"
+        "                    if content.startswith(candidate, index)\n"
+        "                ),\n"
+        "                None,\n"
+        "            )\n"
+        "            if triple_delimiter is not None:\n"
+        "                delimiter = triple_delimiter\n"
+        "                _mask_range(result, index, index + 3)\n"
+        '                result[index] = "0"\n'
+        "                previous_code_index = index\n"
+        "                after_control_paren = False\n"
+        "                index += 3\n"
+        '                state = "string"\n'
+        "                continue\n"
+    )
     replace_once(
         "src/agentsorch/knowledge/repository/lexical.py",
-        '''            if content.startswith('\"\"\"', index):
-                delimiter = '\"\"\"'
-                _mask_range(result, index, index + 3)
-                result[index] = "0"
-                previous_code_index = index
-                after_control_paren = False
-                index += 3
-                state = "string"
-                continue
-''',
-        '''            triple_delimiter = next(
-                (
-                    candidate
-                    for candidate in ('\"\"\"', "'''")
-                    if content.startswith(candidate, index)
-                ),
-                None,
-            )
-            if triple_delimiter is not None:
-                delimiter = triple_delimiter
-                _mask_range(result, index, index + 3)
-                result[index] = "0"
-                previous_code_index = index
-                after_control_paren = False
-                index += 3
-                state = "string"
-                continue
-''',
+        old_triple,
+        new_triple,
     )
 
     replace_once(
