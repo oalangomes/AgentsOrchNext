@@ -7,7 +7,7 @@ regression coverage. Full local Solr corpus rebuild remains a separate integrati
 | Gap | Status | Corpus evidence / scope |
 |---|---|---|
 | JavaDoc/JSDoc canonical symbol documentation | implemented — validation pending | Java Spring and TS/TSX real corpus |
-| `.mjs` / `.cjs` JavaScript variants | pending | NeuroTrack_Integrations / NeuroTrack_MS |
+| `.mjs` / `.cjs` JavaScript variants | implemented — validation pending | NeuroTrack_Integrations / NeuroTrack_MS |
 | class-field arrow members | pending | legacy React/JS corpus |
 | Groovy baseline | pending | Scripts-Sinistros / SAP Commerce scripts |
 | source/corpus coverage diagnostics | pending | multi-language corpus |
@@ -44,3 +44,22 @@ The canonical indexing contract moves from 9 to 10; Solr projection remains 2.
 
 The implementation is committed. It remains `validation pending` until the repository
 suite/local corpus gate is executed or equivalent CI evidence is available.
+
+## Gap 2 — `.mjs` / `.cjs` JavaScript variants
+
+Default repository selection now includes `.mjs` and `.cjs`, and language detection maps
+both extensions to canonical `javascript`. They therefore reuse the existing JavaScript
+structural, lexical and documentation pipeline instead of introducing extension-specific
+parsers.
+
+This evolution does not add CommonJS export inference: `.cjs` content is observable as
+JavaScript, but `module.exports` remains outside typed `structure.exports` in this slice.
+
+`INDEXING_CONTRACT_VERSION` remains 10 because the canonical evidence shape is unchanged.
+The default `RepositoryIndexConfig.include_patterns` change is already part of the indexing
+fingerprint, so a default-configured corpus receives a new fingerprint. Solr projection
+remains 2.
+
+The implementation is committed with regression coverage. It remains `validation pending`
+until the full repository suite/local corpus gate is executed or equivalent CI evidence is
+available.
