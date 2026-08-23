@@ -329,6 +329,8 @@ def _callables(
         close = _matching_delimiter(masked, paren, "(", ")")
         if close is None or close >= end:
             continue
+        if not _ordinary_callable_suffix(masked, close + 1, limit=end):
+            continue
         boundary = _callable_end(
             masked,
             depths,
@@ -362,6 +364,22 @@ def _callables(
             )
         )
     return _ordered(values)
+
+
+def _ordinary_callable_suffix(masked: str, start: int, *, limit: int) -> bool:
+    """Prove that parameters are followed by Dart declaration syntax, not a call use."""
+
+    index = start
+    while index < limit and masked[index].isspace():
+        index += 1
+
+    modifier = re.match(r"(?:async|sync)(?:\s*\*)?\b", masked[index:limit])
+    if modifier is not None:
+        index += modifier.end()
+        while index < limit and masked[index].isspace():
+            index += 1
+
+    return index < limit and (masked.startswith("=>", index) or masked[index] in "{;")
 
 
 def _callable_end(
@@ -451,7 +469,7 @@ def _body_open(
 
 
 def _starts_new_declaration(line: str) -> bool:
-    """Detect a fresh declaration before a malformed type can claim its body."""
+    """Return whether a fresh top-level declaration starts before a type body opens."""
 
     if line.startswith("@") or _TYPE_START.match(line):
         return True
