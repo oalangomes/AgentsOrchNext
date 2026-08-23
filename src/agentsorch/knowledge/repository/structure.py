@@ -386,6 +386,7 @@ def default_structural_symbol_extractors() -> dict[str, SymbolExtractor]:
 
     # Local import avoids a module cycle: the Groovy extractor reuses the
     # canonical SourceStructure/StructuralSymbolSpan contracts defined here.
+    from agentsorch.knowledge.repository.dart import DartStructuralExtractor
     from agentsorch.knowledge.repository.groovy import GroovyStructuralExtractor
 
     return {
@@ -394,6 +395,7 @@ def default_structural_symbol_extractors() -> dict[str, SymbolExtractor]:
         "typescript": JavaScriptTypeScriptStructuralExtractor("typescript"),
         "java": JavaStructuralExtractor(),
         "groovy": GroovyStructuralExtractor(),
+        "dart": DartStructuralExtractor(),
     }
 
 

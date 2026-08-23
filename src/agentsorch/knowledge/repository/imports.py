@@ -83,7 +83,45 @@ def extract_import_evidence(language: str, content: str) -> tuple[ImportEvidence
         return _javascript_imports(content)
     if language == "java":
         return _java_imports(content)
+    if language == "dart":
+        return _dart_imports(content)
     return ()
+
+
+def _dart_imports(content: str) -> tuple[ImportEvidence, ...]:
+    """Extract Dart library imports without resolving packages or symbols."""
+
+    from agentsorch.knowledge.repository.dart_lexical import analyze_dart_non_code
+
+    masked, _ = analyze_dart_non_code(content)
+    values: list[ImportEvidence] = []
+    for match in re.finditer(r"(?m)^[ \t]*import\b", masked):
+        line_end = content.find(";", match.start())
+        if line_end < 0:
+            continue
+        statement = content[match.start() : line_end + 1]
+        observed = re.match(
+            r"""^\s*import\s+(?:r|R)?(?P<quote>['"])(?P<source>.+?)(?P=quote)"""
+            r"""(?P<tail>.*?)\s*;\s*$""",
+            statement,
+            re.DOTALL,
+        )
+        if observed is None:
+            continue
+        source = observed.group("source")
+        tail = observed.group("tail")
+        prefix = re.search(r"\bas\s+([A-Za-z_$][A-Za-z0-9_$]*)\b", tail)
+        alias = prefix.group(1) if prefix is not None else None
+        values.append(
+            ImportEvidence(
+                name=alias or source,
+                source=source,
+                alias=alias,
+                kind="library-prefix" if alias else "library",
+                line=_line_number(content, match.start()),
+            )
+        )
+    return _ordered(values)
 
 
 def _python_imports(content: str) -> tuple[ImportEvidence, ...]:

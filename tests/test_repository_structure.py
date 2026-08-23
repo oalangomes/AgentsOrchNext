@@ -372,6 +372,6 @@ def test_priority_registry_drives_structural_chunking_without_overlapping_member
 def test_priority_registry_is_explicit_and_extensible() -> None:
     registry = default_structural_symbol_extractors()
 
-    assert tuple(registry) == ("python", "javascript", "typescript", "java", "groovy")
+    assert tuple(registry) == ("python", "javascript", "typescript", "java", "groovy", "dart")
     assert isinstance(registry["python"], PythonStructuralExtractor)
     assert isinstance(registry["java"], JavaStructuralExtractor)

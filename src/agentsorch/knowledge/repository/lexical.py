@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 _C_LIKE_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 _LEXICALLY_SUPPORTED_LANGUAGES = frozenset(
-    {"python", "javascript", "typescript", "java", "groovy"}
+    {"python", "javascript", "typescript", "java", "groovy", "dart"}
 )
 _JS_CONTROL_PAREN_KEYWORDS = frozenset(
     {"catch", "for", "if", "switch", "while", "with"}
@@ -87,7 +87,12 @@ def analyze_lexical_source(
         masked, observed = _analyze_python(content, line_offsets)
         non_code_newlines: frozenset[int] = frozenset()
     else:
-        masked, non_code_newlines = _analyze_c_like(content)
+        if language == "dart":
+            from agentsorch.knowledge.repository.dart_lexical import analyze_dart_non_code
+
+            masked, non_code_newlines = analyze_dart_non_code(content)
+        else:
+            masked, non_code_newlines = _analyze_c_like(content)
         observed = tuple(
             (match.group(0), bisect_right(line_offsets, match.start()))
             for match in _C_LIKE_IDENTIFIER.finditer(masked)

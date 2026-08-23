@@ -30,7 +30,7 @@ def test_safe_scan_reports_source_kind_visibility_without_treating_excludes_as_b
     (tmp_path / "main.py").write_text("def run():\n    return True\n", encoding="utf-8")
     (tmp_path / "worker.go").write_text("package main\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("# Coverage\n", encoding="utf-8")
-    (tmp_path / "mobile.dart").write_text("void main() {}\n", encoding="utf-8")
+    (tmp_path / "page.html").write_text("void main() {}\n", encoding="utf-8")
     (tmp_path / "node_modules" / "vendor.js").write_text("vendor();\n", encoding="utf-8")
 
     scan = scan_repository_text(
@@ -43,7 +43,7 @@ def test_safe_scan_reports_source_kind_visibility_without_treating_excludes_as_b
     )
 
     assert scan.coverage.discovered_by_source_kind == {
-        ".dart": 1,
+        ".html": 1,
         ".go": 1,
         ".js": 1,
         ".md": 1,
@@ -51,7 +51,7 @@ def test_safe_scan_reports_source_kind_visibility_without_treating_excludes_as_b
     }
     assert scan.coverage.read_by_source_kind == {".go": 1, ".md": 1, ".py": 1}
     assert scan.coverage.skipped_by_reason_and_source_kind["not_included"] == {
-        ".dart": 1
+        ".html": 1
     }
     assert scan.coverage.skipped_by_reason_and_source_kind["excluded"] == {".js": 1}
 
@@ -62,7 +62,7 @@ def test_index_telemetry_separates_structural_capability_from_textual_only_code(
     (tmp_path / "main.py").write_text("def run():\n    return True\n", encoding="utf-8")
     (tmp_path / "worker.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("# Coverage\n", encoding="utf-8")
-    (tmp_path / "mobile.dart").write_text("void main() {}\n", encoding="utf-8")
+    (tmp_path / "page.html").write_text("void main() {}\n", encoding="utf-8")
 
     result = RepositoryIndexer(_config()).index(tmp_path)
     coverage = result.telemetry.source_coverage
@@ -74,7 +74,7 @@ def test_index_telemetry_separates_structural_capability_from_textual_only_code(
     assert coverage.implementation_files_structural_capability == 1
     assert coverage.implementation_files_textual_only == 1
     assert coverage.knowledge_files_read == 1
-    assert coverage.not_included_by_source_kind == {".dart": 1}
+    assert coverage.not_included_by_source_kind == {".html": 1}
     assert coverage.by_language["python"].structural_capability_files == 1
     assert coverage.by_language["go"].textual_only_implementation_files == 1
     assert coverage.by_language["markdown"].implementation_files == 0

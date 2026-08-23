@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
-from agentsorch.knowledge.repository.indexing import SymbolExtractor, SymbolSpan
+from agentsorch.knowledge.repository.indexing import SymbolSpan
 from agentsorch.knowledge.repository.lexical import analyze_lexical_source
 from agentsorch.knowledge.repository.structure import SourceStructure, StructuralSymbolSpan
 
@@ -23,6 +23,15 @@ _CONTROL_NAMES = frozenset(
 _TYPE_START = re.compile(
     r"(?:(?:(?:abstract|base|final|interface|sealed)\s+)*)"
     r"(?:class|mixin|enum)\b"
+)
+_CALLABLE_DECLARATION_START = re.compile(
+    rf"(?:(?:external|static|abstract|covariant)\s+)*"
+    rf"(?:(?:{_IDENTIFIER}(?:<[^{{}};\n]+>)?[?]?)\s+)?"
+    rf"(?P<name>{_IDENTIFIER})\s*\("
+)
+_GETTER_DECLARATION_START = re.compile(
+    rf"(?:(?:external|static|abstract|covariant|final)\s+)*"
+    rf"(?:{_IDENTIFIER}(?:<[^{{}};\n]+>)?[?]?)\s+get\s+{_IDENTIFIER}\b"
 )
 
 
@@ -435,10 +444,24 @@ def _body_open(
             if line_end < 0:
                 line_end = len(masked)
             next_line = masked[index + 1 : line_end].lstrip()
-            if next_line and _TYPE_START.match(next_line):
+            if next_line and _starts_new_declaration(next_line):
                 return None
         index += 1
     return None
+
+
+def _starts_new_declaration(line: str) -> bool:
+    """Detect a fresh declaration before a malformed type can claim its body."""
+
+    if line.startswith("@") or _TYPE_START.match(line):
+        return True
+    if _GETTER_DECLARATION_START.match(line):
+        return True
+    callable_match = _CALLABLE_DECLARATION_START.match(line)
+    return bool(
+        callable_match is not None
+        and callable_match.group("name") not in _CONTROL_NAMES
+    )
 
 
 def _matching_brace(masked: str, open_index: int) -> int | None:
