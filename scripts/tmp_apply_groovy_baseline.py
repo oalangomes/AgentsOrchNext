@@ -189,6 +189,7 @@ def execute() {
         "src/agentsorch/knowledge/repository/structure.py",
         "src/agentsorch/knowledge/repository/index_contract.py",
     )
+    _run("git", "add", "tests/test_repository_structure.py")
 
 
 if __name__ == "__main__":
