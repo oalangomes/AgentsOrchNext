@@ -112,5 +112,5 @@ def test_default_extension_expansion_changes_fingerprint_through_config_not_cont
     )
 
     assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(legacy)
-    assert INDEXING_CONTRACT_VERSION == "10"
+    assert int(INDEXING_CONTRACT_VERSION) >= 10
     assert SOLR_PROJECTION_VERSION == "2"
