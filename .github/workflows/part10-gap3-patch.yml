@@ -1,0 +1,126 @@
+name: Part 10 Gap 3 bounded patch
+
+on:
+  push:
+    branches:
+      - temp-gap3-action-run
+    paths:
+      - .github/workflows/part10-gap3-patch.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: temp-gap3-action-run
+          fetch-depth: 0
+      - name: Apply bounded structural patch
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path('src/agentsorch/knowledge/repository/structure.py')
+          text = path.read_text(encoding='utf-8')
+          marker = '''        )
+    return _ordered_symbols(members)
+
+
+def _java_members(
+'''
+          if text.count(marker) != 1:
+              raise SystemExit(f'expected one _js_class_members marker, found {text.count(marker)}')
+
+          replacement = '''        )
+
+    arrow_pattern = re.compile(
+        rf"(?m)^[ \\t]*(?P<prefix>(?:(?:public|protected|private|static|readonly|override)\\s+)*)"
+        rf"(?P<name>{_IDENTIFIER})\\s*[!?]?\\s*"
+        rf"(?:\\:\\s*[^=\\n]+)?=\\s*"
+        rf"(?P<async>async\\s+)?"
+        rf"(?:\\((?P<params>[^)]*)\\)|(?P<single>{_IDENTIFIER}))\\s*=>"
+    )
+    for match in arrow_pattern.finditer(masked, body_open + 1, body_end):
+        if depths[match.start()] != target_depth:
+            continue
+        name = match.group("name")
+        modifiers = list(match.group("prefix").split())
+        if match.group("async"):
+            modifiers.append("async")
+        end_index = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
+        if end_index <= match.end():
+            continue
+        raw_parameters = match.group("params") or match.group("single") or ""
+        start_line = _line_number(content, match.start())
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                qualified_name=_qualified(_qualified(module, class_name), name),
+                visibility=_member_visibility(tuple(modifiers), default="public"),
+                container=class_name,
+                signature=_line_signature(content, match.start(), end_index),
+                parameters=_parameter_names(raw_parameters),
+                modifiers=tuple(modifiers),
+                decorators=_decorators_before(content, start_line),
+            )
+        )
+    return _ordered_symbols(members)
+
+
+def _js_class_field_arrow_end(masked: str, start: int, *, body_end: int) -> int:
+    """Return a proven class-field arrow boundary without crossing the class body."""
+
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    index = start
+    while index < body_end:
+        char = masked[index]
+        if char == "(":
+            round_depth += 1
+        elif char == ")" and round_depth:
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]" and square_depth:
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}":
+            if brace_depth:
+                brace_depth -= 1
+            else:
+                return index
+
+        at_top_level = not any((round_depth, square_depth, brace_depth))
+        if char == ";" and at_top_level:
+            return index + 1
+        if char == "\\n" and at_top_level:
+            prior = masked[start:index].rstrip()
+            if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
+                return index
+        index += 1
+    return body_end
+
+
+def _java_members(
+'''
+          path.write_text(text.replace(marker, replacement), encoding='utf-8')
+          PY
+          git diff --check
+          python -m py_compile src/agentsorch/knowledge/repository/structure.py
+      - name: Commit patch
+        shell: bash
+        run: |
+          git config user.name 'AgentsOrch corpus conformance'
+          git config user.email 'actions@users.noreply.github.com'
+          git add src/agentsorch/knowledge/repository/structure.py
+          git commit -m 'feat(knowledge): extract class-field arrow members'
+          git push origin HEAD:temp-gap3-action-run
