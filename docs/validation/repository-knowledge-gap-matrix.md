@@ -12,8 +12,8 @@ regression coverage. Full local Solr corpus rebuild remains a separate integrati
 | Groovy baseline | pending review | implementation exists; real Scripts-Sinistros / SAP Commerce validation still required |
 | source/corpus coverage diagnostics | implemented — validation pending | multi-language corpus; source visibility vs structural capability |
 | documentation-corpus purpose / generated-doc policy | implemented — validation pending | generic repository-local purpose/origin policy; no repository hardcoding |
+| generated/cache/source duplication diagnostics | implemented — validation pending | exact source duplication plus bounded generated/cache/output/extracted/mirror/runtime path signals |
 | Dart/Flutter structural support | pending | neurotrack-app |
-| generated/cache/source duplication diagnostics | pending | c4Gen, Neurotrackmobile, caverna-cortes |
 | Next.js route semantics | pending | outfit-store |
 | `package.json` semantics | pending | Node/JS/TS repositories |
 | `pom.xml` semantics | pending | Java/Maven repositories |
@@ -117,3 +117,24 @@ lossless `canonical_payload`; ranking and dedicated projection fields remain out
 
 The implementation has regression coverage and remains `validation pending` until the full
 local corpus/Solr integration gate is run.
+
+## Gap 6 — generated/cache/source duplication diagnostics
+
+Corpus diagnostics now collapse multiple chunks back to unique indexed sources and compare
+whole-source checksums. Exact duplicate groups therefore represent duplicated source files,
+not expected chunk overlap. The report counts redundant files/bytes and highlights duplicate
+groups that cross `source_origin` or `corpus_purpose` boundaries.
+
+Generated/runtime/mirrored source counts come from the canonical origin policy. Separately,
+bounded path signals identify generated/cache/output/extracted/mirror/runtime-like paths as
+observations only. Those signals never alter selection, origin, purpose, authority, ranking,
+or trust.
+
+`inspect` exposes purpose/origin distributions and persisted-corpus diagnostics. Non-noop
+dry-run/full-rebuild previews expose the same diagnostics for the resulting canonical
+corpus. Detailed output is bounded to 25 duplicate groups and 20 paths per signal while
+totals remain complete.
+
+This is operational diagnostics only: `INDEXING_CONTRACT_VERSION` remains 13 and
+`SOLR_PROJECTION_VERSION` remains 2. The implementation has regression coverage and remains
+`validation pending` until the full local corpus/Solr integration gate is run.
