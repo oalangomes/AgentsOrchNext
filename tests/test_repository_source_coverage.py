@@ -123,4 +123,4 @@ def test_source_coverage_is_exposed_in_result_mapping_without_contract_bump(
     source_coverage = telemetry["source_coverage"]
     assert isinstance(source_coverage, dict)
     assert source_coverage["implementation_files_textual_only"] == 1
-    assert INDEXING_CONTRACT_VERSION == "12"
+    assert INDEXING_CONTRACT_VERSION == "13"
