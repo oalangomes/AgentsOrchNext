@@ -1,25 +1,50 @@
-"""Durable execution-attempt leases for configured lifecycle execution.
+"""Durable operational leases for configured lifecycle execution.
 
-ExecutionAttempt is operational control state, not executor authority. Attempts
-never decide lifecycle outcomes. They only prevent ambiguous duplicate external
-execution and provide bounded recovery when the runtime process disappears.
+Execution attempts deliberately live outside CanonicalDemandState. Lease expiry
+and heartbeat depend on wall-clock time, so making them canonical Domain events
+would make deterministic replay depend on operational liveness. The attempt
+store instead owns only external-execution coordination. Semantic consequences
+of abandonment still enter the Demand stream as normal ``stage.ready`` or
+``stage.blocked`` events, and accepted executor results enter as
+``execution.recorded``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import os
+import threading
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from pathlib import Path
 from threading import Event, Thread
 from typing import Protocol
 
 from agentsorch.contracts import ExecutionResult, stable_id, utc_now
-from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
+from agentsorch.file_lock import ProcessFileLock
+from agentsorch.lifecycle.definitions import ExecutionContextEnvelope, StageInstance
 from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
 from agentsorch.state import StateConflictError
 
 
 ATTEMPT_STATUSES = frozenset({"active", "completed", "abandoned"})
 ABANDONED_ACTIONS = frozenset({"retry", "block"})
+ATTEMPT_DISPOSITIONS = frozenset({"retry", "block"})
+
+_ATTEMPT_LOCKS: dict[Path, threading.RLock] = {}
+_ATTEMPT_LOCKS_GUARD = threading.Lock()
+
+
+def _attempt_lock(path: Path) -> threading.RLock:
+    key = path.resolve()
+    with _ATTEMPT_LOCKS_GUARD:
+        lock = _ATTEMPT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _ATTEMPT_LOCKS[key] = lock
+        return lock
 
 
 def _timestamp(value: str) -> datetime:
@@ -36,9 +61,20 @@ def _future_timestamp(base: str, seconds: int) -> str:
     return (_timestamp(base) + timedelta(seconds=seconds)).isoformat()
 
 
+def _write_atomic(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(rendered, encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 @dataclass(frozen=True)
 class ExecutionAttemptPolicy:
-    """Configured ownership/recovery policy for one external execution attempt."""
+    """Configured recovery policy for ambiguous external execution."""
 
     lease_seconds: int
     heartbeat_seconds: int
@@ -59,7 +95,7 @@ class ExecutionAttemptPolicy:
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttemptPolicy:
-        if not isinstance(data, dict):
+        if not isinstance(data, Mapping):
             raise ValueError("execution attempt policy must be an object")
         allowed = {
             "lease_seconds",
@@ -72,6 +108,19 @@ class ExecutionAttemptPolicy:
             raise ValueError(
                 f"unknown execution attempt policy fields: {sorted(unknown)!r}"
             )
+        required = allowed
+        missing = required - set(data)
+        if missing:
+            raise ValueError(
+                f"execution attempt policy missing fields: {sorted(missing)!r}"
+            )
+        integer_values = (
+            data["lease_seconds"],
+            data["heartbeat_seconds"],
+            data["max_attempts"],
+        )
+        if any(isinstance(value, bool) for value in integer_values):
+            raise ValueError("execution attempt policy integers cannot be booleans")
         return cls(
             lease_seconds=int(str(data["lease_seconds"])),
             heartbeat_seconds=int(str(data["heartbeat_seconds"])),
@@ -90,7 +139,7 @@ class ExecutionAttemptPolicy:
 
 @dataclass(frozen=True)
 class ExecutionAttempt:
-    """One physical attempt to obtain a result for a StageInstance."""
+    """One physical attempt to obtain an external executor result."""
 
     id: str
     stage_instance_id: str
@@ -104,6 +153,7 @@ class ExecutionAttempt:
     execution_id: str = ""
     abandoned_at: str = ""
     abandoned_reason: str = ""
+    abandoned_disposition: str = ""
     completed_at: str = ""
 
     def __post_init__(self) -> None:
@@ -118,10 +168,18 @@ class ExecutionAttempt:
         expires = _timestamp(self.lease_expires_at)
         if heartbeat < started or expires <= heartbeat:
             raise ValueError("ExecutionAttempt lease timestamps are inconsistent")
-        if self.status == "active" and (self.abandoned_at or self.completed_at):
+        if self.status == "active" and (
+            self.abandoned_at
+            or self.abandoned_disposition
+            or self.completed_at
+            or self.execution_id
+        ):
             raise ValueError("active ExecutionAttempt cannot be terminal")
-        if self.status == "abandoned" and not self.abandoned_at:
-            raise ValueError("abandoned ExecutionAttempt requires abandoned_at")
+        if self.status == "abandoned":
+            if not self.abandoned_at or self.abandoned_disposition not in ATTEMPT_DISPOSITIONS:
+                raise ValueError("abandoned ExecutionAttempt requires a disposition")
+            if self.completed_at or self.execution_id:
+                raise ValueError("abandoned ExecutionAttempt cannot be completed")
         if self.status == "completed" and (not self.completed_at or not self.execution_id):
             raise ValueError("completed ExecutionAttempt requires execution identity")
 
@@ -156,7 +214,7 @@ class ExecutionAttempt:
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttempt:
-        if not isinstance(data, dict):
+        if not isinstance(data, Mapping):
             raise ValueError("ExecutionAttempt must be an object")
         return cls(
             id=str(data["id"]),
@@ -171,6 +229,7 @@ class ExecutionAttempt:
             execution_id=str(data.get("execution_id", "")),
             abandoned_at=str(data.get("abandoned_at", "")),
             abandoned_reason=str(data.get("abandoned_reason", "")),
+            abandoned_disposition=str(data.get("abandoned_disposition", "")),
             completed_at=str(data.get("completed_at", "")),
         )
 
@@ -192,6 +251,8 @@ class ExecutionAttempt:
             result["abandoned_at"] = self.abandoned_at
         if self.abandoned_reason:
             result["abandoned_reason"] = self.abandoned_reason
+        if self.abandoned_disposition:
+            result["abandoned_disposition"] = self.abandoned_disposition
         if self.completed_at:
             result["completed_at"] = self.completed_at
         return result
@@ -204,46 +265,338 @@ class _LifecycleExecutor(Protocol):
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult: ...
 
 
-def attempts_for_stage(
-    state: CanonicalDemandState, stage_instance_id: str
-) -> tuple[ExecutionAttempt, ...]:
-    attempts = tuple(
-        ExecutionAttempt.from_mapping(item)
-        for item in state.execution_attempt_refs
-        if item.get("stage_instance_id") == stage_instance_id
-    )
-    return tuple(sorted(attempts, key=lambda item: item.attempt_number))
+class ExecutionAttemptStore:
+    """Atomic operational store for execution ownership and lease state."""
 
+    schema_version = 1
 
-def latest_attempt(
-    state: CanonicalDemandState, stage_instance_id: str
-) -> ExecutionAttempt | None:
-    attempts = attempts_for_stage(state, stage_instance_id)
-    return attempts[-1] if attempts else None
+    def __init__(self, demand_directory: Path) -> None:
+        self.directory = demand_directory.resolve()
+        self.path = self.directory / "execution-attempts.json"
+        self._thread_lock = _attempt_lock(self.path)
+        self._process_lock = ProcessFileLock(
+            self.directory / ".execution-attempts.lock"
+        )
 
+    def _enter(self) -> None:
+        self._thread_lock.acquire()
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self._process_lock.__enter__()
+        except Exception:
+            self._thread_lock.release()
+            raise
 
-def next_attempt_number(state: CanonicalDemandState, stage_instance_id: str) -> int:
-    current = attempts_for_stage(state, stage_instance_id)
-    return (current[-1].attempt_number + 1) if current else 1
+    def _exit(self) -> None:
+        try:
+            self._process_lock.__exit__(None, None, None)
+        finally:
+            self._thread_lock.release()
 
+    def _read_locked(self) -> tuple[ExecutionAttempt, ...]:
+        if not self.path.is_file():
+            return ()
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("schema_version") != self.schema_version:
+            raise ValueError("unsupported execution-attempt store")
+        values = raw.get("attempts", [])
+        if not isinstance(values, list):
+            raise ValueError("execution-attempt store attempts must be an array")
+        attempts = tuple(ExecutionAttempt.from_mapping(item) for item in values)
+        ids = tuple(item.id for item in attempts)
+        if len(ids) != len(set(ids)):
+            raise StateConflictError("execution-attempt ids must be unique")
+        per_stage: dict[str, int] = {}
+        active: set[str] = set()
+        for attempt in attempts:
+            expected = per_stage.get(attempt.stage_instance_id, 0) + 1
+            if attempt.attempt_number != expected:
+                raise StateConflictError("execution-attempt sequence is not contiguous")
+            per_stage[attempt.stage_instance_id] = expected
+            if attempt.status == "active":
+                if attempt.stage_instance_id in active:
+                    raise StateConflictError(
+                        "a StageInstance cannot have multiple active execution attempts"
+                    )
+                active.add(attempt.stage_instance_id)
+        return attempts
 
-class ExecutionAttemptHeartbeat:
-    """Renew an active lease while the owning runtime is alive.
+    def _write_locked(self, attempts: tuple[ExecutionAttempt, ...]) -> None:
+        _write_atomic(
+            self.path,
+            {
+                "schema_version": self.schema_version,
+                "attempts": [item.to_mapping() for item in attempts],
+            },
+        )
 
-    The heartbeat proves ownership/liveness of the runtime process. It is not an
-    executor progress signal and does not change the Demand semantic checksum.
-    """
+    def read_all(self) -> tuple[ExecutionAttempt, ...]:
+        self._enter()
+        try:
+            return self._read_locked()
+        finally:
+            self._exit()
 
-    def __init__(
+    def attempts_for_stage(self, stage_instance_id: str) -> tuple[ExecutionAttempt, ...]:
+        return tuple(
+            item
+            for item in self.read_all()
+            if item.stage_instance_id == stage_instance_id
+        )
+
+    def latest(self, stage_instance_id: str) -> ExecutionAttempt | None:
+        values = self.attempts_for_stage(stage_instance_id)
+        return values[-1] if values else None
+
+    def active_stage_ids(self, *, now: str | None = None) -> frozenset[str]:
+        current_time = now or utc_now()
+        return frozenset(
+            item.stage_instance_id
+            for item in self.read_all()
+            if item.status == "active" and not item.expired(now=current_time)
+        )
+
+    def start(
+        self,
+        *,
+        stage_instance_id: str,
+        owner_run_id: str,
+        policy: ExecutionAttemptPolicy,
+        now: str | None = None,
+    ) -> ExecutionAttempt:
+        self._enter()
+        try:
+            values = self._read_locked()
+            stage_values = tuple(
+                item for item in values if item.stage_instance_id == stage_instance_id
+            )
+            if stage_values and stage_values[-1].status == "active":
+                raise StateConflictError(
+                    "StageInstance already has an active execution attempt"
+                )
+            attempt = ExecutionAttempt.create(
+                stage_instance_id=stage_instance_id,
+                attempt_number=len(stage_values) + 1,
+                owner_run_id=owner_run_id,
+                policy=policy,
+                now=now,
+            )
+            self._write_locked((*values, attempt))
+            return attempt
+        finally:
+            self._exit()
+
+    def heartbeat(self, attempt_id: str, *, now: str | None = None) -> ExecutionAttempt:
+        self._enter()
+        try:
+            values = self._read_locked()
+            current = next((item for item in values if item.id == attempt_id), None)
+            if current is None:
+                raise StateConflictError("unknown ExecutionAttempt")
+            if current.status != "active":
+                raise StateConflictError("only an active ExecutionAttempt can heartbeat")
+            heartbeat_at = now or utc_now()
+            if _timestamp(heartbeat_at) < _timestamp(current.heartbeat_at):
+                raise StateConflictError("ExecutionAttempt heartbeat cannot move backwards")
+            updated = replace(
+                current,
+                heartbeat_at=heartbeat_at,
+                lease_expires_at=_future_timestamp(
+                    heartbeat_at, current.policy.lease_seconds
+                ),
+            )
+            self._write_locked(
+                tuple(updated if item.id == attempt_id else item for item in values)
+            )
+            return updated
+        finally:
+            self._exit()
+
+    def abandon_if_expired(
+        self,
+        *,
+        repository: DemandRepository,
+        stage: StageInstance,
+        run_id: str,
+        now: str | None = None,
+    ) -> tuple[CanonicalDemandState, ExecutionAttempt | None]:
+        """Atomically abandon an expired attempt and publish its semantic effect."""
+
+        current_time = now or utc_now()
+        self._enter()
+        try:
+            values = self._read_locked()
+            stage_values = tuple(
+                item for item in values if item.stage_instance_id == stage.id
+            )
+            if not stage_values:
+                return repository.current(), None
+            attempt = stage_values[-1]
+
+            # A process may have persisted execution.recorded and died before
+            # updating this operational store. Reconcile that benign split first.
+            state = repository.current()
+            recorded = next(
+                (
+                    item
+                    for item in state.execution_refs
+                    if item.get("attempt_id") == attempt.id
+                ),
+                None,
+            )
+            if recorded is not None:
+                if attempt.status == "abandoned":
+                    raise StateConflictError(
+                        "an abandoned ExecutionAttempt has a recorded execution"
+                    )
+                if attempt.status != "completed":
+                    completed = replace(
+                        attempt,
+                        status="completed",
+                        execution_id=str(recorded.get("id", "")),
+                        completed_at=state.updated_at or current_time,
+                    )
+                    self._write_locked(
+                        tuple(
+                            completed if item.id == attempt.id else item
+                            for item in values
+                        )
+                    )
+                    attempt = completed
+                return state, attempt
+
+            if attempt.status != "active" or not attempt.expired(now=current_time):
+                return state, attempt
+
+            retry_allowed = (
+                attempt.policy.abandoned_action == "retry"
+                and attempt.attempt_number < attempt.policy.max_attempts
+            )
+            disposition = "retry" if retry_allowed else "block"
+            reason = (
+                "execution_attempt_abandoned"
+                if retry_allowed or attempt.policy.abandoned_action == "block"
+                else "execution_attempt_limit_exceeded"
+            )
+            if (
+                attempt.policy.abandoned_action == "retry"
+                and attempt.attempt_number >= attempt.policy.max_attempts
+            ):
+                reason = "execution_attempt_limit_exceeded"
+            abandoned = replace(
+                attempt,
+                status="abandoned",
+                abandoned_at=current_time,
+                abandoned_reason=reason,
+                abandoned_disposition=disposition,
+            )
+            self._write_locked(
+                tuple(abandoned if item.id == attempt.id else item for item in values)
+            )
+
+            state = repository.current()
+            current_stage = state.stage(stage.id)
+            if current_stage.status == "running":
+                event_type = "stage.ready" if disposition == "retry" else "stage.blocked"
+                state = repository.append(
+                    event_type=event_type,
+                    payload={
+                        "stage_instance_id": stage.id,
+                        "reason": reason,
+                        "execution_attempt_id": attempt.id,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=attempt.id,
+                    correlation_id=attempt.id,
+                )
+            elif disposition == "block" and current_stage.status == "ready":
+                state = repository.append(
+                    event_type="stage.blocked",
+                    payload={
+                        "stage_instance_id": stage.id,
+                        "reason": reason,
+                        "execution_attempt_id": attempt.id,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=attempt.id,
+                    correlation_id=attempt.id,
+                )
+            return state, abandoned
+        finally:
+            self._exit()
+
+    def record_result_if_active(
         self,
         *,
         repository: DemandRepository,
         attempt: ExecutionAttempt,
+        execution: dict[str, object],
+        expected_semantic_checksum: str,
         run_id: str,
+        lifecycle_instance_id: str,
+        stage_instance_id: str,
+        causation_id: str,
+    ) -> CanonicalDemandState:
+        """Accept a result only while its attempt still owns the lease.
+
+        The attempt lock serializes completion against expiry/abandonment. A late
+        result from an abandoned attempt is rejected before it can enter the
+        canonical Demand stream.
+        """
+
+        self._enter()
+        try:
+            values = self._read_locked()
+            current = next((item for item in values if item.id == attempt.id), None)
+            if current is None:
+                raise StateConflictError("unknown ExecutionAttempt")
+            if current.status != "active":
+                raise StateConflictError(
+                    "execution result belongs to a non-active ExecutionAttempt"
+                )
+            if current.stage_instance_id != stage_instance_id:
+                raise StateConflictError("ExecutionAttempt StageInstance changed")
+            execution_with_attempt = {**execution, "attempt_id": current.id}
+            state = repository.append_if_semantic_checksum(
+                expected_semantic_checksum=expected_semantic_checksum,
+                event_type="execution.recorded",
+                payload={"execution": execution_with_attempt},
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=str(execution_with_attempt["id"]),
+                causation_id=causation_id,
+                correlation_id=current.id,
+            )
+            completed = replace(
+                current,
+                status="completed",
+                execution_id=str(execution_with_attempt["id"]),
+                completed_at=state.updated_at or utc_now(),
+            )
+            self._write_locked(
+                tuple(completed if item.id == current.id else item for item in values)
+            )
+            return state
+        finally:
+            self._exit()
+
+
+class ExecutionAttemptHeartbeat:
+    """Renew one lease while the runtime process owns the executor call."""
+
+    def __init__(
+        self,
+        *,
+        store: ExecutionAttemptStore,
+        attempt: ExecutionAttempt,
     ) -> None:
-        self.repository = repository
+        self.store = store
         self.attempt = attempt
-        self.run_id = run_id
         self._stop = Event()
         self._thread = Thread(
             target=self._loop,
@@ -258,58 +611,25 @@ class ExecutionAttemptHeartbeat:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         del exc_type, exc, traceback
         self._stop.set()
-        self._thread.join(timeout=max(1.0, float(self.attempt.policy.heartbeat_seconds) * 2))
+        self._thread.join(
+            timeout=max(1.0, float(self.attempt.policy.heartbeat_seconds) * 2)
+        )
 
     def _loop(self) -> None:
         interval = float(self.attempt.policy.heartbeat_seconds)
         while not self._stop.wait(interval):
             try:
-                state = self.repository.current()
-                current = next(
-                    (
-                        ExecutionAttempt.from_mapping(item)
-                        for item in state.execution_attempt_refs
-                        if item.get("id") == self.attempt.id
-                    ),
-                    None,
-                )
-                if current is None or current.status != "active":
-                    return
-                heartbeat_at = utc_now()
-                self.repository.append(
-                    event_type="execution.attempt.heartbeat",
-                    payload={
-                        "attempt_id": current.id,
-                        "heartbeat_at": heartbeat_at,
-                        "lease_expires_at": _future_timestamp(
-                            heartbeat_at, current.policy.lease_seconds
-                        ),
-                    },
-                    run_id=self.run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=current.stage_instance_id,
-                    causation_id=current.id,
-                    correlation_id=current.id,
-                    expected_state_version=state.state_version,
-                    expected_event_sequence=state.event_sequence,
-                )
+                self.store.heartbeat(self.attempt.id)
             except (StateConflictError, ValueError):
-                # A concurrent completion/abandon wins. A subsequent loop will
-                # observe the canonical attempt status and stop if terminal.
-                continue
+                return
 
 
 def execute_with_heartbeat(
     *,
-    repository: DemandRepository,
+    store: ExecutionAttemptStore,
     attempt: ExecutionAttempt,
-    run_id: str,
     executor: _LifecycleExecutor,
     envelope: ExecutionContextEnvelope,
 ) -> ExecutionResult:
-    with ExecutionAttemptHeartbeat(
-        repository=repository,
-        attempt=attempt,
-        run_id=run_id,
-    ):
+    with ExecutionAttemptHeartbeat(store=store, attempt=attempt):
         return executor.execute(envelope)
