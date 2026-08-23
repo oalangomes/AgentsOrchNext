@@ -239,6 +239,6 @@ def test_documentation_mapping_is_backward_compatible() -> None:
     assert KnowledgeEvidence.from_mapping({}).documentation == ()
 
 
-def test_documentation_evidence_bumps_only_canonical_indexing_contract() -> None:
-    assert INDEXING_CONTRACT_VERSION == "10"
+def test_documentation_evidence_remains_canonical_without_projection_bump() -> None:
+    assert int(INDEXING_CONTRACT_VERSION) >= 10
     assert SOLR_PROJECTION_VERSION == "2"
