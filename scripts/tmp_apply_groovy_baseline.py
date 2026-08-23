@@ -30,8 +30,8 @@ def main() -> None:
         '{"python", "javascript", "typescript", "java", "groovy"}',
     )
     old_triple = (
-        "            if content.startswith('\\\"\\\"\\\"', index):\n"
-        "                delimiter = '\\\"\\\"\\\"'\n"
+        "            if content.startswith('\"\"\"', index):\n"
+        "                delimiter = '\"\"\"'\n"
         "                _mask_range(result, index, index + 3)\n"
         '                result[index] = "0"\n'
         "                previous_code_index = index\n"
@@ -44,7 +44,7 @@ def main() -> None:
         "            triple_delimiter = next(\n"
         "                (\n"
         "                    candidate\n"
-        "                    for candidate in ('\\\"\\\"\\\"', \"'''\")\n"
+        "                    for candidate in ('\"\"\"', \"'''\")\n"
         "                    if content.startswith(candidate, index)\n"
         "                ),\n"
         "                None,\n"
