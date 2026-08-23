@@ -8,7 +8,7 @@ regression coverage. Full local Solr corpus rebuild remains a separate integrati
 |---|---|---|
 | JavaDoc/JSDoc canonical symbol documentation | implemented — validation pending | Java Spring and TS/TSX real corpus |
 | `.mjs` / `.cjs` JavaScript variants | implemented — validation pending | NeuroTrack_Integrations / NeuroTrack_MS |
-| class-field arrow members | pending | legacy React/JS corpus |
+| class-field arrow members | implemented — validation pending | legacy React/JS corpus |
 | Groovy baseline | pending | Scripts-Sinistros / SAP Commerce scripts |
 | source/corpus coverage diagnostics | pending | multi-language corpus |
 | documentation-corpus purpose / generated-doc policy | pending | docsNeurotrackAPP, c4Gen, AgentsOrch docs |
@@ -55,11 +55,32 @@ parsers.
 This evolution does not add CommonJS export inference: `.cjs` content is observable as
 JavaScript, but `module.exports` remains outside typed `structure.exports` in this slice.
 
-`INDEXING_CONTRACT_VERSION` remains 10 because the canonical evidence shape is unchanged.
-The default `RepositoryIndexConfig.include_patterns` change is already part of the indexing
-fingerprint, so a default-configured corpus receives a new fingerprint. Solr projection
-remains 2.
+`INDEXING_CONTRACT_VERSION` remains 10 for this delivery because the canonical evidence
+shape is unchanged. The default `RepositoryIndexConfig.include_patterns` change is already
+part of the indexing fingerprint, so a default-configured corpus receives a new
+fingerprint. Solr projection remains 2.
 
 The implementation is committed with regression coverage. It remains `validation pending`
 until the full repository suite/local corpus gate is executed or equivalent CI evidence is
 available.
+
+## Gap 3 — class-field arrow members
+
+JavaScript/TypeScript class fields whose initializer is a directly observable arrow
+function are now promoted to nested `method` evidence at direct class-body depth. Scalar
+fields remain properties/text only, and arrows nested inside ordinary methods/callbacks are
+not promoted.
+
+Class-field methods are added to `SourceStructure.symbols` but not `chunk_symbols`, so the
+class keeps ownership of the structural chunk. Existing `behavior.methods`, call/reference
+scoping and JSDoc association therefore reuse the same canonical path without new backend
+logic or extra KnowledgeDocument chunks.
+
+The real legacy React `CadastroLancamentos` corpus case proves `submit`, `atualizar` and
+`handleChange` while excluding `state` and nested callbacks. Because this adds canonical
+method evidence for already-indexable source, `INDEXING_CONTRACT_VERSION` moves from 10 to
+11. Solr projection remains 2.
+
+The implementation is committed with regression coverage and direct real-source proof. It
+remains `validation pending` until the full repository suite/local corpus gate is executed
+or equivalent CI evidence is available.
