@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
+from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
 from agentsorch.knowledge.repository.incremental import (
     GitAwareSolrSynchronizer,
     GitDeltaPlan,
@@ -174,7 +175,7 @@ def inspect_repository_index(
     *,
     detector: GitRepositoryChangeDetector | None = None,
 ) -> dict[str, object]:
-    """Return status plus persisted document distributions for diagnosis."""
+    """Return status plus persisted document and corpus diagnostics."""
 
     payload = repository_index_status(store, runtime, detector=detector)
     snapshot_payload = payload.get("snapshot")
@@ -184,6 +185,9 @@ def inspect_repository_index(
             "knowledge_types": {},
             "languages": {},
             "technical_roles": {},
+            "corpus_purposes": {},
+            "source_origins": {},
+            "corpus_diagnostics": analyze_corpus_duplication(()).to_mapping(),
         }
         return payload
 
@@ -199,6 +203,9 @@ def inspect_repository_index(
             item.technical_role if item.technical_role is not None else "unclassified"
             for item in documents
         ),
+        "corpus_purposes": _distribution(item.corpus_purpose for item in documents),
+        "source_origins": _distribution(item.source_origin for item in documents),
+        "corpus_diagnostics": analyze_corpus_duplication(documents).to_mapping(),
     }
     return payload
 
@@ -316,6 +323,7 @@ def dry_run_repository_index(
                 "replace_repository": False,
             },
             "indexing_telemetry": result.telemetry.to_mapping(),
+            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
         }
     )
     return payload
@@ -357,6 +365,7 @@ def _full_rebuild_preview(
                 ),
             },
             "indexing_telemetry": result.telemetry.to_mapping(),
+            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
         }
     )
     return payload
