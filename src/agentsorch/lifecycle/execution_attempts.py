@@ -3,10 +3,9 @@
 Execution attempts deliberately live outside CanonicalDemandState. Lease expiry
 and heartbeat depend on wall-clock time, so making them canonical Domain events
 would make deterministic replay depend on operational liveness. The attempt
-store instead owns only external-execution coordination. Semantic consequences
-of abandonment still enter the Demand stream as normal ``stage.ready`` or
-``stage.blocked`` events, and accepted executor results enter as
-``execution.recorded``.
+store owns only external-execution coordination. Semantic consequences of
+abandonment enter the Demand stream as normal ``stage.ready``/``stage.blocked``
+events, while an accepted executor result enters as ``execution.recorded``.
 """
 
 from __future__ import annotations
@@ -15,7 +14,8 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -51,9 +51,13 @@ def _timestamp(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:
-        raise StateConflictError(f"invalid execution-attempt timestamp: {value!r}") from exc
+        raise StateConflictError(
+            f"invalid execution-attempt timestamp: {value!r}"
+        ) from exc
     if parsed.tzinfo is None:
-        raise StateConflictError("execution-attempt timestamps must be timezone-aware")
+        raise StateConflictError(
+            "execution-attempt timestamps must be timezone-aware"
+        )
     return parsed
 
 
@@ -63,7 +67,9 @@ def _future_timestamp(base: str, seconds: int) -> str:
 
 def _write_atomic(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    rendered = json.dumps(
+        payload, ensure_ascii=False, indent=2, sort_keys=True
+    ) + "\n"
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         temporary.write_text(rendered, encoding="utf-8")
@@ -85,13 +91,21 @@ class ExecutionAttemptPolicy:
         if self.lease_seconds < 2:
             raise ValueError("execution attempt lease_seconds must be >= 2")
         if self.heartbeat_seconds < 1:
-            raise ValueError("execution attempt heartbeat_seconds must be positive")
+            raise ValueError(
+                "execution attempt heartbeat_seconds must be positive"
+            )
         if self.heartbeat_seconds >= self.lease_seconds:
-            raise ValueError("execution attempt heartbeat must be shorter than its lease")
+            raise ValueError(
+                "execution attempt heartbeat must be shorter than its lease"
+            )
         if self.max_attempts < 1:
-            raise ValueError("execution attempt max_attempts must be positive")
+            raise ValueError(
+                "execution attempt max_attempts must be positive"
+            )
         if self.abandoned_action not in ABANDONED_ACTIONS:
-            raise ValueError("execution attempt abandoned_action is invalid")
+            raise ValueError(
+                "execution attempt abandoned_action is invalid"
+            )
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttemptPolicy:
@@ -104,22 +118,24 @@ class ExecutionAttemptPolicy:
             "abandoned_action",
         }
         unknown = set(data) - allowed
+        missing = allowed - set(data)
         if unknown:
             raise ValueError(
                 f"unknown execution attempt policy fields: {sorted(unknown)!r}"
             )
-        missing = allowed - set(data)
         if missing:
             raise ValueError(
                 f"execution attempt policy missing fields: {sorted(missing)!r}"
             )
-        integer_values = (
+        numeric = (
             data["lease_seconds"],
             data["heartbeat_seconds"],
             data["max_attempts"],
         )
-        if any(isinstance(value, bool) for value in integer_values):
-            raise ValueError("execution attempt policy integers cannot be booleans")
+        if any(isinstance(value, bool) for value in numeric):
+            raise ValueError(
+                "execution attempt policy integers cannot be booleans"
+            )
         return cls(
             lease_seconds=int(str(data["lease_seconds"])),
             heartbeat_seconds=int(str(data["heartbeat_seconds"])),
@@ -159,28 +175,45 @@ class ExecutionAttempt:
         if not self.id or not self.stage_instance_id or not self.owner_run_id:
             raise ValueError("ExecutionAttempt identity is incomplete")
         if self.attempt_number < 1:
-            raise ValueError("ExecutionAttempt attempt_number must be positive")
+            raise ValueError(
+                "ExecutionAttempt attempt_number must be positive"
+            )
         if self.status not in ATTEMPT_STATUSES:
             raise ValueError("ExecutionAttempt status is invalid")
         started = _timestamp(self.started_at)
         heartbeat = _timestamp(self.heartbeat_at)
         expires = _timestamp(self.lease_expires_at)
         if heartbeat < started or expires <= heartbeat:
-            raise ValueError("ExecutionAttempt lease timestamps are inconsistent")
+            raise ValueError(
+                "ExecutionAttempt lease timestamps are inconsistent"
+            )
         if self.status == "active" and (
             self.abandoned_at
             or self.abandoned_disposition
             or self.completed_at
             or self.execution_id
         ):
-            raise ValueError("active ExecutionAttempt cannot be terminal")
+            raise ValueError(
+                "active ExecutionAttempt cannot be terminal"
+            )
         if self.status == "abandoned":
-            if not self.abandoned_at or self.abandoned_disposition not in ATTEMPT_DISPOSITIONS:
-                raise ValueError("abandoned ExecutionAttempt requires a disposition")
+            if (
+                not self.abandoned_at
+                or self.abandoned_disposition not in ATTEMPT_DISPOSITIONS
+            ):
+                raise ValueError(
+                    "abandoned ExecutionAttempt requires a disposition"
+                )
             if self.completed_at or self.execution_id:
-                raise ValueError("abandoned ExecutionAttempt cannot be completed")
-        if self.status == "completed" and (not self.completed_at or not self.execution_id):
-            raise ValueError("completed ExecutionAttempt requires execution identity")
+                raise ValueError(
+                    "abandoned ExecutionAttempt cannot be completed"
+                )
+        if self.status == "completed" and (
+            not self.completed_at or not self.execution_id
+        ):
+            raise ValueError(
+                "completed ExecutionAttempt requires execution identity"
+            )
 
     @classmethod
     def create(
@@ -207,7 +240,9 @@ class ExecutionAttempt:
             status="active",
             started_at=started_at,
             heartbeat_at=started_at,
-            lease_expires_at=_future_timestamp(started_at, policy.lease_seconds),
+            lease_expires_at=_future_timestamp(
+                started_at, policy.lease_seconds
+            ),
             policy=policy,
         )
 
@@ -228,7 +263,9 @@ class ExecutionAttempt:
             execution_id=str(data.get("execution_id", "")),
             abandoned_at=str(data.get("abandoned_at", "")),
             abandoned_reason=str(data.get("abandoned_reason", "")),
-            abandoned_disposition=str(data.get("abandoned_disposition", "")),
+            abandoned_disposition=str(
+                data.get("abandoned_disposition", "")
+            ),
             completed_at=str(data.get("completed_at", "")),
         )
 
@@ -244,24 +281,27 @@ class ExecutionAttempt:
             "lease_expires_at": self.lease_expires_at,
             "policy": self.policy.to_mapping(),
         }
-        if self.execution_id:
-            result["execution_id"] = self.execution_id
-        if self.abandoned_at:
-            result["abandoned_at"] = self.abandoned_at
-        if self.abandoned_reason:
-            result["abandoned_reason"] = self.abandoned_reason
-        if self.abandoned_disposition:
-            result["abandoned_disposition"] = self.abandoned_disposition
-        if self.completed_at:
-            result["completed_at"] = self.completed_at
+        for key, value in (
+            ("execution_id", self.execution_id),
+            ("abandoned_at", self.abandoned_at),
+            ("abandoned_reason", self.abandoned_reason),
+            ("abandoned_disposition", self.abandoned_disposition),
+            ("completed_at", self.completed_at),
+        ):
+            if value:
+                result[key] = value
         return result
 
     def expired(self, *, now: str | None = None) -> bool:
-        return _timestamp(now or utc_now()) >= _timestamp(self.lease_expires_at)
+        return _timestamp(now or utc_now()) >= _timestamp(
+            self.lease_expires_at
+        )
 
 
 class _LifecycleExecutor(Protocol):
-    def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult: ...
+    def execute(
+        self, envelope: ExecutionContextEnvelope
+    ) -> ExecutionResult: ...
 
 
 class ExecutionAttemptStore:
@@ -277,18 +317,16 @@ class ExecutionAttemptStore:
             self.directory / ".execution-attempts.lock"
         )
 
-    def _enter(self) -> None:
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
         self._thread_lock.acquire()
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             self._process_lock.__enter__()
-        except Exception:
-            self._thread_lock.release()
-            raise
-
-    def _exit(self) -> None:
-        try:
-            self._process_lock.__exit__(None, None, None)
+            try:
+                yield
+            finally:
+                self._process_lock.__exit__(None, None, None)
         finally:
             self._thread_lock.release()
 
@@ -296,21 +334,32 @@ class ExecutionAttemptStore:
         if not self.path.is_file():
             return ()
         raw = json.loads(self.path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict) or raw.get("schema_version") != self.schema_version:
+        if (
+            not isinstance(raw, dict)
+            or raw.get("schema_version") != self.schema_version
+        ):
             raise ValueError("unsupported execution-attempt store")
         values = raw.get("attempts", [])
         if not isinstance(values, list):
-            raise ValueError("execution-attempt store attempts must be an array")
-        attempts = tuple(ExecutionAttempt.from_mapping(item) for item in values)
+            raise ValueError(
+                "execution-attempt store attempts must be an array"
+            )
+        attempts = tuple(
+            ExecutionAttempt.from_mapping(item) for item in values
+        )
         ids = tuple(item.id for item in attempts)
         if len(ids) != len(set(ids)):
-            raise StateConflictError("execution-attempt ids must be unique")
+            raise StateConflictError(
+                "execution-attempt ids must be unique"
+            )
         per_stage: dict[str, int] = {}
         active: set[str] = set()
         for attempt in attempts:
             expected = per_stage.get(attempt.stage_instance_id, 0) + 1
             if attempt.attempt_number != expected:
-                raise StateConflictError("execution-attempt sequence is not contiguous")
+                raise StateConflictError(
+                    "execution-attempt sequence is not contiguous"
+                )
             per_stage[attempt.stage_instance_id] = expected
             if attempt.status == "active":
                 if attempt.stage_instance_id in active:
@@ -320,7 +369,9 @@ class ExecutionAttemptStore:
                 active.add(attempt.stage_instance_id)
         return attempts
 
-    def _write_locked(self, attempts: tuple[ExecutionAttempt, ...]) -> None:
+    def _write_locked(
+        self, attempts: tuple[ExecutionAttempt, ...]
+    ) -> None:
         _write_atomic(
             self.path,
             {
@@ -330,29 +381,33 @@ class ExecutionAttemptStore:
         )
 
     def read_all(self) -> tuple[ExecutionAttempt, ...]:
-        self._enter()
-        try:
+        with self._locked():
             return self._read_locked()
-        finally:
-            self._exit()
 
-    def attempts_for_stage(self, stage_instance_id: str) -> tuple[ExecutionAttempt, ...]:
+    def attempts_for_stage(
+        self, stage_instance_id: str
+    ) -> tuple[ExecutionAttempt, ...]:
         return tuple(
             item
             for item in self.read_all()
             if item.stage_instance_id == stage_instance_id
         )
 
-    def latest(self, stage_instance_id: str) -> ExecutionAttempt | None:
+    def latest(
+        self, stage_instance_id: str
+    ) -> ExecutionAttempt | None:
         values = self.attempts_for_stage(stage_instance_id)
         return values[-1] if values else None
 
-    def active_stage_ids(self, *, now: str | None = None) -> frozenset[str]:
+    def active_stage_ids(
+        self, *, now: str | None = None
+    ) -> frozenset[str]:
         current_time = now or utc_now()
         return frozenset(
             item.stage_instance_id
             for item in self.read_all()
-            if item.status == "active" and not item.expired(now=current_time)
+            if item.status == "active"
+            and not item.expired(now=current_time)
         )
 
     def start(
@@ -363,11 +418,12 @@ class ExecutionAttemptStore:
         policy: ExecutionAttemptPolicy,
         now: str | None = None,
     ) -> ExecutionAttempt:
-        self._enter()
-        try:
+        with self._locked():
             values = self._read_locked()
             stage_values = tuple(
-                item for item in values if item.stage_instance_id == stage_instance_id
+                item
+                for item in values
+                if item.stage_instance_id == stage_instance_id
             )
             if stage_values and stage_values[-1].status == "active":
                 raise StateConflictError(
@@ -382,21 +438,30 @@ class ExecutionAttemptStore:
             )
             self._write_locked((*values, attempt))
             return attempt
-        finally:
-            self._exit()
 
-    def heartbeat(self, attempt_id: str, *, now: str | None = None) -> ExecutionAttempt:
-        self._enter()
-        try:
+    def heartbeat(
+        self, attempt_id: str, *, now: str | None = None
+    ) -> ExecutionAttempt:
+        heartbeat_at = now or utc_now()
+        with self._locked():
             values = self._read_locked()
-            current = next((item for item in values if item.id == attempt_id), None)
+            current = next(
+                (item for item in values if item.id == attempt_id), None
+            )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
             if current.status != "active":
-                raise StateConflictError("only an active ExecutionAttempt can heartbeat")
-            heartbeat_at = now or utc_now()
+                raise StateConflictError(
+                    "only an active ExecutionAttempt can heartbeat"
+                )
+            if current.expired(now=heartbeat_at):
+                raise StateConflictError(
+                    "expired ExecutionAttempt cannot heartbeat"
+                )
             if _timestamp(heartbeat_at) < _timestamp(current.heartbeat_at):
-                raise StateConflictError("ExecutionAttempt heartbeat cannot move backwards")
+                raise StateConflictError(
+                    "ExecutionAttempt heartbeat cannot move backwards"
+                )
             updated = replace(
                 current,
                 heartbeat_at=heartbeat_at,
@@ -405,11 +470,12 @@ class ExecutionAttemptStore:
                 ),
             )
             self._write_locked(
-                tuple(updated if item.id == attempt_id else item for item in values)
+                tuple(
+                    updated if item.id == attempt_id else item
+                    for item in values
+                )
             )
             return updated
-        finally:
-            self._exit()
 
     def _publish_abandoned_effect_locked(
         self,
@@ -461,21 +527,25 @@ class ExecutionAttemptStore:
         run_id: str,
         now: str | None = None,
     ) -> tuple[CanonicalDemandState, ExecutionAttempt | None]:
-        """Atomically abandon an expired attempt and publish its semantic effect."""
+        """Abandon an expired owner and publish its semantic disposition.
+
+        The operational attempt is written before the canonical stage effect.
+        Re-entering this method therefore repairs a crash in that tiny split by
+        publishing the missing ``stage.ready``/``stage.blocked`` effect.
+        """
 
         current_time = now or utc_now()
-        self._enter()
-        try:
+        with self._locked():
             values = self._read_locked()
             stage_values = tuple(
-                item for item in values if item.stage_instance_id == stage.id
+                item
+                for item in values
+                if item.stage_instance_id == stage.id
             )
             if not stage_values:
                 return repository.current(), None
             attempt = stage_values[-1]
 
-            # A process may have persisted execution.recorded and died before
-            # updating this operational store. Reconcile that benign split first.
             state = repository.current()
             recorded = next(
                 (
@@ -491,7 +561,7 @@ class ExecutionAttemptStore:
                         "an abandoned ExecutionAttempt has a recorded execution"
                     )
                 if attempt.status != "completed":
-                    completed = replace(
+                    attempt = replace(
                         attempt,
                         status="completed",
                         execution_id=str(recorded.get("id", "")),
@@ -499,11 +569,10 @@ class ExecutionAttemptStore:
                     )
                     self._write_locked(
                         tuple(
-                            completed if item.id == attempt.id else item
+                            attempt if item.id == attempt.id else item
                             for item in values
                         )
                     )
-                    attempt = completed
                 return state, attempt
 
             if attempt.status == "abandoned":
@@ -516,7 +585,10 @@ class ExecutionAttemptStore:
                     ),
                     attempt,
                 )
-            if attempt.status != "active" or not attempt.expired(now=current_time):
+            if (
+                attempt.status != "active"
+                or not attempt.expired(now=current_time)
+            ):
                 return state, attempt
 
             retry_allowed = (
@@ -524,10 +596,11 @@ class ExecutionAttemptStore:
                 and attempt.attempt_number < attempt.policy.max_attempts
             )
             disposition = "retry" if retry_allowed else "block"
-            reason = "execution_attempt_abandoned" if retry_allowed else (
-                "execution_attempt_limit_exceeded"
-                if attempt.policy.abandoned_action == "retry"
-                else "execution_attempt_abandoned"
+            reason = (
+                "execution_attempt_abandoned"
+                if retry_allowed
+                or attempt.policy.abandoned_action == "block"
+                else "execution_attempt_limit_exceeded"
             )
             abandoned = replace(
                 attempt,
@@ -537,7 +610,10 @@ class ExecutionAttemptStore:
                 abandoned_disposition=disposition,
             )
             self._write_locked(
-                tuple(abandoned if item.id == attempt.id else item for item in values)
+                tuple(
+                    abandoned if item.id == attempt.id else item
+                    for item in values
+                )
             )
             return (
                 self._publish_abandoned_effect_locked(
@@ -548,8 +624,6 @@ class ExecutionAttemptStore:
                 ),
                 abandoned,
             )
-        finally:
-            self._exit()
 
     def record_result_if_active(
         self,
@@ -563,26 +637,37 @@ class ExecutionAttemptStore:
         stage_instance_id: str,
         causation_id: str,
     ) -> CanonicalDemandState:
-        """Accept a result only while its attempt still owns the lease.
+        """Accept a result only while its attempt still owns a live lease.
 
-        The attempt lock serializes completion against expiry/abandonment. A late
-        result from an abandoned attempt is rejected before it can enter the
-        canonical Demand stream.
+        Completion and abandonment use the same operational lock. A result that
+        returns after lease expiry is rejected even if no second process has yet
+        persisted ``abandoned``; an expired owner never regains authority.
         """
 
-        self._enter()
-        try:
+        completed_at = utc_now()
+        with self._locked():
             values = self._read_locked()
-            current = next((item for item in values if item.id == attempt.id), None)
+            current = next(
+                (item for item in values if item.id == attempt.id), None
+            )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
             if current.status != "active":
                 raise StateConflictError(
                     "execution result belongs to a non-active ExecutionAttempt"
                 )
+            if current.expired(now=completed_at):
+                raise StateConflictError(
+                    "execution result belongs to an expired ExecutionAttempt"
+                )
             if current.stage_instance_id != stage_instance_id:
-                raise StateConflictError("ExecutionAttempt StageInstance changed")
-            execution_with_attempt = {**execution, "attempt_id": current.id}
+                raise StateConflictError(
+                    "ExecutionAttempt StageInstance changed"
+                )
+            execution_with_attempt = {
+                **execution,
+                "attempt_id": current.id,
+            }
             state = repository.append_if_semantic_checksum(
                 expected_semantic_checksum=expected_semantic_checksum,
                 event_type="execution.recorded",
@@ -598,14 +683,15 @@ class ExecutionAttemptStore:
                 current,
                 status="completed",
                 execution_id=str(execution_with_attempt["id"]),
-                completed_at=state.updated_at or utc_now(),
+                completed_at=state.updated_at or completed_at,
             )
             self._write_locked(
-                tuple(completed if item.id == current.id else item for item in values)
+                tuple(
+                    completed if item.id == current.id else item
+                    for item in values
+                )
             )
             return state
-        finally:
-            self._exit()
 
 
 class ExecutionAttemptHeartbeat:
@@ -630,11 +716,16 @@ class ExecutionAttemptHeartbeat:
         self._thread.start()
         return self
 
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+    def __exit__(
+        self, exc_type: object, exc: object, traceback: object
+    ) -> None:
         del exc_type, exc, traceback
         self._stop.set()
         self._thread.join(
-            timeout=max(1.0, float(self.attempt.policy.heartbeat_seconds) * 2)
+            timeout=max(
+                1.0,
+                float(self.attempt.policy.heartbeat_seconds) * 2,
+            )
         )
 
     def _loop(self) -> None:
