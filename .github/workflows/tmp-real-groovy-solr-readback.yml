@@ -1,0 +1,164 @@
+name: Temporary real Groovy corpus Solr read-back
+
+on:
+  pull_request:
+    branches:
+      - feat/repository-indexing-evolution-10-1-10-2
+
+permissions:
+  contents: read
+
+jobs:
+  real-corpus-readback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOLR_PORT: '18983'
+      SOLR_URL: http://localhost:18983/solr
+      SOLR_COLLECTION: agentsorch-groovy-real-corpus
+      CORPUS_REPOSITORY: oalangomes/Scripts-Sinistros
+      CORPUS_REVISION: 20cfb92e416e3bd236335506ca6ec8eff8b8e5ec
+      CORPUS_ARTIFACT_URL: https://sdmntprbrazilsouth.oaiusercontent.com/files/00000000-db70-820e-89c6-bd03fc6c41dc/raw?se=2026-08-23T10%3A42%3A19Z&sp=r&sv=2026-02-06&sr=b&scid=4fe7e727-6907-5679-9b39-9cc5def77614&skoid=db6dad9e-03ee-465b-aef6-ce0f63a161dc&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-08-22T23%3A45%3A21Z&ske=2026-08-23T23%3A45%3A21Z&sks=b&skv=2026-02-06&sig=aWiIOidSQPzyp61sHcmx3gAQCjHCnvqfkTupe83Hkko%3D
+    steps:
+      - name: Checkout exact product branch
+        uses: actions/checkout@v5
+        with:
+          ref: feat/repository-indexing-evolution-10-1-10-2
+          path: agentsorch
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install exact product branch
+        run: python -m pip install -e './agentsorch[dev]'
+
+      - name: Materialize ephemeral private corpus artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p corpus
+          curl --fail --location --silent --show-error "$CORPUS_ARTIFACT_URL" -o /tmp/corpus.zip
+          unzip -q /tmp/corpus.zip -d corpus
+          rm -f /tmp/corpus.zip
+          count="$(find corpus -type f -name '*.groovy' | wc -l | tr -d ' ')"
+          echo "Groovy source files materialized: $count"
+          test "$count" -eq 29
+          mkdir -p corpus/.agentsorch
+          cat > corpus/.agentsorch/indexing.yaml <<'YAML'
+          version: 1
+          limits:
+            max_files: 10000
+            max_file_bytes: 4194304
+            max_total_bytes: 536870912
+          YAML
+
+      - name: Start pinned Solr
+        working-directory: agentsorch
+        run: docker compose up -d --wait
+
+      - name: Bootstrap Projection v2
+        run: agentsorch-solr bootstrap
+
+      - name: Rebuild real Groovy corpus into Solr
+        shell: bash
+        run: |
+          agentsorch-solr rebuild \
+            --workspace corpus \
+            --repository "$CORPUS_REPOSITORY" \
+            --branch main \
+            --revision "$CORPUS_REVISION" | tee /tmp/rebuild.json
+
+      - name: Read back every Groovy KnowledgeDocument
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          base = os.environ['SOLR_URL'] + '/' + os.environ['SOLR_COLLECTION'] + '/select'
+          params = [
+              ('q', '*:*'),
+              ('fq', 'record_kind:document'),
+              ('fq', 'repository:"' + os.environ['CORPUS_REPOSITORY'] + '"'),
+              ('fq', 'language:groovy'),
+              ('rows', '1000'),
+              ('fl', 'id,path,language,symbols,symbol_types,canonical_payload'),
+              ('sort', 'id asc'),
+              ('wt', 'json'),
+          ]
+          with urllib.request.urlopen(base + '?' + urllib.parse.urlencode(params), timeout=30) as response:
+              payload = json.load(response)
+
+          docs = payload['response']['docs']
+          count = int(payload['response']['numFound'])
+          if count != 265 or len(docs) != 265:
+              raise SystemExit(f'Expected 265 Groovy documents, got numFound={count}, rows={len(docs)}')
+
+          ids = set()
+          paths = set()
+          structural = 0
+          metadata_violations = 0
+          for doc in docs:
+              if doc.get('language') != 'groovy':
+                  raise SystemExit('Read-back contains non-Groovy document')
+              doc_id = doc.get('id')
+              if not isinstance(doc_id, str) or doc_id in ids:
+                  raise SystemExit('Missing or duplicate document id in Solr read-back')
+              ids.add(doc_id)
+              path = doc.get('path')
+              if isinstance(path, str):
+                  paths.add(path)
+
+              raw = doc.get('canonical_payload')
+              if not isinstance(raw, str):
+                  raise SystemExit('canonical_payload missing from Groovy document')
+              canonical = json.loads(raw)
+              evidence = canonical.get('evidence')
+              if not isinstance(evidence, dict):
+                  raise SystemExit('top-level evidence missing from canonical payload')
+              symbol = evidence.get('symbol')
+              if isinstance(symbol, dict) and symbol.get('name'):
+                  structural += 1
+              metadata = canonical.get('metadata')
+              if isinstance(metadata, dict) and ('evidence' in metadata or 'lexical_identifiers' in metadata):
+                  metadata_violations += 1
+
+          if len(paths) != 29:
+              raise SystemExit(f'Expected all 29 source paths in read-back, got {len(paths)}')
+          if structural != 192:
+              raise SystemExit(f'Expected 192 symbol-evidence documents, got {structural}')
+          if metadata_violations:
+              raise SystemExit(f'Canonical metadata boundary violations: {metadata_violations}')
+
+          print(json.dumps({
+              'status': 'PASS',
+              'repository': os.environ['CORPUS_REPOSITORY'],
+              'revision': os.environ['CORPUS_REVISION'],
+              'source_groovy_files': 29,
+              'groovy_documents_read_back': count,
+              'source_paths_read_back': len(paths),
+              'documents_with_symbol_evidence': structural,
+              'metadata_boundary_violations': metadata_violations,
+              'projection_version': '2',
+          }, indent=2, sort_keys=True))
+          PY
+
+      - name: Validate persisted snapshot status
+        run: |
+          agentsorch-solr status \
+            --workspace corpus \
+            --repository "$CORPUS_REPOSITORY" \
+            --branch main \
+            --revision "$CORPUS_REVISION"
+
+      - name: Remove ephemeral corpus
+        if: always()
+        run: rm -rf corpus
+
+      - name: Stop Solr
+        if: always()
+        working-directory: agentsorch
+        run: docker compose down --volumes
