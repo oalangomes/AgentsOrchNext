@@ -103,6 +103,7 @@ def test_repository_class_chunk_exposes_arrow_members_without_new_chunks(tmp_pat
     target.write_text(
         "class CadastroLancamentos extends React.Component {\n"
         "  state = { atualizando: false };\n"
+        "  /** Submit the current lancamento. */\n"
         "  submit = () => { return this.service.salvar(); };\n"
         "  atualizar = () => this.service.atualizar();\n"
         "  handleChange = (event) => { this.setState(event); };\n"
@@ -127,6 +128,9 @@ def test_repository_class_chunk_exposes_arrow_members_without_new_chunks(tmp_pat
         "atualizar",
         "handleChange",
         "render",
+    ]
+    assert [item.source_symbol.rsplit(".", 1)[-1] for item in document.evidence.documentation] == [
+        "submit"
     ]
     assert not any(
         item.evidence.symbol is not None
