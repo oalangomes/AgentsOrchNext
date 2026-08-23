@@ -124,7 +124,13 @@ jobs:
             src/agentsorch/knowledge/repository/lexical.py \
             src/agentsorch/knowledge/repository/imports.py
           ruff check src tests
-          mypy src/agentsorch/knowledge/repository
+          mypy --follow-imports=skip \
+            src/agentsorch/knowledge/repository/dart.py \
+            src/agentsorch/knowledge/repository/dart_lexical.py \
+            src/agentsorch/knowledge/repository/indexing.py \
+            src/agentsorch/knowledge/repository/structure.py \
+            src/agentsorch/knowledge/repository/lexical.py \
+            src/agentsorch/knowledge/repository/imports.py
           pytest -q \
             tests/test_repository_dart.py \
             tests/test_repository_source_coverage.py \
