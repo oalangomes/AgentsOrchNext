@@ -9,6 +9,15 @@ def _run(*args: str) -> None:
     subprocess.run(args, check=True)
 
 
+def _replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if new in text:
+        return
+    if text.count(old) != 1:
+        raise SystemExit(f"{path}: expected one patch marker, found {text.count(old)}")
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
 def main() -> None:
     lexical = Path("src/agentsorch/knowledge/repository/lexical.py")
     text = lexical.read_text(encoding="utf-8")
@@ -98,6 +107,55 @@ def execute() {
         )
     elif new_registry not in structure_text:
         raise SystemExit("structural registry assertion was not recognized")
+
+    structure = Path("src/agentsorch/knowledge/repository/structure.py")
+    _replace_once(
+        structure,
+        '''        name = match.group("name")
+        modifiers = list(match.group("prefix").split())
+        if match.group("async"):
+            modifiers.append("async")
+        end_index = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
+        if end_index is None:
+            continue
+        raw_parameters = match.group("params") or match.group("single") or ""
+        start_line = _line_number(content, match.start())
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                qualified_name=_qualified(_qualified(module, class_name), name),
+                visibility=_member_visibility(tuple(modifiers), default="public"),
+                container=class_name,
+                signature=_line_signature(content, match.start(), end_index),
+                parameters=_parameter_names(raw_parameters),
+                modifiers=tuple(modifiers),
+''',
+        '''        name = match.group("name")
+        arrow_modifiers = list(match.group("prefix").split())
+        if match.group("async"):
+            arrow_modifiers.append("async")
+        arrow_end = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
+        if arrow_end is None:
+            continue
+        raw_parameters = match.group("params") or match.group("single") or ""
+        start_line = _line_number(content, match.start())
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), arrow_end - 1)),
+                qualified_name=_qualified(_qualified(module, class_name), name),
+                visibility=_member_visibility(tuple(arrow_modifiers), default="public"),
+                container=class_name,
+                signature=_line_signature(content, match.start(), arrow_end),
+                parameters=_parameter_names(raw_parameters),
+                modifiers=tuple(arrow_modifiers),
+''',
+    )
 
     _run(sys.executable, "-m", "pip", "install", "-e", ".[dev]")
     _run(
