@@ -659,6 +659,8 @@ class SolrDocumentMapper:
                 metadata=cast(dict[str, object], metadata),
                 indexed_at=str(data["indexed_at"]),
                 evidence=evidence,
+                corpus_purpose=str(data.get("corpus_purpose", "unknown")),
+                source_origin=str(data.get("source_origin", "unknown")),
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise KnowledgeSearchError(
