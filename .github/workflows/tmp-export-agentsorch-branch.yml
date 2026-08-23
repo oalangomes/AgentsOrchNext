@@ -1,0 +1,30 @@
+name: Temporary export AgentsOrch product branch
+
+on:
+  pull_request:
+    branches:
+      - feat/repository-indexing-evolution-10-1-10-2
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact product branch
+        uses: actions/checkout@v5
+        with:
+          ref: feat/repository-indexing-evolution-10-1-10-2
+          path: agentsorch
+      - name: Record product revision
+        shell: bash
+        run: git -C agentsorch rev-parse HEAD > agentsorch/.validation-revision
+      - name: Upload product branch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentsorch-groovy-product-branch
+          path: agentsorch
+          if-no-files-found: error
+          retention-days: 1
