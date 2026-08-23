@@ -307,14 +307,18 @@ class JavaStructuralExtractor:
         del path
         masked = mask_c_like_non_code(content)
         depths = _brace_depths(masked)
-        package_match = re.search(rf"(?m)^\s*package\s+({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*)\s*;", masked)
+        package_match = re.search(
+            rf"(?m)^\s*package\s+({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*)\s*;",
+            masked,
+        )
         package = package_match.group(1) if package_match else None
         imports = tuple(
             sorted(
                 {
                     match.group(1)
                     for match in re.finditer(
-                        rf"(?m)^\s*import\s+(?:static\s+)?({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*(?:\.\*)?)\s*;",
+                        rf"(?m)^\s*import\s+(?:static\s+)?"
+                        rf"({_JAVA_IDENTIFIER}(?:\.{_JAVA_IDENTIFIER})*(?:\.\*)?)\s*;",
                         masked,
                     )
                 }
@@ -324,7 +328,8 @@ class JavaStructuralExtractor:
         symbols: list[StructuralSymbolSpan] = []
         chunks: list[StructuralSymbolSpan] = []
         type_pattern = re.compile(
-            rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|abstract|static|final|sealed|non-sealed|strictfp)\s+)*)"
+            rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|abstract|static|final|"
+            rf"sealed|non-sealed|strictfp)\s+)*)"
             rf"(?P<kind>class|interface|enum|record)\s+(?P<name>{_JAVA_IDENTIFIER})"
         )
         for match in type_pattern.finditer(masked):
@@ -454,7 +459,9 @@ def _python_visibility(name: str) -> str:
 
 def _is_python_all_assignment(node: ast.stmt) -> bool:
     if isinstance(node, ast.Assign):
-        return any(isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets)
+        return any(
+            isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets
+        )
     if isinstance(node, ast.AnnAssign):
         return isinstance(node.target, ast.Name) and node.target.id == "__all__"
     return False
@@ -667,11 +674,7 @@ def _js_declaration_end(
         at_top_level = not any((round_depth, square_depth, brace_depth, angle_depth))
         if char == ";" and at_top_level:
             return index + 1
-        if (
-            char == "\n"
-            and index not in non_code_newlines
-            and at_top_level
-        ):
+        if char == "\n" and index not in non_code_newlines and at_top_level:
             prior = masked[start:index].rstrip()
             if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
                 return index
@@ -810,8 +813,10 @@ def _js_class_members(
     module: str | None,
 ) -> tuple[StructuralSymbolSpan, ...]:
     member_pattern = re.compile(
-        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|async|abstract|readonly|override|get|set)\s+)*)"
-        rf"(?P<name>{_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*(?:\:[^{{;=\n]+)?(?P<end>[{{;])"
+        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|async|abstract|"
+        rf"readonly|override|get|set)\s+)*)"
+        rf"(?P<name>{_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*"
+        rf"(?:\:[^{{;=\n]+)?(?P<end>[{{;])"
     )
     members: list[StructuralSymbolSpan] = []
     target_depth = depths[body_open] + 1
@@ -845,7 +850,95 @@ def _js_class_members(
                 decorators=_decorators_before(content, start_line),
             )
         )
+
+    arrow_pattern = re.compile(
+        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|readonly|override)\s+)*)"
+        rf"(?P<name>{_IDENTIFIER})\s*[!?]?\s*"
+        rf"(?:\:\s*[^=\n]+)?=\s*"
+        rf"(?P<async>async\s+)?"
+        rf"(?:\((?P<params>[^)]*)\)|(?P<single>{_IDENTIFIER}))\s*=>"
+    )
+    for match in arrow_pattern.finditer(masked, body_open + 1, body_end):
+        if depths[match.start()] != target_depth:
+            continue
+        name = match.group("name")
+        modifiers = list(match.group("prefix").split())
+        if match.group("async"):
+            modifiers.append("async")
+        end_index = _js_class_field_arrow_end(masked, match.end(), body_end=body_end)
+        if end_index is None:
+            continue
+        raw_parameters = match.group("params") or match.group("single") or ""
+        start_line = _line_number(content, match.start())
+        members.append(
+            StructuralSymbolSpan(
+                name=name,
+                symbol_type="method",
+                line_start=_decorated_line_start(content, start_line),
+                line_end=_line_number(content, max(match.start(), end_index - 1)),
+                qualified_name=_qualified(_qualified(module, class_name), name),
+                visibility=_member_visibility(tuple(modifiers), default="public"),
+                container=class_name,
+                signature=_line_signature(content, match.start(), end_index),
+                parameters=_parameter_names(raw_parameters),
+                modifiers=tuple(modifiers),
+                decorators=_decorators_before(content, start_line),
+            )
+        )
     return _ordered_symbols(members)
+
+
+def _js_class_field_arrow_end(masked: str, start: int, *, body_end: int) -> int | None:
+    """Return a proven class-field arrow boundary without crossing the class body."""
+
+    index = start
+    while index < body_end and masked[index].isspace():
+        index += 1
+    if index >= body_end:
+        return None
+
+    if masked[index] == "{":
+        matched = _matching_brace(masked, index)
+        if matched is None or matched >= body_end:
+            return None
+        end = matched + 1
+        while end < body_end and masked[end] in " \t":
+            end += 1
+        return end + 1 if end < body_end and masked[end] == ";" else end
+
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    while index < body_end:
+        char = masked[index]
+        if char == "(":
+            round_depth += 1
+        elif char == ")":
+            if not round_depth:
+                return None
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]":
+            if not square_depth:
+                return None
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}":
+            if not brace_depth:
+                return None
+            brace_depth -= 1
+
+        at_top_level = not any((round_depth, square_depth, brace_depth))
+        if char == ";" and at_top_level:
+            return index + 1
+        if char == "\n" and at_top_level:
+            prior = masked[start:index].rstrip()
+            if prior and prior[-1] not in "=,.:?+-*/%&|^!~<>":
+                return index
+        index += 1
+    return None
 
 
 def _java_members(
@@ -859,7 +952,8 @@ def _java_members(
     package: str | None,
 ) -> tuple[StructuralSymbolSpan, ...]:
     pattern = re.compile(
-        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp)\s+)*)"
+        rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|final|abstract|"
+        rf"synchronized|native|default|strictfp)\s+)*)"
         rf"(?:(?P<return>[A-Za-z0-9_$<>\[\],.?@ ]+)\s+)?"
         rf"(?P<name>{_JAVA_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*"
         rf"(?:throws\s+[^{{;]+)?(?P<end>[{{;])"
@@ -1067,7 +1161,11 @@ def _parameter_names(raw: str) -> tuple[str, ...]:
         token = token.split("=", 1)[0].strip()
         token = token.removeprefix("...")
         token = token.split(":", 1)[0].strip()
-        token = token.removeprefix("public ").removeprefix("private ").removeprefix("protected ")
+        token = (
+            token.removeprefix("public ")
+            .removeprefix("private ")
+            .removeprefix("protected ")
+        )
         token = token.removeprefix("readonly ").strip()
         if token:
             names.append(token)
