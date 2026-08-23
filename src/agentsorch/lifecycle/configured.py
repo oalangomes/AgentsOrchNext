@@ -43,6 +43,12 @@ from agentsorch.lifecycle import (
     TransitionResolver,
     ValidationReport,
 )
+from agentsorch.lifecycle.execution_attempts import (
+    ExecutionAttempt,
+    ExecutionAttemptPolicy,
+    ExecutionAttemptStore,
+    execute_with_heartbeat,
+)
 from agentsorch.lifecycle.runtime import LifecycleExecutor
 from agentsorch.lifecycle.canonical import validate_canonical_contract
 from agentsorch.lifecycle.recovery import ConfiguredLifecycleRecoveryMixin
@@ -126,7 +132,7 @@ class RoleProfile:
 
 @dataclass(frozen=True)
 class ExecutionPolicy:
-    """Organization-owned binding selection, independent of an envelope."""
+    """Organization-owned binding selection and external-attempt policy."""
 
     id: str
     selection: str
@@ -134,6 +140,8 @@ class ExecutionPolicy:
     required_capabilities: tuple[str, ...] = ()
     preferred_binding_refs: tuple[str, ...] = ()
     validations: tuple[dict[str, object], ...] = ()
+    schema_version: int = 1
+    attempt_policy: ExecutionAttemptPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.selection not in {"required", "preferred_with_fallback", "capability_based"}:
@@ -144,9 +152,17 @@ class ExecutionPolicy:
             raise ValueError("required ExecutionPolicy must name exactly one binding")
         if not set(self.preferred_binding_refs).issubset(self.eligible_binding_refs):
             raise ValueError("preferred bindings must be eligible")
+        if self.schema_version not in {1, 2}:
+            raise ValueError("unsupported ExecutionPolicy schema version")
+        if self.schema_version == 1 and self.attempt_policy is not None:
+            raise ValueError("v1 ExecutionPolicy cannot carry attempt policy")
+        if self.schema_version == 2 and self.attempt_policy is None:
+            raise ValueError("v2 ExecutionPolicy requires attempt policy")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionPolicy:
+        schema_version = int(str(data.get("schema_version", 1)))
+        raw_attempt = data.get("attempt_policy")
         return cls(
             id=str(data["id"]),
             selection=str(data["selection"]),
@@ -154,11 +170,17 @@ class ExecutionPolicy:
             preferred_binding_refs=_strings(data.get("preferred_binding_refs", [])),
             required_capabilities=_strings(data.get("required_capabilities", [])),
             validations=_mappings(data.get("validations", [])),
+            schema_version=schema_version,
+            attempt_policy=(
+                ExecutionAttemptPolicy.from_mapping(raw_attempt)
+                if raw_attempt is not None
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
-            "schema_version": 1,
+        result: dict[str, object] = {
+            "schema_version": self.schema_version,
             "id": self.id,
             "selection": self.selection,
             "eligible_binding_refs": list(self.eligible_binding_refs),
@@ -166,6 +188,9 @@ class ExecutionPolicy:
             "required_capabilities": list(self.required_capabilities),
             "validations": list(self.validations),
         }
+        if self.attempt_policy is not None:
+            result["attempt_policy"] = self.attempt_policy.to_mapping()
+        return result
 
 
 @dataclass(frozen=True)
@@ -797,6 +822,68 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         )
         return AdmissionStore(self.workspace, demand.id).record(evaluation)
 
+    def _reconcile_execution_attempts(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        store: ExecutionAttemptStore,
+        run_id: str,
+    ) -> CanonicalDemandState:
+        """Reconcile wall-clock lease state before canonical routing/scheduling."""
+
+        for stage in self.current_applicable_stage_instances_for_execution(
+            repository, state
+        ):
+            policy = self.catalog.policy(
+                self.catalog.lifecycle.stage(stage.stage_id).execution_policy_ref
+            )
+            if policy.attempt_policy is None:
+                continue
+            latest = store.latest(stage.id)
+            if latest is None:
+                if stage.status != "running":
+                    continue
+                # A v2 runtime persists its attempt before stage.started. A
+                # running stage with no attempt can therefore only be legacy or
+                # corrupted operational history. If execution was recorded, the
+                # normal post-execution recovery remains authoritative; otherwise
+                # fail closed instead of guessing whether an executor ran.
+                if any(
+                    item.get("stage_instance_id") == stage.id
+                    for item in state.execution_refs
+                ):
+                    continue
+                state = repository.append(
+                    event_type="stage.blocked",
+                    payload={
+                        "stage_instance_id": stage.id,
+                        "reason": "execution_attempt_untracked",
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=stage.id,
+                )
+                continue
+            state, _ = store.abandon_if_expired(
+                repository=repository,
+                stage=stage,
+                run_id=run_id,
+            )
+        return state
+
+    @staticmethod
+    def _is_execution_attempt_retry(
+        store: ExecutionAttemptStore, stage_instance_id: str
+    ) -> bool:
+        latest = store.latest(stage_instance_id)
+        return bool(
+            latest is not None
+            and latest.status == "abandoned"
+            and latest.abandoned_disposition == "retry"
+        )
+
     def advance(
         self,
         *,
@@ -872,6 +959,13 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 stage_instance_id=initial.id, expected_state_version=state.state_version,
                 expected_event_sequence=state.event_sequence,
             )
+        attempt_store = ExecutionAttemptStore(repository.directory)
+        state = self._reconcile_execution_attempts(
+            repository=repository,
+            state=state,
+            store=attempt_store,
+            run_id=run_id,
+        )
         state = self._reconcile_recorded_outcome_transition(
             repository=repository,
             state=state,
@@ -886,6 +980,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             self.catalog.lifecycle.entry_stage,
         )
         order = {stage_ref: index for index, stage_ref in enumerate(configured_order)}
+        leased_stage_ids = attempt_store.active_stage_ids()
         runnable = sorted(
             (
                 stage_candidate
@@ -894,6 +989,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 )
                 if stage_candidate.stage_id in order
                 and stage_candidate.status in {"ready", "blocked"}
+                and stage_candidate.id not in leased_stage_ids
             ),
             key=lambda item: (order[item.stage_id], item.scope_ref, item.id),
         )
@@ -1046,7 +1142,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": selection.reason}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
             return Slice01AdvanceResult(admission=admission, state=state)
         contracts = self._contracts_for_execution(state, stage, definition)
-        if self._correction_needed(state, stage.id):
+        execution_attempt_retry = self._is_execution_attempt_retry(
+            attempt_store, stage.id
+        )
+        if self._correction_needed(state, stage.id) and not execution_attempt_retry:
             count = self._correction_count(state, stage.id)
             if definition.max_correction_attempts is None:
                 raise ValueError("configured stage requires correction policy")
@@ -1054,13 +1153,30 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "correction_limit_exceeded"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
                 return Slice01AdvanceResult(admission=admission, state=state)
             state = repository.append(event_type="stage.correction.recorded", payload={"correction": {"stage_instance_id": stage.id, "count": count + 1}}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+        attempt: ExecutionAttempt | None = None
+        if policy.attempt_policy is not None:
+            attempt = attempt_store.start(
+                stage_instance_id=stage.id,
+                owner_run_id=run_id,
+                policy=policy.attempt_policy,
+            )
         state = repository.claim_ready_stage(stage_instance_id=stage.id, run_id=run_id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence, lifecycle_instance_id=state.lifecycle_instance.id)
         execution = self._allocate_execution(state=state, stage=stage, run_id=run_id, binding=selection.binding)
+        if attempt is not None:
+            execution["attempt_id"] = attempt.id
         governed_decisions = self._governed_decisions_for_stage(state, stage.id)
         decision_constraints = tuple(
             f"governed-decision:{item['id']}:{str(item['statement']).strip()}"
             for item in governed_decisions
         )
+        envelope_provenance: dict[str, object] = {
+            "role_profile_ref": role.ref,
+            "policy_ref": policy.id,
+            "decision_refs": [str(item["id"]) for item in governed_decisions],
+        }
+        if attempt is not None:
+            envelope_provenance["execution_attempt_ref"] = attempt.id
+            envelope_provenance["execution_attempt_number"] = attempt.attempt_number
         envelope = ExecutionContextEnvelope.create(
             execution_id=str(execution["id"]), demand_id=demand.id, lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id, run_id=run_id, base_state_version=state.state_version,
@@ -1070,14 +1186,35 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             input_artifact_refs=self._governed_input_artifact_refs(repository, state, definition, stage), required_input_contract_refs=definition.required_inputs,
             context_view_ref=context_view.id, context_view_checksum=context_view.checksum, effective_discovery=role.default_discovery,
             effective_constraints=decision_constraints,
-            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance={"role_profile_ref": role.ref, "policy_ref": policy.id, "decision_refs": [str(item["id"]) for item in governed_decisions]},
+            expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance=envelope_provenance,
         )
         execution.update({"envelope_id": envelope.id, "envelope_checksum": envelope.checksum, "role_profile_ref": role.ref, "selection_reason": selection.reason})
         repository.write_execution_envelope_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution)
-        result = executor.execute(envelope)
+        result = (
+            execute_with_heartbeat(
+                store=attempt_store,
+                attempt=attempt,
+                executor=executor,
+                envelope=envelope,
+            )
+            if attempt is not None
+            else executor.execute(envelope)
+        )
         execution.update({"status": result.status, "result_checksum": content_checksum(result.to_mapping())})
         repository.write_execution_result_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution, result=result.to_mapping())
-        state = repository.append_if_semantic_checksum(expected_semantic_checksum=envelope.base_state_checksum, event_type="execution.recorded", payload={"execution": execution}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=context_view.id)
+        if attempt is not None:
+            state = attempt_store.record_result_if_active(
+                repository=repository,
+                attempt=attempt,
+                execution=execution,
+                expected_semantic_checksum=envelope.base_state_checksum,
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                causation_id=context_view.id,
+            )
+        else:
+            state = repository.append_if_semantic_checksum(expected_semantic_checksum=envelope.base_state_checksum, event_type="execution.recorded", payload={"execution": execution}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=context_view.id)
         if result.status != "succeeded":
             state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "execution_unsuccessful"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]))
             return Slice01AdvanceResult(admission=admission, state=state)
@@ -2129,7 +2266,14 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             for event in repository.events.read_all()
             if event.type == "stage.blocked" and event.stage_instance_id == stage_id
         ]
-        return bool(reasons and reasons[-1] in {"correction_limit_exceeded", "lifecycle_loop_limit_exceeded"})
+        terminal_reasons = {
+            "correction_limit_exceeded",
+            "lifecycle_loop_limit_exceeded",
+            "execution_attempt_abandoned",
+            "execution_attempt_limit_exceeded",
+            "execution_attempt_untracked",
+        }
+        return bool(reasons and reasons[-1] in terminal_reasons)
 
     def _contracts_for_execution(
         self, state: CanonicalDemandState, stage: StageInstance, definition: StageDefinition
