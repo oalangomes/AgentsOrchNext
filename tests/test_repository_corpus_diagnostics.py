@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
+from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrSettings
+from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
 from agentsorch.knowledge.repository.corpus_policy import (
     CorpusPurposeRule,
     SourceOriginRule,
 )
-from agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION
+from agentsorch.knowledge.repository.incremental import GitDeltaPlan
+from agentsorch.knowledge.repository.index_contract import (
+    INDEXING_CONTRACT_VERSION,
+    IndexContractSolrIndexStore,
+    IndexContractSolrSnapshot,
+)
+from agentsorch.knowledge.repository.index_operations import (
+    inspect_repository_index,
+    prepare_repository_index_runtime,
+)
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 
@@ -45,7 +56,7 @@ def test_diagnostics_detect_exact_source_duplicates_across_origins(tmp_path: Pat
     (tmp_path / "mirror/service.js").write_text(source, encoding="utf-8")
 
     result = _indexer().index(tmp_path)
-    diagnostics = result.telemetry.corpus_diagnostics
+    diagnostics = analyze_corpus_duplication(result.documents)
 
     assert diagnostics.sources_observed == 2
     assert diagnostics.duplicate_group_count == 1
@@ -67,7 +78,7 @@ def test_multiple_chunks_from_one_source_are_not_duplicate_sources(tmp_path: Pat
     (tmp_path / "large.py").write_text(content, encoding="utf-8")
 
     result = _indexer(max_chunk_lines=40, chunk_overlap_lines=5).index(tmp_path)
-    diagnostics = result.telemetry.corpus_diagnostics
+    diagnostics = analyze_corpus_duplication(result.documents)
 
     assert len(result.documents) > 1
     assert diagnostics.sources_observed == 1
@@ -86,7 +97,7 @@ def test_diagnostics_keep_generated_runtime_and_path_signals_observational(
     (tmp_path / "c4Gen_extracted/model.md").write_text("# Extracted\n", encoding="utf-8")
 
     result = _indexer().index(tmp_path)
-    diagnostics = result.telemetry.corpus_diagnostics
+    diagnostics = analyze_corpus_duplication(result.documents)
 
     assert diagnostics.indexed_generated_sources == 1
     assert diagnostics.indexed_runtime_sources == 1
@@ -116,24 +127,121 @@ def test_same_filename_with_different_content_is_not_a_duplicate(tmp_path: Path)
     (tmp_path / "a/config.json").write_text('{"value": 1}\n', encoding="utf-8")
     (tmp_path / "b/config.json").write_text('{"value": 2}\n', encoding="utf-8")
 
-    diagnostics = _indexer().index(tmp_path).telemetry.corpus_diagnostics
+    result = _indexer().index(tmp_path)
+    diagnostics = analyze_corpus_duplication(result.documents)
 
     assert diagnostics.sources_observed == 2
     assert diagnostics.duplicate_group_count == 0
 
 
-def test_corpus_diagnostics_are_exposed_in_operational_telemetry_without_contract_bump(
+class _NoWriteTransport:
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        raise AssertionError(f"unexpected Solr GET {path} {params}")
+
+    def post(
+        self,
+        path: str,
+        payload: object,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        raise AssertionError(f"unexpected Solr write {path} {params} {payload}")
+
+
+class _FixtureStore(IndexContractSolrIndexStore):
+    def __init__(
+        self,
+        snapshot: IndexContractSolrSnapshot,
+        documents: tuple[object, ...],
+    ) -> None:
+        super().__init__(_NoWriteTransport(), SolrSettings())
+        self.snapshot_fixture = snapshot
+        self.documents_fixture = documents
+
+    def load_snapshot(self, repository: str) -> IndexContractSolrSnapshot:
+        assert repository == self.snapshot_fixture.repository
+        return self.snapshot_fixture
+
+    def load_documents(self, repository: str) -> tuple[object, ...]:
+        assert repository == self.snapshot_fixture.repository
+        return self.documents_fixture
+
+
+class _CleanDetector:
+    def plan(
+        self,
+        workspace: Path,
+        *,
+        previous_revision: str | None,
+        current_revision: str | None,
+    ) -> GitDeltaPlan:
+        del workspace
+        return GitDeltaPlan(
+            mode="git-delta",
+            base_revision=previous_revision,
+            current_revision=current_revision,
+        )
+
+
+def test_inspect_exposes_purpose_origin_and_duplication_without_contract_bump(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "service.py").write_text("def run():\n    return True\n", encoding="utf-8")
+    policy = tmp_path / ".agentsorch/indexing.yaml"
+    policy.parent.mkdir(parents=True)
+    policy.write_text(
+        """
+version: 1
+corpus:
+  default_purpose: source-code
+  default_origin: authored
+  origin:
+    - pattern: "mirror/**"
+      value: mirrored
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "mirror").mkdir()
+    source = "export const checkout = () => true;\n"
+    (tmp_path / "src/service.js").write_text(source, encoding="utf-8")
+    (tmp_path / "mirror/service.js").write_text(source, encoding="utf-8")
 
-    result = _indexer().index(tmp_path)
-    payload = result.to_mapping()
-    telemetry = payload["telemetry"]
-    assert isinstance(telemetry, dict)
-    diagnostics = telemetry["corpus_diagnostics"]
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/diagnostics",
+        branch="main",
+        revision="diagnostics-a",
+    )
+    documents = runtime.indexer.index(tmp_path).documents
+    snapshot = IndexContractSolrSnapshot(
+        repository="acme/diagnostics",
+        branch="main",
+        revision="diagnostics-a",
+        corpus_checksum="fixture",
+        document_count=len(documents),
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-23T15:00:00-03:00",
+        indexing_fingerprint=runtime.fingerprint,
+    )
+    store = _FixtureStore(snapshot, documents)
+
+    payload = inspect_repository_index(
+        store,
+        runtime,
+        detector=_CleanDetector(),  # type: ignore[arg-type]
+    )
+    persisted = payload["documents"]
+    assert isinstance(persisted, dict)
+    assert persisted["corpus_purposes"] == {"source-code": len(documents)}
+    assert persisted["source_origins"]
+    diagnostics = persisted["corpus_diagnostics"]
     assert isinstance(diagnostics, dict)
-    assert diagnostics["sources_observed"] == 1
-    assert diagnostics["duplicate_group_count"] == 0
+    assert diagnostics["sources_observed"] == 2
+    assert diagnostics["duplicate_group_count"] == 1
+    assert diagnostics["cross_origin_duplicate_group_count"] == 1
     assert INDEXING_CONTRACT_VERSION == "13"
     assert SOLR_PROJECTION_VERSION == "2"
