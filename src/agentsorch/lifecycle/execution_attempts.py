@@ -108,8 +108,7 @@ class ExecutionAttemptPolicy:
             raise ValueError(
                 f"unknown execution attempt policy fields: {sorted(unknown)!r}"
             )
-        required = allowed
-        missing = required - set(data)
+        missing = allowed - set(data)
         if missing:
             raise ValueError(
                 f"execution attempt policy missing fields: {sorted(missing)!r}"
@@ -412,6 +411,48 @@ class ExecutionAttemptStore:
         finally:
             self._exit()
 
+    def _publish_abandoned_effect_locked(
+        self,
+        *,
+        repository: DemandRepository,
+        stage: StageInstance,
+        attempt: ExecutionAttempt,
+        run_id: str,
+    ) -> CanonicalDemandState:
+        state = repository.current()
+        current_stage = state.stage(stage.id)
+        if attempt.abandoned_disposition == "retry":
+            if current_stage.status == "running":
+                return repository.append(
+                    event_type="stage.ready",
+                    payload={
+                        "stage_instance_id": stage.id,
+                        "reason": attempt.abandoned_reason,
+                        "execution_attempt_id": attempt.id,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=attempt.id,
+                    correlation_id=attempt.id,
+                )
+            return state
+        if current_stage.status in {"running", "ready"}:
+            return repository.append(
+                event_type="stage.blocked",
+                payload={
+                    "stage_instance_id": stage.id,
+                    "reason": attempt.abandoned_reason,
+                    "execution_attempt_id": attempt.id,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                causation_id=attempt.id,
+                correlation_id=attempt.id,
+            )
+        return state
+
     def abandon_if_expired(
         self,
         *,
@@ -465,6 +506,16 @@ class ExecutionAttemptStore:
                     attempt = completed
                 return state, attempt
 
+            if attempt.status == "abandoned":
+                return (
+                    self._publish_abandoned_effect_locked(
+                        repository=repository,
+                        stage=stage,
+                        attempt=attempt,
+                        run_id=run_id,
+                    ),
+                    attempt,
+                )
             if attempt.status != "active" or not attempt.expired(now=current_time):
                 return state, attempt
 
@@ -473,16 +524,11 @@ class ExecutionAttemptStore:
                 and attempt.attempt_number < attempt.policy.max_attempts
             )
             disposition = "retry" if retry_allowed else "block"
-            reason = (
-                "execution_attempt_abandoned"
-                if retry_allowed or attempt.policy.abandoned_action == "block"
-                else "execution_attempt_limit_exceeded"
+            reason = "execution_attempt_abandoned" if retry_allowed else (
+                "execution_attempt_limit_exceeded"
+                if attempt.policy.abandoned_action == "retry"
+                else "execution_attempt_abandoned"
             )
-            if (
-                attempt.policy.abandoned_action == "retry"
-                and attempt.attempt_number >= attempt.policy.max_attempts
-            ):
-                reason = "execution_attempt_limit_exceeded"
             abandoned = replace(
                 attempt,
                 status="abandoned",
@@ -493,39 +539,15 @@ class ExecutionAttemptStore:
             self._write_locked(
                 tuple(abandoned if item.id == attempt.id else item for item in values)
             )
-
-            state = repository.current()
-            current_stage = state.stage(stage.id)
-            if current_stage.status == "running":
-                event_type = "stage.ready" if disposition == "retry" else "stage.blocked"
-                state = repository.append(
-                    event_type=event_type,
-                    payload={
-                        "stage_instance_id": stage.id,
-                        "reason": reason,
-                        "execution_attempt_id": attempt.id,
-                    },
+            return (
+                self._publish_abandoned_effect_locked(
+                    repository=repository,
+                    stage=stage,
+                    attempt=abandoned,
                     run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    causation_id=attempt.id,
-                    correlation_id=attempt.id,
-                )
-            elif disposition == "block" and current_stage.status == "ready":
-                state = repository.append(
-                    event_type="stage.blocked",
-                    payload={
-                        "stage_instance_id": stage.id,
-                        "reason": reason,
-                        "execution_attempt_id": attempt.id,
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    causation_id=attempt.id,
-                    correlation_id=attempt.id,
-                )
-            return state, abandoned
+                ),
+                abandoned,
+            )
         finally:
             self._exit()
 
