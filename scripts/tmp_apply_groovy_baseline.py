@@ -84,6 +84,21 @@ def execute() {
 '''
         tests.write_text(test_text.replace(anchor, extra + anchor), encoding="utf-8")
 
+    structure_tests = Path("tests/test_repository_structure.py")
+    structure_text = structure_tests.read_text(encoding="utf-8")
+    old_registry = '    assert tuple(registry) == ("python", "javascript", "typescript", "java")\n'
+    new_registry = (
+        '    assert tuple(registry) == '
+        '("python", "javascript", "typescript", "java", "groovy")\n'
+    )
+    if old_registry in structure_text:
+        structure_tests.write_text(
+            structure_text.replace(old_registry, new_registry),
+            encoding="utf-8",
+        )
+    elif new_registry not in structure_text:
+        raise SystemExit("structural registry assertion was not recognized")
+
     _run(sys.executable, "-m", "pip", "install", "-e", ".[dev]")
     _run(
         sys.executable,
@@ -106,6 +121,7 @@ def execute() {
         "tests/test_repository_groovy.py",
         "tests/test_repository_index_contract.py",
         "tests/test_repository_class_field_arrows.py",
+        "tests/test_repository_structure.py",
     )
     _run(
         "mypy",
