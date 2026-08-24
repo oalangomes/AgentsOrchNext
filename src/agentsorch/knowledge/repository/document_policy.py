@@ -45,7 +45,7 @@ class RepositoryDocumentPolicyError(RepositoryIndexPolicyError):
 class RepositoryDocumentIndexPolicy:
     """Resolved policy for binary/document knowledge sources."""
 
-    enabled: bool = True
+    enabled: bool = False
     include_patterns: tuple[str, ...] = DEFAULT_DOCUMENT_INCLUDE_PATTERNS
     formats: tuple[str, ...] = DEFAULT_DOCUMENT_FORMATS
     max_files: int = DEFAULT_MAX_DOCUMENT_FILES
@@ -109,7 +109,7 @@ def load_repository_document_index_policy(workspace: Path) -> RepositoryDocument
             f"unsupported document indexing policy version {version}; "
             f"expected {DOCUMENT_INDEX_POLICY_VERSION}"
         )
-    enabled = _boolean(payload.get("enabled", True), "enabled")
+    enabled = _boolean(payload.get("enabled", False), "enabled")
     replace_defaults = _boolean(
         payload.get("replace_default_includes", False),
         "replace_default_includes",
