@@ -67,6 +67,65 @@ def test_canonical_runtime_enriches_supported_sap_commerce_sources(tmp_path: Pat
     )
 
 
+def test_default_sap_runtime_adds_impex_and_bounded_large_corpus_limits(tmp_path: Path) -> None:
+    config_dir = tmp_path / "hybris" / "config"
+    config_dir.mkdir(parents=True)
+    (config_dir / "cloudextensions.xml").write_text(
+        "<hybrisconfig><extensions><extension name=\"customcore\" /></extensions></hybrisconfig>",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-sap-defaults",
+    )
+
+    assert isinstance(runtime.indexer, SapCommerceRepositoryIndexer)
+    assert "*.impex" in runtime.indexer.config.include_patterns
+    assert runtime.indexer.config.max_files == 10_000
+    assert runtime.indexer.config.max_total_bytes == 128_000_000
+
+
+def test_explicit_repository_policy_remains_authoritative_for_sap_selection_and_limits(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / "hybris" / "config"
+    config_dir.mkdir(parents=True)
+    (config_dir / "cloudextensions.xml").write_text(
+        "<hybrisconfig><extensions><extension name=\"customcore\" /></extensions></hybrisconfig>",
+        encoding="utf-8",
+    )
+    policy_dir = tmp_path / ".agentsorch"
+    policy_dir.mkdir()
+    (policy_dir / "indexing.yaml").write_text(
+        """version: 1
+selection:
+  replace_default_includes: true
+  include:
+    - "*.xml"
+limits:
+  max_files: 17
+  max_total_bytes: 12345
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-policy",
+    )
+
+    assert isinstance(runtime.indexer, SapCommerceRepositoryIndexer)
+    assert runtime.policy.source is not None
+    assert runtime.indexer.config.include_patterns == ("*.xml",)
+    assert runtime.indexer.config.max_files == 17
+    assert runtime.indexer.config.max_total_bytes == 12345
+
+
 def test_canonical_runtime_does_not_activate_sap_pack_for_unrelated_manifest_json(
     tmp_path: Path,
 ) -> None:
