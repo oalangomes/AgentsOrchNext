@@ -42,17 +42,27 @@ _PATH_TOKEN_SPLIT = re.compile(r"[._-]+")
 
 
 class _ProvenanceLike(Protocol):
-    source_checksum: str
+    @property
+    def source_checksum(self) -> str: ...
 
 
 class CorpusDiagnosticDocument(Protocol):
-    """Minimal KnowledgeDocument surface needed by corpus diagnostics."""
+    """Minimal read-only KnowledgeDocument surface needed by corpus diagnostics."""
 
-    path: str
-    corpus_purpose: str
-    source_origin: str
-    provenance: _ProvenanceLike
-    metadata: Mapping[str, object]
+    @property
+    def path(self) -> str: ...
+
+    @property
+    def corpus_purpose(self) -> str: ...
+
+    @property
+    def source_origin(self) -> str: ...
+
+    @property
+    def provenance(self) -> _ProvenanceLike: ...
+
+    @property
+    def metadata(self) -> Mapping[str, object]: ...
 
 
 @dataclass(frozen=True)
@@ -241,11 +251,9 @@ def analyze_corpus_duplication(
 
 def _source_size(metadata: Mapping[str, object]) -> int:
     raw = metadata.get("source_size_bytes", 0)
-    try:
-        rendered = int(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    if isinstance(raw, bool) or not isinstance(raw, int):
         return 0
-    return max(0, rendered)
+    return max(0, raw)
 
 
 def _path_tokens(path: str) -> set[str]:
