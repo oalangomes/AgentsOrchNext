@@ -126,6 +126,56 @@ def test_html_runtime_persists_static_resources_navigation_and_event_calls(
     assert coverage.structural_capability_files == 1
 
 
+def test_html_source_projection_does_not_reparse_chunks_inside_inline_script(
+    tmp_path: Path,
+) -> None:
+    page = tmp_path / "public" / "chunked.html"
+    page.parent.mkdir(parents=True)
+    source = '''<!DOCTYPE html>
+<html>
+<body>
+<script>
+const one = 1;
+const two = 2;
+const fake = '<form id="fakeForm" action="/fake" onclick="fakeCall()">';
+const three = 3;
+const four = 4;
+</script>
+<a href="/real">Real</a>
+</body>
+</html>
+'''
+    page.write_text(source, encoding="utf-8")
+
+    indexer = HtmlRepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="acme/html-chunks",
+            branch="main",
+            revision="html-chunk-state-regression",
+            max_chunk_lines=4,
+            chunk_overlap_lines=1,
+        ),
+        symbol_extractors={"html": HtmlStructuralExtractor()},
+    )
+    result = indexer.index(tmp_path)
+    documents = [item for item in result.documents if item.path == "public/chunked.html"]
+
+    assert len(documents) > 1
+    assert all("fakeForm" not in document.symbols for document in documents)
+    references = tuple(
+        item
+        for document in documents
+        for item in document.evidence.relations.references
+    )
+    calls = tuple(
+        item
+        for document in documents
+        for item in document.evidence.relations.calls
+    )
+    assert tuple(item.target for item in references) == ("/real",)
+    assert all(item.callee != "fakeCall" for item in calls)
+
+
 def test_html_source_policy_keeps_docs_as_documentation_and_excludes_build_output(
     tmp_path: Path,
 ) -> None:
