@@ -1,7 +1,7 @@
 """Repository-local policy for binary/document knowledge sources.
 
 Document-source policy is intentionally separate from text-source selection in
-``.agentsorch/indexing.yaml``.  This prevents binary acquisition limits and
+``.agentsorch/indexing.yaml``. This prevents binary acquisition limits and
 format enablement from turning ``RepositoryIndexConfig`` into an unrelated
 configuration god object.
 """
@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import yaml
+
+from agentsorch.knowledge.repository.index_policy import RepositoryIndexPolicyError
 
 
 DOCUMENT_INDEX_POLICY_VERSION = 1
@@ -35,7 +37,7 @@ _ALLOWED_LIMIT_KEYS = frozenset({"max_files", "max_file_bytes", "max_total_bytes
 _KNOWN_FORMATS = frozenset(DEFAULT_DOCUMENT_FORMATS)
 
 
-class RepositoryDocumentPolicyError(ValueError):
+class RepositoryDocumentPolicyError(RepositoryIndexPolicyError):
     """Raised when repository document indexing policy is malformed."""
 
 
@@ -53,13 +55,20 @@ class RepositoryDocumentIndexPolicy:
     version: int = DOCUMENT_INDEX_POLICY_VERSION
 
     def __post_init__(self) -> None:
-        if any(value < 1 for value in (self.max_files, self.max_file_bytes, self.max_total_bytes)):
+        if any(
+            value < 1
+            for value in (self.max_files, self.max_file_bytes, self.max_total_bytes)
+        ):
             raise ValueError("repository document indexing limits must be positive")
         if self.enabled and not self.include_patterns:
-            raise ValueError("repository document include patterns must not be empty when enabled")
+            raise ValueError(
+                "repository document include patterns must not be empty when enabled"
+            )
         unknown = sorted(set(self.formats) - _KNOWN_FORMATS)
         if unknown:
-            raise ValueError("unknown repository document format(s): " + ", ".join(unknown))
+            raise ValueError(
+                "unknown repository document format(s): " + ", ".join(unknown)
+            )
 
     def to_mapping(self) -> dict[str, object]:
         payload = asdict(self)
@@ -113,10 +122,16 @@ def load_repository_document_index_policy(workspace: Path) -> RepositoryDocument
             )
         include_patterns = configured_includes
     else:
-        include_patterns = _dedupe((*DEFAULT_DOCUMENT_INCLUDE_PATTERNS, *configured_includes))
+        include_patterns = _dedupe(
+            (*DEFAULT_DOCUMENT_INCLUDE_PATTERNS, *configured_includes)
+        )
 
     raw_formats = payload.get("formats")
-    formats = DEFAULT_DOCUMENT_FORMATS if raw_formats is None else _strings(raw_formats, "formats")
+    formats = (
+        DEFAULT_DOCUMENT_FORMATS
+        if raw_formats is None
+        else _strings(raw_formats, "formats")
+    )
     unknown = sorted(set(formats) - _KNOWN_FORMATS)
     if unknown:
         raise RepositoryDocumentPolicyError(
@@ -161,7 +176,9 @@ def load_repository_document_index_policy(workspace: Path) -> RepositoryDocument
         raise RepositoryDocumentPolicyError(str(exc)) from exc
 
 
-def _reject_unknown(value: dict[str, object], allowed: frozenset[str], context: str) -> None:
+def _reject_unknown(
+    value: dict[str, object], allowed: frozenset[str], context: str
+) -> None:
     unknown = sorted(set(value) - allowed)
     if unknown:
         raise RepositoryDocumentPolicyError(
@@ -176,7 +193,9 @@ def _strings(value: object, context: str) -> tuple[str, ...]:
         raise RepositoryDocumentPolicyError(f"{context} must be a list of strings")
     result = tuple(item.strip() for item in value if item.strip())
     if len(result) != len(value):
-        raise RepositoryDocumentPolicyError(f"{context} must not contain empty values")
+        raise RepositoryDocumentPolicyError(
+            f"{context} must not contain empty values"
+        )
     if len(result) != len(set(result)):
         raise RepositoryDocumentPolicyError(f"{context} must not contain duplicates")
     return result
