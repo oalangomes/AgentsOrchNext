@@ -43,7 +43,7 @@ def test_sap_commerce_evidence_round_trips_through_existing_solr_projection(
 
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert sap_commerce_evidence_from_document(restored) == sap_commerce_evidence_from_document(
         document
@@ -83,7 +83,7 @@ def test_sap_items_semantic_unit_round_trips_through_existing_solr_projection(
 
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert (
         sap_commerce_type_system_evidence_from_document(restored)
@@ -129,7 +129,7 @@ def test_sap_spring_semantic_unit_round_trips_through_existing_solr_projection(
 
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert (
         sap_commerce_spring_evidence_from_document(restored)
@@ -175,7 +175,7 @@ INSERT_UPDATE SolrIndexedProperty; indexedType(identifier)[unique=true]; name[un
 
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert (
         sap_commerce_impex_evidence_from_document(restored)
