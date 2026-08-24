@@ -88,6 +88,12 @@ snapshot count as `CURRENT_RUN_VALIDATED`. Typed `unsafe_snapshot` failures with
 incomplete removal detection are finalized as `EXPECTED_SAFETY_REJECTION`; stale
 snapshots are never counted as current-run evidence.
 
+`source-scan-coverage.json` records source-kind visibility using the same resolved
+repository policy as the canonical indexer. Final coverage observations distinguish
+not-included sources, read sources that produced no persisted path, and unvisited or
+unsafe sources. Excluded sources remain visible in the scan evidence but are not
+misreported as capability gaps.
+
 All intermediate clones live outside the published artifact tree, so validation
 workspaces cannot become input to the AgentsOrchNext repository corpus.
 EOF
@@ -130,8 +136,10 @@ RUFF_CODE=$?
 "$PYTHON_BIN" -m py_compile \
   scripts/part10_local_validation/inventory.py \
   scripts/part10_local_validation/materialize_corpus.py \
+  scripts/part10_local_validation/capture_source_scan.py \
   scripts/part10_local_validation/capture_solr.py \
   scripts/part10_local_validation/finalize_corpus.py \
+  scripts/part10_local_validation/refine_coverage.py \
   >"$STAGE/logs/gates/scripts-py-compile.log" 2>&1
 SCRIPTS_COMPILE_CODE=$?
 
@@ -231,6 +239,13 @@ if expected != observed:
     )
 PY
 
+echo "=== Capture source-kind scan coverage with resolved repository policy ==="
+
+"$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/part10_local_validation/capture_source_scan.py" \
+  --inventory "$STAGE/repository-inventory.json" \
+  --out "$STAGE"
+
 echo "=== Solr bootstrap ==="
 
 for collection in agentsorch-knowledge agentsorch-neurotrack; do
@@ -324,6 +339,13 @@ echo "=== Finalize complete 35-repository matrix ==="
   "$REPO_ROOT/scripts/part10_local_validation/finalize_corpus.py" \
   --catalog "$CORPUS_CATALOG" \
   --materialization "$STAGE/repository-materialization.json" \
+  --out "$STAGE"
+
+echo "=== Refine source coverage observations ==="
+
+"$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/part10_local_validation/refine_coverage.py" \
+  --source-scan "$STAGE/source-scan-coverage.json" \
   --out "$STAGE"
 
 echo "=== Final source tree status before artifact publication ==="
