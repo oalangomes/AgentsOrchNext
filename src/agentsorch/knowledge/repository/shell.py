@@ -27,12 +27,13 @@ from agentsorch.knowledge.repository.structure import SourceStructure, Structura
 
 
 _FUNCTION_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_FUNCTION_BRACE = r"[ \t]*(?:\r?\n[ \t]*)?\{"
 _POSIX_FUNCTION = re.compile(
-    rf"(?m)^[ \t]*(?P<name>{_FUNCTION_NAME})[ \t]*\(\s*\)[ \t]*\{{"
+    rf"(?m)^[ \t]*(?P<name>{_FUNCTION_NAME})[ \t]*\([ \t]*\){_FUNCTION_BRACE}"
 )
 _BASH_FUNCTION = re.compile(
     rf"(?m)^[ \t]*function[ \t]+(?P<name>{_FUNCTION_NAME})"
-    rf"(?:[ \t]*\(\s*\))?[ \t]*\{{"
+    rf"(?:[ \t]*\([ \t]*\))?{_FUNCTION_BRACE}"
 )
 _ASSIGNMENT = re.compile(
     rf"(?m)^[ \t]*(?P<prefix>(?:(?:export|readonly)[ \t]+|"
