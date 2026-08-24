@@ -18,6 +18,7 @@ from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_du
 from agentsorch.knowledge.repository.document_incremental import (
     DocumentAwareGitSolrSynchronizer,
 )
+from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
 from agentsorch.knowledge.repository.document_policy import (
     RepositoryDocumentIndexPolicy,
     load_repository_document_index_policy,
@@ -38,6 +39,7 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
 from agentsorch.knowledge.repository.sap_commerce_indexing import SapCommerceRepositoryIndexer
 from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
@@ -97,7 +99,12 @@ def prepare_repository_index_runtime(
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    indexer = SapCommerceRepositoryIndexer(
+    indexer_type = (
+        SapCommerceRepositoryIndexer
+        if is_sap_commerce_workspace(root)
+        else DocumentRepositoryIndexer
+    )
+    indexer = indexer_type(
         policy.config_for(
             repository=repository,
             branch=branch,
