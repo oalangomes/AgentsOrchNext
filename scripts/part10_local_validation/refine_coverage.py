@@ -15,6 +15,7 @@ _ATTENTION_SKIP_REASONS = {
     "max_total_bytes",
     "unsafe_path_or_symlink",
 }
+_SPECIAL_BASENAME_SOURCE_KINDS = {"Dockerfile", "Makefile"}
 
 
 def _counts(value: object) -> dict[str, int]:
@@ -27,14 +28,40 @@ def _counts(value: object) -> dict[str, int]:
     }
 
 
-def _read_without_indexed_paths(
-    read_by_source_kind: dict[str, int],
+def _normalize_indexed_source_kinds(
     indexed_path_extensions: dict[str, int],
 ) -> dict[str, int]:
+    """Align persisted-path buckets with ``safe_scan.source_kind`` semantics.
+
+    ``capture_solr`` historically represented extensionless indexed paths with
+    their basename wrapped in angle brackets (for example ``<Dockerfile>`` and
+    ``<.gitignore>``).  Safe-scan coverage uses the literal basename for dotfiles,
+    Dockerfile and Makefile, and ``<no-extension>`` for every other extensionless
+    path.  Normalize only the diagnostic representation; persisted knowledge is
+    unchanged.
+    """
+
+    normalized: dict[str, int] = {}
+    for raw_kind, count in indexed_path_extensions.items():
+        kind = raw_kind
+        if raw_kind.startswith("<") and raw_kind.endswith(">"):
+            basename = raw_kind[1:-1]
+            if basename.startswith(".") or basename in _SPECIAL_BASENAME_SOURCE_KINDS:
+                kind = basename
+            else:
+                kind = "<no-extension>"
+        normalized[kind] = normalized.get(kind, 0) + count
+    return normalized
+
+
+def _read_without_indexed_paths(
+    read_by_source_kind: dict[str, int],
+    indexed_by_source_kind: dict[str, int],
+) -> dict[str, int]:
     return {
-        kind: read_count - indexed_path_extensions.get(kind, 0)
+        kind: read_count - indexed_by_source_kind.get(kind, 0)
         for kind, read_count in read_by_source_kind.items()
-        if read_count - indexed_path_extensions.get(kind, 0) > 0
+        if read_count - indexed_by_source_kind.get(kind, 0) > 0
     }
 
 
@@ -88,9 +115,12 @@ def main() -> None:
         if validation_state == CURRENT_RUN_VALIDATED:
             read_by_source_kind = _counts(coverage.get("read_by_source_kind"))
             indexed_path_extensions = _counts(summary.get("indexed_path_extensions"))
+            indexed_by_source_kind = _normalize_indexed_source_kinds(
+                indexed_path_extensions
+            )
             read_without_indexed = _read_without_indexed_paths(
                 read_by_source_kind,
-                indexed_path_extensions,
+                indexed_by_source_kind,
             )
             if read_without_indexed:
                 observations.append(
@@ -156,6 +186,7 @@ def main() -> None:
         "excluded_sources_are_not_reported_as_capability_gaps": True,
         "not_included_sources_are_reported_separately": True,
         "read_sources_without_indexed_paths_are_reported_separately": True,
+        "persisted_path_kinds_normalized_to_safe_scan_source_kind": True,
         "unvisited_or_unsafe_sources_are_reported_separately": True,
     }
 
