@@ -131,30 +131,35 @@ class HtmlRepositoryIndexer(ShellRepositoryIndexer):
         full.feed(source.content)
         full.close()
 
-        chunk_parser = _HtmlObservationParser(module=module, line_offset=chunk.line_start - 1)
-        chunk_parser.feed(chunk.content)
-        chunk_parser.close()
-
         imports = tuple(full.imports)
         dependencies = tuple(dict.fromkeys(item.source for item in imports))
+        references = tuple(
+            item
+            for item in full.references
+            if chunk.line_start <= item.line <= chunk.line_end
+        )
+        calls = tuple(
+            item
+            for item in full.calls
+            if item.line is not None and chunk.line_start <= item.line <= chunk.line_end
+        )
         evidence = replace(
             document.evidence,
             structure=replace(document.evidence.structure, imports=imports),
             relations=replace(
                 document.evidence.relations,
                 dependencies=dependencies,
-                references=tuple(chunk_parser.references),
-                calls=tuple(chunk_parser.calls),
+                references=references,
+                calls=calls,
             ),
         )
         return replace(document, evidence=evidence)
 
 
 class _HtmlObservationParser(HTMLParser):
-    def __init__(self, *, module: str | None, line_offset: int = 0) -> None:
+    def __init__(self, *, module: str | None) -> None:
         super().__init__(convert_charrefs=True)
         self.module = module
-        self.line_offset = line_offset
         self.symbols: list[StructuralSymbolSpan] = []
         self.imports: list[ImportEvidence] = []
         self.references: list[ReferenceEvidence] = []
@@ -182,7 +187,7 @@ class _HtmlObservationParser(HTMLParser):
         _, opened = self._open_tags.pop()
         if opened is None:
             return
-        line = self._line()
+        line = self.getpos()[0]
         self.symbols.append(replace(opened, line_end=max(opened.line_start, line)))
 
     def _observe_start(
@@ -194,7 +199,7 @@ class _HtmlObservationParser(HTMLParser):
     ) -> None:
         normalized = tag.casefold()
         values = _attributes(attrs)
-        line = self._line()
+        line = self.getpos()[0]
         owner = _element_owner(self.module, values.get("id"))
 
         resource = _resource_import(normalized, values, line=line)
@@ -228,9 +233,6 @@ class _HtmlObservationParser(HTMLParser):
                 self.symbols.append(symbol)
             return
         self._open_tags.append((normalized, symbol))
-
-    def _line(self) -> int:
-        return self.line_offset + self.getpos()[0]
 
 
 def _html_symbol(
