@@ -16,11 +16,11 @@ from dataclasses import dataclass
 
 from agentsorch.knowledge.search import KnowledgeSearchError
 from agentsorch.knowledge.repository.git_source import GitRepositorySourceProvider
-from agentsorch.knowledge.repository.index_operations import (
-    RepositoryIndexRuntime,
-    prepare_repository_index_runtime,
-)
+from agentsorch.knowledge.repository.index_operations import RepositoryIndexRuntime
 from agentsorch.knowledge.repository.index_policy import RepositoryIndexPolicyError
+from agentsorch.knowledge.repository.materialized_runtime import (
+    prepare_materialized_repository_index_runtime,
+)
 from agentsorch.knowledge.repository.orchestration_manifest import (
     MAX_CONCURRENCY,
     RepositoryOrchestrationError,
@@ -28,6 +28,10 @@ from agentsorch.knowledge.repository.orchestration_manifest import (
     RepositoryPurpose,
     RepositoryTarget,
     load_repository_orchestration_manifest,
+)
+from agentsorch.knowledge.repository.sap_commerce_product_source import (
+    SAP_COMMERCE_PRODUCT_PROVIDER_ID,
+    SapCommerceProductBaselineSourceProvider,
 )
 from agentsorch.knowledge.repository.sources import (
     LocalWorkspaceSourceProvider,
@@ -71,6 +75,8 @@ class PreparedRepositoryTarget:
                 "provider": self.materialized.provider,
                 "source_ref": self.materialized.source_ref,
                 "workspace": str(self.materialized.workspace),
+                "revision_scheme": self.materialized.revision_scheme,
+                "source_checksum": self.materialized.source_checksum,
             },
             "repository": {
                 "id": self.runtime.repository,
@@ -107,6 +113,7 @@ def orchestrate_repository_indexes(
     provider_registry: dict[str, RepositorySourceProvider] = {
         "local-workspace": LocalWorkspaceSourceProvider(),
         "git": GitRepositorySourceProvider(),
+        SAP_COMMERCE_PRODUCT_PROVIDER_ID: SapCommerceProductBaselineSourceProvider(),
         **dict(providers or {}),
     }
     results: dict[int, dict[str, object]] = {}
@@ -216,12 +223,7 @@ def _prepare_target(
         )
     )
     try:
-        runtime = prepare_repository_index_runtime(
-            materialized.workspace,
-            repository=materialized.repository,
-            branch=materialized.branch,
-            revision=materialized.revision,
-        )
+        runtime = prepare_materialized_repository_index_runtime(materialized)
     except RepositoryIndexPolicyError as exc:
         raise KnowledgeSearchError(
             str(exc),
