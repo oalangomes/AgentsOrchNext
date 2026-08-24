@@ -47,16 +47,16 @@ def test_fingerprint_changes_when_corpus_policy_changes() -> None:
     assert changed_chunking != changed_excludes
 
 
-def test_contract_v16_changes_v15_fingerprint_without_changing_projection_version(
+def test_contract_v17_changes_v16_fingerprint_without_changing_projection_version(
     monkeypatch: MonkeyPatch,
 ) -> None:
     indexer = _indexer()
     current = indexing_contract_fingerprint(indexer)
 
-    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "15")
+    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "16")
     previous = indexing_contract_fingerprint(indexer)
 
-    assert INDEXING_CONTRACT_VERSION == "16"
+    assert INDEXING_CONTRACT_VERSION == "17"
     assert current.startswith("sha256:")
     assert len(current.removeprefix("sha256:")) == 64
     assert current != previous
