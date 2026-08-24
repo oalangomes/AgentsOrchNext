@@ -75,6 +75,34 @@ def test_next_pages_api_semantics_fail_closed_outside_pages_api() -> None:
     assert evidence == FrameworkEvidence()
 
 
+def test_next_pages_api_module_resolution_ignores_comment_declarations() -> None:
+    content = """/*
+function users() {}
+*/
+export default (req, res) => res.status(200).json({ ok: true });
+"""
+
+    evidence = extract_framework_evidence(
+        "typescript",
+        content,
+        (),
+        source_symbol="pages.api.users",
+        line_start=1,
+    )
+
+    assert evidence.routes == (
+        RouteEvidence(
+            source_symbol="pages.api.users",
+            http_method=None,
+            path="/api/users",
+            framework="nextjs",
+            mechanism="pages-api-filesystem",
+            line=None,
+            resolution="framework_convention",
+        ),
+    )
+
+
 def test_repository_indexer_persists_next_pages_api_route_for_src_pages(tmp_path: Path) -> None:
     route_dir = tmp_path / "src" / "pages" / "api" / "users"
     route_dir.mkdir(parents=True)
