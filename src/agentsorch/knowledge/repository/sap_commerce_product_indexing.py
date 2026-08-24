@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from pathlib import PurePosixPath, Path
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from agentsorch.knowledge.repository.indexing import (
+    DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_INCLUDE_PATTERNS,
     KnowledgeDocument,
     RepositoryIndexConfig,
@@ -95,7 +97,7 @@ class SapCommerceProductBaselineRepositoryIndexer(LinkedSapCommerceRepositoryInd
         *,
         product_version: str,
         source_checksum: str,
-        **kwargs: object,
+        **kwargs: Any,
     ) -> None:
         if not product_version.strip():
             raise ValueError("SAP Commerce product_version must not be empty")
@@ -190,10 +192,7 @@ def extract_sap_commerce_product_baseline_evidence(
 
     parts = PurePosixPath(path).parts
     lowered = tuple(item.casefold() for item in parts)
-    if len(parts) < 4 or lowered[:3] != ("hybris", "bin", lowered[2]):
-        # The explicit check below is easier to read than accepting arbitrary roots.
-        pass
-    if len(parts) < 4 or lowered[0:2] != ("hybris", "bin"):
+    if len(parts) < 3 or lowered[0:2] != ("hybris", "bin"):
         return None
     tree = parts[2]
     normalized_tree = tree.casefold()
@@ -206,7 +205,9 @@ def extract_sap_commerce_product_baseline_evidence(
     if normalized_tree == "platform":
         distribution_kind = "platform"
         extension = "platform"
-    elif normalized_tree == "modules" and len(parts) >= 5:
+    elif normalized_tree == "modules":
+        if len(parts) < 5:
+            return None
         distribution_kind = "bundled-module"
         module_group = parts[3]
         extension = parts[4]
@@ -238,7 +239,9 @@ def sap_commerce_product_baseline_config(
         include_patterns=tuple(
             dict.fromkeys((*DEFAULT_INCLUDE_PATTERNS, *_PRODUCT_INCLUDE_PATTERNS))
         ),
-        exclude_patterns=_PRODUCT_EXCLUDE_PATTERNS,
+        exclude_patterns=tuple(
+            dict.fromkeys((*DEFAULT_EXCLUDE_PATTERNS, *_PRODUCT_EXCLUDE_PATTERNS))
+        ),
         default_corpus_purpose="mixed",
         default_source_origin="mirrored",
         max_files=_PRODUCT_MAX_FILES,
