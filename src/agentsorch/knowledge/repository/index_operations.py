@@ -15,10 +15,12 @@ from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
 from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
-from agentsorch.knowledge.repository.html import (
-    HtmlRepositoryIndexer,
-    HtmlStructuralExtractor,
+from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
+from agentsorch.knowledge.repository.document_policy import (
+    RepositoryDocumentIndexPolicy,
+    load_repository_document_index_policy,
 )
+from agentsorch.knowledge.repository.html import HtmlStructuralExtractor
 from agentsorch.knowledge.repository.incremental import (
     GitAwareSolrSynchronizer,
     GitDeltaPlan,
@@ -54,10 +56,12 @@ class RepositoryIndexRuntime:
     branch: str | None
     revision: str | None
     policy: RepositoryIndexPolicy
+    document_policy: RepositoryDocumentIndexPolicy
     indexer: RepositoryIndexer
     fingerprint: str
 
     def to_mapping(self) -> dict[str, object]:
+        document_extractors = getattr(self.indexer, "document_extractors", {})
         return {
             "repository": {
                 "id": self.repository,
@@ -68,8 +72,10 @@ class RepositoryIndexRuntime:
             "indexing": {
                 "fingerprint": self.fingerprint,
                 "extractors": sorted(self.indexer.symbol_extractors),
+                "document_extractors": sorted(document_extractors),
             },
             "policy": self.policy.to_mapping(),
+            "document_policy": self.document_policy.to_mapping(),
         }
 
 
@@ -84,17 +90,19 @@ def prepare_repository_index_runtime(
 
     root = workspace.resolve(strict=True)
     policy = load_repository_index_policy(root)
+    document_policy = load_repository_document_index_policy(root)
     registry = default_structural_symbol_extractors()
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    indexer = HtmlRepositoryIndexer(
+    indexer = DocumentRepositoryIndexer(
         policy.config_for(
             repository=repository,
             branch=branch,
             revision=revision,
         ),
         symbol_extractors=extractors,
+        document_policy=document_policy,
     )
     if policy.enabled_extractors is not None:
         # RepositoryIndexer keeps a legacy Python fallback when callers do not
@@ -107,6 +115,7 @@ def prepare_repository_index_runtime(
         branch=branch,
         revision=revision,
         policy=policy,
+        document_policy=document_policy,
         indexer=indexer,
         fingerprint=indexing_contract_fingerprint(indexer),
     )
