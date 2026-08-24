@@ -15,6 +15,10 @@ from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
 from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
+from agentsorch.knowledge.repository.html import (
+    HtmlRepositoryIndexer,
+    HtmlStructuralExtractor,
+)
 from agentsorch.knowledge.repository.incremental import (
     GitAwareSolrSynchronizer,
     GitDeltaPlan,
@@ -31,10 +35,7 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
-from agentsorch.knowledge.repository.shell import (
-    ShellRepositoryIndexer,
-    ShellStructuralExtractor,
-)
+from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 
@@ -85,8 +86,9 @@ def prepare_repository_index_runtime(
     policy = load_repository_index_policy(root)
     registry = default_structural_symbol_extractors()
     registry["shell"] = ShellStructuralExtractor()
+    registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    indexer = ShellRepositoryIndexer(
+    indexer = HtmlRepositoryIndexer(
         policy.config_for(
             repository=repository,
             branch=branch,
