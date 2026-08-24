@@ -1,0 +1,2020 @@
+{
+  "repository_count": 34,
+  "repositories": {
+    "oalangomes/actions-runners": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__actions-runners",
+      "branch": null,
+      "revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
+      "files_discovered": 22,
+      "files_evaluated": 22,
+      "files_eligible": 21,
+      "files_read": 21,
+      "files_unvisited": 0,
+      "bytes_read": 140718,
+      "skipped": {
+        "not_included": 1
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".conf": 1,
+          ".gitignore": 1,
+          ".json": 2,
+          ".md": 6,
+          ".py": 1,
+          ".sh": 7,
+          ".yml": 4
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 2,
+          ".md": 6,
+          ".py": 1,
+          ".sh": 7,
+          ".yml": 4
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 2,
+          ".md": 6,
+          ".py": 1,
+          ".sh": 7,
+          ".yml": 4
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".conf": 1
+          }
+        }
+      }
+    },
+    "oalangomes/agentsorch": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__agentsorch",
+      "branch": null,
+      "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+      "files_discovered": 795,
+      "files_evaluated": 795,
+      "files_eligible": 773,
+      "files_read": 772,
+      "files_unvisited": 0,
+      "bytes_read": 4896965,
+      "skipped": {
+        "excluded": 4,
+        "max_file_bytes": 1,
+        "not_included": 18
+      },
+      "truncated": true,
+      "truncation_reasons": [
+        "max_file_bytes"
+      ],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".coveragerc": 1,
+          ".example": 2,
+          ".gitignore": 1,
+          ".json": 10,
+          ".md": 132,
+          ".png": 5,
+          ".properties": 2,
+          ".puml": 6,
+          ".py": 541,
+          ".rego": 2,
+          ".rules": 1,
+          ".sh": 8,
+          ".toml": 2,
+          ".txt": 2,
+          ".yaml": 58,
+          ".yml": 19,
+          "<no-extension>": 1,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 10,
+          ".md": 128,
+          ".properties": 2,
+          ".py": 541,
+          ".sh": 8,
+          ".toml": 2,
+          ".txt": 2,
+          ".yaml": 58,
+          ".yml": 19,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 9,
+          ".md": 128,
+          ".properties": 2,
+          ".py": 541,
+          ".sh": 8,
+          ".toml": 2,
+          ".txt": 2,
+          ".yaml": 58,
+          ".yml": 19,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".md": 4
+          },
+          "max_file_bytes": {
+            ".json": 1
+          },
+          "not_included": {
+            ".coveragerc": 1,
+            ".example": 2,
+            ".png": 5,
+            ".puml": 6,
+            ".rego": 2,
+            ".rules": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/AgentsOrchNext": {
+      "workspace": "/home/alangomes/projetos/GitHub/agentsorch-next",
+      "branch": "feat/repository-indexing-evolution-10-1-10-2",
+      "revision": "4e097717188766ae8d81e4c8f61d8d0524592d7a",
+      "files_discovered": 486,
+      "files_evaluated": 486,
+      "files_eligible": 429,
+      "files_read": 429,
+      "files_unvisited": 0,
+      "bytes_read": 3594592,
+      "skipped": {
+        "excluded": 48,
+        "not_included": 9
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".exit-code": 1,
+          ".gitignore": 5,
+          ".json": 84,
+          ".log": 7,
+          ".md": 127,
+          ".puml": 7,
+          ".py": 189,
+          ".rego": 1,
+          ".rules": 1,
+          ".sh": 2,
+          ".toml": 3,
+          ".tsv": 3,
+          ".txt": 5,
+          ".xml": 2,
+          ".yaml": 44,
+          ".yml": 5
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 3,
+          ".json": 61,
+          ".md": 123,
+          ".py": 189,
+          ".sh": 2,
+          ".toml": 3,
+          ".txt": 1,
+          ".xml": 2,
+          ".yaml": 40,
+          ".yml": 5
+        },
+        "read_by_source_kind": {
+          ".gitignore": 3,
+          ".json": 61,
+          ".md": 123,
+          ".py": 189,
+          ".sh": 2,
+          ".toml": 3,
+          ".txt": 1,
+          ".xml": 2,
+          ".yaml": 40,
+          ".yml": 5
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".exit-code": 1,
+            ".gitignore": 2,
+            ".json": 23,
+            ".log": 7,
+            ".md": 4,
+            ".tsv": 3,
+            ".txt": 4,
+            ".yaml": 4
+          },
+          "not_included": {
+            ".puml": 7,
+            ".rego": 1,
+            ".rules": 1
+          }
+        }
+      }
+    },
+    "oalangomes/alan-portfolio": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__alan-portfolio",
+      "branch": null,
+      "revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+      "files_discovered": 60,
+      "files_evaluated": 60,
+      "files_eligible": 41,
+      "files_read": 41,
+      "files_unvisited": 0,
+      "bytes_read": 890752,
+      "skipped": {
+        "not_included": 19
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".example": 1,
+          ".gitignore": 1,
+          ".html": 1,
+          ".ico": 1,
+          ".jpg": 1,
+          ".js": 1,
+          ".json": 4,
+          ".lock": 1,
+          ".md": 1,
+          ".png": 15,
+          ".ts": 6,
+          ".tsx": 26,
+          ".txt": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 1,
+          ".json": 4,
+          ".md": 1,
+          ".ts": 6,
+          ".tsx": 26,
+          ".txt": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 1,
+          ".json": 4,
+          ".md": 1,
+          ".ts": 6,
+          ".tsx": 26,
+          ".txt": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".example": 1,
+            ".ico": 1,
+            ".jpg": 1,
+            ".lock": 1,
+            ".png": 15
+          }
+        }
+      }
+    },
+    "oalangomes/alangomessilva.github.io": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__alangomessilva.github.io",
+      "branch": null,
+      "revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+      "files_discovered": 1,
+      "files_evaluated": 1,
+      "files_eligible": 1,
+      "files_read": 1,
+      "files_unvisited": 0,
+      "bytes_read": 26,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/bjj-treino-app": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__bjj-treino-app",
+      "branch": null,
+      "revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+      "files_discovered": 8,
+      "files_evaluated": 8,
+      "files_eligible": 4,
+      "files_read": 4,
+      "files_unvisited": 0,
+      "bytes_read": 9512,
+      "skipped": {
+        "not_included": 4
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".DS_Store": 1,
+          ".html": 1,
+          ".js": 1,
+          ".json": 1,
+          ".md": 1,
+          ".png": 2,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".html": 1,
+          ".js": 1,
+          ".json": 1,
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".html": 1,
+          ".js": 1,
+          ".json": 1,
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".DS_Store": 1,
+            ".png": 2,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/c4Gen": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__c4Gen",
+      "branch": null,
+      "revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+      "files_discovered": 131,
+      "files_evaluated": 131,
+      "files_eligible": 119,
+      "files_read": 118,
+      "files_unvisited": 0,
+      "bytes_read": 843368,
+      "skipped": {
+        "max_file_bytes": 1,
+        "not_included": 12
+      },
+      "truncated": true,
+      "truncation_reasons": [
+        "max_file_bytes"
+      ],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".conf": 1,
+          ".css": 2,
+          ".drawio": 7,
+          ".gitignore": 2,
+          ".html": 2,
+          ".js": 18,
+          ".json": 7,
+          ".jsx": 49,
+          ".md": 6,
+          ".sh": 2,
+          ".svg": 2,
+          ".xml": 28,
+          ".yaml": 2,
+          ".yml": 1,
+          "Dockerfile": 2
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 2,
+          ".html": 2,
+          ".js": 18,
+          ".json": 7,
+          ".jsx": 49,
+          ".md": 6,
+          ".sh": 2,
+          ".xml": 28,
+          ".yaml": 2,
+          ".yml": 1,
+          "Dockerfile": 2
+        },
+        "read_by_source_kind": {
+          ".gitignore": 2,
+          ".html": 2,
+          ".js": 17,
+          ".json": 7,
+          ".jsx": 49,
+          ".md": 6,
+          ".sh": 2,
+          ".xml": 28,
+          ".yaml": 2,
+          ".yml": 1,
+          "Dockerfile": 2
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "max_file_bytes": {
+            ".js": 1
+          },
+          "not_included": {
+            ".conf": 1,
+            ".css": 2,
+            ".drawio": 7,
+            ".svg": 2
+          }
+        }
+      }
+    },
+    "oalangomes/caverna-cortes": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__caverna-cortes",
+      "branch": null,
+      "revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+      "files_discovered": 28,
+      "files_evaluated": 28,
+      "files_eligible": 27,
+      "files_read": 27,
+      "files_unvisited": 0,
+      "bytes_read": 49493,
+      "skipped": {
+        "not_included": 1
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".gitattributes": 1,
+          ".gitignore": 1,
+          ".md": 1,
+          ".py": 20,
+          ".txt": 3,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".md": 1,
+          ".py": 20,
+          ".txt": 3,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".md": 1,
+          ".py": 20,
+          ".txt": 3,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".gitattributes": 1
+          }
+        }
+      }
+    },
+    "oalangomes/cavernaBJJ": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cavernaBJJ",
+      "branch": null,
+      "revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+      "files_discovered": 24,
+      "files_evaluated": 24,
+      "files_eligible": 13,
+      "files_read": 13,
+      "files_unvisited": 0,
+      "bytes_read": 127273,
+      "skipped": {
+        "not_included": 11
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".css": 1,
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 5,
+          ".json": 4,
+          ".md": 1,
+          ".pdf": 4,
+          ".png": 2,
+          ".xlsx": 1,
+          ".yml": 1,
+          "<no-extension>": 3
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 5,
+          ".json": 4,
+          ".md": 1,
+          ".yml": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 5,
+          ".json": 4,
+          ".md": 1,
+          ".yml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".css": 1,
+            ".pdf": 4,
+            ".png": 2,
+            ".xlsx": 1,
+            "<no-extension>": 3
+          }
+        }
+      }
+    },
+    "oalangomes/cotacao-frete-internacional": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cotacao-frete-internacional",
+      "branch": null,
+      "revision": "b5146036459516ff980a5bf9de61426db0222624",
+      "files_discovered": 49,
+      "files_evaluated": 49,
+      "files_eligible": 36,
+      "files_read": 36,
+      "files_unvisited": 0,
+      "bytes_read": 722829,
+      "skipped": {
+        "not_included": 13
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".code-workspace": 1,
+          ".css": 1,
+          ".env": 1,
+          ".gitignore": 1,
+          ".html": 1,
+          ".ico": 2,
+          ".js": 29,
+          ".json": 3,
+          ".lock": 1,
+          ".md": 1,
+          ".png": 6,
+          ".production": 1,
+          ".txt": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 29,
+          ".json": 3,
+          ".md": 1,
+          ".txt": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".js": 29,
+          ".json": 3,
+          ".md": 1,
+          ".txt": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".code-workspace": 1,
+            ".css": 1,
+            ".env": 1,
+            ".ico": 2,
+            ".lock": 1,
+            ".png": 6,
+            ".production": 1
+          }
+        }
+      }
+    },
+    "oalangomes/cotacao.frete.api": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cotacao.frete.api",
+      "branch": null,
+      "revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+      "files_discovered": 60,
+      "files_evaluated": 60,
+      "files_eligible": 55,
+      "files_read": 55,
+      "files_unvisited": 0,
+      "bytes_read": 109131,
+      "skipped": {
+        "not_included": 5
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".cmd": 1,
+          ".gitignore": 1,
+          ".jar": 1,
+          ".java": 49,
+          ".properties": 4,
+          ".sql": 2,
+          ".xml": 1,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 49,
+          ".properties": 4,
+          ".xml": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 49,
+          ".properties": 4,
+          ".xml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".cmd": 1,
+            ".jar": 1,
+            ".sql": 2,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/default_node_repo": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__default_node_repo",
+      "branch": null,
+      "revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+      "files_discovered": 46,
+      "files_evaluated": 46,
+      "files_eligible": 43,
+      "files_read": 43,
+      "files_unvisited": 0,
+      "bytes_read": 90562,
+      "skipped": {
+        "not_included": 3
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".backup": 1,
+          ".gitignore": 1,
+          ".js": 5,
+          ".json": 1,
+          ".md": 17,
+          ".yml": 19,
+          "<no-extension>": 2
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 5,
+          ".json": 1,
+          ".md": 17,
+          ".yml": 19
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 5,
+          ".json": 1,
+          ".md": 17,
+          ".yml": 19
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".backup": 1,
+            "<no-extension>": 2
+          }
+        }
+      }
+    },
+    "oalangomes/docsNeurotrackAPP": {
+      "workspace": "/home/alangomes/projetos/GitHub/docsNeurotrackAPP",
+      "branch": "gh-pages",
+      "revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+      "files_discovered": 407,
+      "files_evaluated": 407,
+      "files_eligible": 177,
+      "files_read": 177,
+      "files_unvisited": 0,
+      "bytes_read": 2260094,
+      "skipped": {
+        "not_included": 230
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".css": 1,
+          ".gitignore": 1,
+          ".js": 3,
+          ".json": 7,
+          ".md": 163,
+          ".pdf": 1,
+          ".png": 57,
+          ".puml": 86,
+          ".sh": 1,
+          ".svg": 84,
+          ".template": 1,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 3,
+          ".json": 7,
+          ".md": 163,
+          ".sh": 1,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 3,
+          ".json": 7,
+          ".md": 163,
+          ".sh": 1,
+          ".yml": 1,
+          "Dockerfile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".css": 1,
+            ".pdf": 1,
+            ".png": 57,
+            ".puml": 86,
+            ".svg": 84,
+            ".template": 1
+          }
+        }
+      }
+    },
+    "oalangomes/ea-fc-sheffield-hub": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__ea-fc-sheffield-hub",
+      "branch": null,
+      "revision": "b47c90cd4495fad45972e0b304f6ec96bfdfcc23",
+      "files_discovered": 2095,
+      "files_evaluated": 1127,
+      "files_eligible": 1001,
+      "files_read": 1000,
+      "files_unvisited": 968,
+      "bytes_read": 6625796,
+      "skipped": {
+        "max_files": 1,
+        "not_included": 126
+      },
+      "truncated": true,
+      "truncation_reasons": [
+        "max_files"
+      ],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".csv": 150,
+          ".gitignore": 1,
+          ".gitkeep": 4,
+          ".json": 686,
+          ".md": 1102,
+          ".py": 134,
+          ".tsv": 1,
+          ".xlsx": 1,
+          ".yml": 15,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 685,
+          ".md": 300,
+          ".yml": 15
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".json": 685,
+          ".md": 299,
+          ".yml": 15
+        },
+        "unvisited_by_source_kind": {
+          ".csv": 31,
+          ".json": 1,
+          ".md": 802,
+          ".py": 134
+        },
+        "skipped_by_reason_and_source_kind": {
+          "max_files": {
+            ".md": 1
+          },
+          "not_included": {
+            ".csv": 119,
+            ".gitkeep": 4,
+            ".tsv": 1,
+            ".xlsx": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/flowgrammers-skills": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__flowgrammers-skills",
+      "branch": null,
+      "revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
+      "files_discovered": 289,
+      "files_evaluated": 289,
+      "files_eligible": 286,
+      "files_read": 286,
+      "files_unvisited": 0,
+      "bytes_read": 2724697,
+      "skipped": {
+        "excluded": 1,
+        "not_included": 2
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".gitignore": 1,
+          ".gitkeep": 1,
+          ".html": 1,
+          ".md": 284,
+          ".sh": 1,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".md": 283,
+          ".sh": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".html": 1,
+          ".md": 283,
+          ".sh": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".md": 1
+          },
+          "not_included": {
+            ".gitkeep": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/frontroboapostas": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__frontroboapostas",
+      "branch": null,
+      "revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+      "files_discovered": 1,
+      "files_evaluated": 1,
+      "files_eligible": 1,
+      "files_read": 1,
+      "files_unvisited": 0,
+      "bytes_read": 18,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/me_passa_a_cola": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__me_passa_a_cola",
+      "branch": null,
+      "revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+      "files_discovered": 35,
+      "files_evaluated": 35,
+      "files_eligible": 35,
+      "files_read": 35,
+      "files_unvisited": 0,
+      "bytes_read": 297741,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 14,
+          ".json": 4,
+          ".md": 11,
+          ".sh": 1,
+          ".yml": 4
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 14,
+          ".json": 4,
+          ".md": 11,
+          ".sh": 1,
+          ".yml": 4
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 14,
+          ".json": 4,
+          ".md": 11,
+          ".sh": 1,
+          ".yml": 4
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/mockerGeneral": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__mockerGeneral",
+      "branch": null,
+      "revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+      "files_discovered": 638,
+      "files_evaluated": 638,
+      "files_eligible": 4,
+      "files_read": 4,
+      "files_unvisited": 0,
+      "bytes_read": 45964,
+      "skipped": {
+        "excluded": 633,
+        "not_included": 1
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".DS_Store": 1,
+          ".editorconfig": 5,
+          ".eslintrc": 21,
+          ".js": 208,
+          ".json": 102,
+          ".markdown": 1,
+          ".md": 137,
+          ".npmignore": 4,
+          ".nycrc": 15,
+          ".ts": 54,
+          ".yml": 21,
+          "<no-extension>": 68,
+          "Makefile": 1
+        },
+        "eligible_by_source_kind": {
+          ".js": 1,
+          ".json": 2,
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".js": 1,
+          ".json": 2,
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".editorconfig": 5,
+            ".eslintrc": 21,
+            ".js": 207,
+            ".json": 100,
+            ".markdown": 1,
+            ".md": 136,
+            ".npmignore": 4,
+            ".nycrc": 15,
+            ".ts": 54,
+            ".yml": 21,
+            "<no-extension>": 68,
+            "Makefile": 1
+          },
+          "not_included": {
+            ".DS_Store": 1
+          }
+        }
+      }
+    },
+    "oalangomes/neurotrack-app": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__neurotrack-app",
+      "branch": null,
+      "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "files_discovered": 322,
+      "files_evaluated": 322,
+      "files_eligible": 300,
+      "files_read": 300,
+      "files_unvisited": 0,
+      "bytes_read": 1724820,
+      "skipped": {
+        "excluded": 1,
+        "not_included": 21
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".cjs": 1,
+          ".dart": 156,
+          ".env": 1,
+          ".example": 2,
+          ".gitignore": 3,
+          ".gradle": 3,
+          ".info": 1,
+          ".java": 1,
+          ".js": 12,
+          ".json": 14,
+          ".kt": 1,
+          ".lock": 1,
+          ".log": 3,
+          ".md": 44,
+          ".nix": 1,
+          ".pdf": 1,
+          ".png": 6,
+          ".properties": 3,
+          ".py": 4,
+          ".sh": 11,
+          ".svg": 1,
+          ".ts": 1,
+          ".txt": 23,
+          ".xml": 7,
+          ".yaml": 3,
+          ".yml": 16,
+          "<no-extension>": 2
+        },
+        "eligible_by_source_kind": {
+          ".cjs": 1,
+          ".dart": 156,
+          ".gitignore": 3,
+          ".java": 1,
+          ".js": 12,
+          ".json": 14,
+          ".kt": 1,
+          ".md": 44,
+          ".properties": 3,
+          ".py": 4,
+          ".sh": 11,
+          ".ts": 1,
+          ".txt": 23,
+          ".xml": 7,
+          ".yaml": 3,
+          ".yml": 16
+        },
+        "read_by_source_kind": {
+          ".cjs": 1,
+          ".dart": 156,
+          ".gitignore": 3,
+          ".java": 1,
+          ".js": 12,
+          ".json": 14,
+          ".kt": 1,
+          ".md": 44,
+          ".properties": 3,
+          ".py": 4,
+          ".sh": 11,
+          ".ts": 1,
+          ".txt": 23,
+          ".xml": 7,
+          ".yaml": 3,
+          ".yml": 16
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".info": 1
+          },
+          "not_included": {
+            ".env": 1,
+            ".example": 2,
+            ".gradle": 3,
+            ".lock": 1,
+            ".log": 3,
+            ".nix": 1,
+            ".pdf": 1,
+            ".png": 6,
+            ".svg": 1,
+            "<no-extension>": 2
+          }
+        }
+      }
+    },
+    "oalangomes/NeuroTrack_Integrations": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__NeuroTrack_Integrations",
+      "branch": null,
+      "revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+      "files_discovered": 62,
+      "files_evaluated": 62,
+      "files_eligible": 57,
+      "files_read": 57,
+      "files_unvisited": 0,
+      "bytes_read": 93512,
+      "skipped": {
+        "not_included": 5
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".editorconfig": 1,
+          ".example": 1,
+          ".gitignore": 1,
+          ".js": 1,
+          ".json": 31,
+          ".md": 4,
+          ".mjs": 3,
+          ".mts": 1,
+          ".node-version": 1,
+          ".npmrc": 1,
+          ".nvmrc": 1,
+          ".prettierignore": 1,
+          ".ts": 11,
+          ".yaml": 2,
+          ".yml": 1,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".editorconfig": 1,
+          ".gitignore": 1,
+          ".js": 1,
+          ".json": 31,
+          ".md": 4,
+          ".mjs": 3,
+          ".mts": 1,
+          ".prettierignore": 1,
+          ".ts": 11,
+          ".yaml": 2,
+          ".yml": 1
+        },
+        "read_by_source_kind": {
+          ".editorconfig": 1,
+          ".gitignore": 1,
+          ".js": 1,
+          ".json": 31,
+          ".md": 4,
+          ".mjs": 3,
+          ".mts": 1,
+          ".prettierignore": 1,
+          ".ts": 11,
+          ".yaml": 2,
+          ".yml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".example": 1,
+            ".node-version": 1,
+            ".npmrc": 1,
+            ".nvmrc": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/NeuroTrack_MS": {
+      "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_MS",
+      "branch": "main",
+      "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "files_discovered": 1189,
+      "files_evaluated": 1189,
+      "files_eligible": 894,
+      "files_read": 894,
+      "files_unvisited": 0,
+      "bytes_read": 9207364,
+      "skipped": {
+        "not_included": 295
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".backup": 1,
+          ".bak-2026-02-04t12-18-44-060z": 1,
+          ".bak-2026-02-04t13-50-26-809z": 1,
+          ".bat": 1,
+          ".cjs": 3,
+          ".csv": 1,
+          ".dockerignore": 1,
+          ".example": 1,
+          ".gitignore": 2,
+          ".gitkeep": 113,
+          ".html": 3,
+          ".js": 665,
+          ".json": 24,
+          ".md": 156,
+          ".mjs": 2,
+          ".nvmrc": 1,
+          ".png": 1,
+          ".properties": 2,
+          ".puml": 86,
+          ".rego": 1,
+          ".sh": 7,
+          ".svg": 82,
+          ".test": 1,
+          ".yaml": 1,
+          ".yml": 27,
+          "<no-extension>": 4,
+          "Dockerfile": 1
+        },
+        "eligible_by_source_kind": {
+          ".cjs": 3,
+          ".dockerignore": 1,
+          ".gitignore": 2,
+          ".html": 3,
+          ".js": 665,
+          ".json": 24,
+          ".md": 156,
+          ".mjs": 2,
+          ".properties": 2,
+          ".sh": 7,
+          ".yaml": 1,
+          ".yml": 27,
+          "Dockerfile": 1
+        },
+        "read_by_source_kind": {
+          ".cjs": 3,
+          ".dockerignore": 1,
+          ".gitignore": 2,
+          ".html": 3,
+          ".js": 665,
+          ".json": 24,
+          ".md": 156,
+          ".mjs": 2,
+          ".properties": 2,
+          ".sh": 7,
+          ".yaml": 1,
+          ".yml": 27,
+          "Dockerfile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".backup": 1,
+            ".bak-2026-02-04t12-18-44-060z": 1,
+            ".bak-2026-02-04t13-50-26-809z": 1,
+            ".bat": 1,
+            ".csv": 1,
+            ".example": 1,
+            ".gitkeep": 113,
+            ".nvmrc": 1,
+            ".png": 1,
+            ".puml": 86,
+            ".rego": 1,
+            ".svg": 82,
+            ".test": 1,
+            "<no-extension>": 4
+          }
+        }
+      }
+    },
+    "oalangomes/NeuroTrack_Web": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__NeuroTrack_Web",
+      "branch": null,
+      "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+      "files_discovered": 220,
+      "files_evaluated": 220,
+      "files_eligible": 208,
+      "files_read": 208,
+      "files_unvisited": 0,
+      "bytes_read": 1164558,
+      "skipped": {
+        "not_included": 12
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".css": 2,
+          ".dockerignore": 1,
+          ".example": 2,
+          ".gitignore": 1,
+          ".ico": 1,
+          ".json": 3,
+          ".md": 40,
+          ".mjs": 39,
+          ".sh": 1,
+          ".svg": 5,
+          ".ts": 50,
+          ".tsx": 68,
+          ".yml": 3,
+          "<no-extension>": 2,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "eligible_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 1,
+          ".json": 3,
+          ".md": 40,
+          ".mjs": 39,
+          ".sh": 1,
+          ".ts": 50,
+          ".tsx": 68,
+          ".yml": 3,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "read_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 1,
+          ".json": 3,
+          ".md": 40,
+          ".mjs": 39,
+          ".sh": 1,
+          ".ts": 50,
+          ".tsx": 68,
+          ".yml": 3,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".css": 2,
+            ".example": 2,
+            ".ico": 1,
+            ".svg": 5,
+            "<no-extension>": 2
+          }
+        }
+      }
+    },
+    "oalangomes/Neurotrackmobile": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Neurotrackmobile",
+      "branch": null,
+      "revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+      "files_discovered": 4655,
+      "files_evaluated": 4655,
+      "files_eligible": 32,
+      "files_read": 32,
+      "files_unvisited": 0,
+      "bytes_read": 786555,
+      "skipped": {
+        "not_included": 4623
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".gitignore": 1,
+          ".gitkeep": 1,
+          ".js": 16,
+          ".json": 7,
+          ".log": 11,
+          ".md": 2,
+          ".npmrc": 1,
+          ".tsx": 6,
+          "<no-extension>": 4610
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 16,
+          ".json": 7,
+          ".md": 2,
+          ".tsx": 6
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 16,
+          ".json": 7,
+          ".md": 2,
+          ".tsx": 6
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".gitkeep": 1,
+            ".log": 11,
+            ".npmrc": 1,
+            "<no-extension>": 4610
+          }
+        }
+      }
+    },
+    "oalangomes/O-Sangue-Prospero": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__O-Sangue-Prospero",
+      "branch": null,
+      "revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+      "files_discovered": 22,
+      "files_evaluated": 22,
+      "files_eligible": 22,
+      "files_read": 22,
+      "files_unvisited": 0,
+      "bytes_read": 12149,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 21,
+          ".yml": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 21,
+          ".yml": 1
+        },
+        "read_by_source_kind": {
+          ".md": 21,
+          ".yml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/oalangomes": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__oalangomes",
+      "branch": null,
+      "revision": "1a40289047a078252aa5ed33476a569e9604830c",
+      "files_discovered": 4,
+      "files_evaluated": 4,
+      "files_eligible": 2,
+      "files_read": 2,
+      "files_unvisited": 0,
+      "bytes_read": 9368,
+      "skipped": {
+        "not_included": 2
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 1,
+          ".svg": 2,
+          ".yml": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 1,
+          ".yml": 1
+        },
+        "read_by_source_kind": {
+          ".md": 1,
+          ".yml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".svg": 2
+          }
+        }
+      }
+    },
+    "oalangomes/open-notebook": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__open-notebook",
+      "branch": null,
+      "revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+      "files_discovered": 469,
+      "files_evaluated": 469,
+      "files_eligible": 413,
+      "files_read": 413,
+      "files_unvisited": 0,
+      "bytes_read": 3613965,
+      "skipped": {
+        "not_included": 56
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".conf": 2,
+          ".css": 1,
+          ".dockerignore": 1,
+          ".example": 1,
+          ".gitattributes": 1,
+          ".gitignore": 2,
+          ".ico": 1,
+          ".ini": 1,
+          ".jinja": 7,
+          ".js": 1,
+          ".json": 4,
+          ".lock": 1,
+          ".md": 85,
+          ".mjs": 2,
+          ".mp3": 1,
+          ".png": 2,
+          ".py": 101,
+          ".python-version": 1,
+          ".sh": 2,
+          ".single": 1,
+          ".surrealql": 28,
+          ".svg": 7,
+          ".toml": 1,
+          ".ts": 82,
+          ".tsx": 116,
+          ".worktreeinclude": 1,
+          ".yml": 13,
+          "<no-extension>": 1,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "eligible_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 2,
+          ".ini": 1,
+          ".js": 1,
+          ".json": 4,
+          ".md": 85,
+          ".mjs": 2,
+          ".py": 101,
+          ".sh": 2,
+          ".toml": 1,
+          ".ts": 82,
+          ".tsx": 116,
+          ".yml": 13,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "read_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 2,
+          ".ini": 1,
+          ".js": 1,
+          ".json": 4,
+          ".md": 85,
+          ".mjs": 2,
+          ".py": 101,
+          ".sh": 2,
+          ".toml": 1,
+          ".ts": 82,
+          ".tsx": 116,
+          ".yml": 13,
+          "Dockerfile": 1,
+          "Makefile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".conf": 2,
+            ".css": 1,
+            ".example": 1,
+            ".gitattributes": 1,
+            ".ico": 1,
+            ".jinja": 7,
+            ".lock": 1,
+            ".mp3": 1,
+            ".png": 2,
+            ".python-version": 1,
+            ".single": 1,
+            ".surrealql": 28,
+            ".svg": 7,
+            ".worktreeinclude": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/outfit-store": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__outfit-store",
+      "branch": null,
+      "revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+      "files_discovered": 68,
+      "files_evaluated": 68,
+      "files_eligible": 49,
+      "files_read": 49,
+      "files_unvisited": 0,
+      "bytes_read": 476525,
+      "skipped": {
+        "not_included": 19
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".css": 1,
+          ".env": 1,
+          ".gitignore": 1,
+          ".ico": 2,
+          ".identifier": 6,
+          ".jpeg": 5,
+          ".js": 12,
+          ".json": 5,
+          ".md": 1,
+          ".png": 1,
+          ".svg": 3,
+          ".ts": 10,
+          ".tsx": 19,
+          ".txt": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 12,
+          ".json": 5,
+          ".md": 1,
+          ".ts": 10,
+          ".tsx": 19,
+          ".txt": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".js": 12,
+          ".json": 5,
+          ".md": 1,
+          ".ts": 10,
+          ".tsx": 19,
+          ".txt": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".css": 1,
+            ".env": 1,
+            ".ico": 2,
+            ".identifier": 6,
+            ".jpeg": 5,
+            ".png": 1,
+            ".svg": 3
+          }
+        }
+      }
+    },
+    "oalangomes/poc-api-ecomm": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__poc-api-ecomm",
+      "branch": null,
+      "revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+      "files_discovered": 10,
+      "files_evaluated": 10,
+      "files_eligible": 7,
+      "files_read": 7,
+      "files_unvisited": 0,
+      "bytes_read": 3028,
+      "skipped": {
+        "not_included": 3
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".cmd": 1,
+          ".gitignore": 1,
+          ".jar": 1,
+          ".java": 2,
+          ".md": 1,
+          ".properties": 2,
+          ".xml": 1,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 2,
+          ".md": 1,
+          ".properties": 2,
+          ".xml": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 2,
+          ".md": 1,
+          ".properties": 2,
+          ".xml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".cmd": 1,
+            ".jar": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    },
+    "oalangomes/ponto-inteligente-api": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__ponto-inteligente-api",
+      "branch": null,
+      "revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+      "files_discovered": 157,
+      "files_evaluated": 157,
+      "files_eligible": 58,
+      "files_read": 58,
+      "files_unvisited": 0,
+      "bytes_read": 110299,
+      "skipped": {
+        "excluded": 86,
+        "not_included": 13
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".class": 48,
+          ".classpath": 1,
+          ".cmd": 1,
+          ".dump": 2,
+          ".jar": 2,
+          ".java": 49,
+          ".lst": 4,
+          ".md": 2,
+          ".mf": 1,
+          ".original": 1,
+          ".prefs": 5,
+          ".project": 1,
+          ".properties": 9,
+          ".sql": 4,
+          ".txt": 10,
+          ".xml": 14,
+          ".yml": 1,
+          "<no-extension>": 2
+        },
+        "eligible_by_source_kind": {
+          ".java": 49,
+          ".md": 2,
+          ".properties": 4,
+          ".xml": 2,
+          ".yml": 1
+        },
+        "read_by_source_kind": {
+          ".java": 49,
+          ".md": 2,
+          ".properties": 4,
+          ".xml": 2,
+          ".yml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "excluded": {
+            ".class": 48,
+            ".dump": 2,
+            ".jar": 1,
+            ".lst": 4,
+            ".mf": 1,
+            ".original": 1,
+            ".properties": 5,
+            ".sql": 2,
+            ".txt": 10,
+            ".xml": 12
+          },
+          "not_included": {
+            ".classpath": 1,
+            ".cmd": 1,
+            ".jar": 1,
+            ".prefs": 5,
+            ".project": 1,
+            ".sql": 2,
+            "<no-extension>": 2
+          }
+        }
+      }
+    },
+    "oalangomes/raiz-ou-nutella-api": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__raiz-ou-nutella-api",
+      "branch": null,
+      "revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+      "files_discovered": 1,
+      "files_evaluated": 1,
+      "files_eligible": 1,
+      "files_read": 1,
+      "files_unvisited": 0,
+      "bytes_read": 56,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/roboapostas": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__roboapostas",
+      "branch": null,
+      "revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+      "files_discovered": 266,
+      "files_evaluated": 266,
+      "files_eligible": 244,
+      "files_read": 243,
+      "files_unvisited": 0,
+      "bytes_read": 1484443,
+      "skipped": {
+        "max_file_bytes": 1,
+        "not_included": 22
+      },
+      "truncated": true,
+      "truncation_reasons": [
+        "max_file_bytes"
+      ],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".0": 1,
+          ".DS_Store": 2,
+          ".bin": 1,
+          ".crt": 2,
+          ".css": 1,
+          ".csv": 1,
+          ".dockerignore": 1,
+          ".example": 1,
+          ".gitignore": 1,
+          ".html": 3,
+          ".js": 145,
+          ".json": 25,
+          ".local": 1,
+          ".md": 43,
+          ".pem": 2,
+          ".png": 6,
+          ".production": 1,
+          ".rego": 1,
+          ".sh": 5,
+          ".sql": 1,
+          ".suo": 1,
+          ".yaml": 1,
+          ".yml": 19,
+          "Dockerfile": 1
+        },
+        "eligible_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 1,
+          ".html": 3,
+          ".js": 145,
+          ".json": 25,
+          ".md": 43,
+          ".sh": 5,
+          ".yaml": 1,
+          ".yml": 19,
+          "Dockerfile": 1
+        },
+        "read_by_source_kind": {
+          ".dockerignore": 1,
+          ".gitignore": 1,
+          ".html": 3,
+          ".js": 145,
+          ".json": 24,
+          ".md": 43,
+          ".sh": 5,
+          ".yaml": 1,
+          ".yml": 19,
+          "Dockerfile": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "max_file_bytes": {
+            ".json": 1
+          },
+          "not_included": {
+            ".0": 1,
+            ".DS_Store": 2,
+            ".bin": 1,
+            ".crt": 2,
+            ".css": 1,
+            ".csv": 1,
+            ".example": 1,
+            ".local": 1,
+            ".pem": 2,
+            ".png": 6,
+            ".production": 1,
+            ".rego": 1,
+            ".sql": 1,
+            ".suo": 1
+          }
+        }
+      }
+    },
+    "oalangomes/Scripts-Sinistros": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Scripts-Sinistros",
+      "branch": null,
+      "revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+      "files_discovered": 78,
+      "files_evaluated": 78,
+      "files_eligible": 61,
+      "files_read": 55,
+      "files_unvisited": 0,
+      "bytes_read": 2968699,
+      "skipped": {
+        "max_file_bytes": 6,
+        "not_included": 17
+      },
+      "truncated": true,
+      "truncation_reasons": [
+        "max_file_bytes"
+      ],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".gitignore": 1,
+          ".groovy": 29,
+          ".m": 2,
+          ".md": 2,
+          ".py": 10,
+          ".sql": 2,
+          ".txt": 19,
+          ".xlsx": 2,
+          ".zip": 1,
+          "<no-extension>": 10
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".groovy": 29,
+          ".md": 2,
+          ".py": 10,
+          ".txt": 19
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".groovy": 29,
+          ".md": 2,
+          ".py": 10,
+          ".txt": 13
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "max_file_bytes": {
+            ".txt": 6
+          },
+          "not_included": {
+            ".m": 2,
+            ".sql": 2,
+            ".xlsx": 2,
+            ".zip": 1,
+            "<no-extension>": 10
+          }
+        }
+      }
+    },
+    "oalangomes/springstudy": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__springstudy",
+      "branch": null,
+      "revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
+      "files_discovered": 1,
+      "files_evaluated": 1,
+      "files_eligible": 1,
+      "files_read": 1,
+      "files_unvisited": 0,
+      "bytes_read": 13,
+      "skipped": {},
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".md": 1
+        },
+        "eligible_by_source_kind": {
+          ".md": 1
+        },
+        "read_by_source_kind": {
+          ".md": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {}
+      }
+    },
+    "oalangomes/Teste-Amaro-": {
+      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Teste-Amaro-",
+      "branch": null,
+      "revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+      "files_discovered": 22,
+      "files_evaluated": 22,
+      "files_eligible": 17,
+      "files_read": 17,
+      "files_unvisited": 0,
+      "bytes_read": 24408,
+      "skipped": {
+        "not_included": 5
+      },
+      "truncated": false,
+      "truncation_reasons": [],
+      "coverage": {
+        "discovered_by_source_kind": {
+          ".attach_pid10994": 1,
+          ".attach_pid11069": 1,
+          ".cmd": 1,
+          ".gitignore": 1,
+          ".jar": 1,
+          ".java": 12,
+          ".properties": 3,
+          ".xml": 1,
+          "<no-extension>": 1
+        },
+        "eligible_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 12,
+          ".properties": 3,
+          ".xml": 1
+        },
+        "read_by_source_kind": {
+          ".gitignore": 1,
+          ".java": 12,
+          ".properties": 3,
+          ".xml": 1
+        },
+        "unvisited_by_source_kind": {},
+        "skipped_by_reason_and_source_kind": {
+          "not_included": {
+            ".attach_pid10994": 1,
+            ".attach_pid11069": 1,
+            ".cmd": 1,
+            ".jar": 1,
+            "<no-extension>": 1
+          }
+        }
+      }
+    }
+  }
+}
