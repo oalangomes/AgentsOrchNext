@@ -18,6 +18,7 @@ from xml.sax.handler import ContentHandler, feature_external_ges, feature_extern
 
 
 SAP_COMMERCE_SPRING_METADATA_KEY = "sap_commerce_spring"
+_SPRING_SCHEMA_MARKER = "http://www.springframework.org/schema/"
 _SPLIT_NAMES = re.compile(r"[\s,;]+")
 
 
@@ -469,11 +470,16 @@ class _SpringHandler(ContentHandler):
         )
 
     def _start_bean(self, attrs: Any, line: int) -> None:
-        bean_names = _split_names(attrs.get("id") or attrs.get("name"))
+        bean_id = attrs.get("id")
+        declared_names = _split_names(attrs.get("name"))
         class_name = attrs.get("class")
-        if bean_names:
-            bean_name = bean_names[0]
-            aliases = bean_names[1:]
+        if bean_id:
+            bean_name = bean_id
+            aliases = tuple(item for item in declared_names if item != bean_id)
+            identity_kind = "named"
+        elif declared_names:
+            bean_name = declared_names[0]
+            aliases = declared_names[1:]
             identity_kind = "named"
         else:
             bean_name = f"anonymous:{class_name or 'bean'}"
@@ -544,6 +550,8 @@ def extract_sap_commerce_spring_units(
 ) -> tuple[SapCommerceSpringUnit, ...] | None:
     """Parse Spring XML into bounded semantic wiring units, failing closed."""
 
+    if _SPRING_SCHEMA_MARKER not in content:
+        return ()
     if "<!DOCTYPE" in content.upper():
         return None
     handler = _SpringHandler()
