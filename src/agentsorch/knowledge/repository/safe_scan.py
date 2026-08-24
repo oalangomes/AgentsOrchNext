@@ -68,13 +68,20 @@ class SafeScanResult:
         return max(0, self.discovered_files - self.evaluated_files)
 
     def audit_mapping(self) -> dict[str, object]:
+        """Return the stable operational scan-audit payload.
+
+        Source-kind coverage is intentionally available through ``coverage`` and
+        repository indexing telemetry rather than being injected into this legacy
+        audit mapping. That keeps existing context-provider audit consumers stable
+        while allowing coverage diagnostics to evolve independently.
+        """
+
         return {
             "discovered_files": self.discovered_files,
             "eligible_files": self.eligible_files,
             "files_read": len(self.sources),
             "bytes_read": self.bytes_read,
             "skipped": dict(sorted(self.skipped.items())),
-            "coverage": self.coverage.to_mapping(),
             "truncated": self.truncated,
             "truncation_reasons": list(self.truncation_reasons),
         }
@@ -108,6 +115,7 @@ def scan_repository_text(
         skipped[reason] += 1
         bucket = skipped_by_reason_and_source_kind.setdefault(reason, Counter())
         bucket[source_kind(relative)] += 1
+
     eligible = 0
     evaluated = 0
     bytes_read = 0
