@@ -2,7 +2,8 @@
 
 The indexer records only facts directly observed from source structure or from the
 chosen structural chunk. Framework semantics are promoted only when dedicated,
-fail-closed extractors can prove them from syntax and supporting imports.
+fail-closed extractors can prove them from syntax, supporting imports, or explicit
+file-system conventions.
 """
 
 from __future__ import annotations
@@ -292,6 +293,9 @@ class _StructureObservation(Protocol):
     def language(self) -> str: ...
 
     @property
+    def path(self) -> str: ...
+
+    @property
     def module(self) -> str | None: ...
 
     @property
@@ -322,6 +326,7 @@ class _StructureObservation(Protocol):
 @dataclass(frozen=True)
 class _EnrichedStructureObservation:
     language: str
+    path: str
     module: str | None
     package: str | None
     namespace: str | None
@@ -366,6 +371,7 @@ def extract_source_structure(
     )
     return _EnrichedStructureObservation(
         language=structure.language,
+        path=path,
         module=structure.module,
         package=structure.package,
         namespace=structure.namespace,
@@ -458,6 +464,7 @@ def build_knowledge_evidence(
                 chunk_content,
                 structure.typed_imports,
                 source_symbol=source_symbol,
+                source_path=structure.path,
                 line_start=chunk_line_start,
                 scopes=behavior_scopes,
                 lexical_content=lexical_content,
