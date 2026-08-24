@@ -68,6 +68,78 @@ def test_runtime_indexes_impex_as_header_semantic_units_without_data_rows(tmp_pa
     assert "fieldValueProvider" in first.column_names
 
 
+def test_impex_without_supported_headers_never_falls_back_to_raw_text(tmp_path: Path) -> None:
+    _write_sap_workspace(tmp_path)
+    source = (
+        tmp_path
+        / "hybris"
+        / "bin"
+        / "custom"
+        / "acme"
+        / "customcore"
+        / "resources"
+        / "data-only.impex"
+    )
+    source.write_text(
+        "$secret=SHOULD_NEVER_APPEAR\n; SECRET_DATA_ONLY_ROW ; another-value\n",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-data-only",
+    )
+    result = runtime.indexer.index(tmp_path)
+
+    assert all(item.path != source.relative_to(tmp_path).as_posix() for item in result.documents)
+    rendered = "\n".join(item.content for item in result.documents)
+    assert "SHOULD_NEVER_APPEAR" not in rendered
+    assert "SECRET_DATA_ONLY_ROW" not in rendered
+
+
+def test_safe_impex_processor_and_translator_become_observed_dependencies(tmp_path: Path) -> None:
+    _write_sap_workspace(tmp_path)
+    source = (
+        tmp_path
+        / "hybris"
+        / "bin"
+        / "custom"
+        / "acme"
+        / "customcore"
+        / "resources"
+        / "wiring.impex"
+    )
+    source.write_text(
+        """UPDATE GenericItem[processor=de.hybris.platform.commerceservices.impex.impl.ConfigPropertyImportProcessor]; pk[unique=true]; media[translator=de.hybris.platform.impex.jalo.media.MediaDataTranslator]
+; 1 ; row-value
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-impex-wiring",
+    )
+    document = next(
+        item
+        for item in runtime.indexer.index(tmp_path).documents
+        if item.path == source.relative_to(tmp_path).as_posix()
+    )
+    typed = sap_commerce_impex_evidence_from_document(document)
+
+    assert typed is not None
+    assert typed.referenced_classes == (
+        "de.hybris.platform.commerceservices.impex.impl.ConfigPropertyImportProcessor",
+        "de.hybris.platform.impex.jalo.media.MediaDataTranslator",
+    )
+    assert document.evidence.relations.dependencies == typed.referenced_classes
+    assert "row-value" not in document.content
+
+
 def test_duplicate_impex_headers_keep_distinct_occurrence_identities(tmp_path: Path) -> None:
     source = _write_sap_workspace(tmp_path)
 
