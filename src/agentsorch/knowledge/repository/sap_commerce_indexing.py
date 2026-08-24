@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
@@ -14,7 +15,10 @@ from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     RepositoryIndexConfig,
     SymbolExtractor,
+    SymbolSpan,
     _Chunk,
+    _IndexedSource,
+    _source_ref,
     _utc_now,
 )
 from agentsorch.knowledge.repository.lexical import LexicalChunkProjection
@@ -23,6 +27,12 @@ from agentsorch.knowledge.repository.sap_commerce import (
     SapCommerceEvidence,
     extract_sap_commerce_evidence,
     sap_commerce_declared_dependencies,
+)
+from agentsorch.knowledge.repository.sap_commerce_items import (
+    SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY,
+    SapCommerceTypeSystemEvidence,
+    extract_sap_commerce_type_system_units,
+    render_sap_commerce_type_system_unit,
 )
 
 
@@ -39,7 +49,7 @@ SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS = (
 
 
 class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
-    """Add fail-closed SAP Commerce topology evidence to canonical documents."""
+    """Add fail-closed SAP Commerce evidence to canonical repository knowledge."""
 
     def __init__(
         self,
@@ -65,6 +75,99 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
             clock=clock,
             timer=timer,
         )
+
+    def _documents_for_source(
+        self,
+        source: SafeSource,
+        *,
+        repository: str,
+        branch: str | None,
+        revision: str,
+        indexed_at: str,
+    ) -> _IndexedSource:
+        if not source.relative.casefold().endswith("-items.xml"):
+            return super()._documents_for_source(
+                source,
+                repository=repository,
+                branch=branch,
+                revision=revision,
+                indexed_at=indexed_at,
+            )
+
+        units = extract_sap_commerce_type_system_units(source.content)
+        if units is None or not units:
+            return super()._documents_for_source(
+                source,
+                repository=repository,
+                branch=branch,
+                revision=revision,
+                indexed_at=indexed_at,
+            )
+
+        source_ref = _source_ref(repository, source.relative)
+        occurrences: Counter[tuple[str, str]] = Counter()
+        documents: list[KnowledgeDocument] = []
+        for unit in units:
+            key = (unit.evidence.kind, unit.evidence.symbol_name)
+            occurrence = occurrences[key]
+            occurrences[key] += 1
+            symbol = SymbolSpan(
+                name=unit.evidence.symbol_name,
+                symbol_type=f"sap-{unit.evidence.kind}",
+                line_start=unit.line_start,
+                line_end=unit.line_end,
+            )
+            chunk = _Chunk(
+                discriminator=(
+                    f"sap:items:{unit.evidence.kind}:{unit.evidence.symbol_name}:"
+                    f"occurrence:{occurrence}"
+                ),
+                content=render_sap_commerce_type_system_unit(unit.evidence),
+                line_start=unit.line_start,
+                line_end=unit.line_end,
+                symbols=(symbol,),
+                strategy="sap-commerce-items",
+            )
+            document = super()._document(
+                source,
+                chunk,
+                repository=repository,
+                branch=branch,
+                revision=revision,
+                source_ref=source_ref,
+                language="xml",
+                knowledge_type="configuration",
+                indexed_at=indexed_at,
+                extractor=None,
+                structure=None,
+                lexical=None,
+            )
+            dependencies = tuple(
+                dict.fromkeys(
+                    (
+                        *document.evidence.relations.dependencies,
+                        *unit.evidence.referenced_types,
+                    )
+                )
+            )
+            evidence = replace(
+                document.evidence,
+                relations=replace(
+                    document.evidence.relations,
+                    dependencies=dependencies,
+                ),
+            )
+            metadata = dict(document.metadata)
+            metadata[SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY] = unit.evidence.to_mapping()
+            documents.append(
+                replace(
+                    document,
+                    evidence=evidence,
+                    metadata=metadata,
+                    technical_role="model",
+                )
+            )
+        return _IndexedSource(documents=tuple(documents), lexical_identifier_observations={})
 
     def _document(
         self,
@@ -120,9 +223,20 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
 def sap_commerce_evidence_from_document(
     document: KnowledgeDocument,
 ) -> SapCommerceEvidence | None:
-    """Hydrate typed SAP Commerce evidence from the canonical metadata payload."""
+    """Hydrate typed SAP Commerce topology evidence from canonical metadata."""
 
     raw = document.metadata.get(SAP_COMMERCE_METADATA_KEY)
     if not isinstance(raw, Mapping):
         return None
     return SapCommerceEvidence.from_mapping(raw)
+
+
+def sap_commerce_type_system_evidence_from_document(
+    document: KnowledgeDocument,
+) -> SapCommerceTypeSystemEvidence | None:
+    """Hydrate one typed items semantic unit from canonical metadata."""
+
+    raw = document.metadata.get(SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY)
+    if not isinstance(raw, Mapping):
+        return None
+    return SapCommerceTypeSystemEvidence.from_mapping(raw)
