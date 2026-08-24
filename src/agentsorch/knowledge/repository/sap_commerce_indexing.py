@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
+from agentsorch.knowledge.repository.document_extractors import DocumentSourceExtractor
 from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
+from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.evidence import _StructureObservation
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
+    RepositoryIndexConfig,
     SymbolExtractor,
     _Chunk,
+    _utc_now,
 )
 from agentsorch.knowledge.repository.lexical import LexicalChunkProjection
 from agentsorch.knowledge.repository.safe_scan import SafeSource
@@ -22,10 +27,44 @@ from agentsorch.knowledge.repository.sap_commerce import (
 
 
 SAP_COMMERCE_METADATA_KEY = "sap_commerce"
+SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS = (
+    "local.properties",
+    "*.jks",
+    "*.p12",
+    "*.pfx",
+    "*.pem",
+    "*.key",
+    "*.keystore",
+)
 
 
 class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
     """Add fail-closed SAP Commerce topology evidence to canonical documents."""
+
+    def __init__(
+        self,
+        config: RepositoryIndexConfig | None = None,
+        *,
+        symbol_extractors: Mapping[str, SymbolExtractor] | None = None,
+        document_extractors: Mapping[str, DocumentSourceExtractor] | None = None,
+        document_policy: RepositoryDocumentIndexPolicy | None = None,
+        clock: Callable[[], str] = _utc_now,
+        timer: Callable[[], float] = time.monotonic,
+    ) -> None:
+        resolved = config or RepositoryIndexConfig()
+        safe_excludes = tuple(
+            dict.fromkeys(
+                (*resolved.exclude_patterns, *SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS)
+            )
+        )
+        super().__init__(
+            replace(resolved, exclude_patterns=safe_excludes),
+            symbol_extractors=symbol_extractors,
+            document_extractors=document_extractors,
+            document_policy=document_policy,
+            clock=clock,
+            timer=timer,
+        )
 
     def _document(
         self,
