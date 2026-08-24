@@ -17,7 +17,6 @@ from agentsorch.knowledge.repository.document_extractors import DocumentSourceEx
 from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_EXCLUDE_PATTERNS,
-    DEFAULT_INCLUDE_PATTERNS,
     KnowledgeDocument,
     RepositoryIndexConfig,
     RepositoryIndexResult,
@@ -31,19 +30,12 @@ from agentsorch.knowledge.repository.sap_commerce_linked_indexing import (
 )
 from agentsorch.knowledge.repository.sap_commerce_product_source import (
     SAP_COMMERCE_PRODUCT_REVISION_SCHEME,
+    SAP_COMMERCE_PRODUCT_SOURCE_PATTERNS,
 )
 
 
 SAP_COMMERCE_PRODUCT_BASELINE_METADATA_KEY = "sap_commerce_product_baseline"
 
-_PRODUCT_INCLUDE_PATTERNS = (
-    "*.impex",
-    "*.zul",
-    "*.jsp",
-    "*.jspf",
-    "*.tag",
-    "*.css",
-)
 _PRODUCT_EXCLUDE_PATTERNS = (
     "hybris/bin/custom",
     "hybris/bin/custom/**",
@@ -111,15 +103,12 @@ class SapCommerceProductBaselineRepositoryIndexer(LinkedSapCommerceRepositoryInd
             raise ValueError("SAP Commerce product_version must not be empty")
         if not source_checksum.startswith("sha256:"):
             raise ValueError("SAP Commerce product source_checksum must be sha256")
-        include_patterns = tuple(
-            dict.fromkeys((*config.include_patterns, *_PRODUCT_INCLUDE_PATTERNS))
-        )
         exclude_patterns = tuple(
             dict.fromkeys((*config.exclude_patterns, *_PRODUCT_EXCLUDE_PATTERNS))
         )
         baseline_config = replace(
             config,
-            include_patterns=include_patterns,
+            include_patterns=SAP_COMMERCE_PRODUCT_SOURCE_PATTERNS,
             exclude_patterns=exclude_patterns,
             default_corpus_purpose="mixed",
             default_source_origin="mirrored",
@@ -251,9 +240,7 @@ def sap_commerce_product_baseline_config(
         repository=repository,
         branch=None,
         revision=revision,
-        include_patterns=tuple(
-            dict.fromkeys((*DEFAULT_INCLUDE_PATTERNS, *_PRODUCT_INCLUDE_PATTERNS))
-        ),
+        include_patterns=SAP_COMMERCE_PRODUCT_SOURCE_PATTERNS,
         exclude_patterns=tuple(
             dict.fromkeys((*DEFAULT_EXCLUDE_PATTERNS, *_PRODUCT_EXCLUDE_PATTERNS))
         ),
