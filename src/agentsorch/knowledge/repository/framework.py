@@ -2,8 +2,9 @@
 
 Framework extraction is deliberately conservative. It recognizes only a small set
 of high-signal framework constructs whose semantics can be tied to source syntax
-and supporting imports. Dynamic paths/topics, unknown receivers, arbitrary
-annotations, and organization-specific conventions remain unresolved.
+and supporting imports or explicit file-system conventions. Dynamic paths/topics,
+unknown receivers, arbitrary annotations, and organization-specific conventions
+remain unresolved.
 """
 
 from __future__ import annotations
@@ -24,6 +25,20 @@ _EXPRESS_ROUTE = re.compile(
     r"(?P<verb>get|post|put|patch|delete|options|head|all)\s*"
     r"\(\s*(?P<quote>['\"])(?P<path>[^'\"\r\n]*)(?P=quote)\s*,",
     re.IGNORECASE,
+)
+_JS_PRIMARY_DECLARATION_PATTERNS = (
+    re.compile(
+        r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+"
+        r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
+    ),
+    re.compile(
+        r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?"
+        r"(?:class|interface|enum)\s+(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
+    ),
+    re.compile(
+        r"(?m)^\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+"
+        r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
+    ),
 )
 _JAVA_ANNOTATION_START = re.compile(r"^\s*@(?P<name>[A-Za-z_$][A-Za-z0-9_$.]*)")
 _JAVA_MAPPING_METHODS = {
@@ -191,16 +206,26 @@ def extract_framework_evidence(
             )
         )
 
-    if language in {"javascript", "typescript"} and _has_import(imports, "express"):
-        return FrameworkEvidence(
-            routes=_express_routes(
-                content,
-                source_symbol=source_symbol,
-                line_start=line_start,
-                scopes=scopes,
-                lexical_content=lexical_content,
-            )
+    if language in {"javascript", "typescript"}:
+        routes: list[RouteEvidence] = []
+        next_route = _next_pages_api_route(
+            content,
+            source_symbol=source_symbol,
+            line_start=line_start,
         )
+        if next_route is not None:
+            routes.append(next_route)
+        if _has_import(imports, "express"):
+            routes.extend(
+                _express_routes(
+                    content,
+                    source_symbol=source_symbol,
+                    line_start=line_start,
+                    scopes=scopes,
+                    lexical_content=lexical_content,
+                )
+            )
+        return FrameworkEvidence(routes=_ordered_routes(routes))
 
     if language != "java":
         return FrameworkEvidence()
@@ -297,6 +322,96 @@ def _python_literal_argument(call: ast.Call) -> str | None:
     if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
         return None
     return value.value
+
+
+def _next_pages_api_route(
+    content: str,
+    *,
+    source_symbol: str | None,
+    line_start: int,
+) -> RouteEvidence | None:
+    """Resolve one Next.js Pages Router API endpoint from canonical module provenance."""
+
+    if line_start != 1 or not source_symbol:
+        return None
+    module = _next_pages_api_module(source_symbol, content)
+    if module is None:
+        return None
+    segments = _module_segments(module)
+    route_start = _pages_api_segment_start(segments)
+    if route_start is None:
+        return None
+    route_segments = list(segments[route_start:])
+    if not route_segments:
+        return None
+    if route_segments[-1] == "index":
+        route_segments.pop()
+    path = "/api"
+    if route_segments:
+        path += "/" + "/".join(route_segments)
+    return RouteEvidence(
+        source_symbol=module,
+        http_method=None,
+        path=path,
+        framework="nextjs",
+        mechanism="pages-api-filesystem",
+        line=None,
+        resolution="framework_convention",
+    )
+
+
+def _next_pages_api_module(source_symbol: str, content: str) -> str | None:
+    segments = list(_module_segments(source_symbol))
+    if _pages_api_segment_start(segments) is None:
+        return None
+    declared = _js_primary_declaration_name(content)
+    if declared is not None and segments and segments[-1] == declared:
+        segments.pop()
+    if _pages_api_segment_start(segments) is None:
+        return None
+    return ".".join(segments)
+
+
+def _module_segments(value: str) -> tuple[str, ...]:
+    """Split dotted module names without breaking bracketed Next.js segments."""
+
+    segments: list[str] = []
+    current: list[str] = []
+    bracket_depth = 0
+    for char in value:
+        if char == "[":
+            bracket_depth += 1
+        elif char == "]" and bracket_depth:
+            bracket_depth -= 1
+        if char == "." and bracket_depth == 0:
+            if current:
+                segments.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if current:
+        segments.append("".join(current))
+    return tuple(segments)
+
+
+def _pages_api_segment_start(segments: Iterable[str]) -> int | None:
+    values = tuple(segments)
+    for index in range(len(values) - 1):
+        if values[index] == "pages" and values[index + 1] == "api":
+            return index + 2
+    return None
+
+
+def _js_primary_declaration_name(content: str) -> str | None:
+    matches = [
+        match
+        for pattern in _JS_PRIMARY_DECLARATION_PATTERNS
+        if (match := pattern.search(content)) is not None
+    ]
+    if not matches:
+        return None
+    first = min(matches, key=lambda item: item.start())
+    return first.group("name")
 
 
 def _express_routes(
