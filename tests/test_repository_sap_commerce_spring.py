@@ -109,11 +109,23 @@ def test_spring_evidence_round_trip_is_lossless() -> None:
 def test_spring_xml_rejects_doctype_and_invalid_xml() -> None:
     assert (
         extract_sap_commerce_spring_units(
-            '<!DOCTYPE beans SYSTEM "http://example.invalid/beans.dtd"><beans/>'
+            '<!DOCTYPE beans SYSTEM "http://example.invalid/beans.dtd">'
+            '<beans xmlns="http://www.springframework.org/schema/beans"/>'
         )
         is None
     )
-    assert extract_sap_commerce_spring_units("<beans><bean></beans>") is None
+    assert (
+        extract_sap_commerce_spring_units(
+            '<beans xmlns="http://www.springframework.org/schema/beans"><bean></beans>'
+        )
+        is None
+    )
+
+
+def test_non_spring_xml_with_spring_filename_signature_does_not_promote() -> None:
+    assert extract_sap_commerce_spring_units(
+        '<theme><bean id="notSpring" class="com.acme.NotSpring"/></theme>'
+    ) == ()
 
 
 def test_anonymous_spring_beans_keep_explicit_class_identity() -> None:
@@ -131,6 +143,20 @@ def test_anonymous_spring_beans_keep_explicit_class_identity() -> None:
         "anonymous:com.acme.Anonymous",
     ]
     assert all(item.bean is not None and item.bean.identity_kind == "anonymous" for item in beans)
+
+
+def test_bean_id_and_name_aliases_are_preserved_together() -> None:
+    units = extract_sap_commerce_spring_units(
+        """<beans xmlns="http://www.springframework.org/schema/beans">
+  <bean id="primaryBean" name="aliasOne,aliasTwo" class="com.acme.Named"/>
+</beans>"""
+    )
+
+    assert units is not None and len(units) == 1
+    bean = units[0].evidence.bean
+    assert bean is not None
+    assert bean.name == "primaryBean"
+    assert bean.aliases == ("aliasOne", "aliasTwo")
 
 
 def test_top_level_map_entry_is_not_promoted_without_container_identity() -> None:
