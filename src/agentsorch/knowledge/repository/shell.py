@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import PurePosixPath
 
-from agentsorch.knowledge.repository.indexing import SymbolSpan
+from agentsorch.knowledge.repository.calls import CallEvidence
+from agentsorch.knowledge.repository.evidence import _StructureObservation
+from agentsorch.knowledge.repository.imports import ImportEvidence
+from agentsorch.knowledge.repository.indexing import (
+    KnowledgeDocument,
+    RepositoryIndexer,
+    SymbolExtractor,
+    SymbolSpan,
+    _Chunk,
+)
+from agentsorch.knowledge.repository.lexical import LexicalChunkProjection
+from agentsorch.knowledge.repository.safe_scan import SafeSource
 from agentsorch.knowledge.repository.shell_lexical import (
     analyze_shell_non_code,
+    extract_shell_commands,
     extract_shell_static_sources,
 )
 from agentsorch.knowledge.repository.structure import SourceStructure, StructuralSymbolSpan
@@ -71,6 +84,80 @@ class ShellStructuralExtractor:
             symbols=symbols,
             chunk_symbols=chunks,
         )
+
+
+class ShellRepositoryIndexer(RepositoryIndexer):
+    """Canonical indexer variant that projects shell-specific typed relations."""
+
+    def _document(
+        self,
+        source: SafeSource,
+        chunk: _Chunk,
+        *,
+        repository: str,
+        branch: str | None,
+        revision: str,
+        source_ref: str,
+        language: str | None,
+        knowledge_type: str,
+        indexed_at: str,
+        extractor: SymbolExtractor | None,
+        structure: _StructureObservation | None,
+        lexical: LexicalChunkProjection | None,
+    ) -> KnowledgeDocument:
+        document = super()._document(
+            source,
+            chunk,
+            repository=repository,
+            branch=branch,
+            revision=revision,
+            source_ref=source_ref,
+            language=language,
+            knowledge_type=knowledge_type,
+            indexed_at=indexed_at,
+            extractor=extractor,
+            structure=structure,
+            lexical=lexical,
+        )
+        if language != "shell":
+            return document
+
+        typed_imports = tuple(
+            ImportEvidence(
+                name=source_path,
+                source=source_path,
+                kind="source",
+                line=line,
+            )
+            for source_path, line in extract_shell_static_sources(source.content)
+        )
+        symbol = document.evidence.symbol
+        owner = (
+            (symbol.qualified_name or symbol.name)
+            if symbol is not None
+            else document.evidence.structure.module or document.path
+        )
+        calls = tuple(
+            CallEvidence(
+                source_symbol=owner,
+                callee=command,
+                target=command,
+                source=None,
+                kind="shell_command",
+                line=line,
+                resolution="syntax",
+            )
+            for command, line in extract_shell_commands(
+                chunk.content,
+                line_start=chunk.line_start,
+            )
+        )
+        evidence = replace(
+            document.evidence,
+            structure=replace(document.evidence.structure, imports=typed_imports),
+            relations=replace(document.evidence.relations, calls=calls),
+        )
+        return replace(document, evidence=evidence)
 
 
 def _functions(
