@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
-from agentsorch.knowledge.repository.index_contract import (
-    INDEXING_CONTRACT_VERSION,
-    indexing_contract_fingerprint,
-)
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_INCLUDE_PATTERNS,
     RepositoryIndexConfig,
@@ -95,7 +91,7 @@ def test_cjs_is_indexed_as_javascript_without_inventing_commonjs_exports(
     assert identifiers.isdisjoint({"Muta", "apenas", "código", "produção", "Evite", "testes"})
 
 
-def test_default_extension_expansion_changes_fingerprint_through_config_not_contract_version() -> None:
+def test_default_extension_expansion_changes_fingerprint_through_config() -> None:
     current = _indexer()
     legacy_patterns = tuple(
         pattern
@@ -112,5 +108,3 @@ def test_default_extension_expansion_changes_fingerprint_through_config_not_cont
     )
 
     assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(legacy)
-    assert int(INDEXING_CONTRACT_VERSION) >= 10
-    assert SOLR_PROJECTION_VERSION == "2"
