@@ -20,10 +20,7 @@ sys.modules[_HARNESS_NAME] = _HARNESS
 _HARNESS_SPEC.loader.exec_module(_HARNESS)
 
 
-def test_recovered_selective_correction_preserves_and_approves_current_artifact_set(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _selective_correction_setup(tmp_path: Path):
     executor = _HARNESS.SequenceExecutor(
         [
             _HARNESS._solution_result(),
@@ -50,6 +47,32 @@ def test_recovered_selective_correction_preserves_and_approves_current_artifact_
     first_bdd = invalid.state.current_applicable_artifact_refs(
         functional.id, "bdd-specification@1"
     )[0]
+    return runtime, resolver, executor, functional, first_fs, first_bdd
+
+
+def _assert_recovered_current_outputs(state, functional, first_fs, first_bdd) -> None:
+    current_fs = state.current_applicable_artifact_refs(
+        functional.id, "functional-specification@1"
+    )
+    current_bdd = state.current_applicable_artifact_refs(
+        functional.id, "bdd-specification@1"
+    )
+    assert len(current_fs) == len(current_bdd) == 1
+    assert current_fs[0]["id"] == first_fs["id"]
+    assert current_fs[0]["artifact_revision"] == 1
+    assert current_fs[0]["status"] == "approved"
+    assert current_bdd[0]["artifact_revision"] == 2
+    assert current_bdd[0]["supersedes_artifact_ref"] == first_bdd["id"]
+    assert current_bdd[0]["status"] == "approved"
+
+
+def test_recovered_selective_correction_preserves_and_approves_current_artifact_set(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, resolver, executor, functional, first_fs, first_bdd = (
+        _selective_correction_setup(tmp_path)
+    )
 
     original_append = DemandRepository.append
     crashed = False
@@ -98,20 +121,9 @@ def test_recovered_selective_correction_preserves_and_approves_current_artifact_
     assert resumed.state is not None
     assert executor.calls == 3
     assert resumed.state.stage(functional.id).status == "completed"
-
-    current_fs = resumed.state.current_applicable_artifact_refs(
-        functional.id, "functional-specification@1"
+    _assert_recovered_current_outputs(
+        resumed.state, functional, first_fs, first_bdd
     )
-    current_bdd = resumed.state.current_applicable_artifact_refs(
-        functional.id, "bdd-specification@1"
-    )
-    assert len(current_fs) == len(current_bdd) == 1
-    assert current_fs[0]["id"] == first_fs["id"]
-    assert current_fs[0]["artifact_revision"] == 1
-    assert current_fs[0]["status"] == "approved"
-    assert current_bdd[0]["artifact_revision"] == 2
-    assert current_bdd[0]["supersedes_artifact_ref"] == first_bdd["id"]
-    assert current_bdd[0]["status"] == "approved"
 
     reasons = {
         reason
@@ -120,3 +132,73 @@ def test_recovered_selective_correction_preserves_and_approves_current_artifact_
         for reason in gate.reasons
     }
     assert "required_output_missing:functional-specification@1" not in reasons
+
+
+def test_complete_selective_gate_bundle_recovers_current_output_approval_without_reexecution(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, resolver, executor, functional, first_fs, first_bdd = (
+        _selective_correction_setup(tmp_path)
+    )
+    original_append = DemandRepository.append
+    crashed = False
+
+    def crash_before_first_approval(
+        self: DemandRepository, **kwargs: object
+    ):
+        nonlocal crashed
+        if (
+            not crashed
+            and kwargs.get("event_type") == "artifact.approved"
+            and kwargs.get("stage_instance_id") == functional.id
+        ):
+            crashed = True
+            raise RuntimeError("simulated crash after complete selective gate bundle")
+        return original_append(self, **kwargs)
+
+    monkeypatch.setattr(DemandRepository, "append", crash_before_first_approval)
+    with pytest.raises(RuntimeError, match="complete selective gate bundle"):
+        _HARNESS._advance(
+            runtime,
+            resolver,
+            executor,
+            run_id="run-selective-complete-bundle-crash",
+        )
+    monkeypatch.setattr(DemandRepository, "append", original_append)
+
+    repository = DemandRepository(tmp_path, _HARNESS._demand().id)
+    interrupted = repository.current()
+    assert interrupted.stage(functional.id).status == "running"
+    assert executor.calls == 3
+
+    definition = runtime.catalog.lifecycle.stage("functional-design")
+    required_gate_refs = {
+        *definition.completion_gate_refs,
+        *(
+            ref
+            for refs in definition.outcome_gate_refs.values()
+            for ref in refs
+        ),
+    }
+    persisted_gate_refs = {
+        str(event.payload["gate_evaluation"]["gate_id"])
+        for event in repository.events.read_all()
+        if event.type == "gate.evaluated"
+        and event.stage_instance_id == functional.id
+        and isinstance(event.payload.get("gate_evaluation"), dict)
+    }
+    assert required_gate_refs.issubset(persisted_gate_refs)
+
+    resumed = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        run_id="run-selective-complete-bundle-resume",
+    )
+    assert resumed.state is not None
+    assert executor.calls == 3
+    assert resumed.state.stage(functional.id).status == "completed"
+    _assert_recovered_current_outputs(
+        resumed.state, functional, first_fs, first_bdd
+    )
