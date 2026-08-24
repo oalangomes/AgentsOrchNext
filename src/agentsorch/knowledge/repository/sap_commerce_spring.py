@@ -398,6 +398,12 @@ class _SpringHandler(ContentHandler):
                     self._add_context_reference(bean, target)
                 return
 
+        # A top-level map entry has no stable semantic identity without also
+        # promoting its container/key. Keep it generic instead of manufacturing
+        # hundreds of context-free ``entry:wiring`` documents.
+        if name == "entry":
+            return
+
         references = _reference_attributes(name, attrs)
         if not references:
             return
