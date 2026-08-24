@@ -200,7 +200,20 @@ class _HtmlObservationParser(HTMLParser):
         normalized = tag.casefold()
         values = _attributes(attrs)
         line = self.getpos()[0]
-        owner = _element_owner(self.module, values.get("id"))
+        symbol = _html_symbol(
+            normalized,
+            values,
+            module=self.module,
+            line=line,
+        )
+        element_id = values.get("id")
+        owner = (
+            _element_owner(self.module, element_id)
+            if element_id
+            else symbol.qualified_name
+            if symbol is not None and symbol.qualified_name is not None
+            else self._nearest_container_owner()
+        )
 
         resource = _resource_import(normalized, values, line=line)
         if resource is not None:
@@ -222,17 +235,17 @@ class _HtmlObservationParser(HTMLParser):
                 )
             )
 
-        symbol = _html_symbol(
-            normalized,
-            values,
-            module=self.module,
-            line=line,
-        )
         if self_closing:
             if symbol is not None:
                 self.symbols.append(symbol)
             return
         self._open_tags.append((normalized, symbol))
+
+    def _nearest_container_owner(self) -> str | None:
+        for _, symbol in reversed(self._open_tags):
+            if symbol is not None and symbol.qualified_name is not None:
+                return symbol.qualified_name
+        return self.module
 
 
 def _html_symbol(
