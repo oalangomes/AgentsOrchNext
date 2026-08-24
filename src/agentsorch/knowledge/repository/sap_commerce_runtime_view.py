@@ -301,7 +301,10 @@ def select_sap_commerce_runtime_documents(
                 for repository, root in roots
             )
         if not include and document.repository == view.project_repository:
-            include = sap_commerce_overlay_evidence_from_document(document) is not None
+            overlay = sap_commerce_overlay_evidence_from_document(document)
+            if overlay is not None:
+                target_path = f"hybris/bin/{overlay.target_bin_path.lstrip('/')}"
+                include = any(_path_is_within(target_path, root) for _, root in roots)
         if include:
             seen_ids.add(document.id)
             selected.append(document)
@@ -462,7 +465,7 @@ def _resolve_extension_closure(
             continue
         attempted.add(name)
         matches = candidates.get(name, ())
-        referenced_by = tuple(sorted(parents.get(name, ())))
+        referenced_by = tuple(sorted(parents.get(name, set())))
         if not matches:
             issues.append(
                 SapCommerceRuntimeResolutionIssue(
@@ -508,7 +511,7 @@ def _resolve_extension_closure(
                 source_repository=candidate.source_repository,
                 source_ref=candidate.source_ref,
                 root_path=candidate.root_path,
-                introduced_by=tuple(sorted(parents.get(name, ()))),
+                introduced_by=tuple(sorted(parents.get(name, set()))),
                 requires_extensions=candidate.requires_extensions,
             )
         )
