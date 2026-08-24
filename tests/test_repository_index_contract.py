@@ -49,18 +49,26 @@ def test_fingerprint_changes_when_corpus_policy_changes() -> None:
     assert changed_chunking != changed_excludes
 
 
-def test_fingerprint_changes_when_document_source_policy_changes() -> None:
+def test_fingerprint_changes_when_active_document_source_policy_changes() -> None:
     config = RepositoryIndexConfig(
         repository="example/repo",
         branch="main",
         revision="rev-a",
     )
-    baseline = DocumentRepositoryIndexer(config)
+    baseline = DocumentRepositoryIndexer(
+        config,
+        document_policy=RepositoryDocumentIndexPolicy(enabled=True),
+    )
     xlsx_only = DocumentRepositoryIndexer(
         config,
-        document_policy=RepositoryDocumentIndexPolicy(formats=("xlsx",)),
+        document_policy=RepositoryDocumentIndexPolicy(
+            enabled=True,
+            formats=("xlsx",),
+        ),
     )
 
+    assert baseline.document_policy.enabled is True
+    assert xlsx_only.document_policy.enabled is True
     assert indexing_contract_fingerprint(baseline) != indexing_contract_fingerprint(xlsx_only)
 
 
