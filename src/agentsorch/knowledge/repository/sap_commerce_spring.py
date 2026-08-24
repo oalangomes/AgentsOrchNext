@@ -36,26 +36,19 @@ class SapCommerceSpringPropertyReferenceEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringPropertyReferenceEvidence:
-        return cls(
-            name=str(value.get("name", "")),
-            targets=_strings(value.get("targets")),
-        )
+        return cls(name=str(value.get("name", "")), targets=_strings(value.get("targets")))
 
 
 @dataclass(frozen=True)
 class SapCommerceSpringNamespaceReferenceEvidence:
-    """Reference declared by a non-core Spring namespace element."""
+    """One explicit reference attribute on a Spring namespace element."""
 
     element: str
     attribute: str
     target: str
 
     def to_mapping(self) -> dict[str, object]:
-        return {
-            "element": self.element,
-            "attribute": self.attribute,
-            "target": self.target,
-        }
+        return {"element": self.element, "attribute": self.attribute, "target": self.target}
 
     @classmethod
     def from_mapping(
@@ -66,6 +59,40 @@ class SapCommerceSpringNamespaceReferenceEvidence:
             element=str(value.get("element", "")),
             attribute=str(value.get("attribute", "")),
             target=str(value.get("target", "")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceSpringNamespaceWiringEvidence:
+    """Top-level namespace element that explicitly references Spring beans."""
+
+    element: str
+    name: str
+    references: tuple[SapCommerceSpringNamespaceReferenceEvidence, ...]
+
+    @property
+    def referenced_beans(self) -> tuple[str, ...]:
+        return _dedupe(tuple(item.target for item in self.references))
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "element": self.element,
+            "name": self.name,
+            "references": [item.to_mapping() for item in self.references],
+        }
+
+    @classmethod
+    def from_mapping(
+        cls,
+        value: Mapping[str, object],
+    ) -> SapCommerceSpringNamespaceWiringEvidence:
+        return cls(
+            element=str(value.get("element", "")),
+            name=str(value.get("name", "")),
+            references=_mapped_items(
+                value.get("references"),
+                SapCommerceSpringNamespaceReferenceEvidence.from_mapping,
+            ),
         )
 
 
@@ -101,7 +128,7 @@ class SapCommerceSpringBeanEvidence:
             values.extend(item.targets)
         values.extend(self.constructor_references)
         values.extend(item.target for item in self.namespace_references)
-        return _dedupe(values)
+        return _dedupe(tuple(values))
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -198,6 +225,7 @@ class SapCommerceSpringEvidence:
     alias: SapCommerceSpringAliasEvidence | None = None
     imported_resource: SapCommerceSpringImportEvidence | None = None
     component_scan: SapCommerceSpringComponentScanEvidence | None = None
+    namespace_wiring: SapCommerceSpringNamespaceWiringEvidence | None = None
 
     @property
     def symbol_name(self) -> str:
@@ -209,6 +237,8 @@ class SapCommerceSpringEvidence:
             return self.imported_resource.resource
         if self.component_scan is not None:
             return ",".join(self.component_scan.base_packages)
+        if self.namespace_wiring is not None:
+            return self.namespace_wiring.name
         return "unknown"
 
     @property
@@ -217,6 +247,8 @@ class SapCommerceSpringEvidence:
             return self.bean.referenced_beans
         if self.alias is not None:
             return (self.alias.name,)
+        if self.namespace_wiring is not None:
+            return self.namespace_wiring.referenced_beans
         return ()
 
     def to_mapping(self) -> dict[str, object]:
@@ -230,6 +262,9 @@ class SapCommerceSpringEvidence:
             "component_scan": (
                 None if self.component_scan is None else self.component_scan.to_mapping()
             ),
+            "namespace_wiring": (
+                None if self.namespace_wiring is None else self.namespace_wiring.to_mapping()
+            ),
         }
 
     @classmethod
@@ -239,12 +274,14 @@ class SapCommerceSpringEvidence:
             bean=_optional_mapped(value.get("bean"), SapCommerceSpringBeanEvidence.from_mapping),
             alias=_optional_mapped(value.get("alias"), SapCommerceSpringAliasEvidence.from_mapping),
             imported_resource=_optional_mapped(
-                value.get("imported_resource"),
-                SapCommerceSpringImportEvidence.from_mapping,
+                value.get("imported_resource"), SapCommerceSpringImportEvidence.from_mapping
             ),
             component_scan=_optional_mapped(
-                value.get("component_scan"),
-                SapCommerceSpringComponentScanEvidence.from_mapping,
+                value.get("component_scan"), SapCommerceSpringComponentScanEvidence.from_mapping
+            ),
+            namespace_wiring=_optional_mapped(
+                value.get("namespace_wiring"),
+                SapCommerceSpringNamespaceWiringEvidence.from_mapping,
             ),
         )
 
@@ -294,35 +331,8 @@ class _SpringHandler(ContentHandler):
         name = _local_name(raw_name)
         line = self._line()
         if name == "bean":
-            bean_names = _split_names(attrs.get("id") or attrs.get("name"))
-            class_name = attrs.get("class")
-            if bean_names:
-                bean_name = bean_names[0]
-                aliases = bean_names[1:]
-                identity_kind = "named"
-            else:
-                bean_name = f"anonymous:{class_name or 'bean'}"
-                aliases = ()
-                identity_kind = "anonymous"
-            self.beans.append(
-                _BeanBuilder(
-                    start=line,
-                    name=bean_name,
-                    identity_kind=identity_kind,
-                    aliases=aliases,
-                    class_name=class_name,
-                    parent=attrs.get("parent"),
-                    factory_bean=attrs.get("factory-bean"),
-                    factory_method=attrs.get("factory-method"),
-                    depends_on=_split_names(attrs.get("depends-on")),
-                    scope=attrs.get("scope"),
-                    abstract=_text_bool(attrs.get("abstract")),
-                    lazy_init=_text_bool(attrs.get("lazy-init")),
-                    primary=_text_bool(attrs.get("primary")),
-                )
-            )
+            self._start_bean(attrs, line)
             return
-
         if name == "alias":
             target = attrs.get("name")
             alias = attrs.get("alias")
@@ -336,7 +346,6 @@ class _SpringHandler(ContentHandler):
                     line,
                 )
             return
-
         if name == "import":
             resource = attrs.get("resource")
             if resource:
@@ -349,7 +358,6 @@ class _SpringHandler(ContentHandler):
                     line,
                 )
             return
-
         if name == "component-scan":
             packages = _split_names(attrs.get("base-package"))
             if packages:
@@ -365,45 +373,50 @@ class _SpringHandler(ContentHandler):
                 )
             return
 
-        if not self.beans:
-            return
-        bean = self.beans[-1]
-        if name == "property":
-            bean.current_property = attrs.get("name")
-            target = attrs.get("ref")
-            if bean.current_property and target:
-                self._add_property_reference(bean, bean.current_property, target)
-            return
-        if name == "constructor-arg":
-            bean.constructor_depth += 1
-            target = attrs.get("ref")
-            if target:
-                bean.constructor_references.append(target)
-            return
-        if name == "ref":
-            target = attrs.get("bean") or attrs.get("local")
-            if target:
-                self._add_context_reference(bean, target)
-            return
-        if name == "entry":
-            target = attrs.get("value-ref")
-            if target:
-                self._add_context_reference(bean, target)
-            return
+        if self.beans:
+            bean = self.beans[-1]
+            if name == "property":
+                bean.current_property = attrs.get("name")
+                target = attrs.get("ref")
+                if bean.current_property and target:
+                    self._add_property_reference(bean, bean.current_property, target)
+                return
+            if name == "constructor-arg":
+                bean.constructor_depth += 1
+                target = attrs.get("ref")
+                if target:
+                    bean.constructor_references.append(target)
+                return
+            if name == "ref":
+                target = attrs.get("bean") or attrs.get("local")
+                if target:
+                    self._add_context_reference(bean, target)
+                return
+            if name == "entry":
+                target = attrs.get("value-ref")
+                if target:
+                    self._add_context_reference(bean, target)
+                return
 
-        for attribute in attrs.getNames():
-            attribute_name = _local_name(attribute)
-            if attribute_name != "ref" and not attribute_name.endswith("-ref"):
-                continue
-            target = attrs.get(attribute)
-            if target:
-                bean.namespace_references.append(
-                    SapCommerceSpringNamespaceReferenceEvidence(
-                        element=name,
-                        attribute=attribute_name,
-                        target=target,
-                    )
-                )
+        references = _reference_attributes(name, attrs)
+        if not references:
+            return
+        if self.beans:
+            self.beans[-1].namespace_references.extend(references)
+            return
+        unit_name = attrs.get("id") or attrs.get("name") or f"{name}:wiring"
+        self._append(
+            SapCommerceSpringEvidence(
+                kind="namespace-wiring",
+                namespace_wiring=SapCommerceSpringNamespaceWiringEvidence(
+                    element=name,
+                    name=unit_name,
+                    references=references,
+                ),
+            ),
+            line,
+            line,
+        )
 
     def endElement(self, raw_name: str) -> None:  # noqa: N802
         name = _local_name(raw_name)
@@ -420,7 +433,7 @@ class _SpringHandler(ContentHandler):
         property_references = tuple(
             SapCommerceSpringPropertyReferenceEvidence(
                 name=property_name,
-                targets=_dedupe(targets),
+                targets=_dedupe(tuple(targets)),
             )
             for property_name, targets in current.property_references.items()
         )
@@ -441,12 +454,41 @@ class _SpringHandler(ContentHandler):
                     lazy_init=current.lazy_init,
                     primary=current.primary,
                     property_references=property_references,
-                    constructor_references=_dedupe(current.constructor_references),
+                    constructor_references=_dedupe(tuple(current.constructor_references)),
                     namespace_references=tuple(current.namespace_references),
                 ),
             ),
             current.start,
             line,
+        )
+
+    def _start_bean(self, attrs: Any, line: int) -> None:
+        bean_names = _split_names(attrs.get("id") or attrs.get("name"))
+        class_name = attrs.get("class")
+        if bean_names:
+            bean_name = bean_names[0]
+            aliases = bean_names[1:]
+            identity_kind = "named"
+        else:
+            bean_name = f"anonymous:{class_name or 'bean'}"
+            aliases = ()
+            identity_kind = "anonymous"
+        self.beans.append(
+            _BeanBuilder(
+                start=line,
+                name=bean_name,
+                identity_kind=identity_kind,
+                aliases=aliases,
+                class_name=class_name,
+                parent=attrs.get("parent"),
+                factory_bean=attrs.get("factory-bean"),
+                factory_method=attrs.get("factory-method"),
+                depends_on=_split_names(attrs.get("depends-on")),
+                scope=attrs.get("scope"),
+                abstract=_text_bool(attrs.get("abstract")),
+                lazy_init=_text_bool(attrs.get("lazy-init")),
+                primary=_text_bool(attrs.get("primary")),
+            )
         )
 
     def _add_property_reference(
@@ -549,7 +591,31 @@ def render_sap_commerce_spring_unit(evidence: SapCommerceSpringEvidence) -> str:
         lines.append(f"resource: {evidence.imported_resource.resource}")
     elif evidence.component_scan is not None:
         lines.append("base_packages: " + ", ".join(evidence.component_scan.base_packages))
+    elif evidence.namespace_wiring is not None:
+        for item in evidence.namespace_wiring.references:
+            lines.append(f"{item.element}.{item.attribute}: {item.target}")
     return "\n".join(lines) + "\n"
+
+
+def _reference_attributes(
+    element: str,
+    attrs: Any,
+) -> tuple[SapCommerceSpringNamespaceReferenceEvidence, ...]:
+    values: list[SapCommerceSpringNamespaceReferenceEvidence] = []
+    for attribute in attrs.getNames():
+        attribute_name = _local_name(attribute)
+        if attribute_name != "ref" and not attribute_name.endswith("-ref"):
+            continue
+        target = attrs.get(attribute)
+        if target:
+            values.append(
+                SapCommerceSpringNamespaceReferenceEvidence(
+                    element=element,
+                    attribute=attribute_name,
+                    target=target,
+                )
+            )
+    return tuple(values)
 
 
 def _local_name(value: str) -> str:
@@ -587,14 +653,11 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _dedupe(values: list[str] | tuple[str, ...]) -> tuple[str, ...]:
+def _dedupe(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(item for item in values if item))
 
 
-def _mapped_items(
-    value: object,
-    factory: Any,
-) -> tuple[Any, ...]:
+def _mapped_items(value: object, factory: Any) -> tuple[Any, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     return tuple(factory(item) for item in value if isinstance(item, Mapping))
