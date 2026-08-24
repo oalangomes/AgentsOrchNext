@@ -1,0 +1,65 @@
+version: 1
+max_concurrency: 4
+
+purposes:
+  local-code:
+    projection:
+      backend: solr
+      collection: agentsorch-knowledge
+
+  neurotrack:
+    projection:
+      backend: solr
+      collection: agentsorch-neurotrack
+
+repositories:
+  - name: "omestree"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/omestree"
+  - name: "agentsorch-next-part10"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/agentsorch-next-part10"
+  - name: "docsNeurotrackAPP"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/docsNeurotrackAPP"
+  - name: "ea-fc-sheffield-hub"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/ea-fc-sheffield-hub"
+  - name: "neurotrack-app"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/neurotrack-app"
+  - name: "NeuroTrack_Integrations"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/NeuroTrack_Integrations"
+  - name: "NeuroTrack_MS"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/NeuroTrack_MS"
+  - name: "NeuroTrack_Web"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/NeuroTrack_Web"
+  - name: "open-notebook"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/open-notebook"
+  - name: "roboapostas"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/home/alangomes/projetos/GitHub/roboapostas"

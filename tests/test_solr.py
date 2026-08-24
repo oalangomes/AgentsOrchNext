@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -212,6 +213,7 @@ def _document(
     checksum: str = "chunk-checksum",
     repository: str = "example/repo",
     symbols: tuple[str, ...] = ("OrderHistoryService",),
+    language: str | None = "typescript",
 ) -> KnowledgeDocument:
     source_ref = f"repo://{repository}/{path}"
     return KnowledgeDocument(
@@ -224,7 +226,7 @@ def _document(
         revision=revision,
         path=path,
         filename=Path(path).name,
-        language="typescript",
+        language=language,
         knowledge_type=knowledge_type,
         technical_role="service",
         symbols=symbols,
@@ -303,6 +305,135 @@ def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() 
         list[str], projection["content_identifiers_exact"]
     )
     assert reconstructed == document
+
+
+def test_js_exact_content_identifiers_exclude_strings_comments_and_keep_code() -> None:
+    content = (
+        "// UserService should call UserRepository\n"
+        "export const prompt = {\n"
+        "  taskPrompt: () => {\n"
+        "    return 'You are an empathetic neurocoach specialized in ADHD';\n"
+        "  },\n"
+        "  createError: `${MEDICATION_MESSAGES_PREFIX}.createError`,\n"
+        "  nested: { something: other },\n"
+        "  'quoted-key': textualValue\n"
+        "};\n"
+        "const value = repository.findUser(id);\n"
+    )
+    document = _document(
+        path="src/constants/messages/prompt.js",
+        content=content,
+        symbols=("prompt",),
+        language="javascript",
+    )
+
+    projection = SolrDocumentMapper().to_solr(document)
+    content_identifiers = set(cast(list[str], projection["content_identifiers_exact"]))
+    identifiers = set(cast(list[str], projection["identifiers_exact"]))
+
+    assert {
+        "prompt",
+        "taskprompt",
+        "return",
+        "createerror",
+        "medication_messages_prefix",
+        "nested",
+        "something",
+        "other",
+        "textualvalue",
+        "value",
+        "repository",
+        "finduser",
+        "id",
+    } <= content_identifiers
+    assert {
+        "userservice",
+        "userrepository",
+        "you",
+        "are",
+        "an",
+        "empathetic",
+        "neurocoach",
+        "specialized",
+        "adhd",
+        "quoted",
+        "key",
+        "$",
+    }.isdisjoint(content_identifiers)
+    assert "prompt.js" not in content_identifiers
+    assert "prompt" in identifiers
+    assert "messages" in identifiers
+    assert projection["content"] == content
+    canonical = json.loads(str(projection["canonical_payload"]))
+    assert canonical["content"] == content
+
+
+def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -> None:
+    python = _document(
+        path="src/service.py",
+        language="python",
+        symbols=(),
+        content=(
+            "# UserRepository should be called\n"
+            "def find_user(user_id):\n"
+            "    message = 'You are empathetic'\n"
+            "    return repository.find(user_id)\n"
+        ),
+    )
+    java = _document(
+        path="src/Service.java",
+        language="java",
+        symbols=(),
+        content=(
+            "// HiddenRepository\n"
+            "String prompt = \"\"\"You are an empathetic neurocoach\n"
+            "specialized in ADHD\"\"\";\n"
+            "return repository.findUser(id);\n"
+        ),
+    )
+    markdown = _document(
+        path="README.md",
+        language="markdown",
+        knowledge_type="documentation",
+        symbols=(),
+        content="You are an empathetic neurocoach",
+    )
+
+    python_ids = set(extract_content_identifiers(python))
+    java_ids = set(extract_content_identifiers(java))
+    markdown_ids = set(extract_content_identifiers(markdown))
+
+    assert {"def", "find_user", "user_id", "return", "repository", "find"} <= python_ids
+    assert {"userrepository", "you", "are", "empathetic"}.isdisjoint(python_ids)
+    assert {"string", "prompt", "return", "repository", "finduser", "id"} <= java_ids
+    assert {
+        "hiddenrepository",
+        "you",
+        "are",
+        "an",
+        "empathetic",
+        "neurocoach",
+        "specialized",
+        "adhd",
+    }.isdisjoint(java_ids)
+    assert {"you", "are", "an", "empathetic", "neurocoach"} <= markdown_ids
+
+
+def test_supported_chunk_without_full_source_lexical_projection_fails_closed() -> None:
+    initial = _document(
+        path="src/messages.js",
+        language="javascript",
+        symbols=(),
+        content="User.findFake() inside continued template text",
+    )
+    document = replace(
+        initial,
+        line_start=20,
+        line_end=20,
+        provenance=replace(initial.provenance, line_start=20, line_end=20),
+    )
+
+    assert extract_content_identifiers(document) == ()
 
 
 def test_code_and_tests_remain_distinct_in_the_same_projection() -> None:
@@ -1310,6 +1441,48 @@ def test_full_rebuild_incremental_add_update_remove_and_unchanged(tmp_path: Path
     assert store.load_snapshot("example/repo").revision == "rev-b"
     assert store.load_documents("example/repo") == second.documents
     assert not any(item.get("path") == "b.py" for item in transport.documents.values())
+
+
+def test_full_rebuild_consumes_transient_full_source_lexical_observations(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "messages.js").write_text(
+        "const message = `prefix\n"
+        "Hidden.findFake()\n"
+        "${User.findById(id)}\n"
+        "tail`;\n",
+        encoding="utf-8",
+    )
+    result = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+            max_chunk_lines=2,
+            chunk_overlap_lines=0,
+        )
+    ).index(tmp_path)
+    transport = MemorySolrTransport()
+
+    _store(transport).full_rebuild(result)
+
+    projected = sorted(
+        (
+            item
+            for item in transport.documents.values()
+            if item.get("record_kind") == "knowledge"
+        ),
+        key=lambda item: int(cast(int, item["line_start"])),
+    )
+    assert projected[0]["content_identifiers_exact"] == ["const", "message"]
+    assert set(cast(list[str], projected[1]["content_identifiers_exact"])) == {
+        "user",
+        "findbyid",
+        "id",
+    }
+    canonical = json.loads(str(projected[1]["canonical_payload"]))
+    assert "lexical_identifiers" not in canonical["metadata"]
+    assert "evidence" not in canonical["metadata"]
 
 
 def _incremental_results(

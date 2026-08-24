@@ -1,0 +1,21 @@
+{
+  "added": 6352,
+  "deleted": 0,
+  "duration_ms": 129801,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "docs/governed-runtime-product-thesis",
+    "corpus_checksum": "63b8526b2c265d65407b0abcbda341f8278f80e85bf74c26e5ecfeefe5422b0f",
+    "document_count": 6352,
+    "id": "snapshot:70590549df0322687bc3771127ec5fd317963d35bfc3596a3207118090fd341e",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/agentsorch",
+    "snapshot_indexed_at": "2026-08-21T12:24:06.296788+00:00",
+    "snapshot_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

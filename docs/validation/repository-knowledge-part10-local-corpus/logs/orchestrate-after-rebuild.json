@@ -1,0 +1,478 @@
+{
+  "manifest": "/tmp/agentsorch-part10-local-repositories.yaml",
+  "max_concurrency": 4,
+  "operation": "sync",
+  "purposes": {
+    "local-code": {
+      "backend": "solr",
+      "collection": "agentsorch-knowledge"
+    },
+    "neurotrack": {
+      "backend": "solr",
+      "collection": "agentsorch-neurotrack"
+    }
+  },
+  "repositories": [
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "omestree",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "docs/governed-runtime-product-thesis",
+        "id": "oalangomes/agentsorch",
+        "revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "changed_paths": 0,
+          "current_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "docs/governed-runtime-product-thesis",
+          "corpus_checksum": "63b8526b2c265d65407b0abcbda341f8278f80e85bf74c26e5ecfeefe5422b0f",
+          "document_count": 6352,
+          "id": "snapshot:70590549df0322687bc3771127ec5fd317963d35bfc3596a3207118090fd341e",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/agentsorch",
+          "snapshot_indexed_at": "2026-08-21T12:24:06.296788+00:00",
+          "snapshot_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 6352,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/omestree",
+        "workspace": "/home/alangomes/projetos/GitHub/omestree"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "agentsorch-next-part10",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "feat/repository-indexing-evolution-10-1-10-2",
+        "id": "oalangomes/AgentsOrchNext",
+        "revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+          "changed_paths": 19,
+          "current_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 19
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 628,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "feat/repository-indexing-evolution-10-1-10-2",
+          "corpus_checksum": "219f21da7678f6aa8b732d7c235cf70632e89e92e49af7b0f43a05705664d694",
+          "document_count": 3840,
+          "id": "snapshot:cc493c4ae1bb348e8f8cc350a7bca56d572c2c41e2720927793ebf6118ccc814",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/AgentsOrchNext",
+          "snapshot_indexed_at": "2026-08-21T12:26:29.845952+00:00",
+          "snapshot_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 3840,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/agentsorch-next-part10",
+        "workspace": "/home/alangomes/projetos/GitHub/agentsorch-next-part10"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "docsNeurotrackAPP",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": "gh-pages",
+        "id": "oalangomes/docsNeurotrackAPP",
+        "revision": "0c92df7c0b87419e5139828de5fbac66052b73c6"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+          "changed_paths": 0,
+          "current_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "gh-pages",
+          "corpus_checksum": "aa68ad823ab8577883fdf622b03da68273d4582e61db0ff33de9214fdd19afde",
+          "document_count": 2480,
+          "id": "snapshot:972c989b73c0032859ea174e40685bb99684883b138535054ecfded387fa5f79",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/docsNeurotrackAPP",
+          "snapshot_indexed_at": "2026-08-21T12:27:59.986277+00:00",
+          "snapshot_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 2480,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/docsNeurotrackAPP",
+        "workspace": "/home/alangomes/projetos/GitHub/docsNeurotrackAPP"
+      },
+      "status": "succeeded"
+    },
+    {
+      "error": {
+        "category": "unsafe_snapshot",
+        "message": "repository observation is incomplete; active Solr snapshot was not changed",
+        "metadata": {
+          "blockers": [
+            "max_files",
+            "unsafe_path_or_symlink"
+          ],
+          "removal_detection_complete": false,
+          "scan_traversal_complete": false
+        }
+      },
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "ea-fc-sheffield-hub",
+      "phase": "execute",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "master",
+        "id": "oalangomes/ea-fc-sheffield-hub",
+        "revision": "514ed4a48f77cf39a20160730c3cfc37a530878e"
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/ea-fc-sheffield-hub",
+        "workspace": "/home/alangomes/projetos/GitHub/ea-fc-sheffield-hub"
+      },
+      "status": "failed"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "neurotrack-app",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": "epic/78-mobile-v2-redesign",
+        "id": "oalangomes/neurotrack-app",
+        "revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
+          "changed_paths": 1,
+          "current_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 1
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 54,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "epic/78-mobile-v2-redesign",
+          "corpus_checksum": "2aae3ea8f651cc2d5b30e6336fc9e9d4380b54f02e9bd2fca84de35e34e6c0eb",
+          "document_count": 1077,
+          "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/neurotrack-app",
+          "snapshot_indexed_at": "2026-08-21T12:29:03.298160+00:00",
+          "snapshot_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1077,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/neurotrack-app",
+        "workspace": "/home/alangomes/projetos/GitHub/neurotrack-app"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "NeuroTrack_Integrations",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": "master",
+        "id": "oalangomes/NeuroTrack_Integrations",
+        "revision": "7ac06b0a657c70761426fa413975340e0bbfc53f"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "changed_paths": 0,
+          "current_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "master",
+          "corpus_checksum": "4f819336306901d6f40379fcac0099f0d33156f01b0bef0165e2e17f18d824fb",
+          "document_count": 283,
+          "id": "snapshot:e685985976f836b4fbc191634094d0613c892f0b0d2a3422df14efc893470207",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/NeuroTrack_Integrations",
+          "snapshot_indexed_at": "2026-08-21T12:29:32.750716+00:00",
+          "snapshot_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 283,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_Integrations",
+        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_Integrations"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "NeuroTrack_MS",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": "main",
+        "id": "oalangomes/NeuroTrack_MS",
+        "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "changed_paths": 0,
+          "current_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "main",
+          "corpus_checksum": "067cb1b07cc16e9393b89d1a1db765a918ae77ceb8997237e485b467163bc94c",
+          "document_count": 9538,
+          "id": "snapshot:5f6a70bb2b4b3145038a0ce2a412e736e997055907885de5efc813a790ee8098",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/NeuroTrack_MS",
+          "snapshot_indexed_at": "2026-08-21T12:29:51.224510+00:00",
+          "snapshot_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 9538,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_MS",
+        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_MS"
+      },
+      "status": "succeeded"
+    },
+    {
+      "error": {
+        "category": "source_invalid",
+        "message": "partially overlapping symbol spans are not safe for structural chunking: symbol='NeuroButton', line_start=43, cursor=53",
+        "metadata": {}
+      },
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "NeuroTrack_Web",
+      "phase": "execute",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": "epic/web-v2-redesign",
+        "id": "oalangomes/NeuroTrack_Web",
+        "revision": "8cedfafae19e530893ba6349f197e36e6c869fe6"
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_Web",
+        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_Web"
+      },
+      "status": "failed"
+    },
+    {
+      "error": {
+        "category": "source_invalid",
+        "message": "partially overlapping symbol spans are not safe for structural chunking: symbol='convertReferencesToMarkdownLinks', line_start=174, cursor=178",
+        "metadata": {}
+      },
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "open-notebook",
+      "phase": "execute",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "merge-with-main",
+        "id": "oalangomes/open-notebook",
+        "revision": "bbff6a2814ee12f9afaf7547b9855a801041857f"
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/open-notebook",
+        "workspace": "/home/alangomes/projetos/GitHub/open-notebook"
+      },
+      "status": "failed"
+    },
+    {
+      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+      "name": "roboapostas",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "docs/avaliacao",
+        "id": "oalangomes/roboapostas",
+        "revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "changed_paths": 0,
+          "current_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "docs/avaliacao",
+          "corpus_checksum": "451a8c054196edde39057561fec6f7d6d6a85e4d95c923820e4f30667796b760",
+          "document_count": 2473,
+          "id": "snapshot:f67e0e4016451fb7b04004c10f75196f3e28a4b26095ed95cf3854e5a7edcc23",
+          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+          "projection_version": "2",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/roboapostas",
+          "snapshot_indexed_at": "2026-08-21T12:33:01.210815+00:00",
+          "snapshot_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 2473,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/roboapostas",
+        "workspace": "/home/alangomes/projetos/GitHub/roboapostas"
+      },
+      "status": "succeeded"
+    }
+  ],
+  "scheduling": {
+    "global_concurrency": 4,
+    "per_collection_concurrency": 1
+  },
+  "status": "partial_failure",
+  "summary": {
+    "failed": 3,
+    "skipped": 0,
+    "succeeded": 7,
+    "total": 10
+  },
+  "version": 1
+}

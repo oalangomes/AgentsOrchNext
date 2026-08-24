@@ -1,0 +1,451 @@
+{
+  "objective_findings": [],
+  "rebuild_failures": [],
+  "coverage_observations": [
+    {
+      "repository": "oalangomes/actions-runners",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".conf": 1
+      }
+    },
+    {
+      "repository": "oalangomes/agentsorch",
+      "observation": "read_sources_without_indexed_paths",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".py": 2
+      }
+    },
+    {
+      "repository": "oalangomes/agentsorch",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".coveragerc": 1,
+        ".example": 2,
+        ".png": 5,
+        ".puml": 6,
+        ".rego": 2,
+        ".rules": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/AgentsOrchNext",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".puml": 7,
+        ".rego": 1,
+        ".rules": 1
+      }
+    },
+    {
+      "repository": "oalangomes/alan-portfolio",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".example": 1,
+        ".ico": 1,
+        ".jpg": 1,
+        ".lock": 1,
+        ".png": 15
+      }
+    },
+    {
+      "repository": "oalangomes/bjj-treino-app",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".DS_Store": 1,
+        ".png": 2,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/c4Gen",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".conf": 1,
+        ".css": 2,
+        ".drawio": 7,
+        ".svg": 2
+      }
+    },
+    {
+      "repository": "oalangomes/caverna-cortes",
+      "observation": "read_sources_without_indexed_paths",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".txt": 2
+      }
+    },
+    {
+      "repository": "oalangomes/caverna-cortes",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".gitattributes": 1
+      }
+    },
+    {
+      "repository": "oalangomes/cavernaBJJ",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".css": 1,
+        ".pdf": 4,
+        ".png": 2,
+        ".xlsx": 1,
+        "<no-extension>": 3
+      }
+    },
+    {
+      "repository": "oalangomes/cotacao-frete-internacional",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".code-workspace": 1,
+        ".css": 1,
+        ".env": 1,
+        ".ico": 2,
+        ".lock": 1,
+        ".png": 6,
+        ".production": 1
+      }
+    },
+    {
+      "repository": "oalangomes/cotacao.frete.api",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".cmd": 1,
+        ".jar": 1,
+        ".sql": 2,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/default_node_repo",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".backup": 1,
+        "<no-extension>": 2
+      }
+    },
+    {
+      "repository": "oalangomes/docsNeurotrackAPP",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".css": 1,
+        ".pdf": 1,
+        ".png": 57,
+        ".puml": 86,
+        ".svg": 84,
+        ".template": 1
+      }
+    },
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "observation": "incomplete_or_unsafe_source_observation",
+      "validation_state": "EXPECTED_SAFETY_REJECTION",
+      "skip_reasons": {
+        "max_files": 1
+      },
+      "scan_truncated": true
+    },
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "observation": "source_kinds_not_included",
+      "validation_state": "EXPECTED_SAFETY_REJECTION",
+      "source_kinds": {
+        ".csv": 119,
+        ".gitkeep": 4,
+        ".tsv": 1,
+        ".xlsx": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "observation": "source_kinds_unvisited",
+      "validation_state": "EXPECTED_SAFETY_REJECTION",
+      "source_kinds": {
+        ".csv": 31,
+        ".json": 1,
+        ".md": 802,
+        ".py": 134
+      },
+      "truncation_reasons": [
+        "max_files"
+      ]
+    },
+    {
+      "repository": "oalangomes/flowgrammers-skills",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".gitkeep": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/mockerGeneral",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".DS_Store": 1
+      }
+    },
+    {
+      "repository": "oalangomes/neurotrack-app",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".env": 1,
+        ".example": 2,
+        ".gradle": 3,
+        ".lock": 1,
+        ".log": 3,
+        ".nix": 1,
+        ".pdf": 1,
+        ".png": 6,
+        ".svg": 1,
+        "<no-extension>": 2
+      }
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Integrations",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".example": 1,
+        ".node-version": 1,
+        ".npmrc": 1,
+        ".nvmrc": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_MS",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".backup": 1,
+        ".bak-2026-02-04t12-18-44-060z": 1,
+        ".bak-2026-02-04t13-50-26-809z": 1,
+        ".bat": 1,
+        ".csv": 1,
+        ".example": 1,
+        ".gitkeep": 113,
+        ".nvmrc": 1,
+        ".png": 1,
+        ".puml": 86,
+        ".rego": 1,
+        ".svg": 82,
+        ".test": 1,
+        "<no-extension>": 4
+      }
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Web",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".css": 2,
+        ".example": 2,
+        ".ico": 1,
+        ".svg": 5,
+        "<no-extension>": 2
+      }
+    },
+    {
+      "repository": "oalangomes/Neurotrackmobile",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".gitkeep": 1,
+        ".log": 11,
+        ".npmrc": 1,
+        "<no-extension>": 4610
+      }
+    },
+    {
+      "repository": "oalangomes/oalangomes",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".svg": 2
+      }
+    },
+    {
+      "repository": "oalangomes/open-notebook",
+      "observation": "read_sources_without_indexed_paths",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".py": 3
+      }
+    },
+    {
+      "repository": "oalangomes/open-notebook",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".conf": 2,
+        ".css": 1,
+        ".example": 1,
+        ".gitattributes": 1,
+        ".ico": 1,
+        ".jinja": 7,
+        ".lock": 1,
+        ".mp3": 1,
+        ".png": 2,
+        ".python-version": 1,
+        ".single": 1,
+        ".surrealql": 28,
+        ".svg": 7,
+        ".worktreeinclude": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/outfit-store",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".css": 1,
+        ".env": 1,
+        ".ico": 2,
+        ".identifier": 6,
+        ".jpeg": 5,
+        ".png": 1,
+        ".svg": 3
+      }
+    },
+    {
+      "repository": "oalangomes/poc-api-ecomm",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".cmd": 1,
+        ".jar": 1,
+        "<no-extension>": 1
+      }
+    },
+    {
+      "repository": "oalangomes/ponto-inteligente-api",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".classpath": 1,
+        ".cmd": 1,
+        ".jar": 1,
+        ".prefs": 5,
+        ".project": 1,
+        ".sql": 2,
+        "<no-extension>": 2
+      }
+    },
+    {
+      "repository": "oalangomes/roboapostas",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".0": 1,
+        ".DS_Store": 2,
+        ".bin": 1,
+        ".crt": 2,
+        ".css": 1,
+        ".csv": 1,
+        ".example": 1,
+        ".local": 1,
+        ".pem": 2,
+        ".png": 6,
+        ".production": 1,
+        ".rego": 1,
+        ".sql": 1,
+        ".suo": 1
+      }
+    },
+    {
+      "repository": "oalangomes/Scripts-Sinistros",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".m": 2,
+        ".sql": 2,
+        ".xlsx": 2,
+        ".zip": 1,
+        "<no-extension>": 10
+      }
+    },
+    {
+      "repository": "oalangomes/Teste-Amaro-",
+      "observation": "read_sources_without_indexed_paths",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".properties": 1
+      }
+    },
+    {
+      "repository": "oalangomes/Teste-Amaro-",
+      "observation": "source_kinds_not_included",
+      "validation_state": "CURRENT_RUN_VALIDATED",
+      "source_kinds": {
+        ".attach_pid10994": 1,
+        ".attach_pid11069": 1,
+        ".cmd": 1,
+        ".jar": 1,
+        "<no-extension>": 1
+      }
+    }
+  ],
+  "finding_count": 0,
+  "rebuild_failure_count": 0,
+  "current_validated_repository_count": 33,
+  "sample_count": 329,
+  "expected_safety_rejections": [
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "collection": "agentsorch-knowledge",
+      "validation_state": "EXPECTED_SAFETY_REJECTION",
+      "log": "logs/rebuild/oalangomes_ea-fc-sheffield-hub.json",
+      "blockers": [
+        "max_files"
+      ],
+      "removal_detection_complete": false,
+      "scan_traversal_complete": false
+    }
+  ],
+  "materialization_failures": [],
+  "empty_repositories": [
+    {
+      "repository": "oalangomes/LStech-actions-runners",
+      "default_branch": "master"
+    }
+  ],
+  "repository_catalog_count": 35,
+  "materialized_repository_count": 34,
+  "empty_repository_count": 1,
+  "materialization_failure_count": 0,
+  "expected_safety_rejection_count": 1,
+  "unexpected_rebuild_failure_count": 0,
+  "current_invalid_snapshot_count": 0,
+  "final_gate_ready": true,
+  "coverage_observation_count": 34,
+  "source_scan_repository_count": 34,
+  "coverage_diagnostics": {
+    "mode": "safe_scan_plus_persisted_paths",
+    "source_scan_repository_count": 34,
+    "excluded_sources_are_not_reported_as_capability_gaps": true,
+    "not_included_sources_are_reported_separately": true,
+    "read_sources_without_indexed_paths_are_reported_separately": true,
+    "persisted_path_kinds_normalized_to_safe_scan_source_kind": true,
+    "unvisited_or_unsafe_sources_are_reported_separately": true
+  }
+}

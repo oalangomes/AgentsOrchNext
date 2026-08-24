@@ -7,10 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
-from agentsorch.knowledge.repository.incremental import (
-    GitAwareSolrSynchronizer,
-    RepositorySyncOutcome,
+from agentsorch.knowledge.repository.document_incremental import (
+    DocumentAwareGitSolrSynchronizer,
 )
+from agentsorch.knowledge.repository.incremental import RepositorySyncOutcome
 from agentsorch.knowledge.repository.index_contract import snapshot_indexing_fingerprint
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument, RepositoryIndexResult
 from agentsorch.knowledge.backends.solr import (
@@ -21,7 +21,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-class TargetedGitAwareSolrSynchronizer(GitAwareSolrSynchronizer):
+class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
     """Use targeted persistence only after Git proves a safe repository delta.
 
     Full-scan and recovery paths continue to use ``SolrIndexStore``'s complete

@@ -1,0 +1,21 @@
+{
+  "added": 2473,
+  "deleted": 0,
+  "duration_ms": 45442,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "docs/avaliacao",
+    "corpus_checksum": "451a8c054196edde39057561fec6f7d6d6a85e4d95c923820e4f30667796b760",
+    "document_count": 2473,
+    "id": "snapshot:f67e0e4016451fb7b04004c10f75196f3e28a4b26095ed95cf3854e5a7edcc23",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/roboapostas",
+    "snapshot_indexed_at": "2026-08-21T12:33:01.210815+00:00",
+    "snapshot_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

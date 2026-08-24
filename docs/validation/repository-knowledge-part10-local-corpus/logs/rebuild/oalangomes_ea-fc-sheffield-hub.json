@@ -1,0 +1,1 @@
+Error: unsafe_snapshot: repository observation is incomplete; active Solr snapshot was not changed metadata={"blockers": ["max_files", "unsafe_path_or_symlink"], "removal_detection_complete": false, "scan_traversal_complete": false}
