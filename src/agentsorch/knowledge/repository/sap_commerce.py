@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from typing import TypeVar
+
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -601,13 +605,13 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _mapped_items[T](
+def _mapped_items(
     value: object,
-    factory: object,
-) -> tuple[T, ...]:
-    if not isinstance(value, (list, tuple)) or not callable(factory):
+    factory: Callable[[Mapping[str, object]], _T],
+) -> tuple[_T, ...]:
+    if not isinstance(value, (list, tuple)):
         return ()
-    items: list[T] = []
+    items: list[_T] = []
     for item in value:
         if isinstance(item, Mapping):
             items.append(factory(item))
