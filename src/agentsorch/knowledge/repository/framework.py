@@ -196,12 +196,12 @@ def extract_framework_evidence(
         )
 
     if language in {"javascript", "typescript"}:
-        routes: list[RouteEvidence] = []
+        js_routes: list[RouteEvidence] = []
         next_route = _next_pages_api_route(source_path)
         if next_route is not None:
-            routes.append(next_route)
+            js_routes.append(next_route)
         if _has_import(imports, "express"):
-            routes.extend(
+            js_routes.extend(
                 _express_routes(
                     content,
                     source_symbol=source_symbol,
@@ -210,16 +210,16 @@ def extract_framework_evidence(
                     lexical_content=lexical_content,
                 )
             )
-        return FrameworkEvidence(routes=_ordered_routes(routes))
+        return FrameworkEvidence(routes=_ordered_routes(js_routes))
 
     if language != "java":
         return FrameworkEvidence()
 
-    routes: tuple[RouteEvidence, ...] = ()
+    java_routes: tuple[RouteEvidence, ...] = ()
     produced: tuple[EventEvidence, ...] = ()
     consumed: tuple[EventEvidence, ...] = ()
     if _has_import(imports, "org.springframework.web.bind.annotation.", prefix=True):
-        routes = _spring_routes(
+        java_routes = _spring_routes(
             content,
             source_symbol=source_symbol,
             line_start=line_start,
@@ -243,7 +243,7 @@ def extract_framework_evidence(
             lexical_content=lexical_content,
         )
     return FrameworkEvidence(
-        routes=routes,
+        routes=java_routes,
         events_produced=produced,
         events_consumed=consumed,
     )
