@@ -6,7 +6,7 @@ import ast
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
 from agentsorch.knowledge.repository.documentation import (
     DocumentationEvidence,
@@ -39,6 +39,9 @@ _GOOGLE_PARAM = re.compile(
 )
 _GOOGLE_RAISE = re.compile(
     r"^(?P<name>[A-Za-z_][A-Za-z0-9_.]*)\s*:\s*(?P<description>.*)$"
+)
+_DocstringOwner: TypeAlias = (
+    ast.Module | ast.ClassDef | ast.AsyncFunctionDef | ast.FunctionDef
 )
 
 
@@ -127,7 +130,7 @@ def _append_observed_docstring(
 
 
 def _documentation_for_node(
-    node: ast.AST,
+    node: _DocstringOwner,
     statement: ast.Expr,
     *,
     source_symbol: str,
@@ -146,11 +149,10 @@ def _documentation_for_node(
     )
 
 
-def _docstring_statement(node: ast.AST) -> ast.Expr | None:
-    body = getattr(node, "body", None)
-    if not isinstance(body, list) or not body or not isinstance(body[0], ast.Expr):
+def _docstring_statement(node: _DocstringOwner) -> ast.Expr | None:
+    if not node.body or not isinstance(node.body[0], ast.Expr):
         return None
-    statement = body[0]
+    statement = node.body[0]
     value = statement.value
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
         return statement
