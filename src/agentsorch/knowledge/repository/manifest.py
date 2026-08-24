@@ -253,7 +253,9 @@ class ManifestEvidence:
     properties: tuple[ManifestPropertyEvidence, ...] = ()
     scripts: tuple[ManifestScriptEvidence, ...] = ()
     dependencies: tuple[ManifestDependencyEvidence, ...] = ()
+    managed_dependencies: tuple[ManifestDependencyEvidence, ...] = ()
     plugins: tuple[ManifestPluginEvidence, ...] = ()
+    managed_plugins: tuple[ManifestPluginEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -278,7 +280,11 @@ class ManifestEvidence:
             "properties": [item.to_mapping() for item in self.properties],
             "scripts": [item.to_mapping() for item in self.scripts],
             "dependencies": [item.to_mapping() for item in self.dependencies],
+            "managed_dependencies": [
+                item.to_mapping() for item in self.managed_dependencies
+            ],
             "plugins": [item.to_mapping() for item in self.plugins],
+            "managed_plugins": [item.to_mapping() for item in self.managed_plugins],
         }
 
     @classmethod
@@ -323,8 +329,16 @@ class ManifestEvidence:
                 value.get("dependencies"),
                 ManifestDependencyEvidence.from_mapping,
             ),
+            managed_dependencies=_mapped_items(
+                value.get("managed_dependencies"),
+                ManifestDependencyEvidence.from_mapping,
+            ),
             plugins=_mapped_items(
                 value.get("plugins"),
+                ManifestPluginEvidence.from_mapping,
+            ),
+            managed_plugins=_mapped_items(
+                value.get("managed_plugins"),
                 ManifestPluginEvidence.from_mapping,
             ),
         )
@@ -423,19 +437,18 @@ def _extract_maven_pom(content: str) -> ManifestEvidence | None:
         return None
 
     parent = _maven_parent(root)
-    dependencies = (
-        *_maven_dependencies(_child(root, "dependencies"), managed=False),
-        *_maven_dependencies(
-            _nested_child(root, "dependencyManagement", "dependencies"),
-            managed=True,
-        ),
+    dependencies = _maven_dependencies(_child(root, "dependencies"), managed=False)
+    managed_dependencies = _maven_dependencies(
+        _nested_child(root, "dependencyManagement", "dependencies"),
+        managed=True,
     )
-    plugins = (
-        *_maven_plugins(_nested_child(root, "build", "plugins"), managed=False),
-        *_maven_plugins(
-            _nested_child(root, "build", "pluginManagement", "plugins"),
-            managed=True,
-        ),
+    plugins = _maven_plugins(
+        _nested_child(root, "build", "plugins"),
+        managed=False,
+    )
+    managed_plugins = _maven_plugins(
+        _nested_child(root, "build", "pluginManagement", "plugins"),
+        managed=True,
     )
     prerequisites = _child(root, "prerequisites")
     maven_requirement = _child_text(prerequisites, "maven")
@@ -458,7 +471,9 @@ def _extract_maven_pom(content: str) -> ManifestEvidence | None:
         modules=_maven_modules(root),
         properties=_maven_properties(root),
         dependencies=dependencies,
+        managed_dependencies=managed_dependencies,
         plugins=plugins,
+        managed_plugins=managed_plugins,
     )
 
 
