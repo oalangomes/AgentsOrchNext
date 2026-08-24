@@ -25,6 +25,10 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def _java_source(name: str) -> str:
+    return f"package com.acme;\n\npublic class {name} {{}}\n"
+
+
 def _write_reference_workspace(root: Path) -> None:
     _write(
         root / "hybris" / "config" / "cloudextensions.xml",
@@ -100,10 +104,10 @@ def _write_reference_workspace(root: Path) -> None:
         / "com"
         / "acme"
     )
-    _write(java_root / "TargetService.java", "package com.acme; public class TargetService {}")
-    _write(java_root / "Service.java", "package com.acme; public class Service {}")
-    _write(java_root / "Provider.java", "package com.acme; public class Provider {}")
-    _write(java_root / "Translator.java", "package com.acme; public class Translator {}")
+    _write(java_root / "TargetService.java", _java_source("TargetService"))
+    _write(java_root / "Service.java", _java_source("Service"))
+    _write(java_root / "Provider.java", _java_source("Provider"))
+    _write(java_root / "Translator.java", _java_source("Translator"))
     _write(
         root
         / "hybris"
@@ -207,6 +211,12 @@ def test_runtime_resolves_exact_links_across_sap_commerce_sources(tmp_path: Path
     )
     assert "providerBean" not in solr_property.content
 
+    provider = _document_with_symbol(result, "providerBean")
+    assert any(
+        item.kind == "spring-bean-class" and item.target_symbol == "com.acme.Provider"
+        for item in links_from_document(provider)
+    )
+
     translated = next(
         item
         for item in impex_documents
@@ -251,7 +261,7 @@ def test_ambiguous_or_missing_targets_do_not_create_cross_source_links(tmp_path:
         tmp_path / "hybris" / "config" / "cloudextensions.xml",
         "<hybrisconfig><extensions><extension name=\"customcore\"/></extensions></hybrisconfig>",
     )
-    spring_root = (
+    resources = (
         tmp_path
         / "hybris"
         / "bin"
@@ -261,7 +271,7 @@ def test_ambiguous_or_missing_targets_do_not_create_cross_source_links(tmp_path:
         / "resources"
     )
     _write(
-        spring_root / "a-spring.xml",
+        resources / "a-spring.xml",
         """<beans xmlns="http://www.springframework.org/schema/beans">
   <bean id="duplicateBean" class="com.acme.First"/>
   <bean id="sourceBean" class="com.acme.Source">
@@ -271,10 +281,22 @@ def test_ambiguous_or_missing_targets_do_not_create_cross_source_links(tmp_path:
 </beans>""",
     )
     _write(
-        spring_root / "b-spring.xml",
+        resources / "b-spring.xml",
         """<beans xmlns="http://www.springframework.org/schema/beans">
   <bean id="duplicateBean" class="com.acme.Second"/>
 </beans>""",
+    )
+    _write(
+        resources / "a-items.xml",
+        """<items><itemtypes>
+  <itemtype code="DuplicateType"/>
+  <itemtype code="SourceType" extends="DuplicateType"/>
+  <itemtype code="MissingSourceType" extends="MissingType"/>
+</itemtypes></items>""",
+    )
+    _write(
+        resources / "b-items.xml",
+        "<items><itemtypes><itemtype code=\"DuplicateType\"/></itemtypes></items>",
     )
 
     runtime = prepare_repository_index_runtime(
@@ -285,11 +307,68 @@ def test_ambiguous_or_missing_targets_do_not_create_cross_source_links(tmp_path:
     )
     result = runtime.indexer.index(tmp_path)
     source = _document_with_symbol(result, "sourceBean")
+    source_type = _document_with_symbol(result, "SourceType")
+    missing_source_type = _document_with_symbol(result, "MissingSourceType")
 
     assert not any(
         item.kind == "spring-bean-reference"
         and item.target_symbol in {"duplicateBean", "missingBean"}
         for item in links_from_document(source)
+    )
+    assert not any(
+        item.kind == "sap-type-reference" and item.target_symbol == "DuplicateType"
+        for item in links_from_document(source_type)
+    )
+    assert not any(
+        item.kind == "sap-type-reference" and item.target_symbol == "MissingType"
+        for item in links_from_document(missing_source_type)
+    )
+
+
+def test_impex_prelink_rejects_unproven_header_positions(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "hybris" / "config" / "cloudextensions.xml",
+        "<hybrisconfig><extensions><extension name=\"customcore\"/></extensions></hybrisconfig>",
+    )
+    resources = (
+        tmp_path
+        / "hybris"
+        / "bin"
+        / "custom"
+        / "acme"
+        / "customcore"
+        / "resources"
+    )
+    _write(
+        resources / "customcore-spring.xml",
+        """<beans xmlns="http://www.springframework.org/schema/beans">
+  <bean id="providerBean" class="com.acme.Provider"/>
+</beans>""",
+    )
+    _write(
+        resources / "unsafe-position.impex",
+        """INSERT_UPDATE SolrIndexedProperty;name[unique=true];invalid?column;fieldValueProvider
+;code;providerBean;differentProvider
+""",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-impex-position",
+    )
+    result = runtime.indexer.index(tmp_path)
+    impex = next(
+        item
+        for item in result.documents
+        if item.path.endswith("unsafe-position.impex")
+    )
+
+    assert prelink_observations_from_document(impex) == ()
+    assert not any(
+        item.kind == "impex-spring-bean-reference"
+        for item in links_from_document(impex)
     )
 
 
