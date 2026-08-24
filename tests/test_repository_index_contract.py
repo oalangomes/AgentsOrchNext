@@ -3,6 +3,8 @@ from __future__ import annotations
 from pytest import MonkeyPatch
 
 from agentsorch.knowledge.repository import index_contract
+from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
+from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.index_contract import (
     INDEXING_CONTRACT_VERSION,
     IndexContractSolrSnapshot,
@@ -47,16 +49,31 @@ def test_fingerprint_changes_when_corpus_policy_changes() -> None:
     assert changed_chunking != changed_excludes
 
 
-def test_contract_v19_changes_v18_fingerprint_without_changing_projection_version(
+def test_fingerprint_changes_when_document_source_policy_changes() -> None:
+    config = RepositoryIndexConfig(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+    )
+    baseline = DocumentRepositoryIndexer(config)
+    xlsx_only = DocumentRepositoryIndexer(
+        config,
+        document_policy=RepositoryDocumentIndexPolicy(formats=("xlsx",)),
+    )
+
+    assert indexing_contract_fingerprint(baseline) != indexing_contract_fingerprint(xlsx_only)
+
+
+def test_contract_v20_changes_v19_fingerprint_without_changing_projection_version(
     monkeypatch: MonkeyPatch,
 ) -> None:
     indexer = _indexer()
     current = indexing_contract_fingerprint(indexer)
 
-    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "18")
+    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "19")
     previous = indexing_contract_fingerprint(indexer)
 
-    assert INDEXING_CONTRACT_VERSION == "19"
+    assert INDEXING_CONTRACT_VERSION == "20"
     assert current.startswith("sha256:")
     assert len(current.removeprefix("sha256:")) == 64
     assert current != previous
