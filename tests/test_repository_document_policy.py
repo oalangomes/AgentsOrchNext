@@ -13,10 +13,10 @@ from agentsorch.knowledge.repository.document_policy import (
 from agentsorch.knowledge.repository.index_policy import RepositoryIndexPolicyError
 
 
-def test_document_policy_defaults_are_explicit_and_separate(tmp_path: Path) -> None:
+def test_document_policy_defaults_are_explicit_opt_in_and_separate(tmp_path: Path) -> None:
     policy = load_repository_document_index_policy(tmp_path)
 
-    assert policy.enabled is True
+    assert policy.enabled is False
     assert policy.include_patterns == DEFAULT_DOCUMENT_INCLUDE_PATTERNS
     assert policy.formats == DEFAULT_DOCUMENT_FORMATS
     assert policy.source is None
@@ -43,6 +43,7 @@ limits:
 
     policy = load_repository_document_index_policy(tmp_path)
 
+    assert policy.enabled is True
     assert policy.include_patterns == ("docs/**/*.xlsx",)
     assert policy.formats == ("xlsx",)
     assert policy.max_files == 12
@@ -79,7 +80,10 @@ def test_document_policy_rejects_unknown_formats(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(RepositoryDocumentPolicyError, match="unknown repository document format"):
+    with pytest.raises(
+        RepositoryDocumentPolicyError,
+        match="unknown repository document format",
+    ):
         load_repository_document_index_policy(tmp_path)
 
 
