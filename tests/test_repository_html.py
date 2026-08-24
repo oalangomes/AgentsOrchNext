@@ -48,7 +48,6 @@ def test_html_structure_closes_nested_tags_without_shortening_outer_symbol() -> 
     assert structure.imports == ("/css/app.css", "manifest.json", "/js/app.js")
 
     symbols = {item.name: item for item in structure.symbols}
-    assert symbols["outer"].kind if False else True  # StructuralSymbolSpan uses symbol_type.
     assert symbols["outer"].symbol_type == "html-element"
     assert symbols["outer"].qualified_name == "public.index#outer"
     assert symbols["outer"].line_start == 9
