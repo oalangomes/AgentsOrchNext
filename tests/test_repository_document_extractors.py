@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 from types import SimpleNamespace
 
 import openpyxl
@@ -19,6 +18,8 @@ from agentsorch.knowledge.repository.document_extractors import (
 
 def test_pdf_extractor_preserves_page_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakePage:
+        images: tuple[object, ...] = ()
+
         def __init__(self, text: str) -> None:
             self.text = text
 
@@ -30,7 +31,11 @@ def test_pdf_extractor_preserves_page_provenance(monkeypatch: pytest.MonkeyPatch
 
         def __init__(self, _stream: object, *, strict: bool) -> None:
             assert strict is False
-            self.pages = [FakePage("Architecture\nService A\n"), FakePage("\n"), FakePage("API B")]
+            self.pages = [
+                FakePage("Architecture\nService A\n"),
+                FakePage("\n"),
+                FakePage("API B"),
+            ]
 
     monkeypatch.setattr(
         document_extractors,
@@ -38,13 +43,44 @@ def test_pdf_extractor_preserves_page_provenance(monkeypatch: pytest.MonkeyPatch
         lambda name: SimpleNamespace(PdfReader=FakeReader) if name == "pypdf" else None,
     )
 
-    units = PdfDocumentExtractor().extract(b"not-a-real-pdf", path="docs/architecture.pdf")
+    units = PdfDocumentExtractor().extract(
+        b"not-a-real-pdf",
+        path="docs/architecture.pdf",
+    )
 
     assert tuple(item.discriminator for item in units) == ("pdf:page:1", "pdf:page:3")
     assert units[0].content == "Architecture\nService A"
     assert units[0].section_kind == "pdf-page"
     assert units[0].locator == {"format": "pdf", "page": 1, "page_count": 3}
     assert units[1].locator["page"] == 3
+
+
+def test_pdf_extractor_fails_closed_for_image_only_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ImageOnlyPage:
+        images = (object(),)
+
+        def extract_text(self) -> str:
+            return ""
+
+    class FakeReader:
+        is_encrypted = False
+        pages = (ImageOnlyPage(),)
+
+        def __init__(self, _stream: object, *, strict: bool) -> None:
+            assert strict is False
+
+    monkeypatch.setattr(
+        document_extractors,
+        "import_module",
+        lambda name: SimpleNamespace(PdfReader=FakeReader) if name == "pypdf" else None,
+    )
+
+    with pytest.raises(DocumentExtractionError) as captured:
+        PdfDocumentExtractor().extract(b"pdf", path="docs/scanned.pdf")
+
+    assert captured.value.category == "non_text_pdf_page"
 
 
 def test_pdf_extractor_fails_closed_for_encrypted_documents() -> None:
@@ -115,7 +151,7 @@ def test_xlsx_extractor_preserves_sheet_range_coordinates_and_formulas() -> None
     assert "B3==A2&B2" in unit.content
 
 
-def test_xlsx_extractor_is_deterministic_for_row_grouping(tmp_path: Path) -> None:
+def test_xlsx_extractor_is_deterministic_for_row_grouping() -> None:
     workbook = openpyxl.Workbook()
     worksheet = workbook.active
     worksheet.title = "Mapping"
