@@ -1,8 +1,11 @@
 """Crash-safe reconciliation for governed lifecycle outcomes and transitions.
 
 The mixin keeps recovery semantics generic and configuration-driven. It never
-re-evaluates executor output: it only resumes commands whose governed facts are
-already persisted.
+calls a provider/executor during recovery. For modern execution events carrying
+an exact accepted-result payload, it may deterministically reconstruct missing
+proposal/validation/gap/gate facts through the configured governance helpers;
+those facts remain proposals/evidence and do not acquire approval, outcome, or
+transition authority merely because recovery recreated them.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from agentsorch.lifecycle.definitions import (
     TransitionDefinition,
     TransitionResolver,
 )
+from agentsorch.lifecycle.governance_recovery import resume_incomplete_governance
 from agentsorch.lifecycle.state import (
     CanonicalDemandState,
     DemandEvent,
@@ -605,11 +609,14 @@ class ConfiguredLifecycleRecoveryMixin:
         state: CanonicalDemandState,
         run_id: str,
     ) -> tuple[CanonicalDemandState, bool]:
-        """Finish governance already persisted after a successful execution.
+        """Finish governance after a successful persisted execution.
 
-        This deliberately starts only after ``execution.recorded`` and a complete
-        top-level gate bundle exist. It never retries an external execution and
-        never re-evaluates gates from executor output.
+        A complete persisted gate bundle follows the original recovery path.
+        When that bundle is partial, modern ``execution.recorded`` events may
+        carry the exact accepted result; recovery deterministically recreates
+        only missing governance facts through the configured evaluators, then
+        continues through the same approval/outcome/transition path. No external
+        execution or provider lookup occurs here.
         """
 
         runtime = self._recovery_runtime()
@@ -672,10 +679,43 @@ class ConfiguredLifecycleRecoveryMixin:
                 stage_instance_id=stage.id,
                 execution_event=execution_event,
             )
+            required_gate_refs = {
+                *definition.completion_gate_refs,
+                *(
+                    ref
+                    for refs in definition.outcome_gate_refs.values()
+                    for ref in refs
+                ),
+            }
+            resumed_partial = False
+            if any(ref not in bundle for ref in required_gate_refs):
+                state, resumed_partial = resume_incomplete_governance(
+                    self,
+                    repository=repository,
+                    state=state,
+                    stage=stage,
+                    definition=definition,
+                    execution_event=execution_event,
+                    run_id=run_id,
+                )
+                if resumed_partial:
+                    if state.stage(stage.id).status == "blocked":
+                        return state, True
+                    events = repository.events.read_all()
+                    bundle = self._gate_bundle_for_execution(
+                        events,
+                        stage_instance_id=stage.id,
+                        execution_event=execution_event,
+                    )
+
             completion_gates = self._top_level_gates(
                 bundle, definition.completion_gate_refs
             )
             if completion_gates is None:
+                if resumed_partial:
+                    raise StateConflictError(
+                        "accepted-result recovery left completion gates incomplete"
+                    )
                 continue
             completion_result = _aggregate_all(
                 tuple(item.outcome for item in completion_gates)
@@ -694,6 +734,10 @@ class ConfiguredLifecycleRecoveryMixin:
                 if gates and all(item.outcome == "PASS" for item in gates):
                     valid_outcomes.append(outcome_name)
             if not complete_outcome_bundle:
+                if resumed_partial:
+                    raise StateConflictError(
+                        "accepted-result recovery left outcome gates incomplete"
+                    )
                 continue
             if len(valid_outcomes) > 1:
                 return (
