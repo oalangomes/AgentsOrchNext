@@ -14,6 +14,7 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from agentsorch.knowledge.repository.imports import ImportEvidence
 from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
@@ -26,20 +27,7 @@ _EXPRESS_ROUTE = re.compile(
     r"\(\s*(?P<quote>['\"])(?P<path>[^'\"\r\n]*)(?P=quote)\s*,",
     re.IGNORECASE,
 )
-_JS_PRIMARY_DECLARATION_PATTERNS = (
-    re.compile(
-        r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+"
-        r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
-    ),
-    re.compile(
-        r"(?m)^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?"
-        r"(?:class|interface|enum)\s+(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
-    ),
-    re.compile(
-        r"(?m)^\s*(?:export\s+)?(?:declare\s+)?(?:const|let|var)\s+"
-        r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)\b"
-    ),
-)
+_NEXT_PAGE_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx"})
 _JAVA_ANNOTATION_START = re.compile(r"^\s*@(?P<name>[A-Za-z_$][A-Za-z0-9_$.]*)")
 _JAVA_MAPPING_METHODS = {
     "GetMapping": "GET",
@@ -187,6 +175,7 @@ def extract_framework_evidence(
     *,
     source_symbol: str | None,
     line_start: int,
+    source_path: str | None = None,
     scopes: tuple[BehaviorScope, ...] = (),
     lexical_content: str | None = None,
 ) -> FrameworkEvidence:
@@ -208,12 +197,7 @@ def extract_framework_evidence(
 
     if language in {"javascript", "typescript"}:
         routes: list[RouteEvidence] = []
-        next_route = _next_pages_api_route(
-            lexical_content
-            if lexical_content is not None
-            else mask_c_like_non_code(content),
-            source_symbol=source_symbol,
-        )
+        next_route = _next_pages_api_route(source_path)
         if next_route is not None:
             routes.append(next_route)
         if _has_import(imports, "express"):
@@ -325,24 +309,23 @@ def _python_literal_argument(call: ast.Call) -> str | None:
     return value.value
 
 
-def _next_pages_api_route(
-    content: str,
-    *,
-    source_symbol: str | None,
-) -> RouteEvidence | None:
-    """Resolve one Next.js Pages Router API endpoint from canonical module provenance."""
+def _next_pages_api_route(source_path: str | None) -> RouteEvidence | None:
+    """Resolve one Next.js Pages Router API endpoint from canonical source path."""
 
-    if not source_symbol:
+    if not source_path:
         return None
-    module = _next_pages_api_module(source_symbol, content)
-    if module is None:
+    source = PurePosixPath(source_path)
+    if source.suffix.lower() not in _NEXT_PAGE_EXTENSIONS:
         return None
-    segments = _module_segments(module)
-    route_start = _pages_api_segment_start(segments)
+    parts = source.parts
+    route_start = _pages_api_path_start(parts)
     if route_start is None:
         return None
-    route_segments = list(segments[route_start:])
+    route_segments = list(parts[route_start:])
     if not route_segments:
+        return None
+    route_segments[-1] = PurePosixPath(route_segments[-1]).stem
+    if not route_segments[-1]:
         return None
     if route_segments[-1] == "index":
         route_segments.pop()
@@ -350,7 +333,7 @@ def _next_pages_api_route(
     if route_segments:
         path += "/" + "/".join(route_segments)
     return RouteEvidence(
-        source_symbol=module,
+        source_symbol=None,
         http_method=None,
         path=path,
         framework="nextjs",
@@ -360,58 +343,11 @@ def _next_pages_api_route(
     )
 
 
-def _next_pages_api_module(source_symbol: str, content: str) -> str | None:
-    segments = list(_module_segments(source_symbol))
-    if _pages_api_segment_start(segments) is None:
-        return None
-    declared = _js_primary_declaration_name(content)
-    if declared is not None and segments and segments[-1] == declared:
-        segments.pop()
-    if _pages_api_segment_start(segments) is None:
-        return None
-    return ".".join(segments)
-
-
-def _module_segments(value: str) -> tuple[str, ...]:
-    """Split dotted module names without breaking bracketed Next.js segments."""
-
-    segments: list[str] = []
-    current: list[str] = []
-    bracket_depth = 0
-    for char in value:
-        if char == "[":
-            bracket_depth += 1
-        elif char == "]" and bracket_depth:
-            bracket_depth -= 1
-        if char == "." and bracket_depth == 0:
-            if current:
-                segments.append("".join(current))
-                current = []
-            continue
-        current.append(char)
-    if current:
-        segments.append("".join(current))
-    return tuple(segments)
-
-
-def _pages_api_segment_start(segments: Iterable[str]) -> int | None:
-    values = tuple(segments)
-    for index in range(len(values) - 1):
-        if values[index] == "pages" and values[index + 1] == "api":
+def _pages_api_path_start(parts: tuple[str, ...]) -> int | None:
+    for index in range(len(parts) - 1):
+        if parts[index] == "pages" and parts[index + 1] == "api":
             return index + 2
     return None
-
-
-def _js_primary_declaration_name(content: str) -> str | None:
-    matches = [
-        match
-        for pattern in _JS_PRIMARY_DECLARATION_PATTERNS
-        if (match := pattern.search(content)) is not None
-    ]
-    if not matches:
-        return None
-    first = min(matches, key=lambda item: item.start())
-    return first.group("name")
 
 
 def _express_routes(
