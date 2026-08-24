@@ -173,3 +173,28 @@ def test_repository_runtime_enables_shell_structural_semantics(tmp_path: Path) -
 
     assert isinstance(runtime.indexer, ShellRepositoryIndexer)
     assert isinstance(runtime.indexer.symbol_extractors["shell"], ShellStructuralExtractor)
+
+
+def test_repository_policy_can_disable_shell_semantic_enrichment(tmp_path: Path) -> None:
+    policy = tmp_path / ".agentsorch" / "indexing.yaml"
+    policy.parent.mkdir(parents=True)
+    policy.write_text(
+        "version: 1\nextractors:\n  enabled:\n    - python\n",
+        encoding="utf-8",
+    )
+    script = tmp_path / "disabled.sh"
+    script.write_text("source scripts/common.sh\necho hello\n", encoding="utf-8")
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/policy",
+        branch="main",
+        revision="shell-disabled-regression",
+    )
+    result = runtime.indexer.index(tmp_path)
+    document = next(item for item in result.documents if item.path == "disabled.sh")
+
+    assert "shell" not in runtime.indexer.symbol_extractors
+    assert document.evidence.symbol is None
+    assert document.evidence.structure.imports == ()
+    assert document.evidence.relations.calls == ()
