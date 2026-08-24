@@ -155,15 +155,18 @@ class _Runtime(Protocol):
 
 
 class _IdempotentGovernanceRepository:
-    """Suppress exact replay of one already-persisted governance fact.
+    """Suppress exact replay inside one execution's causal governance window.
 
-    It intentionally does not normalize or merge conflicting facts. If a
+    It intentionally does not normalize or merge conflicting facts. Facts from
+    earlier executions of the same StageInstance are outside this window and
+    cannot satisfy idempotence for the accepted execution being recovered. If a
     recomputation differs, the real repository/reducer sees the append and fails
     closed according to the owning contract.
     """
 
-    def __init__(self, repository: DemandRepository) -> None:
+    def __init__(self, repository: DemandRepository, *, min_sequence: int) -> None:
         self._repository = repository
+        self._min_sequence = min_sequence
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._repository, name)
@@ -174,6 +177,8 @@ class _IdempotentGovernanceRepository:
         stage_instance_id = kwargs.get("stage_instance_id")
         execution_id = kwargs.get("execution_id")
         for event in self._repository.events.read_all():
+            if event.sequence <= self._min_sequence:
+                continue
             if event.type != event_type or event.payload != payload:
                 continue
             if stage_instance_id is not None and event.stage_instance_id != stage_instance_id:
@@ -384,7 +389,10 @@ def resume_incomplete_governance(
         repository, state, stage, execution_event
     )
     contracts = _execution_contracts(runtime, prefix, stage, definition)
-    proxy = _IdempotentGovernanceRepository(repository)
+    proxy = _IdempotentGovernanceRepository(
+        repository,
+        min_sequence=execution_event.sequence,
+    )
 
     current = repository.current()
     decision_state = _with_causal_execution(current, current, execution_id)
