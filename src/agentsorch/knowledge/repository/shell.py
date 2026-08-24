@@ -119,7 +119,7 @@ class ShellRepositoryIndexer(RepositoryIndexer):
             structure=structure,
             lexical=lexical,
         )
-        if language != "shell":
+        if language != "shell" or not isinstance(extractor, ShellStructuralExtractor):
             return document
 
         typed_imports = tuple(
