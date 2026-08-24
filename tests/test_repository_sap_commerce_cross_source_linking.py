@@ -405,6 +405,6 @@ def test_resolved_link_metadata_round_trips_through_solr_v2(tmp_path: Path) -> N
     mapper = SolrDocumentMapper()
     restored = mapper.from_solr(mapper.to_solr(source))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == source
     assert links_from_document(restored) == links_from_document(source)
