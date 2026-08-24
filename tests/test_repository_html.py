@@ -103,7 +103,7 @@ def test_html_runtime_persists_static_resources_navigation_and_event_calls(
     )
     assert tuple((item.kind, item.target, item.source_symbol) for item in references) == (
         ("html-form-action:post", "/session", "public.index#loginForm"),
-        ("html-navigation", "/help", "public.index"),
+        ("html-navigation", "/help", "public.index#loginForm"),
     )
 
     calls = tuple(
