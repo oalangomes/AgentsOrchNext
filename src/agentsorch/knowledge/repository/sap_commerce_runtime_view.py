@@ -9,12 +9,13 @@ document scope for retrieval. Missing or ambiguous evidence remains explicit.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument
 from agentsorch.knowledge.repository.sap_commerce import (
+    SapCommerceEvidence,
     SapCommerceExtensionPackEvidence,
     SapCommerceExtensionPathEvidence,
     SapCommerceExtensionSetEvidence,
@@ -25,7 +26,6 @@ from agentsorch.knowledge.repository.sap_commerce_indexing import (
     sap_commerce_overlay_evidence_from_document,
 )
 from agentsorch.knowledge.repository.sap_commerce_product_indexing import (
-    SapCommerceProductBaselineEvidence,
     product_baseline_evidence_from_document,
 )
 
@@ -228,6 +228,15 @@ def build_sap_commerce_project_runtime_view(
         product_repository=baseline_repository,
         source_checksum=baseline_checksum,
     )
+    if not foundations:
+        issues.append(
+            SapCommerceRuntimeResolutionIssue(
+                kind="platform-foundation-unavailable",
+                subject="hybris/bin/platform",
+                detail="matching SAP product baseline contains no canonical platform documents",
+            )
+        )
+
     view = SapCommerceProjectRuntimeView(
         project_repository=project_repository,
         profile=extension_set.evidence.profile,
@@ -266,8 +275,7 @@ def select_sap_commerce_runtime_documents(
     """Select existing canonical documents without copying them into the runtime view."""
 
     roots = tuple(
-        (member.source_repository, member.root_path)
-        for member in view.members
+        (member.source_repository, member.root_path) for member in view.members
     ) + tuple(
         (foundation.source_repository, foundation.root_path)
         for foundation in view.foundations
@@ -554,7 +562,7 @@ def _platform_foundations(
 
 def _unique_sap_source_evidence(
     documents: tuple[KnowledgeDocument, ...],
-):
+) -> Iterator[tuple[KnowledgeDocument, SapCommerceEvidence]]:
     seen: set[tuple[str, str]] = set()
     for document in documents:
         evidence = sap_commerce_evidence_from_document(document)
