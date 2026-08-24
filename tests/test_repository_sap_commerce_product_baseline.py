@@ -252,7 +252,7 @@ def test_product_baseline_metadata_round_trips_through_solr_v2(tmp_path: Path) -
     mapper = SolrDocumentMapper()
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert product_baseline_evidence_from_document(restored) == product_baseline_evidence_from_document(
         document
