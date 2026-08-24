@@ -159,7 +159,7 @@ class _HtmlObservationParser(HTMLParser):
         self.imports: list[ImportEvidence] = []
         self.references: list[ReferenceEvidence] = []
         self.calls: list[CallEvidence] = []
-        self._open_symbols: list[tuple[str, StructuralSymbolSpan]] = []
+        self._open_tags: list[tuple[str, StructuralSymbolSpan | None]] = []
 
     def handle_starttag(
         self,
@@ -177,9 +177,11 @@ class _HtmlObservationParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         normalized = tag.casefold()
-        if not self._open_symbols or self._open_symbols[-1][0] != normalized:
+        if not self._open_tags or self._open_tags[-1][0] != normalized:
             return
-        _, opened = self._open_symbols.pop()
+        _, opened = self._open_tags.pop()
+        if opened is None:
+            return
         line = self._line()
         self.symbols.append(replace(opened, line_end=max(opened.line_start, line)))
 
@@ -221,12 +223,11 @@ class _HtmlObservationParser(HTMLParser):
             module=self.module,
             line=line,
         )
-        if symbol is None:
-            return
         if self_closing:
-            self.symbols.append(symbol)
-        else:
-            self._open_symbols.append((normalized, symbol))
+            if symbol is not None:
+                self.symbols.append(symbol)
+            return
+        self._open_tags.append((normalized, symbol))
 
     def _line(self) -> int:
         return self.line_offset + self.getpos()[0]
@@ -247,13 +248,21 @@ def _html_symbol(
         return None
     name = element_id or attrs.get("name") or tag
     kind = "html-form" if tag == "form" else "html-custom-element" if custom else "html-element"
-    identity = f"#{name}" if element_id else name
+    qualified_name = (
+        f"{module}#{name}"
+        if module and element_id
+        else f"#{name}"
+        if element_id
+        else f"{module}.{name}"
+        if module
+        else name
+    )
     return StructuralSymbolSpan(
         name=name,
         symbol_type=kind,
         line_start=line,
         line_end=line,
-        qualified_name=f"{module}{identity}" if module else identity,
+        qualified_name=qualified_name,
         visibility="document",
         signature=_tag_signature(tag, attrs),
     )
