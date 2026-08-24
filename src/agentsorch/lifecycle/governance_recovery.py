@@ -201,7 +201,10 @@ def accepted_result_for_execution(event: DemandEvent) -> ExecutionResult | None:
     if not expected_checksum or content_checksum(accepted) != expected_checksum:
         raise StateConflictError("accepted execution result checksum is invalid")
     result = ExecutionResult.from_mapping(accepted)
-    if result.to_mapping() != accepted:
+    normalized_result = json.loads(
+        json.dumps(result.to_mapping(), sort_keys=True, default=str)
+    )
+    if normalized_result != accepted:
         raise StateConflictError("accepted execution result is not canonical")
     if result.status != str(execution.get("status", "")):
         raise StateConflictError("accepted execution result status is inconsistent")
