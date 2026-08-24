@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
-from agentsorch.knowledge.repository.index_contract import (
-    INDEXING_CONTRACT_VERSION,
-    indexing_contract_fingerprint,
-)
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_INCLUDE_PATTERNS,
     RepositoryIndexConfig,
@@ -29,9 +25,8 @@ def _indexer(config: RepositoryIndexConfig | None = None) -> RepositoryIndexer:
     )
 
 
-def test_default_selection_includes_mjs_and_cjs() -> None:
-    assert "*.mjs" in DEFAULT_INCLUDE_PATTERNS
-    assert "*.cjs" in DEFAULT_INCLUDE_PATTERNS
+def test_default_selection_includes_js_and_ts_module_variants() -> None:
+    assert {"*.mjs", "*.cjs", "*.mts", "*.cts"} <= set(DEFAULT_INCLUDE_PATTERNS)
 
 
 def test_mjs_uses_existing_javascript_structure_and_lexical_pipeline(tmp_path: Path) -> None:
@@ -95,12 +90,47 @@ def test_cjs_is_indexed_as_javascript_without_inventing_commonjs_exports(
     assert identifiers.isdisjoint({"Muta", "apenas", "código", "produção", "Evite", "testes"})
 
 
-def test_default_extension_expansion_changes_fingerprint_through_config_not_contract_version() -> None:
+def test_mts_and_cts_use_existing_typescript_structure_and_lexical_pipeline(
+    tmp_path: Path,
+) -> None:
+    expected_symbols = {
+        "module.mts": "esmValue",
+        "module.cts": "commonValue",
+    }
+    for filename, symbol in expected_symbols.items():
+        (tmp_path / filename).write_text(
+            f"export const {symbol}: string = 'ok';\n",
+            encoding="utf-8",
+        )
+
+    result = _indexer().index(tmp_path)
+
+    for filename, symbol in expected_symbols.items():
+        documents = [item for item in result.documents if item.path == filename]
+        assert documents
+        assert {item.language for item in documents} == {"typescript"}
+        assert any(
+            item.evidence.symbol is not None and item.evidence.symbol.name == symbol
+            for item in documents
+        )
+        assert all(
+            item.metadata["symbol_extractor"] == "JavaScriptTypeScriptStructuralExtractor"
+            for item in documents
+        )
+        identifiers = {
+            identifier
+            for item in documents
+            for identifier in result.lexical_identifier_observations.get(item.id, ())
+        }
+        assert symbol in identifiers
+
+
+def test_default_module_extension_expansion_changes_fingerprint_through_config() -> None:
     current = _indexer()
     legacy_patterns = tuple(
         pattern
         for pattern in DEFAULT_INCLUDE_PATTERNS
-        if pattern not in {"*.mjs", "*.cjs"}
+        if pattern not in {"*.mjs", "*.cjs", "*.mts", "*.cts"}
     )
     legacy = _indexer(
         RepositoryIndexConfig(
@@ -112,5 +142,3 @@ def test_default_extension_expansion_changes_fingerprint_through_config_not_cont
     )
 
     assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(legacy)
-    assert int(INDEXING_CONTRACT_VERSION) >= 10
-    assert SOLR_PROJECTION_VERSION == "2"

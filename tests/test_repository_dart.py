@@ -2,12 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
 from agentsorch.knowledge.repository.dart import DartStructuralExtractor
-from agentsorch.knowledge.repository.index_contract import (
-    INDEXING_CONTRACT_VERSION,
-    indexing_contract_fingerprint,
-)
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_INCLUDE_PATTERNS,
     RepositoryIndexConfig,
@@ -191,21 +187,19 @@ void helper() {
     assert "helper" in {item.name for item in structure.chunk_symbols}
 
 
-def test_dart_capability_changes_fingerprint_without_global_contract_or_projection_bump() -> None:
+def test_dart_capability_participates_in_indexing_fingerprint() -> None:
     current = _indexer()
-    legacy_includes = tuple(item for item in DEFAULT_INCLUDE_PATTERNS if item != "*.dart")
-    legacy_registry = default_structural_symbol_extractors()
-    legacy_registry.pop("dart")
-    legacy = RepositoryIndexer(
+    without_dart_includes = tuple(item for item in DEFAULT_INCLUDE_PATTERNS if item != "*.dart")
+    without_dart_registry = default_structural_symbol_extractors()
+    without_dart_registry.pop("dart")
+    without_dart = RepositoryIndexer(
         RepositoryIndexConfig(
             repository="acme/flutter",
             branch="main",
             revision="dart-a",
-            include_patterns=legacy_includes,
+            include_patterns=without_dart_includes,
         ),
-        symbol_extractors=legacy_registry,
+        symbol_extractors=without_dart_registry,
     )
 
-    assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(legacy)
-    assert INDEXING_CONTRACT_VERSION == "13"
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(without_dart)

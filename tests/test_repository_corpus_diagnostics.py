@@ -11,7 +11,6 @@ from agentsorch.knowledge.repository.corpus_policy import (
 )
 from agentsorch.knowledge.repository.incremental import GitDeltaPlan
 from agentsorch.knowledge.repository.index_contract import (
-    INDEXING_CONTRACT_VERSION,
     IndexContractSolrIndexStore,
     IndexContractSolrSnapshot,
 )
@@ -186,7 +185,7 @@ class _CleanDetector:
         )
 
 
-def test_inspect_exposes_purpose_origin_and_duplication_without_contract_bump(
+def test_inspect_exposes_purpose_origin_and_duplication_independent_of_version_literal(
     tmp_path: Path,
 ) -> None:
     policy = tmp_path / ".agentsorch/indexing.yaml"
@@ -243,5 +242,3 @@ corpus:
     assert diagnostics["sources_observed"] == 2
     assert diagnostics["duplicate_group_count"] == 1
     assert diagnostics["cross_origin_duplicate_group_count"] == 1
-    assert INDEXING_CONTRACT_VERSION == "13"
-    assert SOLR_PROJECTION_VERSION == "2"

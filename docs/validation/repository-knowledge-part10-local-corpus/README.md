@@ -1,32 +1,29 @@
-# Repository Knowledge Part 10 — local corpus artifacts
+# Repository Knowledge Part 10 — full corpus artifacts
 
-> **Status: superseded pending a fresh corpus run.**
->
-> The first multi-repository run was valuable because it exposed two real
-> TypeScript/TSX structural-span defects and a stale-snapshot accounting flaw.
-> Its persisted JSON/log artifacts are retained as historical evidence, but its
-> aggregate `32,088` document count and `zero findings` statement are **not**
-> authority for the current branch. Run `scripts/part10_local_validation/run.sh`
-> again after pulling the latest branch to replace this directory with a clean,
-> current-run-only evidence set.
+This directory contains bounded validation evidence for the complete Part 10
+GitHub repository corpus catalog.
 
-The corrected harness stages every intermediate artifact outside the repository
-workspace under `/tmp` and publishes only final bounded evidence here. This path
-is also excluded by `.agentsorch/indexing.yaml`, preventing validation evidence
-from becoming input to the AgentsOrchNext repository corpus.
+The catalog is versioned at `scripts/part10_local_validation/repository-corpus.json`.
+Each run resolves every configured default branch to an exact remote SHA and stores
+that run-level lock in `repository-corpus-lock.json`. Clean local clones are reused
+only when they exactly match the resolved SHA. Missing, dirty, or divergent clones
+are replaced by isolated temporary checkouts under `/tmp` and removed after the run.
+AgentsOrchNext itself intentionally uses the current worktree revision under test.
 
-On the next run:
+Remote repositories with no commit are classified `EMPTY_NO_CORPUS`; they are part
+of the 35-repository matrix but do not execute a rebuild. Materialization failures
+remain explicit and blocking rather than disappearing from the report.
 
-- only forced rebuilds that succeed and produce a matching `ready` projection-v2
-  snapshot count as current validation evidence;
-- stale snapshots left behind by failed rebuilds are reported separately and do
-  not contribute documents or representative samples;
-- documentation-first repositories such as `docsNeurotrackAPP` are labeled
-  `documentation-corpus` and measured independently from code quality;
-- Markdown remains supported repository knowledge and is **not** globally
-  excluded;
-- documents-per-source-path metrics are emitted globally and by knowledge type;
-- coverage gaps such as Dart remain observations, not automatic Part 10 defects.
+Only repositories whose forced rebuild succeeded and produced a matching `ready`
+snapshot count as `CURRENT_RUN_VALIDATED`. Typed `unsafe_snapshot` failures with
+incomplete removal detection are finalized as `EXPECTED_SAFETY_REJECTION`; stale
+snapshots are never counted as current-run evidence.
 
-The directory intentionally contains bounded samples rather than a full copy of
-the Solr corpus.
+`source-scan-coverage.json` records source-kind visibility using the same resolved
+repository policy as the canonical indexer. Final coverage observations distinguish
+not-included sources, read sources that produced no persisted path, and unvisited or
+unsafe sources. Excluded sources remain visible in the scan evidence but are not
+misreported as capability gaps.
+
+All intermediate clones live outside the published artifact tree, so validation
+workspaces cannot become input to the AgentsOrchNext repository corpus.

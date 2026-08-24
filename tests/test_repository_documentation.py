@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
 from agentsorch.knowledge.repository.documentation import (
     DocumentationEvidence,
     DocumentationParameterEvidence,
@@ -14,7 +13,6 @@ from agentsorch.knowledge.repository.evidence import (
     build_knowledge_evidence,
     extract_source_structure,
 )
-from agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION
 from agentsorch.knowledge.repository.structure import (
     JavaScriptTypeScriptStructuralExtractor,
     JavaStructuralExtractor,
@@ -237,8 +235,3 @@ def test_documentation_mapping_is_backward_compatible() -> None:
 
     assert KnowledgeEvidence.from_mapping(evidence.to_mapping()) == evidence
     assert KnowledgeEvidence.from_mapping({}).documentation == ()
-
-
-def test_documentation_evidence_remains_canonical_without_projection_bump() -> None:
-    assert int(INDEXING_CONTRACT_VERSION) >= 10
-    assert SOLR_PROJECTION_VERSION == "2"

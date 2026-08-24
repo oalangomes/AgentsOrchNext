@@ -210,15 +210,15 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
         )
         overall_complete = base.changes.removal_detection_complete and not document_blockers
         removed = (
-            tuple((*base.changes.removed, *document_changes.removed))
+            (*base.changes.removed, *document_changes.removed)
             if overall_complete
             else ()
         )
         changes = RepositoryIndexChanges(
-            added=tuple((*base.changes.added, *document_changes.added)),
-            updated=tuple((*base.changes.updated, *document_changes.updated)),
+            added=(*base.changes.added, *document_changes.added),
+            updated=(*base.changes.updated, *document_changes.updated),
             removed=removed,
-            unchanged=tuple((*base.changes.unchanged, *document_changes.unchanged)),
+            unchanged=(*base.changes.unchanged, *document_changes.unchanged),
             removal_detection_complete=overall_complete,
         )
         document_telemetry = _document_telemetry(
@@ -277,9 +277,6 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
                 units = extractor.extract(source.payload, path=source.relative)
             except DocumentExtractionError as exc:
                 failures[exc.category] += 1
-                continue
-            except Exception:
-                failures["extractor_error"] += 1
                 continue
             extracted_files += 1
             for unit in units:

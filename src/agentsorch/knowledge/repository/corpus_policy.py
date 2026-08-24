@@ -42,14 +42,18 @@ def validate_corpus_policy(
 
     _validate_value(default_purpose, CORPUS_PURPOSE_VALUES, "default corpus purpose")
     _validate_value(default_origin, SOURCE_ORIGIN_VALUES, "default source origin")
-    for rule in purpose_rules:
-        if not rule.pattern.strip():
+    for purpose_rule in purpose_rules:
+        if not purpose_rule.pattern.strip():
             raise ValueError("corpus purpose rule pattern must not be empty")
-        _validate_value(rule.purpose, CORPUS_PURPOSE_VALUES, "corpus purpose")
-    for rule in origin_rules:
-        if not rule.pattern.strip():
+        _validate_value(
+            purpose_rule.purpose,
+            CORPUS_PURPOSE_VALUES,
+            "corpus purpose",
+        )
+    for origin_rule in origin_rules:
+        if not origin_rule.pattern.strip():
             raise ValueError("source origin rule pattern must not be empty")
-        _validate_value(rule.origin, SOURCE_ORIGIN_VALUES, "source origin")
+        _validate_value(origin_rule.origin, SOURCE_ORIGIN_VALUES, "source origin")
 
 
 def resolve_corpus_purpose(

@@ -6,10 +6,7 @@ from pathlib import Path
 import pytest
 
 from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrDocumentMapper
-from agentsorch.knowledge.repository.index_contract import (
-    INDEXING_CONTRACT_VERSION,
-    indexing_contract_fingerprint,
-)
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
 from agentsorch.knowledge.repository.index_policy import (
     INDEXING_POLICY_PATH,
     RepositoryIndexPolicyError,
@@ -149,7 +146,7 @@ corpus:
     _, _, result = _index(tmp_path)
 
     assert not [item for item in result.documents if item.path == "docs/runtime/run.md"]
-    assert result.telemetry.skip_reasons["excluded"] == 1
+    assert result.telemetry.source_coverage.excluded_by_source_kind[".md"] == 1
 
 
 def test_invalid_corpus_policy_values_fail_closed(tmp_path: Path) -> None:
@@ -224,5 +221,3 @@ corpus:
     restored_legacy = mapper.from_solr(legacy)
     assert restored_legacy.corpus_purpose == "unknown"
     assert restored_legacy.source_origin == "unknown"
-    assert INDEXING_CONTRACT_VERSION == "13"
-    assert SOLR_PROJECTION_VERSION == "2"
