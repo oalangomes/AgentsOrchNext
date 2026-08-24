@@ -5,17 +5,20 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 REPOS_ROOT="${REPOS_ROOT:-$HOME/projetos/GitHub}"
 FINAL_OUT="$REPO_ROOT/docs/validation/repository-knowledge-part10-local-corpus"
 STAGE="$(mktemp -d /tmp/agentsorch-part10-validation.XXXXXX)"
+RUNTIME_ROOT="$(mktemp -d /tmp/agentsorch-part10-runtime.XXXXXX)"
+MATERIALIZED_REPOS="$RUNTIME_ROOT/repositories"
 MANIFEST="$STAGE/manifest.runtime.yaml"
+CORPUS_CATALOG="$REPO_ROOT/scripts/part10_local_validation/repository-corpus.json"
 STARTED_AT="$(date --utc --iso-8601=seconds)"
 
-PYTHON_BIN="${PYTHON_BIN:-$HOME/projetos/GitHub/agentsorch-next/.venv/bin/python}"
+PYTHON_BIN="${PYTHON_BIN:-$REPO_ROOT/.venv/bin/python}"
 if [ ! -x "$PYTHON_BIN" ]; then
   PYTHON_BIN="$(command -v python)"
 fi
 
 export PYTHONPATH="$REPO_ROOT/src"
 
-mkdir -p "$STAGE/logs/gates" "$STAGE/logs/rebuild"
+mkdir -p "$STAGE/logs/gates" "$STAGE/logs/rebuild" "$MATERIALIZED_REPOS"
 
 publish_stage() {
   local exit_code=$?
@@ -46,6 +49,8 @@ PY
     du -ah . | sort -h > artifact-sizes.txt
   )
 
+  rm -rf "$RUNTIME_ROOT"
+
   mkdir -p "$(dirname "$FINAL_OUT")"
   rm -rf "$FINAL_OUT"
   cp -a "$STAGE" "$FINAL_OUT"
@@ -62,41 +67,29 @@ PY
 trap publish_stage EXIT
 
 cat > "$STAGE/README.md" <<'EOF'
-# Repository Knowledge Part 10 — local corpus artifacts
+# Repository Knowledge Part 10 — full corpus artifacts
 
-This directory contains bounded validation evidence produced from local repository
-workspaces and their rebuildable Solr projections.
+This directory contains bounded validation evidence for the complete Part 10
+GitHub repository corpus catalog.
 
-The harness stages every intermediate artifact under `/tmp` and publishes only
-the final bounded evidence here. This directory is excluded by the AgentsOrchNext
-repository indexing policy, so validation evidence cannot become input to its own
-repository corpus.
+The catalog is versioned at `scripts/part10_local_validation/repository-corpus.json`.
+Each run resolves every configured default branch to an exact remote SHA and stores
+that run-level lock in `repository-corpus-lock.json`. Clean local clones are reused
+only when they exactly match the resolved SHA. Missing, dirty, or divergent clones
+are replaced by isolated temporary checkouts under `/tmp` and removed after the run.
+AgentsOrchNext itself intentionally uses the current worktree revision under test.
+
+Remote repositories with no commit are classified `EMPTY_NO_CORPUS`; they are part
+of the 35-repository matrix but do not execute a rebuild. Materialization failures
+remain explicit and blocking rather than disappearing from the report.
 
 Only repositories whose forced rebuild succeeded and produced a matching `ready`
-projection-v2 snapshot count as current-run validation evidence. A previous Solr
-snapshot left behind after a failed rebuild is labeled stale and excluded from
-current document totals and representative samples.
+snapshot count as `CURRENT_RUN_VALIDATED`. Typed `unsafe_snapshot` failures with
+incomplete removal detection are finalized as `EXPECTED_SAFETY_REJECTION`; stale
+snapshots are never counted as current-run evidence.
 
-`documentation-corpus` is an interpretation label for documentation-first
-repositories such as docsNeurotrackAPP. Markdown is measured separately rather
-than globally excluded because engineering documentation remains useful repository
-knowledge.
-
-Artifacts include:
-
-- canonical repository inventory and duplicate-workspace decisions;
-- source extension inventory and corpus-role labels;
-- orchestration manifest;
-- per-repository rebuild results;
-- persisted snapshot state with current/stale classification;
-- full-current-corpus aggregate statistics;
-- documents-per-source-path metrics by knowledge type;
-- objective canonical-payload checks;
-- bounded representative document samples from current rebuilds only;
-- command/gate logs.
-
-Coverage observations are evidence for later language/knowledge-pack decisions.
-They are not automatically defects in Part 10.1/10.2.
+All intermediate clones live outside the published artifact tree, so validation
+workspaces cannot become input to the AgentsOrchNext repository corpus.
 EOF
 
 cat > "$STAGE/architecture-guardian.md" <<'EOF'
@@ -105,44 +98,21 @@ cat > "$STAGE/architecture-guardian.md" <<'EOF'
 - status: `PENDING_AUDIT_AFTER_CURRENT_CORPUS_RUN`
 
 This placeholder is emitted by the deterministic validation harness. Replace it
-with a real Architecture Guardian AUDIT only after the current run completes and
-its rebuild failures, stale-snapshot classification and corpus metrics have been
-reviewed. A prior PASS must never survive as authority across a new corpus run.
+with a real Architecture Guardian AUDIT only after the current full-corpus run
+completes and its materialization states, rebuild outcomes, safety rejections,
+snapshot classification and corpus metrics have been reviewed. A prior PASS must
+never survive as authority across a new corpus run.
 EOF
 
 echo "Repository root: $REPO_ROOT"
-echo "Repositories root: $REPOS_ROOT"
+echo "Local repository cache root: $REPOS_ROOT"
+echo "Corpus catalog: $CORPUS_CATALOG"
 echo "Python: $PYTHON_BIN"
 echo "PYTHONPATH: $PYTHONPATH"
 echo "Staging output: $STAGE"
+echo "Temporary runtime: $RUNTIME_ROOT"
 
-"$PYTHON_BIN" \
-  "$REPO_ROOT/scripts/part10_local_validation/inventory.py" \
-  --repos-root "$REPOS_ROOT" \
-  --current-worktree "$REPO_ROOT" \
-  --out "$STAGE" \
-  --manifest "$MANIFEST"
-
-echo "=== Solr bootstrap ==="
-
-for collection in agentsorch-knowledge agentsorch-neurotrack; do
-  log="$STAGE/logs/bootstrap-${collection}.json"
-
-  set +e
-  "$PYTHON_BIN" -m agentsorch.solr_cli \
-    --collection "$collection" \
-    bootstrap >"$log" 2>&1
-  code=$?
-  set -e
-
-  if [ "$code" -ne 0 ]; then
-    echo "ERROR: Solr collection $collection is not ready."
-    cat "$log"
-    exit "$code"
-  fi
-done
-
-echo "=== Gates before corpus mutation ==="
+echo "=== Gates before network access or corpus mutation ==="
 
 set +e
 
@@ -159,7 +129,9 @@ RUFF_CODE=$?
 
 "$PYTHON_BIN" -m py_compile \
   scripts/part10_local_validation/inventory.py \
+  scripts/part10_local_validation/materialize_corpus.py \
   scripts/part10_local_validation/capture_solr.py \
+  scripts/part10_local_validation/finalize_corpus.py \
   >"$STAGE/logs/gates/scripts-py-compile.log" 2>&1
 SCRIPTS_COMPILE_CODE=$?
 
@@ -219,6 +191,64 @@ if [ "$GIT_DIFF_CODE" -ne 0 ] || \
   cat "$STAGE/logs/gates/summary.tsv"
   exit 1
 fi
+
+echo "=== Resolve and materialize 35-repository corpus ==="
+
+"$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/part10_local_validation/materialize_corpus.py" \
+  --catalog "$CORPUS_CATALOG" \
+  --repos-root "$REPOS_ROOT" \
+  --current-worktree "$REPO_ROOT" \
+  --runtime-root "$MATERIALIZED_REPOS" \
+  --out "$STAGE"
+
+"$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/part10_local_validation/inventory.py" \
+  --repos-root "$MATERIALIZED_REPOS" \
+  --current-worktree "$REPO_ROOT" \
+  --out "$STAGE" \
+  --manifest "$MANIFEST"
+
+"$PYTHON_BIN" - "$STAGE/repository-materialization.json" "$STAGE/repository-inventory.json" <<'PY'
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+materialization = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+inventory = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+materialized_states = {"CURRENT_WORKTREE", "LOCAL_REUSED", "TEMP_CLONE"}
+expected = sum(
+    1
+    for item in materialization["repositories"]
+    if item["materialization_state"] in materialized_states
+)
+observed = int(inventory["repository_count"])
+if expected != observed:
+    raise SystemExit(
+        f"materialization/inventory mismatch: expected {expected} workspaces, observed {observed}"
+    )
+PY
+
+echo "=== Solr bootstrap ==="
+
+for collection in agentsorch-knowledge agentsorch-neurotrack; do
+  log="$STAGE/logs/bootstrap-${collection}.json"
+
+  set +e
+  "$PYTHON_BIN" -m agentsorch.solr_cli \
+    --collection "$collection" \
+    bootstrap >"$log" 2>&1
+  code=$?
+  set -e
+
+  if [ "$code" -ne 0 ]; then
+    echo "ERROR: Solr collection $collection is not ready."
+    cat "$log"
+    exit "$code"
+  fi
+done
 
 echo "=== Multi-repository dry-run ==="
 
@@ -286,6 +316,14 @@ echo "=== Capture persisted current-run corpus evidence ==="
   --solr "http://localhost:8983/solr" \
   --inventory "$STAGE/repository-inventory.json" \
   --rebuild-results "$STAGE/rebuild-results.tsv" \
+  --out "$STAGE"
+
+echo "=== Finalize complete 35-repository matrix ==="
+
+"$PYTHON_BIN" \
+  "$REPO_ROOT/scripts/part10_local_validation/finalize_corpus.py" \
+  --catalog "$CORPUS_CATALOG" \
+  --materialization "$STAGE/repository-materialization.json" \
   --out "$STAGE"
 
 echo "=== Final source tree status before artifact publication ==="
