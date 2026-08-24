@@ -28,6 +28,12 @@ from agentsorch.knowledge.repository.sap_commerce import (
     extract_sap_commerce_evidence,
     sap_commerce_declared_dependencies,
 )
+from agentsorch.knowledge.repository.sap_commerce_impex import (
+    SAP_COMMERCE_IMPEX_METADATA_KEY,
+    SapCommerceImpexHeaderEvidence,
+    extract_sap_commerce_impex_units,
+    render_sap_commerce_impex_unit,
+)
 from agentsorch.knowledge.repository.sap_commerce_items import (
     SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY,
     SapCommerceTypeSystemEvidence,
@@ -94,6 +100,16 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
         normalized = source.relative.casefold()
         if normalized.endswith("-items.xml"):
             promoted = self._documents_for_items(
+                source,
+                repository=repository,
+                branch=branch,
+                revision=revision,
+                indexed_at=indexed_at,
+            )
+            if promoted is not None:
+                return promoted
+        if normalized.endswith(".impex"):
+            promoted = self._documents_for_impex(
                 source,
                 repository=repository,
                 branch=branch,
@@ -194,6 +210,80 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
                     evidence=evidence,
                     metadata=metadata,
                     technical_role="model",
+                )
+            )
+        return _IndexedSource(documents=tuple(documents), lexical_identifier_observations={})
+
+    def _documents_for_impex(
+        self,
+        source: SafeSource,
+        *,
+        repository: str,
+        branch: str | None,
+        revision: str,
+        indexed_at: str,
+    ) -> _IndexedSource | None:
+        units = extract_sap_commerce_impex_units(source.content)
+        if not units:
+            return None
+
+        source_ref = _source_ref(repository, source.relative)
+        occurrences: Counter[tuple[str, str]] = Counter()
+        documents: list[KnowledgeDocument] = []
+        for unit in units:
+            key = (unit.evidence.operation, unit.evidence.item_type)
+            occurrence = occurrences[key]
+            occurrences[key] += 1
+            symbol_values = [
+                SymbolSpan(
+                    name=unit.evidence.symbol_name,
+                    symbol_type="sap-impex-header",
+                    line_start=unit.line_start,
+                    line_end=unit.line_end,
+                )
+            ]
+            symbol_values.extend(
+                SymbolSpan(
+                    name=column_name,
+                    symbol_type="sap-impex-column",
+                    line_start=unit.line_start,
+                    line_end=unit.line_end,
+                )
+                for column_name in dict.fromkeys(unit.evidence.column_names)
+                if column_name
+            )
+            chunk = _Chunk(
+                discriminator=(
+                    f"sap:impex:{unit.evidence.operation}:{unit.evidence.item_type}:"
+                    f"occurrence:{occurrence}"
+                ),
+                content=render_sap_commerce_impex_unit(unit.evidence),
+                line_start=unit.line_start,
+                line_end=unit.line_end,
+                symbols=tuple(symbol_values),
+                strategy="sap-commerce-impex",
+            )
+            document = super()._document(
+                source,
+                chunk,
+                repository=repository,
+                branch=branch,
+                revision=revision,
+                source_ref=source_ref,
+                language="impex",
+                knowledge_type="configuration",
+                indexed_at=indexed_at,
+                extractor=None,
+                structure=None,
+                lexical=None,
+            )
+            metadata = dict(document.metadata)
+            metadata[SAP_COMMERCE_IMPEX_METADATA_KEY] = unit.evidence.to_mapping()
+            documents.append(
+                replace(
+                    document,
+                    metadata=metadata,
+                    technical_role="configuration",
                 )
             )
         return _IndexedSource(documents=tuple(documents), lexical_identifier_observations={})
@@ -347,6 +437,17 @@ def sap_commerce_type_system_evidence_from_document(
     if not isinstance(raw, Mapping):
         return None
     return SapCommerceTypeSystemEvidence.from_mapping(raw)
+
+
+def sap_commerce_impex_evidence_from_document(
+    document: KnowledgeDocument,
+) -> SapCommerceImpexHeaderEvidence | None:
+    """Hydrate one typed ImpEx header unit from canonical metadata."""
+
+    raw = document.metadata.get(SAP_COMMERCE_IMPEX_METADATA_KEY)
+    if not isinstance(raw, Mapping):
+        return None
+    return SapCommerceImpexHeaderEvidence.from_mapping(raw)
 
 
 def sap_commerce_spring_evidence_from_document(
