@@ -209,7 +209,9 @@ def extract_framework_evidence(
     if language in {"javascript", "typescript"}:
         routes: list[RouteEvidence] = []
         next_route = _next_pages_api_route(
-            content,
+            lexical_content
+            if lexical_content is not None
+            else mask_c_like_non_code(content),
             source_symbol=source_symbol,
         )
         if next_route is not None:
