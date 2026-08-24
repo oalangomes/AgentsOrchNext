@@ -30,6 +30,13 @@ external system observes the request. Provider-level idempotency/fencing is a
 separate executor concern. This module guarantees that a lease already known to
 be stale never crosses the executor boundary and that reserved-only failures are
 not treated as ambiguous external executions.
+
+A successfully returned executor result is staged in this operational store
+before control leaves the heartbeat boundary. Canonical acceptance then persists
+that exact staged payload inside ``execution.recorded``. The staged payload is
+proposal/evidence only: it gives recovery durable input for deterministic
+post-execution governance but never grants Artifact, Gate, StageOutcome, or
+transition authority.
 """
 
 from __future__ import annotations
@@ -46,7 +53,7 @@ from pathlib import Path
 from threading import Event, Thread
 from typing import Protocol
 
-from agentsorch.contracts import ExecutionResult, stable_id, utc_now
+from agentsorch.contracts import ExecutionResult, content_checksum, stable_id, utc_now
 from agentsorch.file_lock import ProcessFileLock
 from agentsorch.lifecycle.definitions import ExecutionContextEnvelope, StageInstance
 from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
@@ -198,6 +205,7 @@ class ExecutionAttempt:
     abandoned_reason: str = ""
     abandoned_disposition: str = ""
     completed_at: str = ""
+    accepted_result: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         if not self.id or not self.stage_instance_id or not self.owner_run_id:
@@ -235,6 +243,14 @@ class ExecutionAttempt:
             raise ValueError(
                 "ExecutionAttempt execution_started_at precedes reservation"
             )
+        if self.accepted_result is not None:
+            if self.phase != "executing":
+                raise ValueError(
+                    "only an executing ExecutionAttempt can stage an accepted result"
+                )
+            if not isinstance(self.accepted_result, dict):
+                raise ValueError("ExecutionAttempt accepted_result must be an object")
+            ExecutionResult.from_mapping(self.accepted_result)
         if self.status == "active" and (
             self.abandoned_at
             or self.abandoned_disposition
@@ -265,6 +281,10 @@ class ExecutionAttempt:
                 raise ValueError(
                     "completed ExecutionAttempt requires execution identity"
                 )
+            if self.accepted_result is None:
+                # Historical store-v1 records may predate accepted-result staging.
+                # New completed records always retain the exact accepted payload.
+                return
 
     @classmethod
     def create(
@@ -318,6 +338,12 @@ class ExecutionAttempt:
         execution_started_at = str(data.get("execution_started_at", ""))
         if phase == "executing" and not execution_started_at:
             execution_started_at = started_at
+        raw_result = data.get("accepted_result")
+        accepted_result = (
+            {str(key): value for key, value in raw_result.items()}
+            if isinstance(raw_result, Mapping)
+            else None
+        )
         return cls(
             id=str(data["id"]),
             stage_instance_id=str(data["stage_instance_id"]),
@@ -341,6 +367,7 @@ class ExecutionAttempt:
                 data.get("abandoned_disposition", "")
             ),
             completed_at=str(data.get("completed_at", "")),
+            accepted_result=accepted_result,
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -368,6 +395,8 @@ class ExecutionAttempt:
         ):
             if value:
                 result[key] = value
+        if self.accepted_result is not None:
+            result["accepted_result"] = self.accepted_result
         return result
 
     def expired(self, *, now: str | None = None) -> bool:
@@ -691,6 +720,58 @@ class ExecutionAttemptStore:
             )
             return updated
 
+    def stage_result(
+        self,
+        attempt_id: str,
+        result: ExecutionResult,
+        *,
+        now: str | None = None,
+    ) -> ExecutionAttempt:
+        """Durably stage one returned result while the executor lease is live."""
+
+        result_mapping = result.to_mapping()
+        with self._locked():
+            values = self._read_locked()
+            current = next(
+                (item for item in values if item.id == attempt_id), None
+            )
+            if current is None:
+                raise StateConflictError("unknown ExecutionAttempt")
+            result_at = now or utc_now()
+            if current.status != "active" or current.phase != "executing":
+                raise StateConflictError(
+                    "only an executing active ExecutionAttempt can stage a result"
+                )
+            if current.expired(now=result_at):
+                raise StateConflictError(
+                    "expired ExecutionAttempt cannot stage an execution result"
+                )
+            if current.accepted_result is not None:
+                if current.accepted_result != result_mapping:
+                    raise StateConflictError(
+                        "ExecutionAttempt returned a different staged result"
+                    )
+                return current
+            if _timestamp(result_at) < _timestamp(current.heartbeat_at):
+                raise StateConflictError(
+                    "ExecutionAttempt result timestamp cannot move backwards"
+                )
+            updated = replace(
+                current,
+                accepted_result=result_mapping,
+                heartbeat_at=result_at,
+                lease_expires_at=_future_timestamp(
+                    result_at, current.policy.lease_seconds
+                ),
+            )
+            self._write_locked(
+                tuple(
+                    updated if item.id == attempt_id else item
+                    for item in values
+                )
+            )
+            return updated
+
     def _publish_abandoned_effect_locked(
         self,
         *,
@@ -822,6 +903,10 @@ class ExecutionAttemptStore:
         that crossed ``begin_execution`` is subject to ``abandoned_action`` and
         ``max_attempts``.
 
+        A returned/staged result is never retried blindly: the external call is
+        known to have completed even if canonical ``execution.recorded`` was not
+        persisted. Such a split fails closed instead of issuing a second call.
+
         The operational terminal record is written before the canonical stage
         effect. Re-entry repairs a crash in that split by republishing the
         missing ``stage.ready``/``stage.blocked`` effect idempotently.
@@ -897,6 +982,9 @@ class ExecutionAttemptStore:
             if attempt.phase == "reserved":
                 disposition = "retry"
                 reason = "execution_attempt_reservation_expired"
+            elif attempt.accepted_result is not None:
+                disposition = "block"
+                reason = "execution_attempt_abandoned"
             else:
                 retry_allowed = (
                     attempt.policy.abandoned_action == "retry"
@@ -944,7 +1032,7 @@ class ExecutionAttemptStore:
         stage_instance_id: str,
         causation_id: str,
     ) -> CanonicalDemandState:
-        """Accept a result only while its executing attempt owns a live lease."""
+        """Accept a staged result only while its executing attempt owns a live lease."""
 
         completed_at = utc_now()
         with self._locked():
@@ -966,6 +1054,23 @@ class ExecutionAttemptStore:
                 raise StateConflictError(
                     "ExecutionAttempt StageInstance changed"
                 )
+            if current.accepted_result is None:
+                raise StateConflictError(
+                    "ExecutionAttempt result was not durably staged"
+                )
+            expected_result_checksum = str(execution.get("result_checksum", ""))
+            if (
+                not expected_result_checksum
+                or content_checksum(current.accepted_result) != expected_result_checksum
+            ):
+                raise StateConflictError(
+                    "staged ExecutionAttempt result checksum does not match execution"
+                )
+            accepted = ExecutionResult.from_mapping(current.accepted_result)
+            if accepted.status != str(execution.get("status", "")):
+                raise StateConflictError(
+                    "staged ExecutionAttempt result status does not match execution"
+                )
             execution_with_attempt = {
                 **execution,
                 "attempt_id": current.id,
@@ -973,7 +1078,10 @@ class ExecutionAttemptStore:
             state = repository.append_if_semantic_checksum(
                 expected_semantic_checksum=expected_semantic_checksum,
                 event_type="execution.recorded",
-                payload={"execution": execution_with_attempt},
+                payload={
+                    "execution": execution_with_attempt,
+                    "accepted_result": current.accepted_result,
+                },
                 run_id=run_id,
                 lifecycle_instance_id=lifecycle_instance_id,
                 stage_instance_id=stage_instance_id,
@@ -1051,4 +1159,6 @@ def execute_with_heartbeat(
     envelope: ExecutionContextEnvelope,
 ) -> ExecutionResult:
     with ExecutionAttemptHeartbeat(store=store, attempt=attempt):
-        return executor.execute(envelope)
+        result = executor.execute(envelope)
+        store.stage_result(attempt.id, result)
+        return result
