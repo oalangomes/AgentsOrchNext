@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from agentsorch.knowledge.repository.indexing import DEFAULT_INCLUDE_PATTERNS
 from agentsorch.knowledge.repository.sources import (
     MaterializedRepository,
     RepositorySourceRequest,
@@ -24,32 +25,19 @@ from agentsorch.knowledge.repository.sources import (
 
 SAP_COMMERCE_PRODUCT_PROVIDER_ID = "sap-commerce-product"
 SAP_COMMERCE_PRODUCT_REVISION_SCHEME = "sap-commerce-version"
-
-_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_BASELINE_SOURCE_PATTERNS = (
-    "*.java",
-    "*.groovy",
-    "*.xml",
-    "*.properties",
+SAP_COMMERCE_PRODUCT_EXTRA_INCLUDE_PATTERNS = (
     "*.impex",
     "*.zul",
     "*.jsp",
     "*.jspf",
     "*.tag",
-    "*.js",
-    "*.jsx",
-    "*.ts",
-    "*.tsx",
-    "*.json",
-    "*.yaml",
-    "*.yml",
-    "*.md",
-    "*.rst",
-    "*.txt",
-    "*.html",
-    "*.htm",
     "*.css",
 )
+SAP_COMMERCE_PRODUCT_SOURCE_PATTERNS = tuple(
+    dict.fromkeys((*DEFAULT_INCLUDE_PATTERNS, *SAP_COMMERCE_PRODUCT_EXTRA_INCLUDE_PATTERNS))
+)
+
+_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class SapCommerceProductBaselineSourceError(ValueError):
@@ -97,7 +85,7 @@ class SapCommerceProductBaselineSourceProvider:
 
 
 def sap_commerce_product_source_checksum(workspace: Path) -> str:
-    """Hash the eligible product-source corpus without reading project custom code."""
+    """Hash every source kind the baseline indexer may admit outside project custom."""
 
     root = workspace.resolve(strict=True)
     bin_root = root / "hybris" / "bin"
@@ -178,5 +166,5 @@ def _matches_source(relative: str) -> bool:
     name = Path(relative).name
     return any(
         fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(relative, pattern)
-        for pattern in _BASELINE_SOURCE_PATTERNS
+        for pattern in SAP_COMMERCE_PRODUCT_SOURCE_PATTERNS
     )
