@@ -11,7 +11,7 @@ import pytest
 from agentsorch.lifecycle.state import DemandRepository
 
 
-_HARNESS_NAME = "_agentsorch_selective_recovery_slice02_harness"
+_HARNESS_NAME = "_agentsorch_functional_design_recovery_harness"
 _HARNESS_PATH = Path(__file__).with_name("test_lifecycle_slice02.py")
 _HARNESS_SPEC = importlib.util.spec_from_file_location(_HARNESS_NAME, _HARNESS_PATH)
 assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
@@ -20,7 +20,7 @@ sys.modules[_HARNESS_NAME] = _HARNESS
 _HARNESS_SPEC.loader.exec_module(_HARNESS)
 
 
-def test_recovered_selective_correction_keeps_original_contract_subset(
+def test_recovered_selective_correction_preserves_and_approves_current_artifact_set(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -108,8 +108,10 @@ def test_recovered_selective_correction_keeps_original_contract_subset(
     assert len(current_fs) == len(current_bdd) == 1
     assert current_fs[0]["id"] == first_fs["id"]
     assert current_fs[0]["artifact_revision"] == 1
+    assert current_fs[0]["status"] == "approved"
     assert current_bdd[0]["artifact_revision"] == 2
     assert current_bdd[0]["supersedes_artifact_ref"] == first_bdd["id"]
+    assert current_bdd[0]["status"] == "approved"
 
     reasons = {
         reason
