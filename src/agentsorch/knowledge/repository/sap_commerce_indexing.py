@@ -40,6 +40,11 @@ from agentsorch.knowledge.repository.sap_commerce_items import (
     extract_sap_commerce_type_system_units,
     render_sap_commerce_type_system_unit,
 )
+from agentsorch.knowledge.repository.sap_commerce_overlay import (
+    SAP_COMMERCE_OVERLAY_METADATA_KEY,
+    SapCommerceOverlayEvidence,
+    extract_sap_commerce_overlay_evidence,
+)
 from agentsorch.knowledge.repository.sap_commerce_spring import (
     SAP_COMMERCE_SPRING_METADATA_KEY,
     SapCommerceSpringEvidence,
@@ -57,6 +62,13 @@ SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS = (
     "*.pem",
     "*.key",
     "*.keystore",
+)
+SAP_COMMERCE_UNSUPPORTED_BINARY_EXCLUDE_PATTERNS = (
+    "*.jar",
+    "*.war",
+    "*.ear",
+    "*.class",
+    "*.zip",
 )
 
 
@@ -76,7 +88,11 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
         resolved = config or RepositoryIndexConfig()
         safe_excludes = tuple(
             dict.fromkeys(
-                (*resolved.exclude_patterns, *SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS)
+                (
+                    *resolved.exclude_patterns,
+                    *SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS,
+                    *SAP_COMMERCE_UNSUPPORTED_BINARY_EXCLUDE_PATTERNS,
+                )
             )
         )
         super().__init__(
@@ -107,14 +123,17 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
                 indexed_at=indexed_at,
             )
             if promoted is not None:
-                return promoted
+                return self._with_overlay(source, promoted)
         if normalized.endswith(".impex"):
-            return self._documents_for_impex(
+            return self._with_overlay(
                 source,
-                repository=repository,
-                branch=branch,
-                revision=revision,
-                indexed_at=indexed_at,
+                self._documents_for_impex(
+                    source,
+                    repository=repository,
+                    branch=branch,
+                    revision=revision,
+                    indexed_at=indexed_at,
+                ),
             )
         if _is_spring_xml(source.relative):
             promoted = self._documents_for_spring(
@@ -125,13 +144,28 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
                 indexed_at=indexed_at,
             )
             if promoted is not None:
-                return promoted
-        return super()._documents_for_source(
+                return self._with_overlay(source, promoted)
+        indexed = super()._documents_for_source(
             source,
             repository=repository,
             branch=branch,
             revision=revision,
             indexed_at=indexed_at,
+        )
+        return self._with_overlay(source, indexed)
+
+    def _with_overlay(self, source: SafeSource, indexed: _IndexedSource) -> _IndexedSource:
+        overlay = extract_sap_commerce_overlay_evidence(source.relative)
+        if overlay is None or not indexed.documents:
+            return indexed
+        documents: list[KnowledgeDocument] = []
+        for document in indexed.documents:
+            metadata = dict(document.metadata)
+            metadata[SAP_COMMERCE_OVERLAY_METADATA_KEY] = overlay.to_mapping()
+            documents.append(replace(document, metadata=metadata))
+        return _IndexedSource(
+            documents=tuple(documents),
+            lexical_identifier_observations=indexed.lexical_identifier_observations,
         )
 
     def _documents_for_items(
@@ -473,6 +507,17 @@ def sap_commerce_spring_evidence_from_document(
     if not isinstance(raw, Mapping):
         return None
     return SapCommerceSpringEvidence.from_mapping(raw)
+
+
+def sap_commerce_overlay_evidence_from_document(
+    document: KnowledgeDocument,
+) -> SapCommerceOverlayEvidence | None:
+    """Hydrate path-derived config/customize overlay evidence from canonical metadata."""
+
+    raw = document.metadata.get(SAP_COMMERCE_OVERLAY_METADATA_KEY)
+    if not isinstance(raw, Mapping):
+        return None
+    return SapCommerceOverlayEvidence.from_mapping(raw)
 
 
 def _is_spring_xml(relative: str) -> bool:
