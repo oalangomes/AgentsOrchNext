@@ -54,6 +54,9 @@ from agentsorch.knowledge.repository.indexing import (
 
 
 _DOCUMENT_SOURCE_TYPE = "repository_document"
+_DOCUMENT_TRAVERSAL_BLOCKERS = frozenset(
+    {"max_files", "max_total_bytes", "changed_or_oversized"}
+)
 
 
 @dataclass(frozen=True)
@@ -111,7 +114,11 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
             timer=timer,
         )
         self.document_policy = document_policy or RepositoryDocumentIndexPolicy()
-        available = dict(document_extractors or default_document_extractors())
+        available = (
+            dict(document_extractors or default_document_extractors())
+            if self.document_policy.enabled
+            else {}
+        )
         self.document_extractors: dict[str, DocumentSourceExtractor] = {
             suffix: extractor
             for suffix, extractor in available.items()
@@ -129,7 +136,9 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
             "extractors": {
                 suffix: {
                     "type": f"{type(extractor).__module__}.{type(extractor).__qualname__}",
-                    "version": str(getattr(extractor, "indexing_contract_version", "1")),
+                    "version": str(
+                        getattr(extractor, "indexing_contract_version", "1")
+                    ),
                 }
                 for suffix, extractor in sorted(self.document_extractors.items())
             },
@@ -177,12 +186,13 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
             max_file_bytes=self.document_policy.max_file_bytes,
             max_total_bytes=self.document_policy.max_total_bytes,
         )
+        indexed_at = base.documents[0].indexed_at if base.documents else self.clock()
         document_values, failures, extracted_files = self._index_document_sources(
             scan,
             repository=base.repository,
             branch=base.branch,
             revision=base.revision,
-            indexed_at=self.clock(),
+            indexed_at=indexed_at,
         )
 
         revision = _combined_tree_revision(base.revision, scan)
@@ -433,12 +443,14 @@ def _combined_telemetry(
     by_type = Counter(item.knowledge_type for item in documents)
     by_role = Counter(item.technical_role or "unknown" for item in documents)
     per_source = Counter(item.source_ref for item in documents)
-    values = {field.name: getattr(base, field.name) for field in fields(RepositoryIndexTelemetry)}
+    values = {
+        field.name: getattr(base, field.name)
+        for field in fields(RepositoryIndexTelemetry)
+    }
     values.update(
         {
             "repository": repository,
             "revision": revision,
-            "files_indexed": len({item.path for item in documents}),
             "documents_produced": len(documents),
             "documents_by_knowledge_type": dict(sorted(by_type.items())),
             "documents_by_technical_role": dict(sorted(by_role.items())),
@@ -463,7 +475,11 @@ def _document_removal_blockers(
     failures: Counter[str],
 ) -> tuple[str, ...]:
     blockers = set(failures)
-    blockers.update(scan.truncation_reasons)
+    blockers.update(
+        reason
+        for reason in scan.truncation_reasons
+        if reason in _DOCUMENT_TRAVERSAL_BLOCKERS
+    )
     for reason in (
         "invalid_path",
         "io_error",
