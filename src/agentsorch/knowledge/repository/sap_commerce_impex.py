@@ -1,9 +1,9 @@
 """Typed, data-minimizing SAP Commerce ImpEx header evidence.
 
-The extractor models operations, item types, header columns, modifier names, and
-header-position macros. It intentionally does not copy ImpEx data rows or arbitrary
-macro values into canonical knowledge. Macro values are resolved only when they are
-used as header fragments and can be reduced to a safe structural column grammar.
+The extractor models operations, item types, header columns, safe structural
+modifiers, and header-position macros. It intentionally does not copy ImpEx data
+rows or arbitrary macro/modifier values into canonical knowledge. Macro values are
+resolved only when used as header fragments and reducible to a safe column grammar.
 """
 
 from __future__ import annotations
@@ -15,26 +15,25 @@ from typing import Any
 
 
 SAP_COMMERCE_IMPEX_METADATA_KEY = "sap_commerce_impex"
-_HEADER_RE = re.compile(
-    r"^\s*(INSERT_UPDATE|INSERT|UPDATE|REMOVE)\s+([^;\s]+)\s*(?:;(.*))?$",
-    re.IGNORECASE,
-)
+_OPERATION_RE = re.compile(r"^\s*(INSERT_UPDATE|INSERT|UPDATE|REMOVE)\b", re.IGNORECASE)
 _MACRO_DEFINITION_RE = re.compile(r"^\s*\$([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$")
 _MACRO_FIELD_RE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_.-]*)$")
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_@&][A-Za-z0-9_.@&-]*")
 _SAFE_EXPRESSION_RE = re.compile(r"^[A-Za-z0-9_.$@&(),:\-\s]+$")
+_SAFE_CLASS_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$")
 _MAX_MACRO_DEPTH = 8
 
 
 @dataclass(frozen=True)
 class SapCommerceImpexColumnEvidence:
-    """One structural ImpEx header column without modifier literal values."""
+    """One structural ImpEx header column without arbitrary modifier literal values."""
 
     name: str
     expression: str
     reference_path: tuple[str, ...] = ()
     modifier_keys: tuple[str, ...] = ()
     unique: bool | None = None
+    translator: str | None = None
     source_macro: str | None = None
     resolved: bool = True
 
@@ -45,6 +44,7 @@ class SapCommerceImpexColumnEvidence:
             "reference_path": list(self.reference_path),
             "modifier_keys": list(self.modifier_keys),
             "unique": self.unique,
+            "translator": self.translator,
             "source_macro": self.source_macro,
             "resolved": self.resolved,
         }
@@ -57,6 +57,7 @@ class SapCommerceImpexColumnEvidence:
             reference_path=_strings(value.get("reference_path")),
             modifier_keys=_strings(value.get("modifier_keys")),
             unique=_optional_bool(value.get("unique")),
+            translator=_optional_string(value.get("translator")),
             source_macro=_optional_string(value.get("source_macro")),
             resolved=bool(value.get("resolved", True)),
         )
@@ -70,6 +71,9 @@ class SapCommerceImpexHeaderEvidence:
     item_type: str
     columns: tuple[SapCommerceImpexColumnEvidence, ...] = ()
     referenced_macros: tuple[str, ...] = ()
+    modifier_keys: tuple[str, ...] = ()
+    batch_mode: bool | None = None
+    processor: str | None = None
 
     @property
     def symbol_name(self) -> str:
@@ -79,12 +83,23 @@ class SapCommerceImpexHeaderEvidence:
     def column_names(self) -> tuple[str, ...]:
         return tuple(item.name for item in self.columns if item.name)
 
+    @property
+    def referenced_classes(self) -> tuple[str, ...]:
+        values: list[str] = []
+        if self.processor:
+            values.append(self.processor)
+        values.extend(item.translator for item in self.columns if item.translator)
+        return tuple(dict.fromkeys(values))
+
     def to_mapping(self) -> dict[str, object]:
         return {
             "operation": self.operation,
             "item_type": self.item_type,
             "columns": [item.to_mapping() for item in self.columns],
             "referenced_macros": list(self.referenced_macros),
+            "modifier_keys": list(self.modifier_keys),
+            "batch_mode": self.batch_mode,
+            "processor": self.processor,
         }
 
     @classmethod
@@ -97,6 +112,9 @@ class SapCommerceImpexHeaderEvidence:
                 SapCommerceImpexColumnEvidence.from_mapping,
             ),
             referenced_macros=_strings(value.get("referenced_macros")),
+            modifier_keys=_strings(value.get("modifier_keys")),
+            batch_mode=_optional_bool(value.get("batch_mode")),
+            processor=_optional_string(value.get("processor")),
         )
 
 
@@ -118,12 +136,11 @@ def extract_sap_commerce_impex_units(content: str) -> tuple[SapCommerceImpexUnit
             macros[macro_match.group(1)] = macro_match.group(2).strip()
             continue
 
-        header_match = _HEADER_RE.match(line)
-        if header_match is None:
+        parsed_header = _parse_header(line)
+        if parsed_header is None:
             continue
-        operation = header_match.group(1).upper()
-        item_type = header_match.group(2).strip()
-        raw_columns = header_match.group(3) or ""
+        operation, item_type, header_modifiers, raw_columns = parsed_header
+        modifier_keys, batch_mode, processor = _parse_header_modifiers(header_modifiers)
         columns: list[SapCommerceImpexColumnEvidence] = []
         referenced_macros: list[str] = []
         for raw_field in _split_top_level(raw_columns, ";"):
@@ -158,6 +175,9 @@ def extract_sap_commerce_impex_units(content: str) -> tuple[SapCommerceImpexUnit
                     item_type=item_type,
                     columns=tuple(columns),
                     referenced_macros=tuple(dict.fromkeys(referenced_macros)),
+                    modifier_keys=modifier_keys,
+                    batch_mode=batch_mode,
+                    processor=processor,
                 ),
                 line_start=line_number,
                 line_end=line_number,
@@ -169,9 +189,13 @@ def extract_sap_commerce_impex_units(content: str) -> tuple[SapCommerceImpexUnit
 def render_sap_commerce_impex_unit(evidence: SapCommerceImpexHeaderEvidence) -> str:
     """Render only structural header facts suitable for search/retrieval."""
 
-    lines = [
-        f"SAP Commerce ImpEx: {evidence.operation} {evidence.item_type}",
-    ]
+    lines = [f"SAP Commerce ImpEx: {evidence.operation} {evidence.item_type}"]
+    if evidence.modifier_keys:
+        lines.append("header_modifiers: " + ", ".join(evidence.modifier_keys))
+    if evidence.batch_mode is not None:
+        lines.append("batch_mode: " + str(evidence.batch_mode).lower())
+    if evidence.processor:
+        lines.append("processor: " + evidence.processor)
     for column in evidence.columns:
         details: list[str] = []
         if column.reference_path:
@@ -180,6 +204,8 @@ def render_sap_commerce_impex_unit(evidence: SapCommerceImpexHeaderEvidence) -> 
             details.append("modifiers=" + ",".join(column.modifier_keys))
         if column.unique is not None:
             details.append("unique=" + str(column.unique).lower())
+        if column.translator:
+            details.append("translator=" + column.translator)
         if column.source_macro:
             details.append("macro=$" + column.source_macro)
         if not column.resolved:
@@ -189,6 +215,47 @@ def render_sap_commerce_impex_unit(evidence: SapCommerceImpexHeaderEvidence) -> 
     if evidence.referenced_macros:
         lines.append("header_macros: " + ", ".join(f"${item}" for item in evidence.referenced_macros))
     return "\n".join(lines) + "\n"
+
+
+def _parse_header(line: str) -> tuple[str, str, tuple[str, ...], str] | None:
+    operation_match = _OPERATION_RE.match(line)
+    if operation_match is None:
+        return None
+    operation = operation_match.group(1).upper()
+    remainder = line[operation_match.end() :].strip()
+    item_expression, raw_columns = _split_first_top_level(remainder, ";")
+    item_type, modifier_groups = _strip_modifiers(item_expression)
+    item_type = item_type.strip()
+    if not item_type or _IDENTIFIER_RE.fullmatch(item_type) is None:
+        return None
+    return operation, item_type, modifier_groups, raw_columns
+
+
+def _parse_header_modifiers(
+    groups: tuple[str, ...],
+) -> tuple[tuple[str, ...], bool | None, str | None]:
+    keys: list[str] = []
+    batch_mode: bool | None = None
+    processor: str | None = None
+    for group in groups:
+        for token in _split_top_level(group, ","):
+            stripped = token.strip()
+            if not stripped:
+                continue
+            key, separator, raw_value = stripped.partition("=")
+            normalized_key = key.strip()
+            if not normalized_key:
+                continue
+            keys.append(normalized_key)
+            if not separator:
+                continue
+            value = raw_value.strip()
+            folded = normalized_key.casefold()
+            if folded == "batchmode":
+                batch_mode = _text_bool(value)
+            elif folded == "processor" and _SAFE_CLASS_RE.fullmatch(value):
+                processor = value
+    return tuple(dict.fromkeys(keys)), batch_mode, processor
 
 
 def _resolve_header_macro(
@@ -223,6 +290,7 @@ def _resolve_header_macro(
                     reference_path=item.reference_path,
                     modifier_keys=item.modifier_keys,
                     unique=item.unique,
+                    translator=item.translator,
                     source_macro=name,
                     resolved=item.resolved,
                 )
@@ -250,6 +318,7 @@ def _parse_column(
         return None
     modifier_keys: list[str] = []
     unique: bool | None = None
+    translator: str | None = None
     for modifier_group in modifiers:
         for token in _split_top_level(modifier_group, ","):
             stripped = token.strip()
@@ -260,17 +329,53 @@ def _parse_column(
             if not normalized_key:
                 continue
             modifier_keys.append(normalized_key)
-            if normalized_key.casefold() == "unique" and separator:
-                unique = _text_bool(raw_value.strip())
+            if not separator:
+                continue
+            value = raw_value.strip()
+            folded = normalized_key.casefold()
+            if folded == "unique":
+                unique = _text_bool(value)
+            elif folded == "translator" and _SAFE_CLASS_RE.fullmatch(value):
+                translator = value
     return SapCommerceImpexColumnEvidence(
         name=identifiers[0],
         expression=expression,
         reference_path=tuple(identifiers[1:]),
         modifier_keys=tuple(dict.fromkeys(modifier_keys)),
         unique=unique,
+        translator=translator,
         source_macro=source_macro,
         resolved=True,
     )
+
+
+def _split_first_top_level(value: str, separator: str) -> tuple[str, str]:
+    square_depth = 0
+    paren_depth = 0
+    quote: str | None = None
+    for index, character in enumerate(value):
+        if quote is not None:
+            if character == quote:
+                quote = None
+            continue
+        if character in {"'", '"'}:
+            quote = character
+            continue
+        if character == "[":
+            square_depth += 1
+            continue
+        if character == "]":
+            square_depth = max(0, square_depth - 1)
+            continue
+        if character == "(":
+            paren_depth += 1
+            continue
+        if character == ")":
+            paren_depth = max(0, paren_depth - 1)
+            continue
+        if character == separator and square_depth == 0 and paren_depth == 0:
+            return value[:index], value[index + 1 :]
+    return value, ""
 
 
 def _strip_modifiers(raw: str) -> tuple[str, tuple[str, ...]]:
