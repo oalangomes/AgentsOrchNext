@@ -5,7 +5,7 @@ from pathlib import Path
 
 import openpyxl
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrDocumentMapper
+from agentsorch.knowledge.backends.solr import SolrDocumentMapper
 from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
 from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
@@ -42,9 +42,10 @@ def test_document_locator_round_trips_through_existing_solr_projection(tmp_path:
     )
     mapper = SolrDocumentMapper()
 
-    restored = mapper.from_solr(mapper.to_solr(document))
+    record = mapper.to_solr(document)
+    restored = mapper.from_solr(record)
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert record["projection_version"] == mapper.projection_version
     assert restored == document
     assert restored.metadata["document_locator"] == document.metadata["document_locator"]
     assert restored.evidence.section == document.evidence.section
