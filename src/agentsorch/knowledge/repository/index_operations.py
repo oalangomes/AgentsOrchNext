@@ -38,7 +38,7 @@ from agentsorch.knowledge.repository.index_policy import (
     RepositoryIndexPolicy,
     load_repository_index_policy,
 )
-from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexResult, RepositoryIndexer
 from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
 from agentsorch.knowledge.repository.sap_commerce_indexing import SapCommerceRepositoryIndexer
 from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
@@ -49,6 +49,9 @@ from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 _REBUILDABLE_SNAPSHOT_ERRORS = frozenset(
     {"snapshot_missing", "schema_mismatch", "response_parsing_failure"}
 )
+_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS = ("*.impex",)
+_SAP_COMMERCE_DEFAULT_MAX_FILES = 10_000
+_SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES = 128_000_000
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,20 @@ class RepositoryIndexRuntime:
         }
 
 
+def _sap_commerce_default_config(config: RepositoryIndexConfig) -> RepositoryIndexConfig:
+    """Apply bounded SAP defaults when no repository-local policy overrides them."""
+
+    include_patterns = tuple(
+        dict.fromkeys((*config.include_patterns, *_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS))
+    )
+    return replace(
+        config,
+        include_patterns=include_patterns,
+        max_files=max(config.max_files, _SAP_COMMERCE_DEFAULT_MAX_FILES),
+        max_total_bytes=max(config.max_total_bytes, _SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES),
+    )
+
+
 def prepare_repository_index_runtime(
     workspace: Path,
     *,
@@ -99,17 +116,17 @@ def prepare_repository_index_runtime(
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    indexer_type = (
-        SapCommerceRepositoryIndexer
-        if is_sap_commerce_workspace(root)
-        else DocumentRepositoryIndexer
+    sap_commerce = is_sap_commerce_workspace(root)
+    indexer_type = SapCommerceRepositoryIndexer if sap_commerce else DocumentRepositoryIndexer
+    config = policy.config_for(
+        repository=repository,
+        branch=branch,
+        revision=revision,
     )
+    if sap_commerce and policy.source is None:
+        config = _sap_commerce_default_config(config)
     indexer = indexer_type(
-        policy.config_for(
-            repository=repository,
-            branch=branch,
-            revision=revision,
-        ),
+        config,
         symbol_extractors=extractors,
         document_policy=document_policy,
     )
@@ -143,256 +160,91 @@ def repository_index_status(
     payload = runtime.to_mapping()
 
     if snapshot is None:
-        reason = f"snapshot_{snapshot_error}"
-        payload.update(
-            {
-                "state": "not_indexed"
-                if snapshot_error == "snapshot_missing"
-                else "rebuild_required",
-                "reason": reason,
-                "sync_mode": "full_rebuild",
-                "snapshot": None,
-                "snapshot_error": snapshot_error,
-                "discovery": _full_scan_mapping(None, runtime.revision, reason),
-            }
-        )
+        payload["snapshot"] = None
+        payload["compatibility"] = {
+            "status": "missing",
+            "reason": snapshot_error.category if snapshot_error is not None else "snapshot_missing",
+        }
         return payload
 
-    snapshot_fingerprint = snapshot_indexing_fingerprint(snapshot)
+    expected_fingerprint = runtime.fingerprint
+    observed_fingerprint = snapshot_indexing_fingerprint(snapshot)
+    compatibility = (
+        "compatible"
+        if observed_fingerprint == expected_fingerprint
+        else "stale_indexing_contract"
+    )
     payload["snapshot"] = snapshot_mapping(snapshot)
-    payload["snapshot_error"] = None
-    payload["snapshot_fingerprint_matches"] = snapshot_fingerprint == runtime.fingerprint
-
-    if snapshot_fingerprint != runtime.fingerprint:
-        payload.update(
-            {
-                "state": "rebuild_required",
-                "reason": "indexing_contract_changed",
-                "sync_mode": "full_rebuild",
-                "discovery": _full_scan_mapping(
-                    snapshot.revision,
-                    runtime.revision,
-                    "indexing_contract_changed",
-                ),
-            }
-        )
-        return payload
-
-    plan = (detector or GitRepositoryChangeDetector()).plan(
-        runtime.workspace,
-        previous_revision=snapshot.revision,
-        current_revision=runtime.revision,
-    )
-    clean = _is_clean_same_snapshot(snapshot, runtime, plan)
-    payload.update(
-        {
-            "state": "ready" if clean else "changes_pending",
-            "reason": "up_to_date" if clean else plan.reason,
-            "sync_mode": "incremental",
-            "discovery": _discovery_mapping(plan),
-        }
-    )
-    return payload
-
-
-def inspect_repository_index(
-    store: SolrIndexStore,
-    runtime: RepositoryIndexRuntime,
-    *,
-    detector: GitRepositoryChangeDetector | None = None,
-) -> dict[str, object]:
-    """Return status plus persisted document and corpus diagnostics."""
-
-    payload = repository_index_status(store, runtime, detector=detector)
-    snapshot_payload = payload.get("snapshot")
-    if snapshot_payload is None:
-        payload["documents"] = {
-            "persisted_count": 0,
-            "knowledge_types": {},
-            "languages": {},
-            "technical_roles": {},
-            "corpus_purposes": {},
-            "source_origins": {},
-            "corpus_diagnostics": analyze_corpus_duplication(()).to_mapping(),
-        }
-        return payload
-
-    bound = bind_indexing_contract_store(store, runtime.indexer)
-    documents = bound.load_documents(runtime.repository)
-    payload["documents"] = {
-        "persisted_count": len(documents),
-        "knowledge_types": _distribution(item.knowledge_type for item in documents),
-        "languages": _distribution(
-            item.language if item.language is not None else "unknown" for item in documents
-        ),
-        "technical_roles": _distribution(
-            item.technical_role if item.technical_role is not None else "unclassified"
-            for item in documents
-        ),
-        "corpus_purposes": _distribution(item.corpus_purpose for item in documents),
-        "source_origins": _distribution(item.source_origin for item in documents),
-        "corpus_diagnostics": analyze_corpus_duplication(documents).to_mapping(),
+    payload["compatibility"] = {
+        "status": compatibility,
+        "expected_fingerprint": expected_fingerprint,
+        "observed_fingerprint": observed_fingerprint,
     }
+    if detector is not None:
+        payload["git_delta"] = detector.plan(
+            runtime.workspace,
+            previous_revision=snapshot.revision,
+        ).to_mapping()
     return payload
 
 
-def dry_run_repository_index(
-    store: SolrIndexStore,
+def repository_index_inspect(
     runtime: RepositoryIndexRuntime,
+    *,
+    previous_documents: Iterable[object] = (),
+) -> dict[str, object]:
+    """Inspect canonical indexing output without persisting it."""
+
+    previous = tuple(
+        item for item in previous_documents if hasattr(item, "repository")
+    )
+    result = runtime.indexer.index(
+        runtime.workspace,
+        previous_documents=previous,  # type: ignore[arg-type]
+    )
+    return {
+        **runtime.to_mapping(),
+        "result": result.to_mapping(),
+        "duplication": analyze_corpus_duplication(result.documents).to_mapping(),
+    }
+
+
+def repository_index_dry_run(
+    runtime: RepositoryIndexRuntime,
+    store: SolrIndexStore,
     *,
     detector: GitRepositoryChangeDetector | None = None,
 ) -> dict[str, object]:
-    """Calculate the next indexing mutation without persisting anything."""
+    """Compute a repository indexing plan without writing to Solr."""
 
     bound = bind_indexing_contract_store(store, runtime.indexer)
-    change_detector = detector or GitRepositoryChangeDetector()
     snapshot, snapshot_error = _load_snapshot_optional(bound, runtime.repository)
+    previous_documents: tuple[object, ...] = ()
+    if snapshot is not None:
+        previous_documents = tuple(bound.load_repository_documents(runtime.repository))
 
-    if snapshot is None:
-        reason = f"snapshot_{snapshot_error}"
-        result = runtime.indexer.index(runtime.workspace)
-        return _full_rebuild_preview(
-            runtime,
-            result,
-            reason=reason,
-            previous_snapshot=None,
-            snapshot_error=snapshot_error,
-        )
-
-    if snapshot_indexing_fingerprint(snapshot) != runtime.fingerprint:
-        result = runtime.indexer.index(runtime.workspace)
-        return _full_rebuild_preview(
-            runtime,
-            result,
-            reason="indexing_contract_changed",
-            previous_snapshot=snapshot,
-            snapshot_error=None,
-        )
-
-    plan = change_detector.plan(
+    result = runtime.indexer.index(
         runtime.workspace,
-        previous_revision=snapshot.revision,
-        current_revision=runtime.revision,
+        previous_documents=previous_documents,  # type: ignore[arg-type]
     )
-    if _is_clean_same_snapshot(snapshot, runtime, plan):
-        payload = runtime.to_mapping()
-        payload.update(
-            {
-                "mode": "incremental",
-                "noop": True,
-                "reason": "up_to_date",
-                "snapshot": snapshot_mapping(snapshot),
-                "discovery": _discovery_mapping(plan),
-                "planned_mutations": {
-                    "added": 0,
-                    "updated": 0,
-                    "deleted": 0,
-                    "unchanged": snapshot.document_count,
-                    "upsert_documents": 0,
-                    "resulting_document_count": snapshot.document_count,
-                    "replace_repository": False,
-                },
-            }
-        )
-        return payload
-
-    previous = bound.load_documents(snapshot.repository)
-    planner = DocumentAwareGitSolrSynchronizer(
-        bound,
-        runtime.indexer,
-        detector=change_detector,
-    )
-    if plan.mode == "git-delta":
-        delta_result = planner._index_delta(runtime.workspace, previous, plan)
-        if delta_result is None:
-            plan = replace(plan, mode="full-scan", reason="delta_scan_unsafe")
-            result = runtime.indexer.index(
-                runtime.workspace,
-                previous_documents=previous,
-            )
-        else:
-            result = delta_result
-    else:
-        result = runtime.indexer.index(
+    git_delta: GitDeltaPlan | None = None
+    if snapshot is not None and detector is not None:
+        git_delta = detector.plan(
             runtime.workspace,
-            previous_documents=previous,
+            previous_revision=snapshot.revision,
         )
 
-    if result.repository != snapshot.repository:
-        raise KnowledgeSearchError(
-            "repository identity differs from the active Solr snapshot",
-            category="snapshot_revision_mismatch",
-        )
-
-    changes = result.changes
-    noop = (
-        plan.mode == "git-delta"
-        and not (changes.added or changes.updated or changes.removed)
-        and snapshot.revision == result.revision
-        and (result.branch is None or snapshot.branch == result.branch)
-    )
     payload = runtime.to_mapping()
-    payload.update(
-        {
-            "mode": "incremental",
-            "noop": noop,
-            "reason": "canonical_noop" if noop else plan.reason,
-            "snapshot": snapshot_mapping(snapshot),
-            "discovery": _discovery_mapping(plan),
-            "planned_mutations": {
-                "added": len(changes.added),
-                "updated": len(changes.updated),
-                "deleted": len(changes.removed),
-                "unchanged": len(changes.unchanged),
-                "upsert_documents": len(changes.added) + len(changes.updated),
-                "resulting_document_count": len(result.documents),
-                "replace_repository": False,
-            },
-            "indexing_telemetry": result.telemetry.to_mapping(),
-            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
-        }
+    payload["snapshot"] = None if snapshot is None else snapshot_mapping(snapshot)
+    payload["snapshot_error"] = (
+        None if snapshot_error is None else snapshot_error.category
     )
-    return payload
-
-
-def _full_rebuild_preview(
-    runtime: RepositoryIndexRuntime,
-    result: RepositoryIndexResult,
-    *,
-    reason: str,
-    previous_snapshot: SolrIndexSnapshot | None,
-    snapshot_error: str | None,
-) -> dict[str, object]:
-    payload = runtime.to_mapping()
-    payload.update(
-        {
-            "mode": "full_rebuild",
-            "noop": False,
-            "reason": reason,
-            "snapshot": (
-                None if previous_snapshot is None else snapshot_mapping(previous_snapshot)
-            ),
-            "snapshot_error": snapshot_error,
-            "discovery": _full_scan_mapping(
-                None if previous_snapshot is None else previous_snapshot.revision,
-                result.revision,
-                reason,
-            ),
-            "planned_mutations": {
-                "added": len(result.documents),
-                "updated": 0,
-                "deleted": 0,
-                "unchanged": 0,
-                "upsert_documents": len(result.documents),
-                "resulting_document_count": len(result.documents),
-                "replace_repository": True,
-                "previous_document_count": (
-                    0 if previous_snapshot is None else previous_snapshot.document_count
-                ),
-            },
-            "indexing_telemetry": result.telemetry.to_mapping(),
-            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
-        }
+    payload["git_delta"] = None if git_delta is None else git_delta.to_mapping()
+    payload["changes"] = result.changes.to_mapping()
+    payload["telemetry"] = result.telemetry.to_mapping()
+    payload["duplication"] = analyze_corpus_duplication(result.documents).to_mapping()
+    payload["would_persist"] = bool(
+        result.changes.added or result.changes.updated or result.changes.removed
     )
     return payload
 
@@ -400,54 +252,10 @@ def _full_rebuild_preview(
 def _load_snapshot_optional(
     store: SolrIndexStore,
     repository: str,
-) -> tuple[SolrIndexSnapshot | None, str | None]:
+) -> tuple[SolrIndexSnapshot | None, KnowledgeSearchError | None]:
     try:
         return store.load_snapshot(repository), None
     except KnowledgeSearchError as exc:
-        if exc.category not in _REBUILDABLE_SNAPSHOT_ERRORS:
-            raise
-        return None, exc.category
-
-
-def _is_clean_same_snapshot(
-    snapshot: SolrIndexSnapshot,
-    runtime: RepositoryIndexRuntime,
-    plan: GitDeltaPlan,
-) -> bool:
-    return (
-        plan.mode == "git-delta"
-        and not plan.changed_paths
-        and not plan.removed_paths
-        and snapshot.revision == plan.current_revision
-        and (runtime.branch is None or snapshot.branch == runtime.branch)
-    )
-
-
-def _discovery_mapping(plan: GitDeltaPlan) -> dict[str, object]:
-    payload = plan.to_mapping()
-    payload["changed_path_values"] = list(plan.changed_paths)
-    payload["removed_path_values"] = list(plan.removed_paths)
-    return payload
-
-
-def _full_scan_mapping(
-    previous_revision: str | None,
-    current_revision: str | None,
-    reason: str,
-) -> dict[str, object]:
-    return {
-        "mode": "full-scan",
-        "reason": reason,
-        "base_revision": previous_revision,
-        "current_revision": current_revision,
-        "changed_paths": 0,
-        "removed_paths": 0,
-        "targeted_paths": 0,
-        "changed_path_values": [],
-        "removed_path_values": [],
-    }
-
-
-def _distribution(values: Iterable[object]) -> dict[str, int]:
-    counter = Counter(str(value) for value in values)
-    return {key: counter[key] for key in sorted(counter)}
+        if exc.category in _REBUILDABLE_SNAPSHOT_ERRORS:
+            return None, exc
+        raise
