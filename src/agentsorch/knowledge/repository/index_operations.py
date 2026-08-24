@@ -31,6 +31,7 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 
@@ -79,7 +80,9 @@ def prepare_repository_index_runtime(
 
     root = workspace.resolve(strict=True)
     policy = load_repository_index_policy(root)
-    extractors = policy.select_extractors(default_structural_symbol_extractors())
+    registry = default_structural_symbol_extractors()
+    registry["shell"] = ShellStructuralExtractor()
+    extractors = policy.select_extractors(registry)
     indexer = RepositoryIndexer(
         policy.config_for(
             repository=repository,
