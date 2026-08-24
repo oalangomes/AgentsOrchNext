@@ -23,7 +23,13 @@ class RepositorySourceRequest:
 
 @dataclass(frozen=True)
 class MaterializedRepository:
-    """Canonical local snapshot exposed to the repository indexer."""
+    """Canonical local snapshot exposed to the repository indexer.
+
+    ``revision`` identifies the resolved source snapshot. ``revision_scheme``
+    states how that identity was established so non-Git providers do not need to
+    masquerade as Git revisions. ``source_checksum`` is optional provider-level
+    snapshot evidence and does not replace per-file canonical checksums.
+    """
 
     workspace: Path
     repository: str
@@ -31,6 +37,14 @@ class MaterializedRepository:
     revision: str | None
     provider: str
     source_ref: str
+    revision_scheme: str = "unknown"
+    source_checksum: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.revision_scheme.strip():
+            raise ValueError("materialized repository revision_scheme must not be empty")
+        if self.source_checksum is not None and not self.source_checksum.strip():
+            raise ValueError("materialized repository source_checksum must not be empty")
 
     def to_mapping(self) -> dict[str, object]:
         payload = asdict(self)
@@ -65,7 +79,19 @@ class LocalWorkspaceSourceProvider:
             if request.branch is not None
             else _git_value(workspace, ("branch", "--show-current"))
         )
-        revision = request.revision or _git_value(workspace, ("rev-parse", "HEAD"))
+        observed_revision = (
+            None
+            if request.revision is not None
+            else _git_value(workspace, ("rev-parse", "HEAD"))
+        )
+        revision = request.revision or observed_revision
+        revision_scheme = (
+            "explicit"
+            if request.revision is not None
+            else "git"
+            if observed_revision is not None
+            else "unversioned"
+        )
 
         yield MaterializedRepository(
             workspace=workspace,
@@ -74,6 +100,7 @@ class LocalWorkspaceSourceProvider:
             revision=revision,
             provider=self.provider_id,
             source_ref=workspace.as_uri(),
+            revision_scheme=revision_scheme,
         )
 
 
