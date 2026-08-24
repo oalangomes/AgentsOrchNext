@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
 from agentsorch.knowledge.repository.groovy import GroovyStructuralExtractor
-from agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION
-from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
+from agentsorch.knowledge.repository.index_contract import indexing_contract_fingerprint
+from agentsorch.knowledge.repository.indexing import (
+    DEFAULT_INCLUDE_PATTERNS,
+    RepositoryIndexConfig,
+    RepositoryIndexer,
+)
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 
 
@@ -206,6 +209,21 @@ def execute() {
     assert all(item.name != "Broken" for item in structure.symbols)
 
 
-def test_groovy_baseline_uses_contract_12_and_projection_2() -> None:
-    assert INDEXING_CONTRACT_VERSION == "12"
-    assert SOLR_PROJECTION_VERSION == "2"
+def test_groovy_capability_participates_in_indexing_fingerprint() -> None:
+    current = _indexer()
+    without_groovy_includes = tuple(
+        item for item in DEFAULT_INCLUDE_PATTERNS if item != "*.groovy"
+    )
+    without_groovy_registry = default_structural_symbol_extractors()
+    without_groovy_registry.pop("groovy")
+    without_groovy = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/groovy",
+            branch="main",
+            revision="rev-a",
+            include_patterns=without_groovy_includes,
+        ),
+        symbol_extractors=without_groovy_registry,
+    )
+
+    assert indexing_contract_fingerprint(current) != indexing_contract_fingerprint(without_groovy)
