@@ -135,6 +135,7 @@ class SapCommerceProductBaselineRepositoryIndexer(LinkedSapCommerceRepositoryInd
     ) -> RepositoryIndexResult:
         previous = tuple(previous_documents)
         base = super().index(workspace, previous_documents=())
+        _require_complete_product_scan(base)
         documents = tuple(self._attach_product_evidence(item) for item in base.documents)
 
         foreign = sorted(
@@ -250,6 +251,23 @@ def sap_commerce_product_baseline_config(
         max_file_bytes=_PRODUCT_MAX_FILE_BYTES,
         max_total_bytes=_PRODUCT_MAX_TOTAL_BYTES,
     )
+
+
+def _require_complete_product_scan(result: RepositoryIndexResult) -> None:
+    telemetry = result.telemetry
+    if (
+        not telemetry.scan_truncated
+        and telemetry.scan_traversal_complete
+        and result.changes.removal_detection_complete
+    ):
+        return
+    reasons = tuple(
+        dict.fromkeys(
+            (*telemetry.truncation_reasons, *telemetry.removal_detection_blockers)
+        )
+    )
+    rendered = ", ".join(reasons) if reasons else "incomplete traversal"
+    raise ValueError(f"SAP Commerce product baseline scan is incomplete: {rendered}")
 
 
 def _optional_string(value: object) -> str | None:
