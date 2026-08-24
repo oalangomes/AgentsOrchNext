@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 
+CURRENT_RUN_VALIDATED = "CURRENT_RUN_VALIDATED"
 _ATTENTION_SKIP_REASONS = {
     "changed_or_oversized",
     "invalid_path",
@@ -84,21 +85,22 @@ def main() -> None:
                 }
             )
 
-        read_by_source_kind = _counts(coverage.get("read_by_source_kind"))
-        indexed_path_extensions = _counts(summary.get("indexed_path_extensions"))
-        read_without_indexed = _read_without_indexed_paths(
-            read_by_source_kind,
-            indexed_path_extensions,
-        )
-        if read_without_indexed:
-            observations.append(
-                {
-                    "repository": repository,
-                    "observation": "read_sources_without_indexed_paths",
-                    "validation_state": validation_state,
-                    "source_kinds": read_without_indexed,
-                }
+        if validation_state == CURRENT_RUN_VALIDATED:
+            read_by_source_kind = _counts(coverage.get("read_by_source_kind"))
+            indexed_path_extensions = _counts(summary.get("indexed_path_extensions"))
+            read_without_indexed = _read_without_indexed_paths(
+                read_by_source_kind,
+                indexed_path_extensions,
             )
+            if read_without_indexed:
+                observations.append(
+                    {
+                        "repository": repository,
+                        "observation": "read_sources_without_indexed_paths",
+                        "validation_state": validation_state,
+                        "source_kinds": read_without_indexed,
+                    }
+                )
 
         unvisited = _counts(coverage.get("unvisited_by_source_kind"))
         if unvisited:
