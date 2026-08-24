@@ -68,21 +68,6 @@ def test_package_json_extracts_typed_node_manifest_semantics() -> None:
         ),
         dependencies=(
             ManifestDependencyEvidence(
-                name="vitest",
-                requirement="^3.2.0",
-                scope="development",
-            ),
-            ManifestDependencyEvidence(
-                name="sharp",
-                requirement="^0.34.0",
-                scope="optional",
-            ),
-            ManifestDependencyEvidence(
-                name="react-dom",
-                requirement="^19.1.0",
-                scope="peer",
-            ),
-            ManifestDependencyEvidence(
                 name="next",
                 requirement="^15.5.0",
                 scope="runtime",
@@ -91,6 +76,21 @@ def test_package_json_extracts_typed_node_manifest_semantics() -> None:
                 name="react",
                 requirement="^19.1.0",
                 scope="runtime",
+            ),
+            ManifestDependencyEvidence(
+                name="vitest",
+                requirement="^3.2.0",
+                scope="development",
+            ),
+            ManifestDependencyEvidence(
+                name="react-dom",
+                requirement="^19.1.0",
+                scope="peer",
+            ),
+            ManifestDependencyEvidence(
+                name="sharp",
+                requirement="^0.34.0",
+                scope="optional",
             ),
         ),
     )
@@ -189,14 +189,14 @@ def test_repository_indexer_persists_package_manifest_on_structural_json_chunks(
     )
     assert manifest.dependencies == (
         ManifestDependencyEvidence(
-            name="typescript",
-            requirement="^5.9.0",
-            scope="development",
-        ),
-        ManifestDependencyEvidence(
             name="express",
             requirement="^5.1.0",
             scope="runtime",
+        ),
+        ManifestDependencyEvidence(
+            name="typescript",
+            requirement="^5.9.0",
+            scope="development",
         ),
     )
     assert result.changes.removal_detection_complete is True
