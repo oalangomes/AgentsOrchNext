@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
 from agentsorch.knowledge.repository.shell import (
     ShellRepositoryIndexer,
@@ -160,3 +161,15 @@ def test_shell_repository_indexer_persists_typed_imports_and_command_calls(
     top_level = next(item for item in calls if item.callee == "deploy")
     assert top_level.source_symbol == "scripts.deploy"
     assert result.changes.removal_detection_complete is True
+
+
+def test_repository_runtime_enables_shell_structural_semantics(tmp_path: Path) -> None:
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/runtime",
+        branch="main",
+        revision="shell-runtime-regression",
+    )
+
+    assert isinstance(runtime.indexer, ShellRepositoryIndexer)
+    assert isinstance(runtime.indexer.symbol_extractors["shell"], ShellStructuralExtractor)
