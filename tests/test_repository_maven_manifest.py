@@ -138,6 +138,8 @@ def test_pom_extracts_typed_maven_manifest_semantics_without_resolving_parent() 
             scope="test",
             optional=True,
         ),
+    )
+    assert manifest.managed_dependencies == (
         ManifestDependencyEvidence(
             group="org.testcontainers",
             name="testcontainers-bom",
@@ -161,6 +163,8 @@ def test_pom_extracts_typed_maven_manifest_semantics_without_resolving_parent() 
                 ),
             ),
         ),
+    )
+    assert manifest.managed_plugins == (
         ManifestPluginEvidence(
             name="maven-surefire-plugin",
             version="3.5.2",
@@ -222,8 +226,11 @@ def test_repository_indexer_persists_maven_manifest_on_structural_xml_chunks(
     assert all(item.evidence.manifest is not None for item in documents)
     assert all(item.evidence.manifest.name == "orders-service" for item in documents)
     assert all(
-        item.evidence.relations.dependencies
-        == ("spring-context", "junit-jupiter", "testcontainers-bom")
+        item.evidence.relations.dependencies == ("spring-context", "junit-jupiter")
+        for item in documents
+    )
+    assert all(
+        item.evidence.manifest.managed_dependencies[0].name == "testcontainers-bom"
         for item in documents
     )
     assert any(
