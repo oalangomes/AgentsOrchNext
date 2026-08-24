@@ -131,3 +131,16 @@ def test_anonymous_spring_beans_keep_explicit_class_identity() -> None:
         "anonymous:com.acme.Anonymous",
     ]
     assert all(item.bean is not None and item.bean.identity_kind == "anonymous" for item in beans)
+
+
+def test_top_level_map_entry_is_not_promoted_without_container_identity() -> None:
+    units = extract_sap_commerce_spring_units(
+        """<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:util="http://www.springframework.org/schema/util">
+  <util:map id="strategies">
+    <entry key="one" value-ref="strategyOne"/>
+  </util:map>
+</beans>"""
+    )
+
+    assert units == ()
