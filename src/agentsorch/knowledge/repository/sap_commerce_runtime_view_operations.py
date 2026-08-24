@@ -10,11 +10,13 @@ from agentsorch.knowledge.repository.indexing import KnowledgeDocument
 from agentsorch.knowledge.repository.sap_commerce_indexing import (
     sap_commerce_evidence_from_document,
 )
+from agentsorch.knowledge.repository.sap_commerce_runtime_projection import (
+    project_sap_commerce_runtime_documents,
+)
 from agentsorch.knowledge.repository.sap_commerce_runtime_view import (
     SapCommerceProjectRuntimeView,
     SapCommerceRuntimeViewError,
     build_sap_commerce_project_runtime_view,
-    select_sap_commerce_runtime_documents,
 )
 
 
@@ -32,7 +34,7 @@ class RuntimeViewDocumentStore(Protocol):
 
 @dataclass(frozen=True)
 class SapCommerceRuntimeViewMaterialization:
-    """One resolved view plus the existing canonical documents selected by it."""
+    """One resolved view plus derived cross-corpus runtime document projections."""
 
     view: SapCommerceProjectRuntimeView
     documents: tuple[KnowledgeDocument, ...]
@@ -49,6 +51,7 @@ class SapCommerceRuntimeViewMaterialization:
             "document_scope": {
                 "count": len(self.documents),
                 "repositories": sorted({item.repository for item in self.documents}),
+                "cross_corpus_relinked": True,
             },
         }
 
@@ -60,12 +63,14 @@ def materialize_sap_commerce_project_runtime_view(
     product_store: RuntimeViewDocumentStore | None = None,
     product_repository: str | None = None,
     profile: str | None = None,
+    require_complete: bool = True,
 ) -> SapCommerceRuntimeViewMaterialization:
     """Load ready canonical snapshots and resolve a project-specific runtime view.
 
     ``product_store`` may point at another Solr collection. This keeps project and
     shared SAP product projections independent while still allowing one derived
-    runtime scope to compose both corpora.
+    runtime scope to compose both corpora. Cross-corpus links are recomputed only
+    in the returned derived projection; source repository snapshots are unchanged.
     """
 
     if not project_repository.strip():
@@ -92,14 +97,15 @@ def materialize_sap_commerce_project_runtime_view(
         raise SapCommerceRuntimeViewError(
             "materialized product repository does not match the runtime-view baseline"
         )
-    selected = select_sap_commerce_runtime_documents(
+    projected = project_sap_commerce_runtime_documents(
         view,
         project_documents,
         product_documents,
+        require_complete=require_complete,
     )
     return SapCommerceRuntimeViewMaterialization(
         view=view,
-        documents=selected,
+        documents=projected,
         project_snapshot_revision=project_snapshot.revision,
         product_snapshot_revision=product_snapshot.revision,
     )
