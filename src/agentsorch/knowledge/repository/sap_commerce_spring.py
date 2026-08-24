@@ -1,9 +1,9 @@
 """Typed Spring wiring evidence for SAP Commerce repository knowledge.
 
 The extractor records bean identities, classes, aliases, imports, component scans,
-and explicit bean references. Literal values are intentionally excluded so Spring
-configuration can be indexed without turning arbitrary secrets/config values into
-canonical knowledge.
+named collection wiring, and explicit bean references. Literal values are
+intentionally excluded so Spring configuration can be indexed without turning
+arbitrary secrets/config values into canonical knowledge.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from xml.sax.handler import ContentHandler, feature_external_ges, feature_extern
 SAP_COMMERCE_SPRING_METADATA_KEY = "sap_commerce_spring"
 _SPRING_SCHEMA_MARKER = "http://www.springframework.org/schema/"
 _SPLIT_NAMES = re.compile(r"[\s,;]+")
+_COLLECTION_ELEMENTS = frozenset({"list", "map", "set"})
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,37 @@ class SapCommerceSpringNamespaceWiringEvidence:
                 value.get("references"),
                 SapCommerceSpringNamespaceReferenceEvidence.from_mapping,
             ),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceSpringCollectionWiringEvidence:
+    """Named top-level Spring util collection and its explicit bean targets."""
+
+    collection_kind: str
+    name: str
+    references: tuple[str, ...]
+
+    @property
+    def referenced_beans(self) -> tuple[str, ...]:
+        return self.references
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "collection_kind": self.collection_kind,
+            "name": self.name,
+            "references": list(self.references),
+        }
+
+    @classmethod
+    def from_mapping(
+        cls,
+        value: Mapping[str, object],
+    ) -> SapCommerceSpringCollectionWiringEvidence:
+        return cls(
+            collection_kind=str(value.get("collection_kind", "unknown")),
+            name=str(value.get("name", "")),
+            references=_strings(value.get("references")),
         )
 
 
@@ -227,6 +259,7 @@ class SapCommerceSpringEvidence:
     imported_resource: SapCommerceSpringImportEvidence | None = None
     component_scan: SapCommerceSpringComponentScanEvidence | None = None
     namespace_wiring: SapCommerceSpringNamespaceWiringEvidence | None = None
+    collection_wiring: SapCommerceSpringCollectionWiringEvidence | None = None
 
     @property
     def symbol_name(self) -> str:
@@ -240,6 +273,8 @@ class SapCommerceSpringEvidence:
             return ",".join(self.component_scan.base_packages)
         if self.namespace_wiring is not None:
             return self.namespace_wiring.name
+        if self.collection_wiring is not None:
+            return self.collection_wiring.name
         return "unknown"
 
     @property
@@ -250,6 +285,8 @@ class SapCommerceSpringEvidence:
             return (self.alias.name,)
         if self.namespace_wiring is not None:
             return self.namespace_wiring.referenced_beans
+        if self.collection_wiring is not None:
+            return self.collection_wiring.referenced_beans
         return ()
 
     def to_mapping(self) -> dict[str, object]:
@@ -265,6 +302,9 @@ class SapCommerceSpringEvidence:
             ),
             "namespace_wiring": (
                 None if self.namespace_wiring is None else self.namespace_wiring.to_mapping()
+            ),
+            "collection_wiring": (
+                None if self.collection_wiring is None else self.collection_wiring.to_mapping()
             ),
         }
 
@@ -283,6 +323,10 @@ class SapCommerceSpringEvidence:
             namespace_wiring=_optional_mapped(
                 value.get("namespace_wiring"),
                 SapCommerceSpringNamespaceWiringEvidence.from_mapping,
+            ),
+            collection_wiring=_optional_mapped(
+                value.get("collection_wiring"),
+                SapCommerceSpringCollectionWiringEvidence.from_mapping,
             ),
         )
 
@@ -318,12 +362,21 @@ class _BeanBuilder:
     constructor_depth: int = 0
 
 
+@dataclass
+class _CollectionBuilder:
+    start: int
+    collection_kind: str
+    name: str
+    references: list[str] = field(default_factory=list)
+
+
 class _SpringHandler(ContentHandler):
     def __init__(self) -> None:
         super().__init__()
         self.locator: Any = None
         self.units: list[SapCommerceSpringUnit] = []
         self.beans: list[_BeanBuilder] = []
+        self.collections: list[_CollectionBuilder | None] = []
 
     def setDocumentLocator(self, locator: Any) -> None:  # noqa: N802
         self.locator = locator
@@ -398,11 +451,27 @@ class _SpringHandler(ContentHandler):
                 if target:
                     self._add_context_reference(bean, target)
                 return
-
-        # A top-level map entry has no stable semantic identity without also
-        # promoting its container/key. Keep it generic instead of manufacturing
-        # hundreds of context-free ``entry:wiring`` documents.
-        if name == "entry":
+        elif name in _COLLECTION_ELEMENTS:
+            collection_name = attrs.get("id") or attrs.get("name")
+            self.collections.append(
+                _CollectionBuilder(
+                    start=line,
+                    collection_kind=name,
+                    name=collection_name,
+                )
+                if collection_name
+                else None
+            )
+            return
+        elif name == "ref":
+            target = attrs.get("bean") or attrs.get("local")
+            if target:
+                self._add_collection_reference(target)
+            return
+        elif name == "entry":
+            target = attrs.get("value-ref")
+            if target:
+                self._add_collection_reference(target)
             return
 
         references = _reference_attributes(name, attrs)
@@ -410,6 +479,10 @@ class _SpringHandler(ContentHandler):
             return
         if self.beans:
             self.beans[-1].namespace_references.extend(references)
+            return
+        if self.collections:
+            for item in references:
+                self._add_collection_reference(item.target)
             return
         unit_name = attrs.get("id") or attrs.get("name") or f"{name}:wiring"
         self._append(
@@ -434,40 +507,24 @@ class _SpringHandler(ContentHandler):
         if name == "constructor-arg" and self.beans:
             self.beans[-1].constructor_depth = max(0, self.beans[-1].constructor_depth - 1)
             return
-        if name != "bean" or not self.beans:
+        if name == "bean" and self.beans:
+            self._finish_bean(line)
             return
-        current = self.beans.pop()
-        property_references = tuple(
-            SapCommerceSpringPropertyReferenceEvidence(
-                name=property_name,
-                targets=_dedupe(tuple(targets)),
-            )
-            for property_name, targets in current.property_references.items()
-        )
-        self._append(
-            SapCommerceSpringEvidence(
-                kind="bean",
-                bean=SapCommerceSpringBeanEvidence(
-                    name=current.name,
-                    identity_kind=current.identity_kind,
-                    aliases=current.aliases,
-                    class_name=current.class_name,
-                    parent=current.parent,
-                    factory_bean=current.factory_bean,
-                    factory_method=current.factory_method,
-                    depends_on=current.depends_on,
-                    scope=current.scope,
-                    abstract=current.abstract,
-                    lazy_init=current.lazy_init,
-                    primary=current.primary,
-                    property_references=property_references,
-                    constructor_references=_dedupe(tuple(current.constructor_references)),
-                    namespace_references=tuple(current.namespace_references),
-                ),
-            ),
-            current.start,
-            line,
-        )
+        if name in _COLLECTION_ELEMENTS and not self.beans and self.collections:
+            current = self.collections.pop()
+            if current is not None and current.references:
+                self._append(
+                    SapCommerceSpringEvidence(
+                        kind="collection-wiring",
+                        collection_wiring=SapCommerceSpringCollectionWiringEvidence(
+                            collection_kind=current.collection_kind,
+                            name=current.name,
+                            references=_dedupe(tuple(current.references)),
+                        ),
+                    ),
+                    current.start,
+                    line,
+                )
 
     def _start_bean(self, attrs: Any, line: int) -> None:
         bean_id = attrs.get("id")
@@ -503,6 +560,40 @@ class _SpringHandler(ContentHandler):
             )
         )
 
+    def _finish_bean(self, line: int) -> None:
+        current = self.beans.pop()
+        property_references = tuple(
+            SapCommerceSpringPropertyReferenceEvidence(
+                name=property_name,
+                targets=_dedupe(tuple(targets)),
+            )
+            for property_name, targets in current.property_references.items()
+        )
+        self._append(
+            SapCommerceSpringEvidence(
+                kind="bean",
+                bean=SapCommerceSpringBeanEvidence(
+                    name=current.name,
+                    identity_kind=current.identity_kind,
+                    aliases=current.aliases,
+                    class_name=current.class_name,
+                    parent=current.parent,
+                    factory_bean=current.factory_bean,
+                    factory_method=current.factory_method,
+                    depends_on=current.depends_on,
+                    scope=current.scope,
+                    abstract=current.abstract,
+                    lazy_init=current.lazy_init,
+                    primary=current.primary,
+                    property_references=property_references,
+                    constructor_references=_dedupe(tuple(current.constructor_references)),
+                    namespace_references=tuple(current.namespace_references),
+                ),
+            ),
+            current.start,
+            line,
+        )
+
     def _add_property_reference(
         self,
         bean: _BeanBuilder,
@@ -524,6 +615,12 @@ class _SpringHandler(ContentHandler):
                     target=target,
                 )
             )
+
+    def _add_collection_reference(self, target: str) -> None:
+        for collection in reversed(self.collections):
+            if collection is not None:
+                collection.references.append(target)
+                return
 
     def _line(self) -> int:
         if self.locator is None:
@@ -608,6 +705,8 @@ def render_sap_commerce_spring_unit(evidence: SapCommerceSpringEvidence) -> str:
     elif evidence.namespace_wiring is not None:
         for item in evidence.namespace_wiring.references:
             lines.append(f"{item.element}.{item.attribute}: {item.target}")
+    elif evidence.collection_wiring is not None:
+        lines.append("references: " + ", ".join(evidence.collection_wiring.references))
     return "\n".join(lines) + "\n"
 
 
