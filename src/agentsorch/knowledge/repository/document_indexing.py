@@ -2,17 +2,18 @@
 
 The existing :class:`RepositoryIndexer` remains the canonical text-source path.
 This module adds a separate bounded document acquisition/extraction path and
-converges both paths only at ``KnowledgeDocument``.  PDF/XLSX bytes are never
+converges both paths only at ``KnowledgeDocument``. PDF/XLSX bytes are never
 fed through ``scan_repository_text``.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import cast
@@ -28,6 +29,7 @@ from agentsorch.knowledge.repository.document_extractors import (
     DocumentUnit,
     default_document_extractors,
 )
+from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.document_scan import (
     SafeDocumentScanResult,
     SafeDocumentSource,
@@ -39,21 +41,18 @@ from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     KnowledgeProvenance,
     RepositoryIndexChanges,
-    RepositoryIndexer,
+    RepositoryIndexConfig,
     RepositoryIndexResult,
     RepositoryIndexTelemetry,
     SymbolExtractor,
     _classify,
     _diff_documents,
     _document_order,
+    _utc_now,
     _validate_document_uniqueness,
 )
 
 
-DEFAULT_DOCUMENT_INCLUDE_PATTERNS = ("*.pdf", "*.xlsx")
-DEFAULT_MAX_DOCUMENT_FILES = 200
-DEFAULT_MAX_DOCUMENT_FILE_BYTES = 20_000_000
-DEFAULT_MAX_DOCUMENT_TOTAL_BYTES = 64_000_000
 _DOCUMENT_SOURCE_TYPE = "repository_document"
 
 
@@ -95,39 +94,38 @@ class DocumentRepositoryIndexTelemetry(RepositoryIndexTelemetry):
 class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
     """Canonical repository indexer that composes text and document source paths."""
 
-    document_include_patterns = DEFAULT_DOCUMENT_INCLUDE_PATTERNS
-    max_document_files = DEFAULT_MAX_DOCUMENT_FILES
-    max_document_file_bytes = DEFAULT_MAX_DOCUMENT_FILE_BYTES
-    max_document_total_bytes = DEFAULT_MAX_DOCUMENT_TOTAL_BYTES
-
     def __init__(
         self,
-        config: object | None = None,
+        config: RepositoryIndexConfig | None = None,
         *,
         symbol_extractors: Mapping[str, SymbolExtractor] | None = None,
         document_extractors: Mapping[str, DocumentSourceExtractor] | None = None,
-        clock: object = None,
-        timer: object = None,
+        document_policy: RepositoryDocumentIndexPolicy | None = None,
+        clock: Callable[[], str] = _utc_now,
+        timer: Callable[[], float] = time.monotonic,
     ) -> None:
-        kwargs: dict[str, object] = {"symbol_extractors": symbol_extractors}
-        if clock is not None:
-            kwargs["clock"] = clock
-        if timer is not None:
-            kwargs["timer"] = timer
-        super().__init__(cast(object, config), **kwargs)  # type: ignore[arg-type]
-        self.document_extractors: dict[str, DocumentSourceExtractor] = dict(
-            document_extractors or default_document_extractors()
+        super().__init__(
+            config,
+            symbol_extractors=symbol_extractors,
+            clock=clock,
+            timer=timer,
         )
+        self.document_policy = document_policy or RepositoryDocumentIndexPolicy()
+        available = dict(document_extractors or default_document_extractors())
+        self.document_extractors: dict[str, DocumentSourceExtractor] = {
+            suffix: extractor
+            for suffix, extractor in available.items()
+            if extractor.format_id in self.document_policy.formats
+        }
 
     @property
     def document_indexing_contract(self) -> dict[str, object]:
-        """Fingerprintable document-source policy owned by this indexer."""
+        """Fingerprintable document-source policy and extractor semantics."""
 
+        policy = self.document_policy.to_mapping()
+        policy.pop("source", None)
         return {
-            "include_patterns": list(self.document_include_patterns),
-            "max_files": self.max_document_files,
-            "max_file_bytes": self.max_document_file_bytes,
-            "max_total_bytes": self.max_document_total_bytes,
+            "policy": policy,
             "extractors": {
                 suffix: {
                     "type": f"{type(extractor).__module__}.{type(extractor).__qualname__}",
@@ -144,7 +142,12 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
     ) -> bool:
         """Document deltas currently fall back to the proven full-scan lifecycle."""
 
-        return any(self._document_extractor_for_path(path) is not None for path in (*changed_paths, *removed_paths))
+        if not self.document_policy.enabled:
+            return False
+        return any(
+            self._document_path_eligible(path)
+            for path in (*changed_paths, *removed_paths)
+        )
 
     def index(
         self,
@@ -164,11 +167,15 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
         base = super().index(workspace, previous_documents=previous_text)
         scan = scan_repository_documents(
             workspace,
-            include_patterns=self.document_include_patterns,
+            include_patterns=(
+                self.document_policy.include_patterns
+                if self.document_policy.enabled
+                else (".agentsorch-document-sources-disabled",)
+            ),
             exclude_patterns=self.config.exclude_patterns,
-            max_files=self.max_document_files,
-            max_file_bytes=self.max_document_file_bytes,
-            max_total_bytes=self.max_document_total_bytes,
+            max_files=self.document_policy.max_files,
+            max_file_bytes=self.document_policy.max_file_bytes,
+            max_total_bytes=self.document_policy.max_total_bytes,
         )
         document_values, failures, extracted_files = self._index_document_sources(
             scan,
@@ -191,9 +198,7 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
             previous_document_sources,
             removal_detection_complete=not document_blockers,
         )
-        overall_complete = (
-            base.changes.removal_detection_complete and not document_blockers
-        )
+        overall_complete = base.changes.removal_detection_complete and not document_blockers
         removed = (
             tuple((*base.changes.removed, *document_changes.removed))
             if overall_complete
@@ -363,7 +368,26 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
         )
 
     def _document_extractor_for_path(self, path: str) -> DocumentSourceExtractor | None:
+        if not self._document_path_eligible(path):
+            return None
         return self.document_extractors.get(Path(path).suffix.casefold())
+
+    def _document_path_eligible(self, path: str) -> bool:
+        if not self.document_policy.enabled:
+            return False
+        parts = Path(path).parts
+        if any(
+            exclude in parts
+            or fnmatch.fnmatch(path, exclude)
+            or fnmatch.fnmatch(path, f"**/{exclude}/**")
+            for exclude in self.config.exclude_patterns
+        ):
+            return False
+        name = Path(path).name
+        return any(
+            fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(path, pattern)
+            for pattern in self.document_policy.include_patterns
+        )
 
 
 def _document_telemetry(
@@ -374,7 +398,9 @@ def _document_telemetry(
     extracted_files: int,
     complete: bool,
 ) -> RepositoryDocumentSourceTelemetry:
-    by_format = Counter(str(item.metadata.get("document_format", "unknown")) for item in documents)
+    by_format = Counter(
+        str(item.metadata.get("document_format", "unknown")) for item in documents
+    )
     return RepositoryDocumentSourceTelemetry(
         files_discovered=scan.discovered_files,
         files_evaluated=scan.evaluated_files,
