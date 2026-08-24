@@ -109,15 +109,13 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
             if promoted is not None:
                 return promoted
         if normalized.endswith(".impex"):
-            promoted = self._documents_for_impex(
+            return self._documents_for_impex(
                 source,
                 repository=repository,
                 branch=branch,
                 revision=revision,
                 indexed_at=indexed_at,
             )
-            if promoted is not None:
-                return promoted
         if _is_spring_xml(source.relative):
             promoted = self._documents_for_spring(
                 source,
@@ -222,10 +220,10 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
         branch: str | None,
         revision: str,
         indexed_at: str,
-    ) -> _IndexedSource | None:
+    ) -> _IndexedSource:
         units = extract_sap_commerce_impex_units(source.content)
         if not units:
-            return None
+            return _IndexedSource(documents=(), lexical_identifier_observations={})
 
         source_ref = _source_ref(repository, source.relative)
         occurrences: Counter[tuple[str, str]] = Counter()
@@ -277,11 +275,27 @@ class SapCommerceRepositoryIndexer(DocumentRepositoryIndexer):
                 structure=None,
                 lexical=None,
             )
+            dependencies = tuple(
+                dict.fromkeys(
+                    (
+                        *document.evidence.relations.dependencies,
+                        *unit.evidence.referenced_classes,
+                    )
+                )
+            )
+            evidence = replace(
+                document.evidence,
+                relations=replace(
+                    document.evidence.relations,
+                    dependencies=dependencies,
+                ),
+            )
             metadata = dict(document.metadata)
             metadata[SAP_COMMERCE_IMPEX_METADATA_KEY] = unit.evidence.to_mapping()
             documents.append(
                 replace(
                     document,
+                    evidence=evidence,
                     metadata=metadata,
                     technical_role="configuration",
                 )
