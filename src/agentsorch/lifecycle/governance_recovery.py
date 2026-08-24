@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol, cast
 
-from agentsorch.contracts import ExecutionResult, content_checksum
+from agentsorch.contracts import Demand, ExecutionResult, content_checksum
 from agentsorch.lifecycle.definitions import (
     ArtifactCandidate,
     ArtifactContract,
@@ -78,6 +78,13 @@ class _RecoveryCatalog(Protocol):
 class _Runtime(Protocol):
     @property
     def catalog(self) -> _RecoveryCatalog: ...
+
+    def _contracts_for_execution(
+        self,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+    ) -> tuple[ArtifactContract, ...]: ...
 
     def _predecessor_artifact_ref(
         self,
@@ -216,6 +223,82 @@ def _state_with_execution_last(
     return replace(state, execution_refs=refs)
 
 
+def _state_before_execution_claim(
+    repository: DemandRepository,
+    state: CanonicalDemandState,
+    stage: StageInstance,
+    execution_event: DemandEvent,
+) -> CanonicalDemandState:
+    """Purely replay the governed prefix used to choose execution contracts."""
+
+    events = repository.events.read_all()
+    started = next(
+        (
+            event
+            for event in reversed(events)
+            if event.type == "stage.started"
+            and event.stage_instance_id == stage.id
+            and event.sequence < execution_event.sequence
+        ),
+        None,
+    )
+    if started is None:
+        raise StateConflictError("accepted execution lacks its causal stage claim")
+    lifecycle_started = next(
+        (event for event in events if event.type == "lifecycle.started"),
+        None,
+    )
+    initial_schema = (
+        int(str(lifecycle_started.payload.get("state_schema_version", 3)))
+        if lifecycle_started is not None
+        else state.state_schema_version
+    )
+    initial = CanonicalDemandState.initial(
+        demand=Demand(id=state.demand_id, goal="recovery-prefix"),
+        lifecycle_instance=state.lifecycle_instance,
+        state_schema_version=initial_schema,
+    )
+    replayed = initial
+    for event in events:
+        if event.sequence >= started.sequence:
+            break
+        replayed = repository.reducer.reduce(replayed, event)
+    try:
+        causal_stage = replayed.stage(stage.id)
+    except ValueError as exc:
+        raise StateConflictError(
+            "accepted execution causal StageInstance is absent from replay prefix"
+        ) from exc
+    if causal_stage.status != "ready":
+        raise StateConflictError(
+            "accepted execution contract prefix does not end with a READY StageInstance"
+        )
+    return replayed
+
+
+def _execution_contracts(
+    runtime: _Runtime,
+    repository: DemandRepository,
+    state: CanonicalDemandState,
+    stage: StageInstance,
+    definition: StageDefinition,
+    execution_event: DemandEvent,
+) -> tuple[ArtifactContract, ...]:
+    prefix = _state_before_execution_claim(
+        repository, state, stage, execution_event
+    )
+    contracts = runtime._contracts_for_execution(
+        prefix, prefix.stage(stage.id), definition
+    )
+    if not contracts:
+        raise StateConflictError("accepted execution has no governed output contracts")
+    configured = set(definition.outputs)
+    actual = tuple(f"{item.id}@{item.version}" for item in contracts)
+    if len(actual) != len(set(actual)) or not set(actual).issubset(configured):
+        raise StateConflictError("accepted execution contract selection is invalid")
+    return contracts
+
+
 def _existing_execution_artifacts(
     repository: DemandRepository,
     *,
@@ -274,6 +357,7 @@ def _resume_artifact_governance(
     state: CanonicalDemandState,
     stage: StageInstance,
     definition: StageDefinition,
+    contracts: tuple[ArtifactContract, ...],
     result: ExecutionResult,
     run_id: str,
     execution_id: str,
@@ -288,8 +372,7 @@ def _resume_artifact_governance(
     proxy = _IdempotentGovernanceRepository(repository)
     raw_proposals = _mappings(result.outputs.get("artifacts", []))
     expected = {
-        reference: runtime.catalog.contract(reference)
-        for reference in definition.outputs
+        f"{contract.id}@{contract.version}": contract for contract in contracts
     }
     existing = list(
         _existing_execution_artifacts(
@@ -483,7 +566,9 @@ def _recovered_needs(
     )
 
 
-def _governed_sources(repository: DemandRepository, state: CanonicalDemandState) -> tuple[SourceArtifact, ...]:
+def _governed_sources(
+    repository: DemandRepository, state: CanonicalDemandState
+) -> tuple[SourceArtifact, ...]:
     sources: list[SourceArtifact] = []
     for source_ref in state.source_artifact_refs:
         store_ref = str(source_ref.get("store_ref", ""))
@@ -491,12 +576,20 @@ def _governed_sources(repository: DemandRepository, state: CanonicalDemandState)
             continue
         path = repository.directory / Path(store_ref)
         if not path.is_file():
-            continue
+            raise StateConflictError(
+                "governed SourceArtifact content is unavailable during recovery"
+            )
         raw = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(raw, Mapping):
-            source_mapping = _mapping(raw.get("source_artifact", raw))
-            if source_mapping:
-                sources.append(SourceArtifact.from_mapping(source_mapping))
+        if not isinstance(raw, Mapping):
+            raise StateConflictError(
+                "governed SourceArtifact store payload is invalid during recovery"
+            )
+        source = SourceArtifact.from_mapping(_mapping(raw))
+        if source.id != source_ref.get("id") or not source.checksum_is_valid():
+            raise StateConflictError(
+                "governed SourceArtifact store identity/checksum is invalid during recovery"
+            )
+        sources.append(source)
     return tuple(sources)
 
 
@@ -528,6 +621,14 @@ def resume_incomplete_governance(
     execution_id = str(execution.get("id", execution_event.execution_id or ""))
     if not execution_id:
         raise StateConflictError("accepted execution identity is incomplete")
+    contracts = _execution_contracts(
+        runtime,
+        repository,
+        state,
+        stage,
+        definition,
+        execution_event,
+    )
 
     proxy = _IdempotentGovernanceRepository(repository)
     execution_state = _state_with_execution_last(repository.current(), execution_id)
@@ -574,6 +675,7 @@ def resume_incomplete_governance(
         state,
         stage,
         definition,
+        contracts,
         result,
         run_id,
         execution_id,
