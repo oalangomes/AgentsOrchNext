@@ -96,6 +96,19 @@ class PdfDocumentExtractor:
                 ) from exc
             content = _normalize_document_text(raw)
             if not content:
+                try:
+                    has_images = bool(getattr(page, "images", ()))
+                except Exception as exc:
+                    raise DocumentExtractionError(
+                        "page_extraction_error",
+                        f"could not inspect PDF page {page_number} from {path!r}",
+                    ) from exc
+                if has_images:
+                    raise DocumentExtractionError(
+                        "non_text_pdf_page",
+                        f"PDF page {page_number} from {path!r} has images but no "
+                        "extractable text; OCR is not enabled",
+                    )
                 continue
             units.append(
                 DocumentUnit(
