@@ -33,13 +33,15 @@ def _write_xlsx(path: Path, *, value: str = "userRoles") -> None:
 
 
 def _indexer(**policy_overrides: object) -> DocumentRepositoryIndexer:
+    values: dict[str, object] = {"enabled": True}
+    values.update(policy_overrides)
     return DocumentRepositoryIndexer(
         RepositoryIndexConfig(
             repository="acme/commerce",
             branch="main",
             revision="rev-a",
         ),
-        document_policy=RepositoryDocumentIndexPolicy(**policy_overrides),  # type: ignore[arg-type]
+        document_policy=RepositoryDocumentIndexPolicy(**values),  # type: ignore[arg-type]
     )
 
 
@@ -86,7 +88,9 @@ def test_document_removal_is_observed_when_scan_and_extraction_are_complete(
     _write_xlsx(workbook)
     indexer = _indexer()
     first = indexer.index(tmp_path)
-    document_ids = {item.id for item in first.documents if item.source_type == "repository_document"}
+    document_ids = {
+        item.id for item in first.documents if item.source_type == "repository_document"
+    }
 
     workbook.unlink()
     second = indexer.index(tmp_path, previous_documents=first.documents)
@@ -109,7 +113,9 @@ def test_invalid_document_blocks_removal_instead_of_deleting_previous_evidence(
     assert second.changes.removal_detection_complete is False
     assert second.changes.removed == ()
     assert "document:invalid_document" in second.telemetry.removal_detection_blockers
-    assert second.telemetry.document_sources.extraction_failures == {"invalid_document": 1}
+    assert second.telemetry.document_sources.extraction_failures == {
+        "invalid_document": 1
+    }
 
 
 def test_generated_document_directories_remain_excluded(tmp_path: Path) -> None:
@@ -120,9 +126,11 @@ def test_generated_document_directories_remain_excluded(tmp_path: Path) -> None:
 
     result = _indexer().index(tmp_path)
 
-    assert {item.path for item in result.documents if item.source_type == "repository_document"} == {
-        "docs/mapping.xlsx"
-    }
+    assert {
+        item.path
+        for item in result.documents
+        if item.source_type == "repository_document"
+    } == {"docs/mapping.xlsx"}
 
 
 def test_document_policy_can_disable_binary_document_ingestion(tmp_path: Path) -> None:
