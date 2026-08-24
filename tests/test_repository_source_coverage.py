@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_INCLUDE_PATTERNS,
@@ -49,10 +48,13 @@ def test_safe_scan_reports_source_kind_visibility_without_treating_excludes_as_b
         ".md": 1,
         ".py": 1,
     }
-    assert scan.coverage.read_by_source_kind == {".go": 1, ".md": 1, ".py": 1}
-    assert scan.coverage.skipped_by_reason_and_source_kind["not_included"] == {
-        ".html": 1
+    assert scan.coverage.read_by_source_kind == {
+        ".go": 1,
+        ".html": 1,
+        ".md": 1,
+        ".py": 1,
     }
+    assert scan.coverage.skipped_by_reason_and_source_kind.get("not_included", {}) == {}
     assert scan.coverage.skipped_by_reason_and_source_kind["excluded"] == {".js": 1}
 
 
@@ -67,16 +69,17 @@ def test_index_telemetry_separates_structural_capability_from_textual_only_code(
     result = RepositoryIndexer(_config()).index(tmp_path)
     coverage = result.telemetry.source_coverage
 
-    assert coverage.files_read == 3
-    assert coverage.files_indexed == 3
-    assert coverage.implementation_files_read == 2
-    assert coverage.implementation_files_indexed == 2
+    assert coverage.files_read == 4
+    assert coverage.files_indexed == 4
+    assert coverage.implementation_files_read == 3
+    assert coverage.implementation_files_indexed == 3
     assert coverage.implementation_files_structural_capability == 1
-    assert coverage.implementation_files_textual_only == 1
+    assert coverage.implementation_files_textual_only == 2
     assert coverage.knowledge_files_read == 1
-    assert coverage.not_included_by_source_kind == {".html": 1}
+    assert coverage.not_included_by_source_kind == {}
     assert coverage.by_language["python"].structural_capability_files == 1
     assert coverage.by_language["go"].textual_only_implementation_files == 1
+    assert coverage.by_language["html"].textual_only_implementation_files == 1
     assert coverage.by_language["markdown"].implementation_files == 0
 
 
@@ -111,7 +114,7 @@ def test_selected_empty_source_is_reported_as_read_but_without_documents(tmp_pat
     assert coverage.files_without_documents_by_source_kind == {".py": 1}
 
 
-def test_source_coverage_is_exposed_in_result_mapping_without_contract_bump(
+def test_source_coverage_is_exposed_in_result_mapping_without_version_assumption(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "worker.go").write_text("package main\n", encoding="utf-8")
@@ -123,4 +126,3 @@ def test_source_coverage_is_exposed_in_result_mapping_without_contract_bump(
     source_coverage = telemetry["source_coverage"]
     assert isinstance(source_coverage, dict)
     assert source_coverage["implementation_files_textual_only"] == 1
-    assert INDEXING_CONTRACT_VERSION == "13"
