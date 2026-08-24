@@ -123,3 +123,30 @@ def test_items_semantic_units_keep_typed_references_and_source_provenance(tmp_pa
         assert document.provenance.source_checksum == document.metadata["source_checksum"]
         assert document.provenance.path == document.path
         assert 1 <= document.line_start <= document.line_end
+
+
+def test_unsafe_items_xml_falls_back_to_generic_xml_without_false_semantics(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "hybris" / "bin" / "custom" / "acme" / "core" / "core-items.xml"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        '<!DOCTYPE items SYSTEM "http://example.invalid/items.dtd"><items/>',
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-unsafe-items",
+    )
+    result = runtime.indexer.index(tmp_path)
+    documents = [item for item in result.documents if item.path == source.relative_to(tmp_path).as_posix()]
+
+    assert documents
+    assert all(item.metadata["chunk_strategy"] != "sap-commerce-items" for item in documents)
+    assert all(
+        sap_commerce_type_system_evidence_from_document(item) is None
+        for item in documents
+    )
