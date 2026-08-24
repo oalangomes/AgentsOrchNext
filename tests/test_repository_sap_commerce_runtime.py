@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
 from agentsorch.knowledge.repository.sap_commerce_indexing import (
+    SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS,
     SapCommerceRepositoryIndexer,
     sap_commerce_evidence_from_document,
 )
@@ -64,7 +67,9 @@ def test_canonical_runtime_enriches_supported_sap_commerce_sources(tmp_path: Pat
     )
 
 
-def test_canonical_runtime_does_not_promote_unrelated_manifest_json(tmp_path: Path) -> None:
+def test_canonical_runtime_does_not_activate_sap_pack_for_unrelated_manifest_json(
+    tmp_path: Path,
+) -> None:
     manifest = tmp_path / "web" / "manifest.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"files":{"main.js":"main.123.js"}}', encoding="utf-8")
@@ -78,4 +83,47 @@ def test_canonical_runtime_does_not_promote_unrelated_manifest_json(tmp_path: Pa
     result = runtime.indexer.index(tmp_path)
     document = next(item for item in result.documents if item.path == "web/manifest.json")
 
+    assert type(runtime.indexer) is DocumentRepositoryIndexer
     assert sap_commerce_evidence_from_document(document) is None
+
+
+def test_sap_pack_excludes_sensitive_sources_before_acquisition_even_with_broad_include(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / "hybris" / "config"
+    config_dir.mkdir(parents=True)
+    (config_dir / "cloudextensions.xml").write_text(
+        "<hybrisconfig><extensions><extension name=\"customcore\" /></extensions></hybrisconfig>",
+        encoding="utf-8",
+    )
+    (config_dir / "local.properties").write_text(
+        "synthetic.password=must-not-be-indexed",
+        encoding="utf-8",
+    )
+    (config_dir / "project.properties").write_text(
+        "safe.setting=visible",
+        encoding="utf-8",
+    )
+    (config_dir / "synthetic.key").write_text(
+        "must-not-be-indexed",
+        encoding="utf-8",
+    )
+    indexer = SapCommerceRepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="acme/commerce",
+            revision="rev-a",
+            include_patterns=("*",),
+        )
+    )
+
+    result = indexer.index(tmp_path)
+    indexed_paths = {item.path for item in result.documents}
+    indexed_content = "\n".join(item.content for item in result.documents)
+
+    assert "hybris/config/project.properties" in indexed_paths
+    assert "hybris/config/local.properties" not in indexed_paths
+    assert "hybris/config/synthetic.key" not in indexed_paths
+    assert "must-not-be-indexed" not in indexed_content
+    assert set(SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS).issubset(
+        set(indexer.config.exclude_patterns)
+    )
