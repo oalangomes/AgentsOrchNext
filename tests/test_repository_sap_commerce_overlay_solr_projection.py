@@ -42,7 +42,7 @@ def test_sap_customize_overlay_round_trips_through_existing_solr_projection(
 
     restored = mapper.from_solr(mapper.to_solr(document))
 
-    assert SOLR_PROJECTION_VERSION == "2"
+    assert mapper.projection_version == SOLR_PROJECTION_VERSION
     assert restored == document
     assert (
         sap_commerce_overlay_evidence_from_document(restored)
