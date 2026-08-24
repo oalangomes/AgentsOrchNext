@@ -39,6 +39,7 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import (
+    ClassificationRule,
     RepositoryIndexConfig,
     RepositoryIndexResult,
     RepositoryIndexer,
@@ -53,7 +54,10 @@ from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 _REBUILDABLE_SNAPSHOT_ERRORS = frozenset(
     {"snapshot_missing", "schema_mismatch", "response_parsing_failure"}
 )
-_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS = ("*.impex",)
+_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS = ("*.impex", "*.zul")
+_SAP_COMMERCE_DEFAULT_CLASSIFICATION_RULES = (
+    ClassificationRule("*.zul", "configuration"),
+)
 _SAP_COMMERCE_DEFAULT_MAX_FILES = 10_000
 _SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES = 128_000_000
 
@@ -96,9 +100,14 @@ def _sap_commerce_default_config(config: RepositoryIndexConfig) -> RepositoryInd
     include_patterns = tuple(
         dict.fromkeys((*config.include_patterns, *_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS))
     )
+    classification_rules = (
+        *_SAP_COMMERCE_DEFAULT_CLASSIFICATION_RULES,
+        *config.classification_rules,
+    )
     return replace(
         config,
         include_patterns=include_patterns,
+        classification_rules=classification_rules,
         max_files=max(config.max_files, _SAP_COMMERCE_DEFAULT_MAX_FILES),
         max_total_bytes=max(config.max_total_bytes, _SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES),
     )
