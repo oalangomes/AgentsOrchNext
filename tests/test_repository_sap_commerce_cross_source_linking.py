@@ -5,7 +5,7 @@ from pathlib import Path
 
 from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrDocumentMapper
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
-from agentsorch.knowledge.repository.sap_commerce import SapCommerceEvidence
+from agentsorch.knowledge.repository.indexing import KnowledgeDocument, RepositoryIndexResult
 from agentsorch.knowledge.repository.sap_commerce_indexing import sap_commerce_evidence_from_document
 from agentsorch.knowledge.repository.sap_commerce_linked_indexing import (
     LinkedSapCommerceRepositoryIndexer,
@@ -17,12 +17,6 @@ from agentsorch.knowledge.repository.sap_commerce_linking import (
 )
 from agentsorch.knowledge.repository.sap_commerce_overlay import (
     SAP_COMMERCE_OVERLAY_METADATA_KEY,
-)
-from agentsorch.knowledge.repository.sap_commerce_spring import (
-    SAP_COMMERCE_SPRING_METADATA_KEY,
-)
-from agentsorch.knowledge.repository.sap_commerce_items import (
-    SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY,
 )
 
 
@@ -150,13 +144,12 @@ INSERT_UPDATE CustomThing;code[unique=true];payload[translator=com.acme.Translat
     )
 
 
-def _document_with_symbol(result: object, symbol: str):
-    documents = getattr(result, "documents")
-    return next(item for item in documents if item.symbols and item.symbols[0] == symbol)
-
-
-def _link_kinds(document: object) -> set[str]:
-    return {item.kind for item in links_from_document(document)}
+def _document_with_symbol(result: RepositoryIndexResult, symbol: str) -> KnowledgeDocument:
+    return next(
+        item
+        for item in result.documents
+        if item.symbols and item.symbols[0] == symbol
+    )
 
 
 def test_runtime_resolves_exact_links_across_sap_commerce_sources(tmp_path: Path) -> None:
@@ -196,7 +189,9 @@ def test_runtime_resolves_exact_links_across_sap_commerce_sources(tmp_path: Path
         if item.metadata.get("chunk_strategy") == "sap-commerce-impex"
     ]
     solr_property = next(
-        item for item in impex_documents if item.symbols[0] == "INSERT_UPDATE:SolrIndexedProperty"
+        item
+        for item in impex_documents
+        if item.symbols[0] == "INSERT_UPDATE:SolrIndexedProperty"
     )
     solr_links = links_from_document(solr_property)
     assert any(
@@ -213,7 +208,9 @@ def test_runtime_resolves_exact_links_across_sap_commerce_sources(tmp_path: Path
     assert "providerBean" not in solr_property.content
 
     translated = next(
-        item for item in impex_documents if item.symbols[0] == "INSERT_UPDATE:CustomThing"
+        item
+        for item in impex_documents
+        if item.symbols[0] == "INSERT_UPDATE:CustomThing"
     )
     assert any(
         item.kind == "impex-java-class" and item.target_symbol == "com.acme.Translator"
