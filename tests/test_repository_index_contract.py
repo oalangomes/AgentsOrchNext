@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 from pytest import MonkeyPatch
 
 from agentsorch.knowledge.repository import index_contract
@@ -90,6 +93,27 @@ def test_contract_version_participates_in_fingerprint_without_mutating_projectio
     assert len(current.removeprefix("sha256:")) == 64
     assert current != alternative
     assert SOLR_PROJECTION_VERSION == current_projection_version
+
+
+def test_repository_tests_do_not_pin_contract_version_literals() -> None:
+    tests_root = Path(__file__).parent
+    constants = (
+        "INDEXING_CONTRACT_VERSION",
+        "SOLR_PROJECTION_VERSION",
+    )
+    offenders: list[str] = []
+
+    for path in sorted(tests_root.glob("test_*.py")):
+        content = path.read_text(encoding="utf-8")
+        for constant in constants:
+            pattern = re.compile(
+                rf"\b{re.escape(constant)}\s*==\s*(['\"])\d+\1"
+            )
+            for match in pattern.finditer(content):
+                line = content.count("\n", 0, match.start()) + 1
+                offenders.append(f"{path.name}:{line}:{constant}")
+
+    assert offenders == []
 
 
 def test_snapshot_round_trip_preserves_indexing_fingerprint() -> None:
