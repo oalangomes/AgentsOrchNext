@@ -29,6 +29,9 @@ from agentsorch.knowledge.repository.framework import (
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence, extract_import_evidence
 from agentsorch.knowledge.repository.manifest import ManifestEvidence, extract_manifest_evidence
+from agentsorch.knowledge.repository.python_documentation import (
+    extract_python_docstring_evidence,
+)
 from agentsorch.knowledge.repository.references import ReferenceEvidence, extract_reference_evidence
 
 
@@ -394,11 +397,18 @@ def extract_source_structure(
     structure = method(content, path=path)
     observed = extract_import_evidence(structure.language, content)
     typed_imports = _complete_import_evidence(structure.imports, observed)
-    documentation = extract_documentation_evidence(
-        structure.language,
-        content,
-        structure.symbols,
-    )
+    if structure.language.casefold() == "python":
+        documentation = extract_python_docstring_evidence(
+            content,
+            structure.symbols,
+            module=structure.module,
+        )
+    else:
+        documentation = extract_documentation_evidence(
+            structure.language,
+            content,
+            structure.symbols,
+        )
     return _EnrichedStructureObservation(
         language=structure.language,
         path=path,
@@ -464,15 +474,24 @@ def build_knowledge_evidence(
             )
             owned_symbols = {
                 symbol.qualified_name or symbol.name,
-                *(
-                    method.qualified_name or method.name
-                    for method in methods
-                ),
+                *(method.qualified_name or method.name for method in methods),
             }
             documentation = tuple(
                 item
                 for item in structure.documentation
                 if item.source_symbol in owned_symbols
+            )
+        elif chunk_content and structure.language.casefold() == "python":
+            observed_owners = {
+                item.qualified_name or item.name for item in structure.symbols
+            }
+            chunk_line_end = chunk_line_start + len(chunk_content.splitlines()) - 1
+            documentation = tuple(
+                item
+                for item in structure.documentation
+                if item.source_symbol not in observed_owners
+                and item.line_start <= chunk_line_end
+                and item.line_end >= chunk_line_start
             )
 
         if chunk_content:
