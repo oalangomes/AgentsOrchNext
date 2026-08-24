@@ -136,7 +136,7 @@ class HtmlRepositoryIndexer(ShellRepositoryIndexer):
         references = tuple(
             item
             for item in full.references
-            if chunk.line_start <= item.line <= chunk.line_end
+            if item.line is not None and chunk.line_start <= item.line <= chunk.line_end
         )
         calls = tuple(
             item
