@@ -9,9 +9,10 @@ into free-form configuration keys.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from typing import TypeVar
 
 
 _NODE_DEPENDENCY_FIELDS = (
@@ -21,6 +22,7 @@ _NODE_DEPENDENCY_FIELDS = (
     ("optionalDependencies", "optional"),
 )
 _NODE_ENTRYPOINT_FIELDS = ("main", "module", "types", "typings", "browser")
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -151,17 +153,23 @@ class ManifestEvidence:
             private=_optional_bool(value.get("private")),
             module_type=_optional_string(value.get("module_type")),
             package_manager=_optional_string(value.get("package_manager")),
-            entrypoints=_mapped_items(value.get("entrypoints"), ManifestEntryPointEvidence),
+            entrypoints=_mapped_items(
+                value.get("entrypoints"),
+                ManifestEntryPointEvidence.from_mapping,
+            ),
             runtime_constraints=_mapped_items(
                 value.get("runtime_constraints"),
-                ManifestConstraintEvidence,
+                ManifestConstraintEvidence.from_mapping,
             ),
             workspaces=_strings(value.get("workspaces")),
             modules=_strings(value.get("modules")),
-            scripts=_mapped_items(value.get("scripts"), ManifestScriptEvidence),
+            scripts=_mapped_items(
+                value.get("scripts"),
+                ManifestScriptEvidence.from_mapping,
+            ),
             dependencies=_mapped_items(
                 value.get("dependencies"),
-                ManifestDependencyEvidence,
+                ManifestDependencyEvidence.from_mapping,
             ),
         )
 
@@ -177,7 +185,7 @@ def extract_manifest_evidence(path: str, content: str) -> ManifestEvidence | Non
 def _extract_node_package_json(content: str) -> ManifestEvidence | None:
     try:
         decoded = json.loads(content)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except json.JSONDecodeError:
         return None
     if not isinstance(decoded, dict):
         return None
@@ -281,11 +289,10 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _mapped_items(value: object, item_type: type) -> tuple:
+def _mapped_items(
+    value: object,
+    factory: Callable[[Mapping[str, object]], _T],
+) -> tuple[_T, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
-    return tuple(
-        item_type.from_mapping(item)
-        for item in value
-        if isinstance(item, Mapping)
-    )
+    return tuple(factory(item) for item in value if isinstance(item, Mapping))
