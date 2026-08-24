@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -149,12 +150,15 @@ def materialize_revision(
                 timeout=180,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
+            shutil.rmtree(destination, ignore_errors=True)
             return f"{command[1]} failed: {type(exc).__name__}"
         if result.returncode != 0:
             detail = result.stderr.strip().replace("\n", " ")[:1000]
+            shutil.rmtree(destination, ignore_errors=True)
             return f"{command[1]} exited {result.returncode}: {detail}"
     observed = git_value(destination, "rev-parse", "HEAD")
     if observed != revision:
+        shutil.rmtree(destination, ignore_errors=True)
         return f"materialized revision mismatch: expected {revision}, got {observed}"
     return None
 
@@ -181,7 +185,9 @@ def load_catalog(path: Path) -> list[dict[str, str]]:
         clone_url = str(raw.get("clone_url") or "").strip()
         default_branch = str(raw.get("default_branch") or "").strip()
         if not repository or not clone_url or not default_branch:
-            raise ValueError("repository corpus catalog entries require repository/clone_url/default_branch")
+            raise ValueError(
+                "repository corpus catalog entries require repository/clone_url/default_branch"
+            )
         if repository in seen:
             raise ValueError(f"duplicate repository corpus entry: {repository}")
         seen.add(repository)
