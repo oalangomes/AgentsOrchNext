@@ -118,6 +118,34 @@ def test_invalid_document_blocks_removal_instead_of_deleting_previous_evidence(
     }
 
 
+def test_document_above_max_file_bytes_is_intentionally_excluded_from_current_corpus(
+    tmp_path: Path,
+) -> None:
+    workbook = tmp_path / "docs" / "mapping.xlsx"
+    _write_xlsx(workbook)
+    max_file_bytes = workbook.stat().st_size + 64
+    indexer = _indexer(max_file_bytes=max_file_bytes)
+    first = indexer.index(tmp_path)
+    previous_ids = {
+        item.id for item in first.documents if item.source_type == "repository_document"
+    }
+    assert previous_ids
+
+    with workbook.open("ab") as stream:
+        stream.write(b"x" * 128)
+    assert workbook.stat().st_size > max_file_bytes
+
+    second = indexer.index(tmp_path, previous_documents=first.documents)
+
+    assert second.changes.removal_detection_complete is True
+    assert {item.id for item in second.changes.removed} == previous_ids
+    assert second.telemetry.document_sources.complete is True
+    assert second.telemetry.document_sources.skipped["max_file_bytes"] == 1
+    assert second.telemetry.document_sources.truncated is True
+    assert "max_file_bytes" in second.telemetry.document_sources.truncation_reasons
+    assert "document:max_file_bytes" not in second.telemetry.removal_detection_blockers
+
+
 def test_generated_document_directories_remain_excluded(tmp_path: Path) -> None:
     source = tmp_path / "docs" / "mapping.xlsx"
     generated = tmp_path / "build" / "mapping.xlsx"
