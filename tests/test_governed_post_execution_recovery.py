@@ -1,4 +1,4 @@
-"""Regressions for post-execution Slice 03 governance recovery."""
+"""Regressions for governed post-execution recovery."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from agentsorch.lifecycle.state import DemandEvent, DemandRepository
 from agentsorch.state import StateConflictError
 
 
-_HARNESS_NAME = "_agentsorch_slice03_post_execution_harness"
-_HARNESS_PATH = Path(__file__).with_name("test_lifecycle_slice03.py")
+_HARNESS_NAME = "_agentsorch_governed_post_execution_harness"
+_HARNESS_PATH = Path(__file__).with_name("test_technical_discovery_scoped_design.py")
 _HARNESS_SPEC = importlib.util.spec_from_file_location(_HARNESS_NAME, _HARNESS_PATH)
 assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
 _HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
@@ -67,7 +67,7 @@ def _assert_recovered_td_once(
     } == {"A", "B"}
 
 
-def test_gov_01_resume_after_approval_before_first_unit_identification(
+def test_resume_after_approval_before_first_unit_identification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -108,7 +108,7 @@ def test_gov_01_resume_after_approval_before_first_unit_identification(
     _assert_recovered_td_once(repository, resumed.state, td.id)
 
 
-def test_gov_02_resume_after_partial_unit_identification(
+def test_resume_after_partial_unit_identification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -149,7 +149,7 @@ def test_gov_02_resume_after_partial_unit_identification(
     _assert_recovered_td_once(repository, resumed.state, td.id)
 
 
-def test_gov_03_resume_after_activation_before_stage_outcome(
+def test_resume_after_activation_before_stage_outcome(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -242,7 +242,7 @@ def test_gov_03_resume_after_activation_before_stage_outcome(
     assert max(identified_sequences) < activated < outcome < transition < fanout
 
 
-def test_gb_01_gate_bundle_is_bounded_to_exact_execution_attempt(tmp_path: Path) -> None:
+def test_gate_bundle_is_bounded_to_exact_execution_attempt(tmp_path: Path) -> None:
     runtime = _HARNESS.ConfiguredLifecycleRuntime(tmp_path, _HARNESS._catalog())
     gate = _HARNESS._catalog().gate("technical-discovery-ready")
     old_gate = GateEvaluation.create(
@@ -309,7 +309,7 @@ def test_gb_01_gate_bundle_is_bounded_to_exact_execution_attempt(tmp_path: Path)
     assert bundle[gate.id].reasons == ("current-attempt",)
 
 
-def test_si_04_activation_member_types_fail_closed_before_idempotent_noop(
+def test_activation_member_types_fail_closed_before_idempotent_noop(
     tmp_path: Path,
 ) -> None:
     _HARNESS._through_technical(tmp_path)

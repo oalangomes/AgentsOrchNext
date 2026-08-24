@@ -20,8 +20,8 @@ from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.state import StateConflictError
 
 
-_HARNESS_NAME = "_agentsorch_slice03_execution_attempt_harness"
-_HARNESS_PATH = Path(__file__).with_name("test_lifecycle_slice03.py")
+_HARNESS_NAME = "_agentsorch_technical_discovery_execution_attempt_harness"
+_HARNESS_PATH = Path(__file__).with_name("test_technical_discovery_scoped_design.py")
 _HARNESS_SPEC = importlib.util.spec_from_file_location(_HARNESS_NAME, _HARNESS_PATH)
 assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
 _HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
@@ -54,13 +54,14 @@ def _technical_stage(tmp_path: Path):
     return runtime, resolver, executor, repository, stage, policy
 
 
-def test_ea_01_expired_reservation_is_fenced_before_executor_call(
+def test_expired_reservation_is_fenced_before_executor_call(
     tmp_path: Path,
 ) -> None:
     _, _, _, repository, stage, policy = _technical_stage(tmp_path)
     store = ExecutionAttemptStore(repository.directory)
     attempt = store.start(
         stage_instance_id=stage.id,
+        cycle_number=0,
         owner_run_id="stale-owner",
         policy=policy,
         now="2000-01-01T00:00:00+00:00",
@@ -82,7 +83,7 @@ def test_ea_01_expired_reservation_is_fenced_before_executor_call(
     assert attempt.phase == "reserved"
 
 
-def test_ea_02_reserved_expiry_is_safe_and_does_not_consume_attempt_budget(
+def test_reserved_expiry_does_not_consume_attempt_budget(
     tmp_path: Path,
 ) -> None:
     _, _, _, repository, stage, _ = _technical_stage(tmp_path)
@@ -95,6 +96,7 @@ def test_ea_02_reserved_expiry_is_safe_and_does_not_consume_attempt_budget(
     store = ExecutionAttemptStore(repository.directory)
     first = store.start(
         stage_instance_id=stage.id,
+        cycle_number=0,
         owner_run_id="reservation-one",
         policy=policy,
         now="2000-01-01T00:00:00+00:00",
@@ -117,6 +119,7 @@ def test_ea_02_reserved_expiry_is_safe_and_does_not_consume_attempt_budget(
 
     second = store.start(
         stage_instance_id=stage.id,
+        cycle_number=0,
         owner_run_id="reservation-two",
         policy=policy,
         now="2000-01-01T00:00:04+00:00",
@@ -126,7 +129,7 @@ def test_ea_02_reserved_expiry_is_safe_and_does_not_consume_attempt_budget(
     assert second.attempt_number == first.attempt_number == 1
 
 
-def test_ea_03_max_attempts_is_counted_only_after_executor_boundary(
+def test_max_attempts_counts_only_executions_after_executor_boundary(
     tmp_path: Path,
 ) -> None:
     _, _, _, repository, stage, _ = _technical_stage(tmp_path)
@@ -140,6 +143,7 @@ def test_ea_03_max_attempts_is_counted_only_after_executor_boundary(
 
     first = store.start(
         stage_instance_id=stage.id,
+        cycle_number=0,
         owner_run_id="owner-one",
         policy=policy,
         now="2000-01-01T00:00:00+00:00",
@@ -162,6 +166,7 @@ def test_ea_03_max_attempts_is_counted_only_after_executor_boundary(
 
     second = store.start(
         stage_instance_id=stage.id,
+        cycle_number=0,
         owner_run_id="owner-two",
         policy=policy,
         now="2000-01-01T00:00:05+00:00",
@@ -187,13 +192,30 @@ def test_ea_03_max_attempts_is_counted_only_after_executor_boundary(
     ):
         store.start(
             stage_instance_id=stage.id,
+            cycle_number=0,
             owner_run_id="owner-three",
             policy=policy,
             now="2000-01-01T00:00:10+00:00",
         )
 
 
-def test_ea_04_crash_after_correction_event_does_not_consume_second_correction(
+def test_negative_logical_cycle_is_rejected_by_operational_store(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+    with pytest.raises(
+        ValueError, match="execution attempt cycle_number must not be negative"
+    ):
+        store.start(
+            stage_instance_id=stage.id,
+            cycle_number=-1,
+            owner_run_id="invalid-cycle-owner",
+            policy=policy,
+        )
+
+
+def test_correction_event_crash_does_not_consume_second_correction(
     tmp_path: Path,
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -246,7 +268,7 @@ def test_ea_04_crash_after_correction_event_does_not_consume_second_correction(
     assert correction_attempts[1].attempt_number == 1
 
 
-def test_ea_05_retry_inside_one_correction_cycle_does_not_increment_correction(
+def test_physical_retry_inside_correction_cycle_does_not_increment_correction(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -322,7 +344,7 @@ def test_ea_05_retry_inside_one_correction_cycle_does_not_increment_correction(
     assert executing_cycle_one[1].status == "completed"
 
 
-def test_ea_06_attempt_policy_reader_rejects_schema_type_coercion() -> None:
+def test_attempt_policy_reader_rejects_integer_type_coercion() -> None:
     with pytest.raises(
         ValueError, match="execution attempt policy integer fields must be integers"
     ):

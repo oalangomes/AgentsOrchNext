@@ -1,4 +1,4 @@
-"""Durability regressions for Slice 03 governed routing and unit-set identity."""
+"""Durability regressions for governed routing and unit-set identity."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from agentsorch.lifecycle.state import DemandEvent, DemandRepository
 from agentsorch.state import StateConflictError
 
 
-_HARNESS_NAME = "_agentsorch_slice03_harness"
-_HARNESS_PATH = Path(__file__).with_name("test_lifecycle_slice03.py")
+_HARNESS_NAME = "_agentsorch_unit_set_transition_harness"
+_HARNESS_PATH = Path(__file__).with_name("test_technical_discovery_scoped_design.py")
 _HARNESS_SPEC = importlib.util.spec_from_file_location(_HARNESS_NAME, _HARNESS_PATH)
 assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
 _HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
@@ -82,7 +82,7 @@ def _late_historical_unit(s2, governing_s1: ImplementationUnit) -> Implementatio
     )
 
 
-def test_rc_01_interrupted_fanout_is_reconciled_on_resume(
+def test_interrupted_fanout_is_reconciled_on_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -140,7 +140,7 @@ def test_rc_01_interrupted_fanout_is_reconciled_on_resume(
     ) == 2
 
 
-def test_rc_02_partial_fanout_preserves_existing_scope_and_creates_only_missing(
+def test_partial_fanout_preserves_existing_scope_and_creates_only_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -213,7 +213,7 @@ def test_rc_02_partial_fanout_preserves_existing_scope_and_creates_only_missing(
     ) == 2
 
 
-def test_tr_01_td_outcome_without_transition_resumes_without_reexecuting_td(
+def test_technical_discovery_outcome_without_transition_resumes_without_reexecution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -252,7 +252,7 @@ def test_tr_01_td_outcome_without_transition_resumes_without_reexecuting_td(
     } == {"A", "B"}
 
 
-def test_tr_02_join_does_not_recover_transition_until_all_current_children_complete(
+def test_join_does_not_recover_transition_until_all_current_children_complete(
     tmp_path: Path,
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_technical(
@@ -277,7 +277,7 @@ def test_tr_02_join_does_not_recover_transition_until_all_current_children_compl
     assert reconciled.current_applicable_stage_instances("implementation") == ()
 
 
-def test_tr_03_completed_join_without_transition_resumes_exactly_once(
+def test_completed_join_without_transition_resumes_exactly_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_technical(
@@ -336,7 +336,7 @@ def test_tr_03_completed_join_without_transition_resumes_exactly_once(
     ) == created_count
 
 
-def test_tr_04_consumed_transition_use_is_not_incremented_again_on_resume(
+def test_consumed_transition_use_is_not_incremented_again_on_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -374,7 +374,7 @@ def test_tr_04_consumed_transition_use_is_not_incremented_again_on_resume(
     assert len([item for item in resumed.state.transitions if item.outcome_id == outcome.id]) == 1
 
 
-def test_tr_05_applied_unscoped_transition_without_release_is_reconciled(
+def test_applied_unscoped_transition_without_release_is_reconciled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime, resolver, _, executor = _HARNESS._through_functional(
@@ -419,7 +419,7 @@ def test_tr_05_applied_unscoped_transition_without_release_is_reconciled(
     assert len([item for item in resumed.state.transitions if item.outcome_id == outcome.id]) == 1
 
 
-def test_si_01_current_activated_set_rejects_late_membership_mutation(
+def test_current_activated_set_rejects_late_membership_mutation(
     tmp_path: Path,
 ) -> None:
     _HARNESS._through_technical(tmp_path)
@@ -465,7 +465,7 @@ def test_si_01_current_activated_set_rejects_late_membership_mutation(
     ) == before
 
 
-def test_si_02_historical_activated_set_membership_is_also_immutable(
+def test_historical_activated_set_membership_is_also_immutable(
     tmp_path: Path,
 ) -> None:
     _HARNESS._through_technical(tmp_path)
@@ -505,7 +505,7 @@ def test_si_02_historical_activated_set_membership_is_also_immutable(
     ) == before
 
 
-def test_si_03_pure_reducer_enforces_historical_activated_set_membership(
+def test_pure_reducer_enforces_historical_activated_set_membership(
     tmp_path: Path,
 ) -> None:
     _HARNESS._through_technical(tmp_path)
