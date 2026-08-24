@@ -195,7 +195,7 @@ def _extract_node_package_json(content: str) -> ManifestEvidence | None:
         raw_dependencies = decoded.get(field)
         if not isinstance(raw_dependencies, dict):
             continue
-        for raw_name, raw_requirement in raw_dependencies.items():
+        for raw_name, raw_requirement in sorted(raw_dependencies.items()):
             if not isinstance(raw_name, str) or not isinstance(raw_requirement, str):
                 continue
             dependencies.append(
@@ -246,12 +246,7 @@ def _extract_node_package_json(content: str) -> ManifestEvidence | None:
         runtime_constraints=constraints,
         workspaces=_node_workspaces(decoded.get("workspaces")),
         scripts=scripts,
-        dependencies=tuple(
-            sorted(
-                dependencies,
-                key=lambda item: (item.scope, item.name, item.requirement or ""),
-            )
-        ),
+        dependencies=tuple(dependencies),
     )
 
 
