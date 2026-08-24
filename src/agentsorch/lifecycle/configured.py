@@ -77,6 +77,24 @@ def _mappings(value: object) -> tuple[dict[str, object], ...]:
     return tuple(_mapping(item) for item in value) if isinstance(value, (list, tuple)) else ()
 
 
+def _schema_version(mapping: Mapping[str, object]) -> int:
+    raw = mapping.get("schema_version", 1)
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError("schema_version must be a positive integer")
+    return raw
+
+
+def _validated_yaml_list(path: Path, schema_name: str) -> tuple[dict[str, object], ...]:
+    values = _yaml_list(path)
+    for item in values:
+        validate_canonical_contract(
+            schema_name,
+            item,
+            version=_schema_version(item),
+        )
+    return values
+
+
 def _contract_parts(reference: str) -> tuple[str, int]:
     identifier, separator, version = reference.rpartition("@")
     if not separator or not identifier or not version.isdecimal() or int(version) < 1:
@@ -702,16 +720,33 @@ class LifecycleConfigurationCatalog:
     ) -> LifecycleConfigurationCatalog:
         root = root.resolve()
         lifecycle_raw = _yaml_mapping(root / "lifecycle.yaml")
-        lifecycle_schema_version = int(str(lifecycle_raw.get("schema_version", 1)))
+        lifecycle_schema_version = _schema_version(lifecycle_raw)
         validate_canonical_contract(
             "lifecycle-definition.schema.json",
             lifecycle_raw,
             version=lifecycle_schema_version,
         )
-        stages = tuple(
-            StageDefinition.from_mapping(item)
-            for item in _yaml_list(root / "stages" / "stages.yaml")
+        stage_items = _validated_yaml_list(
+            root / "stages" / "stages.yaml",
+            "stage-definition.schema.json",
         )
+        role_items = _validated_yaml_list(
+            root / "roles" / "roles.yaml",
+            "role-profile.schema.json",
+        )
+        policy_items = _validated_yaml_list(
+            root / "execution-policies" / "policies.yaml",
+            "execution-policy.schema.json",
+        )
+        gate_items = _validated_yaml_list(
+            root / "gates" / "gates.yaml",
+            "gate-definition.schema.json",
+        )
+        binding_items = _validated_yaml_list(
+            root / "capability-bindings" / "bindings.yaml",
+            "capability-binding.schema.json",
+        )
+        stages = tuple(StageDefinition.from_mapping(item) for item in stage_items)
         transitions = tuple(
             TransitionDefinition.from_mapping(
                 {
@@ -736,7 +771,7 @@ class LifecycleConfigurationCatalog:
         lifecycle = LifecycleDefinition(
             id=str(lifecycle_raw["id"]), version=int(str(lifecycle_raw["version"])), stages=stages,
             transitions=transitions, entry_stage=str(lifecycle_raw["entry_stage"]),
-            schema_version=int(str(lifecycle_raw.get("schema_version", 1))),
+            schema_version=lifecycle_schema_version,
             entry_requirements=tuple(
                 EntryRequirement.from_mapping(item)
                 for item in _mappings(_mapping(lifecycle_raw.get("entry", {})).get("required_source_artifacts", []))
@@ -744,11 +779,11 @@ class LifecycleConfigurationCatalog:
         )
         return cls(
             lifecycle=lifecycle,
-            roles=tuple(RoleProfile.from_mapping(item) for item in _yaml_list(root / "roles" / "roles.yaml")),
-            policies=tuple(ExecutionPolicy.from_mapping(item) for item in _yaml_list(root / "execution-policies" / "policies.yaml")),
+            roles=tuple(RoleProfile.from_mapping(item) for item in role_items),
+            policies=tuple(ExecutionPolicy.from_mapping(item) for item in policy_items),
             contracts=tuple(_load_contract(path) for path in sorted((root / "artifact-contracts").glob("*.yaml"))),
-            gates=tuple(GateDefinition.from_mapping(item) for item in _yaml_list(root / "gates" / "gates.yaml")),
-            bindings=tuple(CapabilityBinding.from_mapping(item) for item in _yaml_list(root / "capability-bindings" / "bindings.yaml")),
+            gates=tuple(GateDefinition.from_mapping(item) for item in gate_items),
+            bindings=tuple(CapabilityBinding.from_mapping(item) for item in binding_items),
             executable_stage_refs=executable_stage_refs,
         )
 
@@ -762,6 +797,11 @@ def _yaml_mapping(path: Path) -> dict[str, object]:
 
 def _load_contract(path: Path) -> ArtifactContract:
     raw = _yaml_mapping(path)
+    validate_canonical_contract(
+        "artifact-contract.schema.json",
+        raw,
+        version=_schema_version(raw),
+    )
     payload_schema = str(raw.get("payload_schema", ""))
     if payload_schema:
         resolved = (path.parent / payload_schema).resolve()
@@ -1157,6 +1197,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         if policy.attempt_policy is not None:
             attempt = attempt_store.start(
                 stage_instance_id=stage.id,
+                cycle_number=self._correction_count(state, stage.id),
                 owner_run_id=run_id,
                 policy=policy.attempt_policy,
             )

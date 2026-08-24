@@ -19,6 +19,11 @@ An attempt has two operational phases while it is active:
     executor call. External execution may have started; losing this lease is
     therefore governed by the configured retry/block policy.
 
+``max_attempts`` is evaluated inside one logical execution/correction cycle.
+A physical retry caused by an abandoned lease therefore does not consume a new
+lifecycle correction, while a later governed correction starts a fresh attempt
+budget.
+
 The local fence deliberately does not claim distributed exactly-once execution:
 a process can still be suspended after a successful local fence and before the
 external system observes the request. Provider-level idempotency/fencing is a
@@ -537,10 +542,13 @@ class ExecutionAttemptStore:
         self,
         *,
         stage_instance_id: str,
+        cycle_number: int,
         owner_run_id: str,
         policy: ExecutionAttemptPolicy,
         now: str | None = None,
     ) -> ExecutionAttempt:
+        if cycle_number < 0:
+            raise ValueError("execution attempt cycle_number must not be negative")
         with self._locked():
             values = self._read_locked()
             stage_values = tuple(
@@ -552,12 +560,6 @@ class ExecutionAttemptStore:
                 raise StateConflictError(
                     "StageInstance already has an active execution attempt"
                 )
-            repository = DemandRepository(
-                self.directory.parents[2], self.directory.name
-            )
-            cycle_number = self._correction_cycle(
-                repository.current(), stage_instance_id
-            )
             attempt_number = self._next_execution_number(
                 values,
                 stage_instance_id=stage_instance_id,
