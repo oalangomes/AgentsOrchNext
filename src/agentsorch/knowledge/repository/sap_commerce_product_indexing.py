@@ -8,18 +8,22 @@ same while provenance clearly identifies platform/module/product-tree sources.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import Any
 
+from agentsorch.knowledge.repository.document_extractors import DocumentSourceExtractor
+from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIndexPolicy
 from agentsorch.knowledge.repository.indexing import (
     DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_INCLUDE_PATTERNS,
     KnowledgeDocument,
     RepositoryIndexConfig,
     RepositoryIndexResult,
+    SymbolExtractor,
     _diff_documents,
+    _utc_now,
     _validate_document_uniqueness,
 )
 from agentsorch.knowledge.repository.sap_commerce_linked_indexing import (
@@ -97,7 +101,11 @@ class SapCommerceProductBaselineRepositoryIndexer(LinkedSapCommerceRepositoryInd
         *,
         product_version: str,
         source_checksum: str,
-        **kwargs: Any,
+        symbol_extractors: Mapping[str, SymbolExtractor] | None = None,
+        document_extractors: Mapping[str, DocumentSourceExtractor] | None = None,
+        document_policy: RepositoryDocumentIndexPolicy | None = None,
+        clock: Callable[[], str] = _utc_now,
+        timer: Callable[[], float] = time.monotonic,
     ) -> None:
         if not product_version.strip():
             raise ValueError("SAP Commerce product_version must not be empty")
@@ -119,7 +127,14 @@ class SapCommerceProductBaselineRepositoryIndexer(LinkedSapCommerceRepositoryInd
             max_file_bytes=max(config.max_file_bytes, _PRODUCT_MAX_FILE_BYTES),
             max_total_bytes=max(config.max_total_bytes, _PRODUCT_MAX_TOTAL_BYTES),
         )
-        super().__init__(baseline_config, **kwargs)
+        super().__init__(
+            baseline_config,
+            symbol_extractors=symbol_extractors,
+            document_extractors=document_extractors,
+            document_policy=document_policy,
+            clock=clock,
+            timer=timer,
+        )
         self.product_version = product_version.strip()
         self.product_source_checksum = source_checksum
 
