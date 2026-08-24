@@ -45,7 +45,9 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
 )
 from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
-from agentsorch.knowledge.repository.sap_commerce_indexing import SapCommerceRepositoryIndexer
+from agentsorch.knowledge.repository.sap_commerce_linked_indexing import (
+    LinkedSapCommerceRepositoryIndexer,
+)
 from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
@@ -130,7 +132,9 @@ def prepare_repository_index_runtime(
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
     sap_commerce = is_sap_commerce_workspace(root)
-    indexer_type = SapCommerceRepositoryIndexer if sap_commerce else DocumentRepositoryIndexer
+    indexer_type = (
+        LinkedSapCommerceRepositoryIndexer if sap_commerce else DocumentRepositoryIndexer
+    )
     config = policy.config_for(
         repository=repository,
         branch=branch,
