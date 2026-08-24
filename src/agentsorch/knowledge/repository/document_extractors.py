@@ -66,7 +66,7 @@ class PdfDocumentExtractor:
 
     def extract(self, payload: bytes, *, path: str) -> tuple[DocumentUnit, ...]:
         try:
-            pypdf = import_module("pypdf")
+            pypdf = cast(Any, import_module("pypdf"))
         except ImportError as exc:
             raise DocumentExtractorUnavailable("pypdf", self.format_id) from exc
 
@@ -80,7 +80,8 @@ class PdfDocumentExtractor:
         if bool(getattr(reader, "is_encrypted", False)):
             raise DocumentExtractionError(
                 "encrypted_document",
-                f"encrypted PDF is not extracted without an explicit decryption policy: {path!r}",
+                "encrypted PDF is not extracted without an explicit "
+                f"decryption policy: {path!r}",
             )
 
         page_count = len(reader.pages)
@@ -131,7 +132,7 @@ class XlsxDocumentExtractor:
             max_uncompressed_bytes=self.max_uncompressed_bytes,
         )
         try:
-            openpyxl = import_module("openpyxl")
+            openpyxl = cast(Any, import_module("openpyxl"))
         except ImportError as exc:
             raise DocumentExtractorUnavailable("openpyxl", self.format_id) from exc
 
@@ -156,7 +157,8 @@ class XlsxDocumentExtractor:
                 if max_row > self.max_sheet_rows or max_column > self.max_sheet_columns:
                     raise DocumentExtractionError(
                         "worksheet_limits_exceeded",
-                        f"worksheet {worksheet.title!r} in {path!r} exceeds row/column limits",
+                        f"worksheet {worksheet.title!r} in {path!r} "
+                        "exceeds row/column limits",
                     )
                 if max_row and max_column and max_row * max_column > self.max_sheet_cells:
                     raise DocumentExtractionError(
@@ -192,9 +194,14 @@ class XlsxDocumentExtractor:
             group = observed_rows[offset : offset + self.rows_per_unit]
             row_start = group[0][0]
             row_end = group[-1][0]
-            coordinates = [coordinate for _, cells in group for coordinate, _ in cells]
-            first_column = min((_column_name(value) for value in coordinates), key=_column_index)
-            last_column = max((_column_name(value) for value in coordinates), key=_column_index)
+            coordinates = [
+                coordinate
+                for _, cells in group
+                for coordinate, _ in cells
+            ]
+            columns = tuple(_column_name(value) for value in coordinates)
+            first_column = min(columns, key=_column_index)
+            last_column = max(columns, key=_column_index)
             cell_range = f"{first_column}{row_start}:{last_column}{row_end}"
             content = "\n".join(
                 "\t".join(f"{coordinate}={value}" for coordinate, value in cells)
@@ -233,7 +240,8 @@ def default_document_extractors() -> Mapping[str, DocumentSourceExtractor]:
 
 
 def _normalize_document_text(value: str) -> str:
-    lines = [line.rstrip() for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.rstrip() for line in normalized.split("\n")]
     while lines and not lines[0].strip():
         lines.pop(0)
     while lines and not lines[-1].strip():
@@ -284,13 +292,19 @@ def _validate_xlsx_container(
     except DocumentExtractionError:
         raise
     except (OSError, zipfile.BadZipFile) as exc:
-        raise DocumentExtractionError("invalid_document", "invalid XLSX container") from exc
+        raise DocumentExtractionError(
+            "invalid_document",
+            "invalid XLSX container",
+        ) from exc
 
 
 def _column_name(coordinate: str) -> str:
     match = re.match(r"([A-Z]+)", coordinate.upper())
     if match is None:
-        raise DocumentExtractionError("invalid_document", f"invalid cell coordinate {coordinate!r}")
+        raise DocumentExtractionError(
+            "invalid_document",
+            f"invalid cell coordinate {coordinate!r}",
+        )
     return match.group(1)
 
 
