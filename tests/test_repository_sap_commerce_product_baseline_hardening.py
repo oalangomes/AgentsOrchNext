@@ -16,6 +16,7 @@ from agentsorch.knowledge.repository.sap_commerce_product_indexing import (
 from agentsorch.knowledge.repository.sap_commerce_product_source import (
     SapCommerceProductBaselineSourceError,
     SapCommerceProductBaselineSourceProvider,
+    sap_commerce_product_source_checksum,
 )
 from agentsorch.knowledge.repository.sources import RepositorySourceRequest
 
@@ -60,7 +61,10 @@ def _baseline(root: Path) -> None:
         / "platform"
         / "commerceservices"
         / "ProductService.java",
-        "package de.hybris.platform.commerceservices; public class ProductService {}\n",
+        """package de.hybris.platform.commerceservices;
+
+public class ProductService {}
+""",
     )
     _write(
         module
@@ -70,7 +74,10 @@ def _baseline(root: Path) -> None:
         / "platform"
         / "commerceservices"
         / "SolrProvider.java",
-        "package de.hybris.platform.commerceservices; public class SolrProvider {}\n",
+        """package de.hybris.platform.commerceservices;
+
+public class SolrProvider {}
+""",
     )
     _write(
         module / "resources" / "solr.impex",
@@ -97,6 +104,24 @@ def test_product_provider_rejects_symlinked_eligible_source(tmp_path: Path) -> N
             pass
 
 
+def test_product_checksum_covers_generic_source_kinds_admitted_by_baseline(
+    tmp_path: Path,
+) -> None:
+    _baseline(tmp_path)
+    script = tmp_path / "hybris" / "bin" / "platform" / "resources" / "startup.sh"
+    makefile = tmp_path / "hybris" / "bin" / "platform" / "Makefile"
+    _write(script, "echo first\n")
+    _write(makefile, "all:\n\t@echo first\n")
+    baseline = sap_commerce_product_source_checksum(tmp_path)
+
+    script.write_text("echo second\n", encoding="utf-8")
+    script_changed = sap_commerce_product_source_checksum(tmp_path)
+    assert script_changed != baseline
+
+    makefile.write_text("all:\n\t@echo second\n", encoding="utf-8")
+    assert sap_commerce_product_source_checksum(tmp_path) != script_changed
+
+
 def test_product_checksum_change_changes_snapshot_revision_and_canonical_diff(
     tmp_path: Path,
 ) -> None:
@@ -109,7 +134,9 @@ def test_product_checksum_change_changes_snapshot_revision_and_canonical_diff(
         first_runtime = prepare_materialized_repository_index_runtime(first_materialized)
         first = first_runtime.indexer.index(tmp_path)
 
-    platform = tmp_path / "hybris" / "bin" / "platform" / "resources" / "platform.properties"
+    platform = (
+        tmp_path / "hybris" / "bin" / "platform" / "resources" / "platform.properties"
+    )
     platform.write_text("platform.setting=false\n", encoding="utf-8")
 
     with provider.materialize(
@@ -128,8 +155,12 @@ def test_product_checksum_change_changes_snapshot_revision_and_canonical_diff(
     assert second_runtime.revision.startswith("2211.5@sha256:")
     assert second.changes.updated or second.changes.added or second.changes.removed
 
-    first_variant = next(item for item in first.documents if item.symbols == ("VariantProduct",))
-    second_variant = next(item for item in second.documents if item.symbols == ("VariantProduct",))
+    first_variant = next(
+        item for item in first.documents if item.symbols == ("VariantProduct",)
+    )
+    second_variant = next(
+        item for item in second.documents if item.symbols == ("VariantProduct",)
+    )
     first_evidence = product_baseline_evidence_from_document(first_variant)
     second_evidence = product_baseline_evidence_from_document(second_variant)
     assert first_evidence is not None
@@ -155,7 +186,9 @@ def test_product_baseline_reuses_items_spring_java_and_impex_linking(tmp_path: P
         for link in links_from_document(variant)
     )
 
-    product_service = next(item for item in result.documents if item.symbols == ("productService",))
+    product_service = next(
+        item for item in result.documents if item.symbols == ("productService",)
+    )
     assert any(
         link.kind == "spring-bean-class"
         and link.target_symbol == "de.hybris.platform.commerceservices.ProductService"
