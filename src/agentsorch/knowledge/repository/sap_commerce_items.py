@@ -1,0 +1,744 @@
+"""Typed SAP Commerce ``*-items.xml`` type-system evidence.
+
+The extractor emits semantic units with source line provenance.  It records only
+facts explicitly declared by the items XML and never resolves referenced types to
+custom, SAP product, or extension-pack origins.
+"""
+
+from __future__ import annotations
+
+import io
+import xml.sax
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+from xml.sax.handler import ContentHandler, feature_external_ges, feature_external_pes
+
+
+SAP_COMMERCE_TYPE_SYSTEM_METADATA_KEY = "sap_commerce_type_system"
+
+
+@dataclass(frozen=True)
+class SapCommerceRelationEndpointEvidence:
+    """One explicitly declared endpoint of an SAP Commerce relation."""
+
+    type_name: str
+    qualifier: str
+    cardinality: str
+    collection_type: str | None = None
+    ordered: bool | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "type_name": self.type_name,
+            "qualifier": self.qualifier,
+            "cardinality": self.cardinality,
+            "collection_type": self.collection_type,
+            "ordered": self.ordered,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceRelationEndpointEvidence:
+        return cls(
+            type_name=str(value.get("type_name", "")),
+            qualifier=str(value.get("qualifier", "")),
+            cardinality=str(value.get("cardinality", "")),
+            collection_type=_optional_string(value.get("collection_type")),
+            ordered=_optional_bool(value.get("ordered")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceItemTypeEvidence:
+    code: str
+    extends: str | None = None
+    autocreate: bool | None = None
+    generate: bool | None = None
+    abstract: bool | None = None
+    jalo_class: str | None = None
+    deployment_table: str | None = None
+    deployment_typecode: str | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "extends": self.extends,
+            "autocreate": self.autocreate,
+            "generate": self.generate,
+            "abstract": self.abstract,
+            "jalo_class": self.jalo_class,
+            "deployment_table": self.deployment_table,
+            "deployment_typecode": self.deployment_typecode,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceItemTypeEvidence:
+        return cls(
+            code=str(value.get("code", "")),
+            extends=_optional_string(value.get("extends")),
+            autocreate=_optional_bool(value.get("autocreate")),
+            generate=_optional_bool(value.get("generate")),
+            abstract=_optional_bool(value.get("abstract")),
+            jalo_class=_optional_string(value.get("jalo_class")),
+            deployment_table=_optional_string(value.get("deployment_table")),
+            deployment_typecode=_optional_string(value.get("deployment_typecode")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceAttributeEvidence:
+    owner_type: str
+    qualifier: str
+    declared_type: str
+    redeclare: bool | None = None
+    autocreate: bool | None = None
+    generate: bool | None = None
+    persistence_type: str | None = None
+    attribute_handler: str | None = None
+    readable: bool | None = None
+    writable: bool | None = None
+    searchable: bool | None = None
+    unique: bool | None = None
+    initial: bool | None = None
+    optional: bool | None = None
+    partof: bool | None = None
+
+    @property
+    def qualified_name(self) -> str:
+        return f"{self.owner_type}.{self.qualifier}"
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "owner_type": self.owner_type,
+            "qualifier": self.qualifier,
+            "declared_type": self.declared_type,
+            "redeclare": self.redeclare,
+            "autocreate": self.autocreate,
+            "generate": self.generate,
+            "persistence_type": self.persistence_type,
+            "attribute_handler": self.attribute_handler,
+            "readable": self.readable,
+            "writable": self.writable,
+            "searchable": self.searchable,
+            "unique": self.unique,
+            "initial": self.initial,
+            "optional": self.optional,
+            "partof": self.partof,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceAttributeEvidence:
+        return cls(
+            owner_type=str(value.get("owner_type", "")),
+            qualifier=str(value.get("qualifier", "")),
+            declared_type=str(value.get("declared_type", "")),
+            redeclare=_optional_bool(value.get("redeclare")),
+            autocreate=_optional_bool(value.get("autocreate")),
+            generate=_optional_bool(value.get("generate")),
+            persistence_type=_optional_string(value.get("persistence_type")),
+            attribute_handler=_optional_string(value.get("attribute_handler")),
+            readable=_optional_bool(value.get("readable")),
+            writable=_optional_bool(value.get("writable")),
+            searchable=_optional_bool(value.get("searchable")),
+            unique=_optional_bool(value.get("unique")),
+            initial=_optional_bool(value.get("initial")),
+            optional=_optional_bool(value.get("optional")),
+            partof=_optional_bool(value.get("partof")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceRelationEvidence:
+    code: str
+    source: SapCommerceRelationEndpointEvidence
+    target: SapCommerceRelationEndpointEvidence
+    localized: bool | None = None
+    autocreate: bool | None = None
+    generate: bool | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "source": self.source.to_mapping(),
+            "target": self.target.to_mapping(),
+            "localized": self.localized,
+            "autocreate": self.autocreate,
+            "generate": self.generate,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceRelationEvidence:
+        raw_source = value.get("source")
+        raw_target = value.get("target")
+        return cls(
+            code=str(value.get("code", "")),
+            source=SapCommerceRelationEndpointEvidence.from_mapping(
+                raw_source if isinstance(raw_source, Mapping) else {}
+            ),
+            target=SapCommerceRelationEndpointEvidence.from_mapping(
+                raw_target if isinstance(raw_target, Mapping) else {}
+            ),
+            localized=_optional_bool(value.get("localized")),
+            autocreate=_optional_bool(value.get("autocreate")),
+            generate=_optional_bool(value.get("generate")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceEnumTypeEvidence:
+    code: str
+    values: tuple[str, ...] = ()
+    dynamic: bool | None = None
+    autocreate: bool | None = None
+    generate: bool | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "values": list(self.values),
+            "dynamic": self.dynamic,
+            "autocreate": self.autocreate,
+            "generate": self.generate,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceEnumTypeEvidence:
+        return cls(
+            code=str(value.get("code", "")),
+            values=_strings(value.get("values")),
+            dynamic=_optional_bool(value.get("dynamic")),
+            autocreate=_optional_bool(value.get("autocreate")),
+            generate=_optional_bool(value.get("generate")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceCollectionTypeEvidence:
+    code: str
+    element_type: str
+    collection_kind: str
+    autocreate: bool | None = None
+    generate: bool | None = None
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "element_type": self.element_type,
+            "collection_kind": self.collection_kind,
+            "autocreate": self.autocreate,
+            "generate": self.generate,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceCollectionTypeEvidence:
+        return cls(
+            code=str(value.get("code", "")),
+            element_type=str(value.get("element_type", "")),
+            collection_kind=str(value.get("collection_kind", "")),
+            autocreate=_optional_bool(value.get("autocreate")),
+            generate=_optional_bool(value.get("generate")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceMapTypeEvidence:
+    code: str
+    argument_type: str
+    return_type: str
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "code": self.code,
+            "argument_type": self.argument_type,
+            "return_type": self.return_type,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceMapTypeEvidence:
+        return cls(
+            code=str(value.get("code", "")),
+            argument_type=str(value.get("argument_type", "")),
+            return_type=str(value.get("return_type", "")),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceTypeSystemEvidence:
+    """Exactly one typed semantic unit from an SAP Commerce items file."""
+
+    kind: str
+    item_type: SapCommerceItemTypeEvidence | None = None
+    attribute: SapCommerceAttributeEvidence | None = None
+    relation: SapCommerceRelationEvidence | None = None
+    enum_type: SapCommerceEnumTypeEvidence | None = None
+    collection_type: SapCommerceCollectionTypeEvidence | None = None
+    map_type: SapCommerceMapTypeEvidence | None = None
+
+    @property
+    def symbol_name(self) -> str:
+        if self.item_type is not None:
+            return self.item_type.code
+        if self.attribute is not None:
+            return self.attribute.qualified_name
+        if self.relation is not None:
+            return self.relation.code
+        if self.enum_type is not None:
+            return self.enum_type.code
+        if self.collection_type is not None:
+            return self.collection_type.code
+        if self.map_type is not None:
+            return self.map_type.code
+        return "unknown"
+
+    @property
+    def referenced_types(self) -> tuple[str, ...]:
+        values: list[str] = []
+        if self.item_type is not None and self.item_type.extends:
+            values.append(self.item_type.extends)
+        if self.attribute is not None:
+            values.append(self.attribute.declared_type)
+        if self.relation is not None:
+            values.extend((self.relation.source.type_name, self.relation.target.type_name))
+        if self.collection_type is not None:
+            values.append(self.collection_type.element_type)
+        if self.map_type is not None:
+            values.extend((self.map_type.argument_type, self.map_type.return_type))
+        return tuple(dict.fromkeys(item for item in values if item))
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "kind": self.kind,
+            "item_type": None if self.item_type is None else self.item_type.to_mapping(),
+            "attribute": None if self.attribute is None else self.attribute.to_mapping(),
+            "relation": None if self.relation is None else self.relation.to_mapping(),
+            "enum_type": None if self.enum_type is None else self.enum_type.to_mapping(),
+            "collection_type": (
+                None if self.collection_type is None else self.collection_type.to_mapping()
+            ),
+            "map_type": None if self.map_type is None else self.map_type.to_mapping(),
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceTypeSystemEvidence:
+        return cls(
+            kind=str(value.get("kind", "unknown")),
+            item_type=_optional_mapped(value.get("item_type"), SapCommerceItemTypeEvidence),
+            attribute=_optional_mapped(value.get("attribute"), SapCommerceAttributeEvidence),
+            relation=_optional_mapped(value.get("relation"), SapCommerceRelationEvidence),
+            enum_type=_optional_mapped(value.get("enum_type"), SapCommerceEnumTypeEvidence),
+            collection_type=_optional_mapped(
+                value.get("collection_type"), SapCommerceCollectionTypeEvidence
+            ),
+            map_type=_optional_mapped(value.get("map_type"), SapCommerceMapTypeEvidence),
+        )
+
+
+@dataclass(frozen=True)
+class SapCommerceTypeSystemUnit:
+    evidence: SapCommerceTypeSystemEvidence
+    line_start: int
+    line_end: int
+
+
+@dataclass
+class _ItemBuilder:
+    start: int
+    code: str
+    extends: str | None
+    autocreate: bool | None
+    generate: bool | None
+    abstract: bool | None
+    jalo_class: str | None
+    deployment_table: str | None = None
+    deployment_typecode: str | None = None
+
+
+@dataclass
+class _AttributeBuilder:
+    start: int
+    owner_type: str
+    qualifier: str
+    declared_type: str
+    redeclare: bool | None
+    autocreate: bool | None
+    generate: bool | None
+    persistence_type: str | None = None
+    attribute_handler: str | None = None
+    readable: bool | None = None
+    writable: bool | None = None
+    searchable: bool | None = None
+    unique: bool | None = None
+    initial: bool | None = None
+    optional: bool | None = None
+    partof: bool | None = None
+
+
+@dataclass
+class _RelationBuilder:
+    start: int
+    code: str
+    localized: bool | None
+    autocreate: bool | None
+    generate: bool | None
+    source: SapCommerceRelationEndpointEvidence | None = None
+    target: SapCommerceRelationEndpointEvidence | None = None
+
+
+@dataclass
+class _EnumBuilder:
+    start: int
+    code: str
+    dynamic: bool | None
+    autocreate: bool | None
+    generate: bool | None
+    values: list[str]
+
+
+class _ItemsHandler(ContentHandler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.locator: Any = None
+        self.units: list[SapCommerceTypeSystemUnit] = []
+        self.item: _ItemBuilder | None = None
+        self.attribute: _AttributeBuilder | None = None
+        self.relation: _RelationBuilder | None = None
+        self.enum: _EnumBuilder | None = None
+
+    def setDocumentLocator(self, locator: Any) -> None:  # noqa: N802
+        self.locator = locator
+
+    def startElement(self, name: str, attrs: Any) -> None:  # noqa: N802
+        line = self._line()
+        if name == "itemtype":
+            code = attrs.get("code")
+            if code:
+                self.item = _ItemBuilder(
+                    start=line,
+                    code=code,
+                    extends=attrs.get("extends"),
+                    autocreate=_text_bool(attrs.get("autocreate")),
+                    generate=_text_bool(attrs.get("generate")),
+                    abstract=_text_bool(attrs.get("abstract")),
+                    jalo_class=attrs.get("jaloclass"),
+                )
+        elif name == "attribute" and self.item is not None:
+            qualifier = attrs.get("qualifier")
+            declared_type = attrs.get("type")
+            if qualifier and declared_type:
+                self.attribute = _AttributeBuilder(
+                    start=line,
+                    owner_type=self.item.code,
+                    qualifier=qualifier,
+                    declared_type=declared_type,
+                    redeclare=_text_bool(attrs.get("redeclare")),
+                    autocreate=_text_bool(attrs.get("autocreate")),
+                    generate=_text_bool(attrs.get("generate")),
+                )
+        elif name == "deployment" and self.item is not None and self.attribute is None:
+            self.item.deployment_table = attrs.get("table")
+            self.item.deployment_typecode = attrs.get("typecode")
+        elif name == "persistence" and self.attribute is not None:
+            self.attribute.persistence_type = attrs.get("type")
+            self.attribute.attribute_handler = attrs.get("attributeHandler")
+        elif name == "modifiers" and self.attribute is not None:
+            self.attribute.readable = _text_bool(attrs.get("read"))
+            self.attribute.writable = _text_bool(attrs.get("write"))
+            self.attribute.searchable = _text_bool(attrs.get("search"))
+            self.attribute.unique = _text_bool(attrs.get("unique"))
+            self.attribute.initial = _text_bool(attrs.get("initial"))
+            self.attribute.optional = _text_bool(attrs.get("optional"))
+            self.attribute.partof = _text_bool(attrs.get("partof"))
+        elif name == "relation":
+            code = attrs.get("code")
+            if code:
+                self.relation = _RelationBuilder(
+                    start=line,
+                    code=code,
+                    localized=_text_bool(attrs.get("localized")),
+                    autocreate=_text_bool(attrs.get("autocreate")),
+                    generate=_text_bool(attrs.get("generate")),
+                )
+        elif name == "sourceElement" and self.relation is not None:
+            self.relation.source = _endpoint(attrs)
+        elif name == "targetElement" and self.relation is not None:
+            self.relation.target = _endpoint(attrs)
+        elif name == "enumtype":
+            code = attrs.get("code")
+            if code:
+                self.enum = _EnumBuilder(
+                    start=line,
+                    code=code,
+                    dynamic=_text_bool(attrs.get("dynamic")),
+                    autocreate=_text_bool(attrs.get("autocreate")),
+                    generate=_text_bool(attrs.get("generate")),
+                    values=[],
+                )
+        elif name == "value" and self.enum is not None:
+            code = attrs.get("code")
+            if code:
+                self.enum.values.append(code)
+        elif name == "collectiontype":
+            code = attrs.get("code")
+            element_type = attrs.get("elementtype")
+            collection_kind = attrs.get("type")
+            if code and element_type and collection_kind:
+                self._append(
+                    SapCommerceTypeSystemEvidence(
+                        kind="collection-type",
+                        collection_type=SapCommerceCollectionTypeEvidence(
+                            code=code,
+                            element_type=element_type,
+                            collection_kind=collection_kind,
+                            autocreate=_text_bool(attrs.get("autocreate")),
+                            generate=_text_bool(attrs.get("generate")),
+                        ),
+                    ),
+                    line,
+                    line,
+                )
+        elif name == "maptype":
+            code = attrs.get("code")
+            argument_type = attrs.get("argumenttype")
+            return_type = attrs.get("returntype")
+            if code and argument_type and return_type:
+                self._append(
+                    SapCommerceTypeSystemEvidence(
+                        kind="map-type",
+                        map_type=SapCommerceMapTypeEvidence(
+                            code=code,
+                            argument_type=argument_type,
+                            return_type=return_type,
+                        ),
+                    ),
+                    line,
+                    line,
+                )
+
+    def endElement(self, name: str) -> None:  # noqa: N802
+        line = self._line()
+        if name == "attribute" and self.attribute is not None:
+            current = self.attribute
+            self.attribute = None
+            self._append(
+                SapCommerceTypeSystemEvidence(
+                    kind="attribute",
+                    attribute=SapCommerceAttributeEvidence(
+                        owner_type=current.owner_type,
+                        qualifier=current.qualifier,
+                        declared_type=current.declared_type,
+                        redeclare=current.redeclare,
+                        autocreate=current.autocreate,
+                        generate=current.generate,
+                        persistence_type=current.persistence_type,
+                        attribute_handler=current.attribute_handler,
+                        readable=current.readable,
+                        writable=current.writable,
+                        searchable=current.searchable,
+                        unique=current.unique,
+                        initial=current.initial,
+                        optional=current.optional,
+                        partof=current.partof,
+                    ),
+                ),
+                current.start,
+                line,
+            )
+        elif name == "itemtype" and self.item is not None:
+            current = self.item
+            self.item = None
+            self._append(
+                SapCommerceTypeSystemEvidence(
+                    kind="item-type",
+                    item_type=SapCommerceItemTypeEvidence(
+                        code=current.code,
+                        extends=current.extends,
+                        autocreate=current.autocreate,
+                        generate=current.generate,
+                        abstract=current.abstract,
+                        jalo_class=current.jalo_class,
+                        deployment_table=current.deployment_table,
+                        deployment_typecode=current.deployment_typecode,
+                    ),
+                ),
+                current.start,
+                line,
+            )
+        elif name == "relation" and self.relation is not None:
+            current = self.relation
+            self.relation = None
+            if current.source is not None and current.target is not None:
+                self._append(
+                    SapCommerceTypeSystemEvidence(
+                        kind="relation",
+                        relation=SapCommerceRelationEvidence(
+                            code=current.code,
+                            source=current.source,
+                            target=current.target,
+                            localized=current.localized,
+                            autocreate=current.autocreate,
+                            generate=current.generate,
+                        ),
+                    ),
+                    current.start,
+                    line,
+                )
+        elif name == "enumtype" and self.enum is not None:
+            current = self.enum
+            self.enum = None
+            self._append(
+                SapCommerceTypeSystemEvidence(
+                    kind="enum-type",
+                    enum_type=SapCommerceEnumTypeEvidence(
+                        code=current.code,
+                        values=tuple(current.values),
+                        dynamic=current.dynamic,
+                        autocreate=current.autocreate,
+                        generate=current.generate,
+                    ),
+                ),
+                current.start,
+                line,
+            )
+
+    def _line(self) -> int:
+        if self.locator is None:
+            return 1
+        return max(1, int(self.locator.getLineNumber()))
+
+    def _append(
+        self,
+        evidence: SapCommerceTypeSystemEvidence,
+        line_start: int,
+        line_end: int,
+    ) -> None:
+        self.units.append(
+            SapCommerceTypeSystemUnit(
+                evidence=evidence,
+                line_start=line_start,
+                line_end=max(line_start, line_end),
+            )
+        )
+
+
+def extract_sap_commerce_type_system_units(
+    content: str,
+) -> tuple[SapCommerceTypeSystemUnit, ...] | None:
+    """Parse one items XML into typed semantic units, failing closed on unsafe XML."""
+
+    if "<!DOCTYPE" in content.upper():
+        return None
+    handler = _ItemsHandler()
+    parser = xml.sax.make_parser()
+    for feature in (feature_external_ges, feature_external_pes):
+        try:
+            parser.setFeature(feature, False)
+        except (xml.sax.SAXNotRecognizedException, xml.sax.SAXNotSupportedException):
+            pass
+    parser.setContentHandler(handler)
+    try:
+        parser.parse(io.StringIO(content))
+    except xml.sax.SAXException:
+        return None
+    return tuple(
+        sorted(
+            handler.units,
+            key=lambda item: (
+                item.line_start,
+                item.line_end,
+                item.evidence.kind,
+                item.evidence.symbol_name,
+            ),
+        )
+    )
+
+
+def render_sap_commerce_type_system_unit(evidence: SapCommerceTypeSystemEvidence) -> str:
+    """Render a bounded searchable projection without copying unrelated XML payload."""
+
+    lines = [f"SAP Commerce {evidence.kind}: {evidence.symbol_name}"]
+    if evidence.item_type is not None:
+        item = evidence.item_type
+        _append_value(lines, "extends", item.extends)
+        _append_value(lines, "deployment_table", item.deployment_table)
+        _append_value(lines, "deployment_typecode", item.deployment_typecode)
+    elif evidence.attribute is not None:
+        item = evidence.attribute
+        lines.append(f"owner_type: {item.owner_type}")
+        lines.append(f"declared_type: {item.declared_type}")
+        _append_value(lines, "persistence_type", item.persistence_type)
+        _append_value(lines, "attribute_handler", item.attribute_handler)
+    elif evidence.relation is not None:
+        item = evidence.relation
+        lines.extend(
+            (
+                f"source_type: {item.source.type_name}",
+                f"source_qualifier: {item.source.qualifier}",
+                f"source_cardinality: {item.source.cardinality}",
+                f"target_type: {item.target.type_name}",
+                f"target_qualifier: {item.target.qualifier}",
+                f"target_cardinality: {item.target.cardinality}",
+            )
+        )
+    elif evidence.enum_type is not None:
+        if evidence.enum_type.values:
+            lines.append("values: " + ", ".join(evidence.enum_type.values))
+    elif evidence.collection_type is not None:
+        item = evidence.collection_type
+        lines.append(f"element_type: {item.element_type}")
+        lines.append(f"collection_kind: {item.collection_kind}")
+    elif evidence.map_type is not None:
+        item = evidence.map_type
+        lines.append(f"argument_type: {item.argument_type}")
+        lines.append(f"return_type: {item.return_type}")
+    return "\n".join(lines) + "\n"
+
+
+def _endpoint(attrs: Any) -> SapCommerceRelationEndpointEvidence | None:
+    type_name = attrs.get("type")
+    qualifier = attrs.get("qualifier")
+    cardinality = attrs.get("cardinality")
+    if not type_name or not qualifier or not cardinality:
+        return None
+    return SapCommerceRelationEndpointEvidence(
+        type_name=type_name,
+        qualifier=qualifier,
+        cardinality=cardinality,
+        collection_type=attrs.get("collectiontype"),
+        ordered=_text_bool(attrs.get("ordered")),
+    )
+
+
+def _append_value(lines: list[str], name: str, value: str | None) -> None:
+    if value is not None:
+        lines.append(f"{name}: {value}")
+
+
+def _optional_mapped(value: object, factory: Any) -> Any:
+    if not isinstance(value, Mapping):
+        return None
+    return factory.from_mapping(value)
+
+
+def _optional_string(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _optional_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _text_bool(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    normalized = value.strip().casefold()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    return None
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
