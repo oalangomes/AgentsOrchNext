@@ -11,25 +11,20 @@ from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, Repo
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 
 
-def test_next_pages_api_dynamic_route_is_derived_from_module_provenance() -> None:
-    content = (
-        "export default function handler(req, res) {\n"
-        "  res.status(200).json({ slug: req.query.slug });\n"
-        "}\n"
-    )
-
+def test_next_pages_api_dynamic_route_is_derived_from_source_path() -> None:
     evidence = extract_framework_evidence(
         "typescript",
-        content,
+        "export default function handler(req, res) {}\n",
         (),
         source_symbol="apps.web.pages.api.post.[...slug].handler",
+        source_path="apps/web/pages/api/post/[...slug].ts",
         line_start=27,
     )
 
     assert evidence == FrameworkEvidence(
         routes=(
             RouteEvidence(
-                source_symbol="apps.web.pages.api.post.[...slug]",
+                source_symbol=None,
                 http_method=None,
                 path="/api/post/[...slug]",
                 framework="nextjs",
@@ -47,12 +42,13 @@ def test_next_pages_api_index_maps_to_api_root_without_inventing_http_method() -
         "export default function handler(req, res) { res.end('ok'); }\n",
         (),
         source_symbol="pages.api.index.handler",
+        source_path="pages/api/index.js",
         line_start=1,
     )
 
     assert evidence.routes == (
         RouteEvidence(
-            source_symbol="pages.api.index",
+            source_symbol=None,
             http_method=None,
             path="/api",
             framework="nextjs",
@@ -69,38 +65,47 @@ def test_next_pages_api_semantics_fail_closed_outside_pages_api() -> None:
         "export default function handler() {}\n",
         (),
         source_symbol="pages.dashboard.handler",
+        source_path="pages/dashboard.ts",
         line_start=1,
     )
 
     assert evidence == FrameworkEvidence()
 
 
-def test_next_pages_api_module_resolution_ignores_comment_declarations() -> None:
-    content = """/*
-function users() {}
-*/
-export default (req, res) => res.status(200).json({ ok: true });
-"""
-
+def test_next_pages_api_preserves_dots_in_route_filenames() -> None:
     evidence = extract_framework_evidence(
         "typescript",
-        content,
+        "export default function handler() {}\n",
         (),
-        source_symbol="pages.api.users",
+        source_symbol="pages.api.sitemap.xml.handler",
+        source_path="pages/api/sitemap.xml.ts",
         line_start=1,
     )
 
     assert evidence.routes == (
         RouteEvidence(
-            source_symbol="pages.api.users",
+            source_symbol=None,
             http_method=None,
-            path="/api/users",
+            path="/api/sitemap.xml",
             framework="nextjs",
             mechanism="pages-api-filesystem",
             line=None,
             resolution="framework_convention",
         ),
     )
+
+
+def test_next_pages_api_semantics_require_default_page_extension() -> None:
+    evidence = extract_framework_evidence(
+        "javascript",
+        "export default function handler() {}\n",
+        (),
+        source_symbol="pages.api.health.handler",
+        source_path="pages/api/health.mjs",
+        line_start=1,
+    )
+
+    assert evidence == FrameworkEvidence()
 
 
 def test_repository_indexer_persists_next_pages_api_route_for_src_pages(tmp_path: Path) -> None:
@@ -137,7 +142,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     }
     assert routes == {
         RouteEvidence(
-            source_symbol="pages.api.users.[id]",
+            source_symbol=None,
             http_method=None,
             path="/api/users/[id]",
             framework="nextjs",
