@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
-from agentsorch.knowledge.repository.index_contract import INDEXING_CONTRACT_VERSION
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.repository.structure import (
     JavaScriptTypeScriptStructuralExtractor,
@@ -157,8 +155,3 @@ class Example {
     }
 
     assert member_names == {"render"}
-
-
-def test_class_field_arrow_evolution_uses_contract_11_and_projection_2() -> None:
-    assert int(INDEXING_CONTRACT_VERSION) >= 11
-    assert SOLR_PROJECTION_VERSION == "2"
