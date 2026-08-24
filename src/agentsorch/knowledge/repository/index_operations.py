@@ -15,6 +15,9 @@ from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
 from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
+from agentsorch.knowledge.repository.document_incremental import (
+    DocumentAwareGitSolrSynchronizer,
+)
 from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
 from agentsorch.knowledge.repository.document_policy import (
     RepositoryDocumentIndexPolicy,
@@ -22,7 +25,6 @@ from agentsorch.knowledge.repository.document_policy import (
 )
 from agentsorch.knowledge.repository.html import HtmlStructuralExtractor
 from agentsorch.knowledge.repository.incremental import (
-    GitAwareSolrSynchronizer,
     GitDeltaPlan,
     GitRepositoryChangeDetector,
 )
@@ -288,7 +290,7 @@ def dry_run_repository_index(
         return payload
 
     previous = bound.load_documents(snapshot.repository)
-    planner = GitAwareSolrSynchronizer(
+    planner = DocumentAwareGitSolrSynchronizer(
         bound,
         runtime.indexer,
         detector=change_detector,
