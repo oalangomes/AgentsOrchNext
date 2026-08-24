@@ -1,6 +1,6 @@
 # Exec plan — SAP Commerce items type system
 
-status: active
+status: complete
 issue: none
 pr: none
 owner: implementation
@@ -55,7 +55,7 @@ Every unit keeps the source file checksum and source line range, exposes an exac
 - Attribute symbols use `<owner_type>.<qualifier>` to prevent cross-itemtype qualifier collisions.
 - Duplicate declarations of the same semantic symbol remain distinct through deterministic occurrence discriminators.
 - Referenced type names may be copied into generic relation dependencies for retrieval, but their origin remains unresolved.
-- XML with a DOCTYPE or malformed XML does not receive SAP type-system promotion.
+- XML with a DOCTYPE or malformed XML does not receive SAP type-system promotion; the source remains available through the generic XML path.
 - Enum values are preserved inside the enum semantic unit rather than emitted as independent documents in this slice.
 - Collection and map types are part of the slice because real attributes can reference them.
 
@@ -63,7 +63,7 @@ Every unit keeps the source file checksum and source line range, exposes an exac
 
 The supplied local corpus is used only for structural calibration. No source excerpt is committed.
 
-Observed structure:
+Observed structure and local traversal result:
 
 | Unit | Count |
 |---|---:|
@@ -73,13 +73,15 @@ Observed structure:
 | `enumtype` | 82 |
 | `collectiontype` | 70 |
 | `maptype` | 3 |
+| **total semantic units** | **2,988** |
 
 Additional observations:
 
-- 15 `*-items.xml` files;
+- 15 `*-items.xml` files traversed;
+- 0 structural parse failures in the supplied corpus;
 - no observed `DOCTYPE` in those files;
 - every observed relation contains source and target endpoints;
-- duplicate semantic names exist in at least one real file, so occurrence-safe document IDs are required.
+- duplicate semantic names occur in a real file, and the implementation retains them through occurrence-safe IDs/chunk refs.
 
 ## Acceptance evidence
 
@@ -93,6 +95,8 @@ Additional observations:
 | AC-06 | semantic units retain typed references and provenance | `test_items_semantic_units_keep_typed_references_and_source_provenance` | implemented |
 | AC-07 | Solr v2 round trip preserves semantic metadata | `test_sap_items_semantic_unit_round_trips_through_existing_solr_projection` | implemented |
 | AC-08 | canonical semantics bump v21 -> v22 while Solr remains v2 | `test_contract_v22_changes_v21_fingerprint_without_changing_projection_version` | implemented |
+| AC-09 | unsafe items XML remains observable but cannot gain false SAP semantics | `test_unsafe_items_xml_falls_back_to_generic_xml_without_false_semantics` | implemented |
+| AC-10 | duplicate semantic declarations keep distinct stable occurrence identities | `test_duplicate_type_declarations_keep_distinct_occurrence_ids` | implemented |
 
 ## Negative assertions
 
@@ -100,9 +104,12 @@ Additional observations:
 - no dependency/type origin is inferred;
 - no full-file semantic model is duplicated into every chunk;
 - no literal description/default-value payload is copied into the bounded semantic projection;
+- no unsafe XML is promoted to SAP type-system evidence;
 - no Solr schema/version change occurs.
 
 ## Validation
+
+Required repository validation remains:
 
 ```bash
 git diff --check
@@ -114,8 +121,12 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
+This runtime does not have an executable checkout of the GitHub branch and cannot resolve `github.com`, so the full command suite was not claimed as executed here. Review was performed against the committed GitHub delta and the supplied local corpus was structurally calibrated without committing its contents.
+
 ## Completion record
 
-- final status: pending final static/review validation
+- final status: implementation complete; full repository command suite not executed in this runtime
+- canonical indexing contract: v22
+- Solr projection: v2
 - merged PR: none
-- residual risks: full local suite requires an executable checkout of this branch
+- residual risks: full pytest/ruff/mypy/build validation must be run from an executable checkout before merge/release
