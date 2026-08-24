@@ -211,7 +211,6 @@ def extract_framework_evidence(
         next_route = _next_pages_api_route(
             content,
             source_symbol=source_symbol,
-            line_start=line_start,
         )
         if next_route is not None:
             routes.append(next_route)
@@ -328,11 +327,10 @@ def _next_pages_api_route(
     content: str,
     *,
     source_symbol: str | None,
-    line_start: int,
 ) -> RouteEvidence | None:
     """Resolve one Next.js Pages Router API endpoint from canonical module provenance."""
 
-    if line_start != 1 or not source_symbol:
+    if not source_symbol:
         return None
     module = _next_pages_api_module(source_symbol, content)
     if module is None:
