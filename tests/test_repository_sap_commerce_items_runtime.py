@@ -175,7 +175,7 @@ def test_duplicate_type_declarations_keep_distinct_occurrence_ids(tmp_path: Path
     assert len(documents) == 2
     assert len({item.id for item in documents}) == 2
     assert len({item.chunk_ref for item in documents}) == 2
-    assert sorted(item.chunk_ref.rsplit("occurrence%3A", 1)[-1] for item in documents) == ["0", "1"]
+    assert sorted(item.chunk_ref.rsplit("occurrence:", 1)[-1] for item in documents) == ["0", "1"]
     assert {
         sap_commerce_type_system_evidence_from_document(item).item_type.extends  # type: ignore[union-attr]
         for item in documents
