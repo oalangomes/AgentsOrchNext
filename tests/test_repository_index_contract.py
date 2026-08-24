@@ -72,16 +72,16 @@ def test_fingerprint_changes_when_active_document_source_policy_changes() -> Non
     assert indexing_contract_fingerprint(baseline) != indexing_contract_fingerprint(xlsx_only)
 
 
-def test_contract_v24_changes_v23_fingerprint_without_changing_projection_version(
+def test_contract_v25_changes_v24_fingerprint_without_changing_projection_version(
     monkeypatch: MonkeyPatch,
 ) -> None:
     indexer = _indexer()
     current = indexing_contract_fingerprint(indexer)
 
-    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "23")
+    monkeypatch.setattr(index_contract, "INDEXING_CONTRACT_VERSION", "24")
     previous = indexing_contract_fingerprint(indexer)
 
-    assert INDEXING_CONTRACT_VERSION == "24"
+    assert INDEXING_CONTRACT_VERSION == "25"
     assert current.startswith("sha256:")
     assert len(current.removeprefix("sha256:")) == 64
     assert current != previous
