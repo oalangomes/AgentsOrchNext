@@ -2,13 +2,14 @@
 
 This module is deliberately not a second lifecycle engine. It reconstructs only
 facts that the configured runtime would have derived from an already accepted
-``ExecutionResult`` and delegates gate semantics back to the runtime's existing
-configured evaluators. Provider/executor calls are never made here.
+``ExecutionResult`` and delegates proposal, validation, gap, and gate semantics
+back to the runtime's existing configured helpers. Provider/executor calls are
+never made here.
 
-The accepted result is proposal/evidence. Recovery may recreate missing
-Artifact/Validation/Gap/Gate facts from that payload, but approval, StageOutcome,
-transition, fan-out, join, and canonical ImplementationUnit authority remain in
-the normal lifecycle recovery path.
+The accepted result is proposal/evidence. Recovery may recreate missing governed
+facts from that payload, but approval, StageOutcome, transition, fan-out, join,
+and canonical ImplementationUnit authority remain in the normal lifecycle
+recovery path.
 """
 
 from __future__ import annotations
@@ -47,12 +48,6 @@ def _mapping(value: object) -> dict[str, object]:
     )
 
 
-def _mappings(value: object) -> tuple[dict[str, object], ...]:
-    if not isinstance(value, (list, tuple)):
-        return ()
-    return tuple(_mapping(item) for item in value)
-
-
 def _strings(value: object) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
@@ -72,8 +67,6 @@ class _RecoveryCatalog(Protocol):
     @property
     def lifecycle(self) -> LifecycleDefinition: ...
 
-    def contract(self, reference: str) -> ArtifactContract: ...
-
 
 class _Runtime(Protocol):
     @property
@@ -86,13 +79,6 @@ class _Runtime(Protocol):
         definition: StageDefinition,
     ) -> tuple[ArtifactContract, ...]: ...
 
-    def _predecessor_artifact_ref(
-        self,
-        state: CanonicalDemandState,
-        stage: StageInstance,
-        contract_ref: str,
-    ) -> dict[str, object] | None: ...
-
     def _record_decision_candidates(
         self,
         repository: DemandRepository,
@@ -101,6 +87,22 @@ class _Runtime(Protocol):
         result: ExecutionResult,
         run_id: str,
     ) -> tuple[CanonicalDemandState, bool]: ...
+
+    def _record_proposals(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+        contracts: tuple[ArtifactContract, ...],
+        result: ExecutionResult,
+        run_id: str,
+    ) -> tuple[
+        CanonicalDemandState,
+        tuple[ArtifactCandidate, ...],
+        dict[str, ValidationReport],
+        tuple[str, ...],
+    ]: ...
 
     def _record_gap_candidates(
         self,
@@ -211,19 +213,28 @@ def accepted_result_for_execution(event: DemandEvent) -> ExecutionResult | None:
     return result
 
 
-def _state_with_execution_last(
+def _causal_execution_ref(
     state: CanonicalDemandState, execution_id: str
-) -> CanonicalDemandState:
-    current = next(
+) -> dict[str, object]:
+    execution = next(
         (item for item in state.execution_refs if item.get("id") == execution_id),
         None,
     )
-    if current is None:
+    if execution is None:
         raise StateConflictError("accepted execution is missing from canonical state")
+    return execution
+
+
+def _with_causal_execution(
+    base: CanonicalDemandState,
+    source: CanonicalDemandState,
+    execution_id: str,
+) -> CanonicalDemandState:
+    execution = _causal_execution_ref(source, execution_id)
     refs = tuple(
-        item for item in state.execution_refs if item.get("id") != execution_id
-    ) + (current,)
-    return replace(state, execution_refs=refs)
+        item for item in base.execution_refs if item.get("id") != execution_id
+    ) + (execution,)
+    return replace(base, execution_refs=refs)
 
 
 def _state_before_execution_claim(
@@ -281,15 +292,10 @@ def _state_before_execution_claim(
 
 def _execution_contracts(
     runtime: _Runtime,
-    repository: DemandRepository,
-    state: CanonicalDemandState,
+    prefix: CanonicalDemandState,
     stage: StageInstance,
     definition: StageDefinition,
-    execution_event: DemandEvent,
 ) -> tuple[ArtifactContract, ...]:
-    prefix = _state_before_execution_claim(
-        repository, state, stage, execution_event
-    )
     contracts = runtime._contracts_for_execution(
         prefix, prefix.stage(stage.id), definition
     )
@@ -300,257 +306,6 @@ def _execution_contracts(
     if len(actual) != len(set(actual)) or not set(actual).issubset(configured):
         raise StateConflictError("accepted execution contract selection is invalid")
     return contracts
-
-
-def _existing_execution_artifacts(
-    repository: DemandRepository,
-    *,
-    stage_instance_id: str,
-    execution_id: str,
-) -> tuple[ArtifactCandidate, ...]:
-    return tuple(
-        ArtifactCandidate.from_mapping(_mapping(event.payload.get("artifact", {})))
-        for event in repository.events.read_all()
-        if event.type == "artifact.proposed"
-        and event.stage_instance_id == stage_instance_id
-        and event.execution_id == execution_id
-    )
-
-
-def _same_proposal(
-    candidate: ArtifactCandidate, proposal: Mapping[str, object]
-) -> bool:
-    return (
-        candidate.contract_id == str(proposal.get("contract_id", ""))
-        and candidate.contract_version == int(str(proposal.get("contract_version", 0)))
-        and candidate.payload == _mapping(proposal.get("payload", {}))
-        and candidate.provenance == _mapping(proposal.get("provenance", {}))
-        and candidate.relations == _mappings(proposal.get("relations", []))
-    )
-
-
-def _append_rejection(
-    repository: _IdempotentGovernanceRepository,
-    *,
-    state: CanonicalDemandState,
-    stage: StageInstance,
-    execution_id: str,
-    run_id: str,
-    diagnostic: str,
-    proposal: Mapping[str, object],
-) -> CanonicalDemandState:
-    return repository.append(
-        event_type="execution.output.rejected",
-        payload={
-            "execution_id": execution_id,
-            "diagnostic": diagnostic,
-            "output_checksum": content_checksum(proposal),
-        },
-        run_id=run_id,
-        lifecycle_instance_id=state.lifecycle_instance.id,
-        stage_instance_id=stage.id,
-        execution_id=execution_id,
-        causation_id=execution_id,
-    )
-
-
-def _resume_artifact_governance(
-    runtime: _Runtime,
-    repository: DemandRepository,
-    state: CanonicalDemandState,
-    stage: StageInstance,
-    definition: StageDefinition,
-    contracts: tuple[ArtifactContract, ...],
-    result: ExecutionResult,
-    run_id: str,
-    execution_id: str,
-) -> tuple[
-    CanonicalDemandState,
-    tuple[ArtifactCandidate, ...],
-    dict[str, ValidationReport],
-    tuple[str, ...],
-]:
-    """Recreate only missing proposal/validation facts for one accepted result."""
-
-    proxy = _IdempotentGovernanceRepository(repository)
-    raw_proposals = _mappings(result.outputs.get("artifacts", []))
-    expected = {
-        f"{contract.id}@{contract.version}": contract for contract in contracts
-    }
-    existing = list(
-        _existing_execution_artifacts(
-            repository,
-            stage_instance_id=stage.id,
-            execution_id=execution_id,
-        )
-    )
-    errors: list[str] = []
-    candidates: list[ArtifactCandidate] = []
-    counts: dict[str, int] = {}
-
-    for proposal in raw_proposals:
-        identifier = str(proposal.get("contract_id", ""))
-        version = proposal.get("contract_version")
-        if not identifier or version is None:
-            errors.append("proposal_contract_identity_missing")
-            continue
-        version_text = str(version)
-        if not version_text.isdecimal() or int(version_text) < 1:
-            errors.append(f"undeclared_or_wrong_contract:{identifier}@{version_text}")
-            continue
-        proposal_version = int(version_text)
-        reference = f"{identifier}@{proposal_version}"
-        contract = expected.get(reference)
-        if contract is None:
-            diagnostic = f"undeclared_or_wrong_contract:{reference}"
-            errors.append(diagnostic)
-            state = _append_rejection(
-                proxy,
-                state=state,
-                stage=stage,
-                execution_id=execution_id,
-                run_id=run_id,
-                diagnostic=diagnostic,
-                proposal=proposal,
-            )
-            continue
-
-        output = definition.output_contract(reference)
-        if output.cardinality == "singleton" and counts.get(reference, 0) >= 1:
-            diagnostic = f"duplicate_singleton_output:{reference}"
-            errors.append(diagnostic)
-            state = _append_rejection(
-                proxy,
-                state=state,
-                stage=stage,
-                execution_id=execution_id,
-                run_id=run_id,
-                diagnostic=diagnostic,
-                proposal=proposal,
-            )
-            continue
-
-        matching = next(
-            (
-                item
-                for item in existing
-                if item not in candidates and _same_proposal(item, proposal)
-            ),
-            None,
-        )
-        if matching is None:
-            prior = (
-                runtime._predecessor_artifact_ref(state, stage, reference)
-                if state.state_schema_version >= 5
-                and output.cardinality == "singleton"
-                else None
-            )
-            if prior is not None and str(prior.get("execution_id", "")) == execution_id:
-                raise StateConflictError(
-                    "partial governance contains an unmatched current-execution Artifact"
-                )
-            revision = (
-                int(str(prior.get("artifact_revision", 1))) + 1
-                if prior is not None
-                else 1
-            )
-            matching = ArtifactCandidate.create(
-                execution_id=execution_id,
-                contract=contract,
-                payload=_mapping(proposal.get("payload", {})),
-                provenance=_mapping(proposal.get("provenance", {})),
-                relations=_mappings(proposal.get("relations", [])),
-                stage_instance_id=stage.id if state.state_schema_version >= 5 else "",
-                artifact_revision=revision,
-                supersedes_artifact_ref=(
-                    str(prior["id"]) if prior is not None else None
-                ),
-            )
-            state = proxy.append(
-                event_type="artifact.proposed",
-                payload={"artifact": matching.to_mapping()},
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                stage_instance_id=stage.id,
-                execution_id=execution_id,
-                causation_id=execution_id,
-            )
-            if matching.supersedes_artifact_ref is not None:
-                state = proxy.append(
-                    event_type="artifact.superseded",
-                    payload={"artifact_id": matching.supersedes_artifact_ref},
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=matching.id,
-                )
-            existing.append(matching)
-        else:
-            if matching.supersedes_artifact_ref is not None:
-                state = proxy.append(
-                    event_type="artifact.superseded",
-                    payload={"artifact_id": matching.supersedes_artifact_ref},
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=matching.id,
-                )
-
-        counts[reference] = counts.get(reference, 0) + 1
-        if contract.provenance_required and not matching.provenance:
-            errors.append(f"provenance_missing:{reference}")
-        invalid_relation_types = sorted(
-            {
-                str(relation.get("type", ""))
-                for relation in matching.relations
-                if str(relation.get("type", "")) not in contract.relation_kinds
-            }
-        )
-        errors.extend(
-            f"relation_type_not_allowed:{reference}:{relation_type}"
-            for relation_type in invalid_relation_types
-        )
-        candidates.append(matching)
-
-    for reference in expected:
-        if counts.get(reference, 0) == 0:
-            errors.append(f"required_output_missing:{reference}")
-
-    state = repository.current()
-    reports = {
-        str(item.get("artifact_id", "")): ValidationReport.from_mapping(item)
-        for item in state.validation_refs
-        if item.get("artifact_id")
-    }
-    validations: dict[str, ValidationReport] = {}
-    for candidate in candidates:
-        report = reports.get(candidate.id)
-        if report is None:
-            contract = expected.get(
-                f"{candidate.contract_id}@{candidate.contract_version}"
-            )
-            if contract is None:
-                continue
-            report = ValidationReport.for_candidate(candidate, contract)
-            state = proxy.append(
-                event_type="artifact.validated",
-                payload={"validation": report.to_mapping()},
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                stage_instance_id=stage.id,
-                execution_id=execution_id,
-                causation_id=candidate.id,
-            )
-        validations[candidate.id] = report
-
-    return (
-        repository.current(),
-        tuple(candidates),
-        validations,
-        tuple(sorted(set(errors))),
-    )
 
 
 def _recovered_needs(
@@ -624,20 +379,18 @@ def resume_incomplete_governance(
     execution_id = str(execution.get("id", execution_event.execution_id or ""))
     if not execution_id:
         raise StateConflictError("accepted execution identity is incomplete")
-    contracts = _execution_contracts(
-        runtime,
-        repository,
-        state,
-        stage,
-        definition,
-        execution_event,
-    )
 
+    prefix = _state_before_execution_claim(
+        repository, state, stage, execution_event
+    )
+    contracts = _execution_contracts(runtime, prefix, stage, definition)
     proxy = _IdempotentGovernanceRepository(repository)
-    execution_state = _state_with_execution_last(repository.current(), execution_id)
+
+    current = repository.current()
+    decision_state = _with_causal_execution(current, current, execution_id)
     _, decision_pending = runtime._record_decision_candidates(
         cast(DemandRepository, proxy),
-        execution_state,
+        decision_state,
         stage,
         result,
         run_id,
@@ -672,22 +425,23 @@ def resume_incomplete_governance(
             )
         return state, True
 
-    state, _, _, proposal_errors = _resume_artifact_governance(
-        runtime,
-        repository,
-        state,
+    current = repository.current()
+    proposal_state = _with_causal_execution(prefix, current, execution_id)
+    state, _, _, proposal_errors = runtime._record_proposals(
+        cast(DemandRepository, proxy),
+        proposal_state,
         stage,
         definition,
         contracts,
         result,
         run_id,
-        execution_id,
     )
 
-    execution_state = _state_with_execution_last(repository.current(), execution_id)
+    current = repository.current()
+    gap_state = _with_causal_execution(current, current, execution_id)
     _, gaps = runtime._record_gap_candidates(
         cast(DemandRepository, proxy),
-        execution_state,
+        gap_state,
         stage,
         definition,
         result,
