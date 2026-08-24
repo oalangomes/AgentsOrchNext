@@ -124,6 +124,16 @@ class _CanonicalizeUnits(Protocol):
     ) -> CanonicalDemandState: ...
 
 
+class _CurrentStageCandidates(Protocol):
+    def __call__(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage_instance_id: str,
+        definition: StageDefinition,
+    ) -> tuple[ArtifactCandidate, ...]: ...
+
+
 class ConfiguredLifecycleRecoveryMixin:
     """Reusable recovery mechanics for ``ConfiguredLifecycleRuntime``.
 
@@ -135,6 +145,19 @@ class ConfiguredLifecycleRecoveryMixin:
 
     def _recovery_runtime(self) -> _RecoveryRuntimeDependencies:
         return cast(_RecoveryRuntimeDependencies, self)
+
+    def _current_stage_candidates_for_recovery(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+    ) -> tuple[ArtifactCandidate, ...]:
+        current = cast(
+            _CurrentStageCandidates,
+            getattr(self, "_current_stage_candidates"),
+        )
+        return current(repository, state, stage.id, definition)
 
     def _derive_unit_candidates_for_recovery(
         self,
@@ -824,11 +847,23 @@ class ConfiguredLifecycleRecoveryMixin:
                 )
 
             if selected_outcome == "completed":
-                artifacts = self._execution_artifacts(
+                execution_artifacts = self._execution_artifacts(
                     events,
                     stage_instance_id=stage.id,
                     execution_id=execution_id,
                 )
+                artifacts = self._current_stage_candidates_for_recovery(
+                    repository,
+                    state,
+                    stage,
+                    definition,
+                )
+                current_ids = {artifact.id for artifact in artifacts}
+                execution_ids = {artifact.id for artifact in execution_artifacts}
+                if not execution_ids.issubset(current_ids):
+                    raise StateConflictError(
+                        "recovered execution artifacts are outside the current Stage artifact set"
+                    )
                 state = self._approve_recovered_artifacts(
                     repository=repository,
                     state=state,
