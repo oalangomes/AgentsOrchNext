@@ -159,11 +159,37 @@ def test_bean_id_and_name_aliases_are_preserved_together() -> None:
     assert bean.aliases == ("aliasOne", "aliasTwo")
 
 
-def test_top_level_map_entry_is_not_promoted_without_container_identity() -> None:
+def test_named_top_level_collections_preserve_refs_at_container_scope() -> None:
     units = extract_sap_commerce_spring_units(
         """<beans xmlns="http://www.springframework.org/schema/beans"
        xmlns:util="http://www.springframework.org/schema/util">
   <util:map id="strategies">
+    <entry key="one" value-ref="strategyOne"/>
+    <entry key="two" value-ref="strategyTwo"/>
+  </util:map>
+  <util:list id="handlers">
+    <ref bean="handlerOne"/>
+  </util:list>
+</beans>"""
+    )
+
+    assert units is not None
+    by_name = {item.evidence.symbol_name: item.evidence for item in units}
+    strategies = by_name["strategies"]
+    assert strategies.collection_wiring is not None
+    assert strategies.collection_wiring.collection_kind == "map"
+    assert strategies.referenced_beans == ("strategyOne", "strategyTwo")
+    handlers = by_name["handlers"]
+    assert handlers.collection_wiring is not None
+    assert handlers.collection_wiring.collection_kind == "list"
+    assert handlers.referenced_beans == ("handlerOne",)
+
+
+def test_unnamed_top_level_collection_does_not_manufacture_identity() -> None:
+    units = extract_sap_commerce_spring_units(
+        """<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:util="http://www.springframework.org/schema/util">
+  <util:map>
     <entry key="one" value-ref="strategyOne"/>
   </util:map>
 </beans>"""
