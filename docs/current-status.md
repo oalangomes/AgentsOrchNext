@@ -121,8 +121,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   fields ainda nao alteram query mapping, ranking, boosts ou diagnostics;
 - a Phase 3 da issue #77 normaliza calls, references, imports e dependencies
   canonicos em `relation_types`, `relation_targets` e tokens pareados
-  `relation_type:target`; esses fields sao uma projecao reconstruivel e ainda
-  nao participam de queries, ranking, boosts ou diagnostics;
+  `relation_type:target`; esses fields sao uma projecao reconstruivel;
+- a Phase 4 da issue #77 amplia o compiler Solr existente para que os sinais
+  `exact`, `semantic`, `reference` e `hint` consultem channels v3 compativeis;
+  os novos clauses usam contribuicao neutra e nao alteram ranking tuning,
+  matched-channel diagnostics, satisfaction, candidate budget ou Resolver;
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
   `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela

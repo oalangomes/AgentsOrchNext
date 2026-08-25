@@ -6,12 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from agentsorch.knowledge.backends.solr import (
-    SOLR_PROJECTION_VERSION,
-    SolrIndexSnapshot,
-    SolrSettings,
-    _search_params,
-)
 from agentsorch.knowledge.backends.solr_projection import SolrProjectionCompiler
 from agentsorch.knowledge.repository.calls import CallEvidence
 from agentsorch.knowledge.repository.evidence import (
@@ -29,7 +23,6 @@ from agentsorch.knowledge.repository.manifest import (
     ManifestEvidence,
 )
 from agentsorch.knowledge.repository.references import ReferenceEvidence
-from agentsorch.knowledge.search import SearchIntent, SearchScope
 
 
 _RELATION_SCHEMA_TYPES = {
@@ -237,33 +230,4 @@ def test_p3_schema_exposes_searchable_stored_relation_fields() -> None:
         assert fields[name]["indexed"] == "true"
         assert fields[name]["stored"] == "true"
         assert fields[name]["multiValued"] == "true"
-
-
-def test_p3_relation_fields_are_not_query_or_ranking_inputs() -> None:
-    settings = SolrSettings()
-    snapshot = SolrIndexSnapshot(
-        repository="example/repo",
-        branch="main",
-        revision="rev-a",
-        corpus_checksum="corpus-checksum",
-        document_count=1,
-        projection_version=SOLR_PROJECTION_VERSION,
-        indexed_at="2026-08-25T12:00:00+00:00",
-    )
-    params = _search_params(
-        SearchIntent(exact_terms=("SharedTarget",)),
-        SearchScope(
-            workspace=Path("."),
-            revision="rev-a",
-            repository="example/repo",
-            knowledge_types=("code",),
-            max_results=10,
-        ),
-        snapshot,
-        settings,
-    )
-
-    query_inputs = " ".join(str(params[key]) for key in ("q", "qf"))
-    assert all(name not in query_inputs for name in _RELATION_SCHEMA_TYPES)
-    assert all(name not in settings.field_boosts for name in _RELATION_SCHEMA_TYPES)
 

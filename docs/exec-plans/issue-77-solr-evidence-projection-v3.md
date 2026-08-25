@@ -683,8 +683,10 @@ are not read by relation compilation.
 
 ### P3 negative evidence
 
-- `test_p3_relation_fields_are_not_query_or_ranking_inputs` proves the new
-  field names are absent from compiled query inputs and configured boosts;
+- the P3 completion diff contained no query mapping or configured relation
+  boosts; the temporary P3-only negative assertion was retired when P4
+  intentionally made the fields queryable, without changing P3 projection
+  semantics;
 - canonical payload equality and metadata non-contamination are asserted in the
   paired-edge fixture;
 - absence of relation evidence emits empty relation channels, while the
@@ -765,6 +767,83 @@ V3 channels are actually queryable through the existing provider boundary before
 ## ACs
 
 - AC-09, AC-11.
+
+## P4 completion evidence — 2026-08-25
+
+Status: `CLOSED`. Phase 5 was not started.
+
+The existing typed Solr query compiler now extends each current `QuerySignal`
+type with a fixed compatible Projection v3 field set:
+
+```text
+exact       -> existing exact fields + symbol_tokens
+semantic    -> existing semantic fields + documentation_text
+reference   -> existing reference fields + symbol/path/route/import/dependency/
+               structural/relation target and paired-token fields
+hint        -> existing hint fields + structural and route mechanism fields
+```
+
+`_typed_query_entries` remains the only provider-local consumption of
+`SearchIntent`; no second plan or signal classification layer was introduced.
+The v3 field lists are finite and deterministic. Each newly enabled field uses
+a neutral field contribution and inherits only the existing signal multiplier;
+no new field boost, ranking weight or tuning knob was added.
+
+### P4 AC -> test -> evidence
+
+| AC | Tests | Implementation/evidence | Result |
+|---|---|---|---|
+| AC-09 | `test_p4_existing_signal_types_reach_compatible_v3_channels`; `test_p4_same_bounded_plan_compiles_deterministically_without_budget_change`; existing `test_query_mapping_preserves_signal_types_until_solr_fields` | `_V3_QUERY_FIELDS_BY_SIGNAL_TYPE` extends `_typed_query_clause` without changing `_typed_query_entries`; exact/reference/semantic/hint remain distinct, fixed and OR-composed | PASS |
+| AC-11 (P4 boundary) | `test_p4_adds_no_channel_tuning_or_matched_channel_diagnostics`; existing `test_knowledge_search_provider_normalizes_backend_results`; `test_search_requirement_contains_only_retrieval_allocation_hints`; `test_solr_provider_resolver_and_satisfaction_require_structural_implementation` | provider output remains ordinary `EvidenceCandidate[]`; query fields do not add satisfaction/coverage, authority, capabilities or Resolver policy | PASS |
+
+### P4 negative evidence
+
+- reference-only relation/structural fields remain distinct from exact and
+  semantic mappings; direct references are not collapsed into broad discovery;
+- duplicate existing signals compile once, the fixed field expansion is finite,
+  deterministic and `rows` remains exactly the existing candidate limit;
+- new channel clauses have neutral field contribution and are absent from
+  configurable `field_boosts`;
+- new projected fields are not requested by `fl` for `_matches`, so P5
+  matched-channel diagnostics/alignment were not started;
+- production code contains no lifecycle, language, framework, repository,
+  domain or benchmark-specific query rule.
+
+### P4 validation evidence
+
+```text
+focused P4 + affected query/provider loop             82 passed
+git diff --check                                      PASS
+ruff check src tests                                  PASS
+mypy src/agentsorch                                   PASS
+pytest -q                                             864 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q           864 passed, 1 skipped; 85.50%
+python -m build                                       PASS
+python scripts/verify_repository_guidance.py          PASS
+origin/main...HEAD before implementation              0 behind, 9 ahead
+Benchmark 006                                         NOT RUN (explicit scope boundary)
+Context Resolver                                      NOT CHANGED
+RequirementSatisfaction                               NOT CHANGED
+candidate budget                                      NOT CHANGED
+```
+
+### P4 Architecture Guardian REVIEW
+
+Verdict: `PASS`.
+
+Scope reviewed: existing typed `SearchIntent`/`QuerySignal` compilation into
+fixed compatible Projection v3 Solr fields, neutral query clauses, provider
+boundary regressions and P4 documentation.
+
+Invariants checked: AG-01, AG-02, AG-03, AG-09, AG-10, AG-12, AG-16, AG-17 and
+AG-20.
+
+Findings: none. Missing P4 regression proof: none. Scope drift: none. Query
+mapping remains provider-local and consumes the existing plan unchanged. The
+diff does not modify existing field boosts, alignment/match classification,
+diagnostics, satisfaction/coverage, `ContextResolver`, candidate budget,
+canonical contracts or source parsing. Phase 5 and Benchmark 006 remain
+unstarted.
 
 ---
 
@@ -1091,7 +1170,8 @@ These are implementation questions, not permission to break the frozen architect
 
 - current status: P0 complete; P1 closed after implementing ADR 0027; P2 closed
   with deterministic non-relation lexical/structural channels; P3 closed with
-  generic canonical relation normalization; stopped before P4 as required
+  generic canonical relation normalization; P4 closed with typed channel-aware
+  query compilation; stopped before P5 as required
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1102,6 +1182,8 @@ These are implementation questions, not permission to break the frozen architect
 - P2 Architecture Guardian REVIEW/AUDIT: PASS
 - P3 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P3 Architecture Guardian REVIEW/AUDIT: PASS
+- P4 Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P4 Architecture Guardian REVIEW/AUDIT: PASS
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P4 query mapping through P8 corpus/benchmark evidence remain
-  pending; they were not started by P3
+- residual risks: P5 ranking/diagnostics through P8 corpus/benchmark evidence
+  remain pending; they were not started by P4

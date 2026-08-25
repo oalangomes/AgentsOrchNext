@@ -769,8 +769,20 @@ def test_query_mapping_preserves_signal_types_until_solr_fields() -> None:
     assert 'symbols:"business"' not in query
     mapping = cast(dict[str, object], response.metadata["typed_query_mapping"])
     fields = cast(dict[str, list[str]], mapping["fields_by_signal_type"])
-    assert fields["semantic"] == ["content", "path_text", "technical_role"]
-    assert fields["hint"] == ["content", "path_text", "technical_role"]
+    assert fields["semantic"] == [
+        "content",
+        "path_text",
+        "technical_role",
+        "documentation_text",
+    ]
+    assert fields["hint"] == [
+        "content",
+        "path_text",
+        "technical_role",
+        "structural_tokens",
+        "route_methods",
+        "route_mechanisms",
+    ]
 
 
 @pytest.mark.parametrize(

@@ -194,9 +194,10 @@ snapshot written with another projection version is likewise incompatible,
 reports expected/actual versions, and triggers the existing full-rebuild path
 instead of mixing records. Schema validation continues to make every current
 field mandatory. Phase 2 adds the non-relation lexical and structural channels
-listed above. Query compilation, ranking, matched-channel diagnostics and
-relation type/target pairing remain unchanged and are reserved for their later
-issue #77 phases.
+listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
+compatible projected channels queryable through the existing typed Solr query
+compiler. Ranking tuning and matched-channel diagnostics for those new channels
+remain reserved for Phase 5.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,
@@ -214,18 +215,25 @@ stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
 query remains OR-based—an exact term is strongly boosted, not made mandatory—
 but each type reaches only its intended fields:
 
-- `exact`: content identifiers and symbols strongest, then broad identifiers,
-  filename and a content fallback;
-- `reference`: filename/path strongest, then symbols, broad identifiers,
-  technical role and a small content fallback;
-- `semantic`: content normally, with moderate path and technical-role signals;
-- `hint`: weak content, path and technical-role signals only.
+- `exact`: the established content identifiers, symbols, broad identifiers,
+  filename and content fallback, plus paired `symbol_tokens`;
+- `reference`: the established filename/path, symbols, broad identifiers,
+  technical-role and content opportunities, plus generic path segments,
+  symbol tokens, routes, imports, dependencies, structural tokens and relation
+  targets/tokens;
+- `semantic`: established content/path/technical-role recall plus typed
+  `documentation_text`;
+- `hint`: established weak content/path/technical-role opportunities plus
+  structural tokens and generic route method/mechanism fields.
 
 There is no global high-boost `qf` across every term. In particular, semantic
 and hint values never inherit `identifiers_exact` or `symbols` boosts merely
 because their vocabulary appears in those fields. Field boosts and per-signal
 type multipliers are configurable with explicit zero-config defaults. The
-mapping has no product, repository or benchmark vocabulary.
+mapping has no product, repository or benchmark vocabulary. Newly enabled v3
+fields receive no field-specific boost in Phase 4: they inherit only the
+existing signal multiplier with a neutral field contribution. Their structural
+weighting and matched-channel diagnostics remain Phase 5 work.
 
 ## Architectural technical roles
 

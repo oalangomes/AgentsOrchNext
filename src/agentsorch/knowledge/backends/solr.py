@@ -190,6 +190,27 @@ _SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
         "technical_role": 0.15,
     },
 }
+_V3_QUERY_FIELDS_BY_SIGNAL_TYPE: dict[str, tuple[str, ...]] = {
+    "exact": ("symbol_tokens",),
+    "reference": (
+        "symbol_tokens",
+        "path_segments",
+        "route_methods",
+        "route_paths",
+        "route_mechanisms",
+        "import_targets",
+        "dependency_targets",
+        "structural_tokens",
+        "relation_targets",
+        "relation_tokens",
+    ),
+    "semantic": ("documentation_text",),
+    "hint": (
+        "structural_tokens",
+        "route_methods",
+        "route_mechanisms",
+    ),
+}
 _REQUIRED_SCHEMA_FIELDS = frozenset(
     {
         "id",
@@ -1392,6 +1413,9 @@ def _typed_query_clause(
     for field_name, field_factor in field_factors.items():
         boost = settings.field_boosts[field_name] * field_factor * type_boost * multiplier
         clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
+    neutral_boost = type_boost * multiplier
+    for field_name in _V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type]:
+        clauses.append(f'{field_name}:"{escaped}"^{neutral_boost:g}')
     return "(" + " OR ".join(clauses) + ")"
 
 
@@ -1403,7 +1427,11 @@ def _typed_query_mapping_telemetry(
     return {
         "signal_type_counts": _distribution(signal_type for signal_type, _, _ in entries),
         "fields_by_signal_type": {
-            signal_type: list(field_factors)
+            signal_type: list(
+                dict.fromkeys(
+                    (*field_factors, *_V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type])
+                )
+            )
             for signal_type, field_factors in _SIGNAL_FIELD_FACTORS.items()
         },
         "signal_type_boosts": dict(settings.signal_type_boosts),
