@@ -931,15 +931,25 @@ class ExecutionAttemptStore:
             attempt = recovered or stage_values[-1]
 
             state = repository.current()
-            recorded = next(
+            recorded_event = next(
                 (
-                    item
-                    for item in state.execution_refs
-                    if item.get("attempt_id") == attempt.id
+                    event
+                    for event in reversed(repository.events.read_all())
+                    if event.type == "execution.recorded"
+                    and event.stage_instance_id == stage.id
+                    and event.correlation_id == attempt.id
                 ),
                 None,
             )
-            if recorded is not None:
+            if recorded_event is not None:
+                raw_execution = recorded_event.payload.get("execution", {})
+                if not isinstance(raw_execution, Mapping):
+                    raise StateConflictError(
+                        "recorded execution payload is invalid"
+                    )
+                recorded = {
+                    str(key): value for key, value in raw_execution.items()
+                }
                 if attempt.phase != "executing":
                     raise StateConflictError(
                         "reserved ExecutionAttempt has a recorded execution"
@@ -1071,28 +1081,29 @@ class ExecutionAttemptStore:
                 raise StateConflictError(
                     "staged ExecutionAttempt result status does not match execution"
                 )
-            execution_with_attempt = {
-                **execution,
-                "attempt_id": current.id,
-            }
+            execution_id = str(execution.get("id", ""))
+            if not execution_id:
+                raise StateConflictError(
+                    "accepted execution identity is incomplete"
+                )
             state = repository.append_if_semantic_checksum(
                 expected_semantic_checksum=expected_semantic_checksum,
                 event_type="execution.recorded",
                 payload={
-                    "execution": execution_with_attempt,
+                    "execution": execution,
                     "accepted_result": current.accepted_result,
                 },
                 run_id=run_id,
                 lifecycle_instance_id=lifecycle_instance_id,
                 stage_instance_id=stage_instance_id,
-                execution_id=str(execution_with_attempt["id"]),
+                execution_id=execution_id,
                 causation_id=causation_id,
                 correlation_id=current.id,
             )
             completed = replace(
                 current,
                 status="completed",
-                execution_id=str(execution_with_attempt["id"]),
+                execution_id=execution_id,
                 completed_at=state.updated_at or completed_at,
             )
             self._write_locked(

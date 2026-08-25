@@ -157,24 +157,38 @@ def test_resume_after_activation_before_stage_outcome(
         [_HARNESS._technical_result(), _HARNESS._iuc_result("A")],
     )
     original_append = DemandRepository.append
+    original_activate = DemandRepository.activate_implementation_unit_set
     activation_persisted = False
+
+    def persist_activation(
+        self: DemandRepository, **kwargs: object
+    ):
+        nonlocal activation_persisted
+        state = original_activate(self, **kwargs)
+        activation_persisted = True
+        return state
 
     def crash_after_activation(
         self: DemandRepository, **kwargs: object
     ):
-        nonlocal activation_persisted
-        if kwargs.get("event_type") == "implementation-unit-set.activated":
-            state = original_append(self, **kwargs)
-            activation_persisted = True
-            return state
         if activation_persisted and kwargs.get("event_type") == "stage.outcome.recorded":
             raise RuntimeError("simulated crash after unit-set activation")
         return original_append(self, **kwargs)
 
+    monkeypatch.setattr(
+        DemandRepository,
+        "activate_implementation_unit_set",
+        persist_activation,
+    )
     monkeypatch.setattr(DemandRepository, "append", crash_after_activation)
     with pytest.raises(RuntimeError, match="simulated crash after unit-set activation"):
         _HARNESS._advance(runtime, resolver, executor, "run-gov-activation-crash")
     monkeypatch.setattr(DemandRepository, "append", original_append)
+    monkeypatch.setattr(
+        DemandRepository,
+        "activate_implementation_unit_set",
+        original_activate,
+    )
 
     repository = DemandRepository(tmp_path, _HARNESS._demand().id)
     interrupted = repository.current()

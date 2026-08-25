@@ -56,7 +56,8 @@ def test_execution_recorded_persists_checksum_bound_accepted_result(
     assert content_checksum(accepted) == execution["result_checksum"]
     parsed = accepted_result_for_execution(event)
     assert parsed is not None
-    assert parsed.to_mapping() == accepted
+    assert content_checksum(parsed.to_mapping()) == content_checksum(accepted)
+    assert parsed.status == execution["status"]
 
 
 def test_accepted_result_checksum_tampering_fails_closed(tmp_path: Path) -> None:

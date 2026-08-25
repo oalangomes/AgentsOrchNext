@@ -1203,8 +1203,6 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
         state = repository.claim_ready_stage(stage_instance_id=stage.id, run_id=run_id, expected_state_version=state.state_version, expected_event_sequence=state.event_sequence, lifecycle_instance_id=state.lifecycle_instance.id)
         execution = self._allocate_execution(state=state, stage=stage, run_id=run_id, binding=selection.binding)
-        if attempt is not None:
-            execution["attempt_id"] = attempt.id
         governed_decisions = self._governed_decisions_for_stage(state, stage.id)
         decision_constraints = tuple(
             f"governed-decision:{item['id']}:{str(item['statement']).strip()}"
