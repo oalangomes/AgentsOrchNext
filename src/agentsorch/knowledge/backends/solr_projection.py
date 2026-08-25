@@ -12,10 +12,7 @@ from typing import cast
 
 from agentsorch.knowledge.repository.evidence import KnowledgeEvidence
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument, KnowledgeProvenance
-from agentsorch.knowledge.repository.lexical import (
-    extract_lexical_code_identifiers,
-    supports_lexical_analysis,
-)
+from agentsorch.knowledge.repository.lexical import supports_lexical_analysis
 from agentsorch.knowledge.search import KnowledgeSearchError
 
 
@@ -67,18 +64,7 @@ def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
     if supports_lexical_analysis(document.language):
-        canonical = document.evidence.lexical.exact_identifiers
-        if canonical:
-            return _casefold_identifiers(canonical)
-        if document.line_start != 1:
-            # Previous-contract documents have no source-aware lexical evidence.
-            # A non-initial chunk cannot safely reconstruct its opening state.
-            return ()
-        observed = extract_lexical_code_identifiers(
-            document.language,
-            document.content,
-        )
-        return _casefold_identifiers(observed or ())
+        return _casefold_identifiers(document.evidence.lexical.exact_identifiers)
     return _identifiers_from_values((document.content,))
 
 

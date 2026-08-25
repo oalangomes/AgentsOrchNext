@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 
 import agentsorch.knowledge.search as knowledge_search_module
+import agentsorch.knowledge.backends.solr_projection as solr_projection_module
 from agentsorch.configuration import load_config
 from agentsorch.context.resolution import ContextProviderDefinition, ContextResolver
 from agentsorch.contracts import CanonicalContextState, Demand
@@ -30,6 +31,7 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
 )
 from agentsorch.knowledge.repository.evidence import KnowledgeEvidence, LexicalEvidence
+from agentsorch.knowledge.repository.lexical import extract_lexical_code_identifiers
 from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrBackend,
@@ -221,8 +223,14 @@ def _document(
     repository: str = "example/repo",
     symbols: tuple[str, ...] = ("OrderHistoryService",),
     language: str | None = "typescript",
+    lexical_identifiers: tuple[str, ...] | None = None,
 ) -> KnowledgeDocument:
     source_ref = f"repo://{repository}/{path}"
+    canonical_identifiers = (
+        extract_lexical_code_identifiers(language, content) or ()
+        if lexical_identifiers is None
+        else lexical_identifiers
+    )
     return KnowledgeDocument(
         id=document_id,
         source_type="repository",
@@ -251,6 +259,9 @@ def _document(
             line_start=1,
             line_end=1,
             source_checksum="source-checksum",
+        ),
+        evidence=KnowledgeEvidence(
+            lexical=LexicalEvidence(exact_identifiers=canonical_identifiers)
         ),
         metadata={"chunk_discriminator": "lines:region:0:segment:0"},
         indexed_at="2026-08-14T00:00:00+00:00",
@@ -354,6 +365,7 @@ def test_projection_compiler_accepts_only_canonical_document_input() -> None:
         "self",
         "document",
     )
+    assert not hasattr(solr_projection_module, "extract_lexical_code_identifiers")
 
 
 def test_unknown_future_evidence_fails_closed_without_rewriting_canonical_payload() -> None:
@@ -501,21 +513,31 @@ def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -
     assert {"you", "are", "an", "empathetic", "neurocoach"} <= markdown_ids
 
 
-def test_previous_contract_non_initial_chunk_without_lexical_evidence_fails_closed() -> None:
+@pytest.mark.parametrize("line_start", [1, 20])
+def test_supported_document_without_lexical_evidence_fails_closed(
+    line_start: int,
+) -> None:
     initial = _document(
         path="src/messages.js",
         language="javascript",
         symbols=(),
         content="User.findFake() inside continued template text",
+        lexical_identifiers=(),
     )
     document = replace(
         initial,
-        line_start=20,
-        line_end=20,
-        provenance=replace(initial.provenance, line_start=20, line_end=20),
+        line_start=line_start,
+        line_end=line_start,
+        provenance=replace(
+            initial.provenance,
+            line_start=line_start,
+            line_end=line_start,
+        ),
     )
 
-    assert extract_content_identifiers(document) == ()
+    projection = SolrProjectionCompiler().compile(document).to_solr()
+
+    assert projection["content_identifiers_exact"] == []
 
 
 def test_non_initial_chunk_uses_canonical_source_proven_lexical_evidence() -> None:

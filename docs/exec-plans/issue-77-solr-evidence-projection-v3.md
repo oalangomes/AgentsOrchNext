@@ -305,6 +305,50 @@ Benchmark 006                                       NOT RUN (explicit scope boun
 Context Resolver                                    NOT CHANGED
 ```
 
+### Independent P1 audit residual finding — resolved 2026-08-25
+
+The independent P1 audit returned `PASS WITH FINDINGS` after the ADR 0027
+remediation because `solr_projection.py` still re-ran lexical source extraction
+for a supported-language document without canonical lexical evidence when its
+first line was line 1. This did not restore the removed sidecar, but it left
+source-observation responsibility in the backend projection layer.
+
+The fallback is now removed. For every language covered by the source-aware
+lexical policy, `content_identifiers_exact` is exclusively the normalized
+projection of `KnowledgeEvidence.lexical.exact_identifiers`. Empty or absent
+canonical evidence produces an empty projected field for both initial and
+non-initial chunks; Solr does not reconstruct missing facts. The existing
+generic projection behavior remains unchanged only for languages outside that
+policy.
+
+Current-contract Solr fixtures now provide typed lexical evidence explicitly,
+using the repository-owned lexical analysis helper only while arranging the
+fixture. Legacy fixtures provide empty evidence and prove fail-closed behavior.
+`test_projection_compiler_accepts_only_canonical_document_input` also proves
+that the Solr projection module does not import the lexical source extractor.
+
+```text
+P1 independent audit                  PASS WITH FINDINGS
+projection lexical fallback removed  PASS
+P1 final status                       PASS / CLOSED
+residual P1 findings                  NONE
+```
+
+Residual-finding validation evidence:
+
+```text
+focused Solr/Repository Knowledge loop             112 passed
+git diff --check                                    PASS
+ruff check src tests                                PASS
+mypy src/agentsorch                                 PASS
+pytest -q                                           849 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q         849 passed, 1 skipped; 85.45%
+python -m build                                     PASS
+python scripts/verify_repository_guidance.py        PASS
+Benchmark 006                                       NOT RUN (explicit scope boundary)
+Context Resolver                                    NOT CHANGED
+```
+
 ### Superseded Phase 1 audit finding - canonical lexical contract gap
 
 The audit found that the compiler boundary delivered in P1 is not exclusively
@@ -894,7 +938,8 @@ These are implementation questions, not permission to break the frozen architect
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
 - P1 audit-remediation Architecture Guardian PRECHECK: PASS WITH CONCERNS
-- P1 audit-remediation Architecture Guardian REVIEW/AUDIT: PASS
+- P1 audit-remediation independent audit: PASS WITH FINDINGS
+- residual lexical-fallback Architecture Guardian REVIEW/AUDIT: PASS
 - final issue Architecture Guardian audit: pending after P2-P8
 - residual risks: P2 channels through P8 corpus/benchmark evidence remain
   pending; they were not started by this remediation
