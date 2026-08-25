@@ -1,0 +1,650 @@
+# Exec plan — #77 Solr Evidence Projection v3 + structural retrieval
+
+status: active
+issue: #77
+pr: pending
+owner: repository knowledge / Solr projection
+
+## Goal
+
+Implement Solr Evidence Projection v3 as the generic compilation layer between canonical Repository Knowledge and Solr retrieval.
+
+The delivery is successful only if richer canonical evidence becomes discriminative and explainable retrieval signals **without** making Solr a second semantic model, without moving authority/satisfaction into the provider, and without hardcoding Benchmark 006, SAP Commerce, a repository layout or lifecycle semantics.
+
+Canonical direction:
+
+```text
+KnowledgeDocument / KnowledgeEvidence
+              ↓
+      projection compiler
+              ↓
+ lexical + structural + relation channels
+              ↓
+             Solr
+              ↓
+ EvidenceCandidate[] + diagnostics
+              ↓
+       Context Resolver
+```
+
+## Authority and required reading
+
+- issue #77 — normative requirements and ACs;
+- `docs/document-authority.md`;
+- root `AGENTS.md` and applicable subtree `AGENTS.md` files;
+- `CODEX_RULES.md`;
+- current Repository Knowledge / Solr documentation;
+- `src/agentsorch/knowledge/backends/solr.py`;
+- current Solr integration tests;
+- `benchmarks/006/ground-truth.json`;
+- `benchmarks/006/run.sh`;
+- `benchmarks/006/validate.py`;
+- Part 10.1/10.2 validation checkpoint under `docs/validation/repository-knowledge-part10-local-corpus/`.
+
+## Boundary
+
+### Starts with
+
+The Part 10.1/10.2 foundation merged into `main`:
+
+- backend-neutral canonical `KnowledgeDocument`;
+- canonical typed `KnowledgeEvidence`;
+- lossless `canonical_payload`;
+- safe repository indexing, incremental observation and removal handling;
+- Projection v2 persisted and operational;
+- Projection v2 Benchmark 006 result preserved as comparison baseline.
+
+### Ends with
+
+A safe Projection v3 that:
+
+- compiles canonical evidence into generic retrieval channels;
+- performs channel-aware Solr retrieval/ranking;
+- returns bounded explainable diagnostics;
+- migrates v2 snapshots safely through full rebuild;
+- remains deterministic after rebuild;
+- passes final real-corpus validation;
+- reruns Benchmark 006 without executor execution and compares v2 versus v3 honestly.
+
+## Frozen decisions
+
+1. `KnowledgeDocument` and `KnowledgeEvidence` remain canonical truth.
+2. `KnowledgeDocument.metadata` remains operational only.
+3. `canonical_payload` remains lossless and projection-independent.
+4. RepositoryIndexer remains backend-neutral.
+5. Solr score remains provider relevance, not authority or `RequirementSatisfaction`.
+6. Context Resolver remains owner of authority, trust, coverage and satisfaction.
+7. Projection v3 is generic across languages/frameworks/domains.
+8. Projection v3 must normalize relationships generically rather than know SAP Commerce, Flutter, NeuroTrack or another domain.
+9. The canonical indexing contract is not bumped merely because the Solr projection changes. If a real canonical semantic change becomes necessary, stop and review it separately.
+10. Projection-version tests must not pin numeric literals as the behavioral proof.
+11. Benchmark 006 stays at the existing controlled candidate budget for v2/v3 comparison; budget inflation is not a ranking fix.
+12. Benchmark 006 must remain executor-free during this delivery.
+13. No Graph/vector/embedding/SAP/Slice03 work enters this PR.
+
+## Known baseline
+
+Projection v2 Benchmark 006 baseline to preserve before implementation:
+
+```text
+candidate budget         80
+Recall@80                0.3333333333333333
+implementation retrieval FAIL
+tests retrieval          PASS
+false coverage           1
+executor called          false
+```
+
+The baseline is evidence, not a test fixture to optimize against with repository-specific rules.
+
+## Primary code areas
+
+Expected areas include, subject to current repository structure:
+
+- `src/agentsorch/knowledge/backends/solr.py`;
+- a projection/compiler module if separation is needed to keep mapping responsibility explicit;
+- Solr bootstrap/schema/configuration owned by the repository;
+- Solr provider query compilation and diagnostics;
+- `tests/test_solr.py` and focused Repository Knowledge projection tests;
+- live Solr integration tests;
+- `benchmarks/006/*` only where generic diagnostics/comparison reporting must evolve;
+- validation artifacts/docs only after the relevant run is complete.
+
+Do not move canonical extraction logic into Solr-specific code.
+
+---
+
+# Phase 0 — Baseline lock + conformance precheck
+
+## Objective
+
+Freeze the comparison point and prove the implementation branch begins from the merged Part 10.1/10.2 foundation without silently changing benchmark controls.
+
+## Work
+
+- record branch base revision from `main`;
+- inspect current v2 mapper/query/schema boundaries;
+- inventory existing projected fields and Solr diagnostics;
+- record current Benchmark 006 v2 baseline in the exec-plan completion evidence without reranking/tuning it;
+- identify the current snapshot/projection mismatch behavior;
+- run Architecture Guardian PRECHECK for issue #77 boundaries;
+- create an `AC -> phase -> test/evidence` implementation map before production changes.
+
+## Exit gate
+
+- no unresolved architectural ownership question between canonical model, projection, provider and Resolver;
+- baseline controls are recorded;
+- no benchmark-specific implementation proposal survives precheck.
+
+## ACs primarily prepared
+
+- AC-02, AC-11, AC-16, AC-18, AC-20.
+
+---
+
+# Phase 1 — Explicit projection compiler + v3 contract
+
+## Objective
+
+Isolate deterministic canonical → Solr projection and introduce Projection v3 without changing canonical truth.
+
+## Work
+
+- introduce/evolve an explicit projection compiler boundary;
+- compile a `KnowledgeDocument` into a projected Solr record deterministically;
+- preserve `canonical_payload` exactly;
+- move projection-only derivation out of canonical metadata paths;
+- evolve projection version semantics to v3;
+- make projection mismatch observable;
+- ensure identical canonical input + projection configuration produces identical projected output;
+- establish safe handling for unknown/future typed evidence.
+
+## Tests
+
+- deterministic projection fixture;
+- canonical round-trip equality;
+- canonical metadata contamination negative test;
+- dynamic projection-version-change behavior test;
+- unknown evidence remains canonical/lossless and projection-safe.
+
+## Exit gate
+
+Projection v3 records can be compiled and round-tripped before any ranking optimization exists.
+
+## ACs
+
+- AC-01, AC-02, AC-03, AC-13.
+
+---
+
+# Phase 2 — Generic lexical + structural channels
+
+## Objective
+
+Project stronger source semantics into stable generic channel families while preserving separation between code identity and prose.
+
+## Channels
+
+Implement/evaluate where canonical evidence exists:
+
+- content;
+- exact identifiers;
+- symbols + generic symbol kinds;
+- path/source segments;
+- canonical technical roles;
+- routes;
+- imports/dependencies;
+- typed documentation terms;
+- generic structural descriptors.
+
+## Required invariants
+
+- documentation/comments/strings do not regain exact-identifier authority;
+- technical role is projected only when canonically established;
+- no repository-layout or framework-specific ranking rule is introduced;
+- path is a retrieval signal, not authority;
+- framework/domain details remain canonical evidence and are normalized only into generic search semantics.
+
+## Tests
+
+Neutral fixtures must prove:
+
+- exact identifier separate from prose;
+- symbol identity projected independently from broad content;
+- canonical technical role projected without filename inference in Solr;
+- documentation contributes recall but not exact identifiers;
+- route/import/structural channels are diagnosable.
+
+## Exit gate
+
+All non-relation v3 channel families are deterministic and covered independently of Benchmark 006.
+
+## ACs
+
+- AC-04, AC-05, AC-06, AC-08.
+
+---
+
+# Phase 3 — Generic relationship normalization
+
+## Objective
+
+Compile typed canonical evidence into searchable generic relation semantics that future domain packs can reuse unchanged.
+
+## Work
+
+Normalize applicable canonical evidence into a projection equivalent to:
+
+```text
+relation_type
+relation_target
+paired relation token/edge
+```
+
+Initial canonical relation sources include at least applicable:
+
+- calls;
+- references;
+- imports;
+- existing route/structural relationships where semantically valid.
+
+The mechanism must be extensible to future canonical relations such as:
+
+```text
+extends
+implements
+depends_on
+configured_by
+includes
+populates
+converts
+indexes
+```
+
+without creating SAP-specific Solr schema branches.
+
+## Tests
+
+- relation target is searchable;
+- same target under different relation types remains distinguishable;
+- relation type/target pairing survives diagnostics;
+- neutral fixtures demonstrate caller/reference ranking value;
+- unknown future evidence does not corrupt projection.
+
+## Exit gate
+
+The projection can consume generic relation semantics without knowing the technology that produced them.
+
+## ACs
+
+- AC-07 and relation portions of AC-08.
+
+---
+
+# Phase 4 — Channel-aware Solr query compilation
+
+## Objective
+
+Allow existing `ContextQueryPlan` signals to use Projection v3 channels without building a second query planner.
+
+## Work
+
+- map exact terms to exact identifier/symbol opportunities;
+- map semantic terms to content/documentation recall;
+- allow matching relation targets, routes/imports and compatible technical roles;
+- keep direct references structurally distinct where current provider contracts support them;
+- preserve bounded deterministic query construction;
+- retain provider independence above the Solr adapter.
+
+## Forbidden
+
+- reconstructing a competing `ContextQueryPlan` in Solr;
+- interpreting lifecycle stage names as ranking rules;
+- treating role/path matches as satisfaction;
+- adding benchmark ground-truth source hints.
+
+## Tests
+
+- exact signal reaches structural channels;
+- semantic term still supports lexical recall;
+- relation-target signal participates without overriding unrelated query semantics;
+- same query plan compiles deterministically;
+- provider output stays ordinary `EvidenceCandidate[]`.
+
+## Exit gate
+
+V3 channels are actually queryable through the existing provider boundary before ranking weights are optimized.
+
+## ACs
+
+- AC-09, AC-11.
+
+---
+
+# Phase 5 — Structural ranking + bounded explainability
+
+## Objective
+
+Make stronger generic structure capable of outranking shallow lexical similarity and make that decision auditable.
+
+## Work
+
+Introduce generic, documented ranking contributions for applicable channel families:
+
+- exact identifier;
+- symbol;
+- relation target/type;
+- route/import structure;
+- compatible technical role;
+- path/source;
+- content;
+- documentation.
+
+Numeric weights are implementation decisions that require neutral deterministic evidence. They are not benchmark constants.
+
+Expose bounded diagnostics sufficient to answer:
+
+- which channels matched;
+- which query signals matched those channels;
+- pre-cutoff rank;
+- returned/not-returned state;
+- truncation/output limit;
+- enough score/channel data to compare candidate A versus candidate B.
+
+Do not expose unbounded Solr explain output or private reasoning.
+
+## Neutral ranking Harness
+
+At minimum prove outside NeuroTrack:
+
+1. exact identifier beats generic prose-only similarity;
+2. symbol match beats unrelated same-domain content;
+3. relation-target match improves the genuine caller/reference candidate;
+4. technical role can refine comparable candidates but cannot fabricate satisfaction;
+5. documentation can improve recall while staying weaker than exact structural identity;
+6. relation type differences remain diagnosable.
+
+## Exit gate
+
+Every ranking rule motivated by a benchmark observation also has a neutral non-NeuroTrack fixture proving generic value.
+
+## ACs
+
+- AC-10, AC-11, AC-12, AC-16.
+
+---
+
+# Phase 6 — Safe v2 → v3 migration / rebuild
+
+## Objective
+
+Move persisted repositories from Projection v2 to v3 without exposing mixed or incomplete ready snapshots.
+
+## Required flow
+
+```text
+ready v2 snapshot
+      ↓
+projection mismatch
+      ↓
+full v3 rebuild
+      ↓
+complete observation + projection validation
+      ↓
+ready v3 snapshot becomes active
+```
+
+## Work/tests
+
+- projection mismatch requires full rebuild;
+- prior ready snapshot survives failed/incomplete v3 rebuild;
+- no mixed projection snapshot can be ready;
+- successful v3 rebuild replaces the active projection only after completion;
+- inspection reports mismatch/rebuild need clearly;
+- incremental sync resumes normally after valid v3 rebuild;
+- rollback/snapshot safety remains consistent with the existing model.
+
+## Exit gate
+
+Migration safety is proven with live/integration Solr behavior before full corpus migration.
+
+## ACs
+
+- AC-03, AC-14.
+
+---
+
+# Phase 7 — Live Solr + real corpus + determinism gate
+
+## Objective
+
+Prove Projection v3 is operational on real repositories and has not regressed the repository foundation.
+
+## Sequence
+
+1. run focused live Solr integration;
+2. run a Tier A repository subset for fast structural inspection;
+3. inspect channel distributions/diagnostics for obvious projection pathologies;
+4. run same-revision rebuild → sync determinism on Tier A;
+5. run the final configured 35-repository corpus harness with Projection v3;
+6. classify current/stale/safety/empty states using the existing validation semantics.
+
+## Required evidence
+
+- no unexpected rebuild failures;
+- no current invalid snapshot;
+- no stale snapshot counted as current;
+- no canonical payload loss/mutation;
+- no unsafe-snapshot regression;
+- Tier A unchanged sync has zero add/update/delete mutations after same-revision rebuild;
+- expected Sheffield safety rejection remains fail-closed rather than being weakened for coverage;
+- Markdown/document policy remains unchanged unless independently justified.
+
+## Stop conditions
+
+Do not proceed to Benchmark 006 if real-corpus validation reveals:
+
+- canonical corruption;
+- stale/current accounting regression;
+- non-deterministic projection;
+- migration/snapshot safety regression;
+- unexplained systemic document loss.
+
+## ACs
+
+- AC-15, AC-17.
+
+---
+
+# Phase 8 — Benchmark 006 v2 × v3 comparison
+
+## Objective
+
+Measure whether generic Projection v3 improves real retrieval after deterministic and corpus gates are already green.
+
+## Controls
+
+Keep comparable:
+
+- benchmark repository baseline;
+- demand;
+- ground truth;
+- candidate budget (`80` unless the benchmark itself is deliberately versioned for all comparison arms);
+- query-plan semantics outside the generic v3 provider compilation;
+- executor remains uncalled;
+- contamination markers remain excluded.
+
+## Report
+
+Compare at least:
+
+```text
+                        v2       v3
+candidate budget         80       80
+Recall@80                .3333    ?
+implementation retrieval FAIL     ?
+tests retrieval          PASS     ?
+false coverage           1        ?
+ground-truth ranks       known    ?
+matched channels         limited  v3 diagnostics
+executor called          false    false
+```
+
+Also inspect the previously missed implementation sources and the false-positive `medicationReportController.js` to explain how their channel/rank behavior changed.
+
+## Target
+
+Desired outcome:
+
+```text
+ground truth       3/3
+implementation     PASS
+tests              PASS
+false coverage     0
+```
+
+The issue may not hide a remaining limitation by:
+
+- increasing candidate budget only for v3;
+- injecting file/path ground truth;
+- weakening false-coverage checks;
+- making the validator accept the wrong implementation;
+- adding NeuroTrack-specific production ranking rules.
+
+If the target is not reached after generic v3 behavior is exhausted, document the remaining limitation precisely and keep the issue open or explicitly narrow the completion decision. Do not manufacture PASS.
+
+## Exit gate
+
+A reproducible v2×v3 report exists, with bounded channel diagnostics explaining material rank changes.
+
+## ACs
+
+- AC-18, AC-19, AC-20.
+
+---
+
+# Implementation order and commit discipline
+
+Preferred implementation order:
+
+```text
+P0 baseline/precheck
+  ↓
+P1 compiler/version
+  ↓
+P2 structural channels
+  ↓
+P3 relations
+  ↓
+P4 query compilation
+  ↓
+P5 ranking/diagnostics
+  ↓
+P6 migration safety
+  ↓
+P7 real corpus/determinism
+  ↓
+P8 Benchmark 006
+```
+
+Keep commits phase-oriented and reviewable. Do not mix SAP Commerce extraction, Slice 03 lifecycle work or unrelated provider features into the branch.
+
+A phase may reveal the need to reorder a local implementation detail, but the architectural gates above remain ordered: canonical projection correctness before ranking, migration safety before corpus migration, corpus correctness before benchmark claims.
+
+## Acceptance evidence map
+
+| AC | Primary phase | Required proof |
+|---|---|---|
+| AC-01 | P1 | explicit deterministic projection compiler |
+| AC-02 | P0/P1 | canonical authority + metadata negative assertions |
+| AC-03 | P1/P6 | dynamic version mismatch + safe rebuild |
+| AC-04 | P2 | exact identifier channel fixtures |
+| AC-05 | P2 | symbol channel fixtures |
+| AC-06 | P2 | canonical technical-role fixtures |
+| AC-07 | P3 | generic relation type/target pairing |
+| AC-08 | P2/P3 | route/import/docs/structural generic channels |
+| AC-09 | P4 | existing query-plan → channel-aware Solr query |
+| AC-10 | P5 | neutral structural ranking fixtures |
+| AC-11 | P0/P4/P5 | provider/Resolver boundary negative assertions |
+| AC-12 | P5 | bounded matched-channel/signal diagnostics |
+| AC-13 | P1 | canonical payload round-trip |
+| AC-14 | P6 | failed rebuild preserves prior ready snapshot |
+| AC-15 | P7 | Tier A same-revision rebuild→sync noop |
+| AC-16 | P0/P5 | anti-overfitting scan + neutral fixtures |
+| AC-17 | P7 | final configured corpus v3 validation |
+| AC-18 | P0/P8 | preserved v2 baseline + explicit v2×v3 report |
+| AC-19 | P8 | retrieval improvement/objective result |
+| AC-20 | all | diff/Architecture Guardian proves no scope leakage |
+
+## Negative assertions
+
+The final diff/tests must prove absence of:
+
+- semantic evidence written into operational `KnowledgeDocument.metadata`;
+- SAP/Flutter/NeuroTrack/repository-name-specific projection fields or boosts;
+- lifecycle stage/outcome logic inside Solr;
+- Solr-produced `RequirementSatisfaction` decisions;
+- benchmark ground-truth file hints in production code/config;
+- candidate-budget inflation used as the v3 improvement;
+- canonical indexing-contract bump with no canonical semantic change;
+- tests hardcoding numeric projection/index contract literals as their behavioral assertion;
+- weakened safe-scan, stale-snapshot or removal-detection behavior.
+
+## Validation cadence
+
+### Fast loop during P1–P5
+
+Run focused unit/integration tests plus:
+
+```text
+git diff --check
+ruff
+mypy
+focused pytest
+repository guidance guardrail
+```
+
+### Before/after P6
+
+Add live Solr integration and migration-specific tests.
+
+### P7 final foundation gate
+
+Run full normal quality gates + live Solr + Tier A determinism + configured repository corpus validation.
+
+### P8 product evidence gate
+
+Run Benchmark 006 with Solr v3 only after P7 is green and preserve comparison artifacts.
+
+## Risks and failure modes
+
+- flattening relations loses type/target pairing and creates noisy recall;
+- richer fields improve recall but create new false coverage;
+- path/technical-role boosts accidentally encode repository conventions;
+- documentation terms contaminate identifier authority;
+- ranking logic duplicates Context Resolver governance;
+- v3 migration mutates an active v2 snapshot before completeness is proven;
+- diagnostics become unbounded or tightly coupled to Solr internals;
+- benchmark tuning appears generic but has no neutral fixture;
+- canonical contract is changed merely to make Solr mapping convenient;
+- full corpus grows enough that old v2 weights become misleading, causing apparent progress only through budget changes.
+
+## Open questions to resolve during implementation
+
+These are implementation questions, not permission to break the frozen architecture:
+
+1. exact projected field names and Solr field types for each generic channel;
+2. whether channel families are explicit fields, dynamic fields, paired encoded tokens or a bounded combination;
+3. the smallest diagnostic representation that explains ranking without exposing full Solr `explain` output;
+4. initial generic ranking weights/functions, chosen from neutral fixtures before Benchmark 006;
+5. whether provider candidate contracts already carry all v3 diagnostics losslessly or require a minimal version-safe extension;
+6. how relation pair encoding best supports both search and diagnostics without becoming a graph model inside Solr.
+
+## Completion record
+
+- final status: pending implementation
+- merged PR: pending
+- projection v2 baseline: preserved
+- projection v3 benchmark: pending
+- final Architecture Guardian audit: pending
+- residual risks: pending final corpus + benchmark evidence
