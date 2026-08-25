@@ -779,7 +779,6 @@ def test_query_mapping_preserves_signal_types_until_solr_fields() -> None:
         "content",
         "path_text",
         "technical_role",
-        "structural_tokens",
         "route_methods",
         "route_mechanisms",
     ]

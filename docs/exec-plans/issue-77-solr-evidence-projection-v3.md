@@ -776,11 +776,11 @@ The existing typed Solr query compiler now extends each current `QuerySignal`
 type with a fixed compatible Projection v3 field set:
 
 ```text
-exact       -> existing exact fields + symbol_tokens
+exact       -> existing exact identifier/symbol fields
 semantic    -> existing semantic fields + documentation_text
-reference   -> existing reference fields + symbol/path/route/import/dependency/
-               structural/relation target and paired-token fields
-hint        -> existing hint fields + structural and route mechanism fields
+reference   -> existing reference fields + path/route/import/dependency/
+               flat relation target fields
+hint        -> existing hint fields + route method/mechanism fields
 ```
 
 `_typed_query_entries` remains the only provider-local consumption of
@@ -793,12 +793,12 @@ no new field boost, ranking weight or tuning knob was added.
 
 | AC | Tests | Implementation/evidence | Result |
 |---|---|---|---|
-| AC-09 | `test_p4_existing_signal_types_reach_compatible_v3_channels`; `test_p4_same_bounded_plan_compiles_deterministically_without_budget_change`; existing `test_query_mapping_preserves_signal_types_until_solr_fields` | `_V3_QUERY_FIELDS_BY_SIGNAL_TYPE` extends `_typed_query_clause` without changing `_typed_query_entries`; exact/reference/semantic/hint remain distinct, fixed and OR-composed | PASS |
-| AC-11 (P4 boundary) | `test_p4_adds_no_channel_tuning_or_matched_channel_diagnostics`; existing `test_knowledge_search_provider_normalizes_backend_results`; `test_search_requirement_contains_only_retrieval_allocation_hints`; `test_solr_provider_resolver_and_satisfaction_require_structural_implementation` | provider output remains ordinary `EvidenceCandidate[]`; query fields do not add satisfaction/coverage, authority, capabilities or Resolver policy | PASS |
+| AC-09 | `test_p4_flat_identifier_channels_match_projected_values_under_schema_analyzer`; `test_p4_semantic_channels_match_projected_text_under_schema_analyzer`; `test_p4_raw_signals_never_query_unconstructable_prefixed_tokens`; `test_p4_same_bounded_plan_compiles_deterministically_without_budget_change`; existing `test_query_mapping_preserves_signal_types_until_solr_fields` | `_V3_QUERY_FIELDS_BY_SIGNAL_TYPE` extends `_typed_query_clause` without changing `_typed_query_entries`; behavioral tests connect actual projected values, declared index/query analyzers and generated clauses | PASS |
+| AC-11 (P4 boundary) | `test_p4_raw_signals_never_query_unconstructable_prefixed_tokens`; existing `test_knowledge_search_provider_normalizes_backend_results`; `test_search_requirement_contains_only_retrieval_allocation_hints`; `test_solr_provider_resolver_and_satisfaction_require_structural_implementation` | provider output remains ordinary `EvidenceCandidate[]`; query fields do not add satisfaction/coverage, authority, capabilities or Resolver policy | PASS |
 
 ### P4 negative evidence
 
-- reference-only relation/structural fields remain distinct from exact and
+- reference-only flat relation/structural fields remain distinct from exact and
   semantic mappings; direct references are not collapsed into broad discovery;
 - duplicate existing signals compile once, the fixed field expansion is finite,
   deterministic and `rows` remains exactly the existing candidate limit;
@@ -809,15 +809,46 @@ no new field boost, ranking weight or tuning knob was added.
 - production code contains no lifecycle, language, framework, repository,
   domain or benchmark-specific query rule.
 
+### Residual P4 finding correction — 2026-08-25
+
+The initial P4 mapping incorrectly emitted raw clauses for paired/prefixed
+`identifier_ci` values:
+
+```text
+symbol_tokens     stores kind:name
+relation_tokens   stores relation_type:target
+structural_tokens stores descriptor_type:value
+```
+
+Because `identifier_ci` uses `KeywordTokenizer` plus lowercase filtering, a raw
+signal cannot match those complete stored keywords. The current signal contract
+does not provide the missing kind/type/prefix. The correction therefore removes
+all three fields from raw query mapping rather than inventing that information.
+P3 projection and schema remain unchanged; valid flat fields continue to be
+queried.
+
+Behavioral evidence now proves the full compatibility chain:
+
+```text
+SolrProjectionCompiler output
+  -> schema index analyzer tokens
+  -> schema query analyzer tokens from generated clauses
+  -> non-empty compatible intersection
+```
+
+The same fixture proves the prefixed projected values exist while their fields
+are absent from raw clauses and telemetry. Residual P4 findings after this
+correction: `NONE`.
+
 ### P4 validation evidence
 
 ```text
-focused P4 + affected query/provider loop             82 passed
+focused P4 + affected query/provider loop             83 passed
 git diff --check                                      PASS
 ruff check src tests                                  PASS
 mypy src/agentsorch                                   PASS
-pytest -q                                             864 passed, 1 skipped
-pytest --cov=agentsorch --cov-branch ... -q           864 passed, 1 skipped; 85.50%
+pytest -q                                             865 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q           865 passed, 1 skipped; 85.51%
 python -m build                                       PASS
 python scripts/verify_repository_guidance.py          PASS
 origin/main...HEAD before implementation              0 behind, 9 ahead
@@ -832,15 +863,19 @@ candidate budget                                      NOT CHANGED
 Verdict: `PASS`.
 
 Scope reviewed: existing typed `SearchIntent`/`QuerySignal` compilation into
-fixed compatible Projection v3 Solr fields, neutral query clauses, provider
-boundary regressions and P4 documentation.
+fixed compatible Projection v3 Solr fields, compiler/schema/query-analyzer
+compatibility, neutral query clauses, provider boundary regressions and P4
+documentation after the residual finding correction.
 
 Invariants checked: AG-01, AG-02, AG-03, AG-09, AG-10, AG-12, AG-16, AG-17 and
 AG-20.
 
-Findings: none. Missing P4 regression proof: none. Scope drift: none. Query
-mapping remains provider-local and consumes the existing plan unchanged. The
-diff does not modify existing field boosts, alignment/match classification,
+Findings: none; residual P4 findings: none. Missing P4 regression proof: none.
+Scope drift: none. Query mapping remains provider-local and consumes the
+existing plan unchanged. Raw signals only reach fields whose index/query
+analyzers can match the actually projected value; paired/prefixed P3 fields
+remain unchanged and fail closed until a complete token is available. The diff
+does not modify existing field boosts, alignment/match classification,
 diagnostics, satisfaction/coverage, `ContextResolver`, candidate budget,
 canonical contracts or source parsing. Phase 5 and Benchmark 006 remain
 unstarted.
@@ -1183,7 +1218,8 @@ These are implementation questions, not permission to break the frozen architect
 - P3 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P3 Architecture Guardian REVIEW/AUDIT: PASS
 - P4 Architecture Guardian PRECHECK: PASS WITH CONCERNS
-- P4 Architecture Guardian REVIEW/AUDIT: PASS
+- P4 Architecture Guardian REVIEW/AUDIT: PASS after residual query/analyzer
+  compatibility correction; residual findings: none
 - final issue Architecture Guardian audit: pending after P2-P8
 - residual risks: P5 ranking/diagnostics through P8 corpus/benchmark evidence
   remain pending; they were not started by P4

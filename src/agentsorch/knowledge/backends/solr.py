@@ -191,22 +191,18 @@ _SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
     },
 }
 _V3_QUERY_FIELDS_BY_SIGNAL_TYPE: dict[str, tuple[str, ...]] = {
-    "exact": ("symbol_tokens",),
+    "exact": (),
     "reference": (
-        "symbol_tokens",
         "path_segments",
         "route_methods",
         "route_paths",
         "route_mechanisms",
         "import_targets",
         "dependency_targets",
-        "structural_tokens",
         "relation_targets",
-        "relation_tokens",
     ),
     "semantic": ("documentation_text",),
     "hint": (
-        "structural_tokens",
         "route_methods",
         "route_mechanisms",
     ),

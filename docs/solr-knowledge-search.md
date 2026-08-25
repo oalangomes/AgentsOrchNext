@@ -216,15 +216,14 @@ query remains OR-basedâ€”an exact term is strongly boosted, not made mandatoryâ€
 but each type reaches only its intended fields:
 
 - `exact`: the established content identifiers, symbols, broad identifiers,
-  filename and content fallback, plus paired `symbol_tokens`;
+  filename and content fallback;
 - `reference`: the established filename/path, symbols, broad identifiers,
   technical-role and content opportunities, plus generic path segments,
-  symbol tokens, routes, imports, dependencies, structural tokens and relation
-  targets/tokens;
+  routes, imports, dependencies and flat relation targets;
 - `semantic`: established content/path/technical-role recall plus typed
   `documentation_text`;
 - `hint`: established weak content/path/technical-role opportunities plus
-  structural tokens and generic route method/mechanism fields.
+  generic route method/mechanism fields.
 
 There is no global high-boost `qf` across every term. In particular, semantic
 and hint values never inherit `identifiers_exact` or `symbols` boosts merely
@@ -233,7 +232,11 @@ type multipliers are configurable with explicit zero-config defaults. The
 mapping has no product, repository or benchmark vocabulary. Newly enabled v3
 fields receive no field-specific boost in Phase 4: they inherit only the
 existing signal multiplier with a neutral field contribution. Their structural
-weighting and matched-channel diagnostics remain Phase 5 work.
+weighting and matched-channel diagnostics remain Phase 5 work. Prefixed fields
+such as `symbol_tokens`, `relation_tokens` and `structural_tokens` are not
+queried from raw signals: `identifier_ci` preserves each complete value as one
+keyword, and the current query contract does not provide enough type/prefix
+information to construct those complete tokens without inference.
 
 ## Architectural technical roles
 

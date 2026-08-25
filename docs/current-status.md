@@ -124,7 +124,9 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `relation_type:target`; esses fields sao uma projecao reconstruivel;
 - a Phase 4 da issue #77 amplia o compiler Solr existente para que os sinais
   `exact`, `semantic`, `reference` e `hint` consultem channels v3 compativeis;
-  os novos clauses usam contribuicao neutra e nao alteram ranking tuning,
+  raw signals usam somente fields flat semanticamente compativeis, sem tentar
+  casar tokens prefixados que o contrato nao consegue construir; os novos
+  clauses usam contribuicao neutra e nao alteram ranking tuning,
   matched-channel diagnostics, satisfaction, candidate budget ou Resolver;
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
