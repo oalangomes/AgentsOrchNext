@@ -1094,6 +1094,90 @@ Migration safety is proven with live/integration Solr behavior before full corpu
 
 - AC-03, AC-14.
 
+## P6 completion evidence — 2026-08-25
+
+Status: `PASS / CLOSED`.
+
+### Architecture Guardian PRECHECK
+
+Verdict: `PASS WITH CONCERNS`. The persisted lifecycle could proceed only if
+P6 addressed two concrete risks without changing canonical contracts: a
+snapshot stamped only with the major literal `3` could not distinguish an
+intermediate/incomplete v3 layout, and the prior implementation validated the
+projected corpus only after the commit that made it visible. Invariants checked
+for the plan were AG-02, AG-03, AG-04, AG-09, AG-12, AG-17 and AG-20. P7,
+query/ranking changes, Resolver policy, satisfaction and benchmark execution
+were explicit non-goals.
+
+### Persisted migration protocol
+
+- projection version remains the major migration axis; a deterministic
+  `projection_fingerprint` separately identifies the complete stored v3 record
+  contract and is persisted on every knowledge record and snapshot;
+- a v3 snapshot/record from an intermediate branch state with no current
+  fingerprint is incompatible and requires rebuild even though its major
+  version is already `3`;
+- full rebuild first discards any abandoned uncommitted update-log state, then
+  compiles the complete projection before mutation;
+- old ids are deleted and the complete replacement corpus plus ready snapshot
+  are written with `commit=false`;
+- Solr realtime-get validates every expected record, every removed/previous id,
+  the projection fingerprint, canonical payload, count and snapshot before the
+  activation commit;
+- ordinary select/search continues seeing the previous ready snapshot while
+  realtime validation is in progress; one Solr commit then exposes the complete
+  validated replacement atomically;
+- validation/staging failure uses Solr rollback and leaves the prior committed
+  projection active; an ambiguous/post-commit failure retains the existing
+  compensating restore path;
+- status/inspect reports expected and actual projection version/fingerprint,
+  snapshot status and `rebuild_required` without accepting an incompatible
+  snapshot as ready.
+
+`projection_fingerprint` is Solr lifecycle control state, not canonical
+Repository Knowledge and not `KnowledgeDocument.metadata`. The canonical
+indexing fingerprint remains a distinct axis in the snapshot canonical control
+payload.
+
+### P6 AC -> tests -> evidence
+
+| AC / requirement | Test(s) | Evidence |
+|---|---|---|
+| AC-03: ready predecessor mismatch is observable and selects full rebuild | `test_projection_version_mismatch_is_observable_and_forces_rebuild`; `test_inspection_exposes_projection_mismatch_and_full_rebuild_requirement` | expected/actual version and fingerprint plus `rebuild_required=true`; sync result is `full_rebuild` |
+| AC-03: intermediate major-v3 snapshots are not accepted by literal alone | `test_intermediate_v3_without_contract_fingerprint_requires_full_rebuild` | same major version with absent fingerprint is rejected and completely rebuilt |
+| AC-03: mixed/incomplete projection never activates | `test_mixed_projection_is_rejected_before_ready_snapshot_activation`; `test_abandoned_uncommitted_rebuild_is_discarded_before_next_full_rebuild`; `test_direct_incremental_sync_cannot_bypass_projection_rebuild_gate` | corrupt staged record and abandoned update-log state are rejected/discarded before commit; direct incremental mismatch performs zero writes |
+| AC-03: successful v3 activates only after complete validation | `test_projection_version_mismatch_is_observable_and_forces_rebuild`; `test_real_solr_v2_to_v3_activation_preserves_prior_ready_snapshot` | predecessor remains selectable inside staged validation; current snapshot becomes selectable only after commit |
+| AC-03: valid v3 resumes incremental sync without rebuild loop | `test_projection_version_mismatch_is_observable_and_forces_rebuild`; live migration test | same repository/revision after activation returns `incremental` with the complete corpus unchanged |
+| AC-03: canonical payload/count/checksum remain coherent | `test_full_rebuild_uses_canonical_full_source_lexical_evidence`; `test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard` | lossless read-back; persisted count and canonical corpus checksum equal the activated snapshot |
+| AC-14: failed rebuild preserves the prior ready snapshot | `test_failed_v3_staging_preserves_ready_v2_until_activation`; `test_real_solr_v2_to_v3_activation_preserves_prior_ready_snapshot` | rollback reports `activation=not_attempted`; predecessor snapshot and documents remain intact and readable |
+| P6 scope boundary | full focused/full-suite regression plus Architecture Guardian review | no query/ranking/Resolver/satisfaction/candidate-budget/canonical-contract diff; neutral fixtures only |
+
+The opt-in live Solr tests used a temporary collection created from the checked-in
+configset and removed it after the run. No real corpus or Benchmark 006 was run.
+
+### P6 normative gates and Architecture Guardian REVIEW
+
+- focused persisted lifecycle/operations regression: `74 passed`;
+- opt-in live Solr suite: `2 passed`; final migration-only rerun after update-log
+  hardening: `1 passed`;
+- `git diff --check`: PASS;
+- `ruff check src tests`: PASS;
+- `mypy src/agentsorch`: PASS;
+- `pytest -q`: `873 passed, 2 skipped` (the two live tests remain opt-in in the
+  normative default invocation);
+- branch coverage: `85.61%`, `873 passed, 2 skipped`;
+- `python -m build`: PASS;
+- `python scripts/verify_repository_guidance.py`: PASS.
+
+Architecture Guardian REVIEW verdict: `PASS`. The initial residual finding—that
+a direct `SolrIndexStore.incremental_sync` caller could bypass the coordinator's
+mismatch rebuild selection—was fixed at the persistence boundary and has a
+zero-write negative regression. Final checks covered AG-02, AG-03, AG-04, AG-09,
+AG-12, AG-17 and AG-20. Residual P6 findings: none. The diff does not change
+query mapping, ranking, candidate budget, Context Resolver,
+`RequirementSatisfaction`, canonical contracts or RepositoryIndexer semantics.
+P7 was not started.
+
 ---
 
 # Phase 7 — Live Solr + real corpus + determinism gate
@@ -1328,7 +1412,8 @@ These are implementation questions, not permission to break the frozen architect
   with deterministic non-relation lexical/structural channels; P3 closed with
   generic canonical relation normalization; P4 closed with typed channel-aware
   query compilation; P5 closed with generic structural ranking and bounded
-  provider diagnostics; stopped before P6 as required
+  provider diagnostics; P6 closed with precommit persisted-projection validation,
+  atomic v3 activation and predecessor rollback safety; stopped before P7
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1344,6 +1429,8 @@ These are implementation questions, not permission to break the frozen architect
   compatibility correction; residual findings: none
 - P5 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P5 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
+- P6 Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P6 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P6 migration through P8 corpus/benchmark evidence remain
-  pending; they were not started by P5
+- residual risks: P7 real-corpus/determinism and P8 benchmark evidence remain
+  pending; they were not started by P6

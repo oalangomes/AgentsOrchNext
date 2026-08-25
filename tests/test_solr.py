@@ -89,6 +89,7 @@ _SCHEMA_TYPES = {
     "documentation_text": "text_general",
     "structural_tokens": "identifier_ci",
     "canonical_payload": "string",
+    "projection_fingerprint": "string",
     "projection_version": "string",
     "snapshot_revision": "string",
     "corpus_checksum": "string",
@@ -111,6 +112,7 @@ def _schema_fields() -> list[dict[str, object]]:
 class MemorySolrTransport:
     def __init__(self) -> None:
         self.documents: dict[str, dict[str, object]] = {}
+        self._pending_documents: dict[str, dict[str, object]] | None = None
         self.get_calls: list[tuple[str, dict[str, object]]] = []
         self.post_calls: list[tuple[str, object, dict[str, object]]] = []
         self.search_scores: dict[str, float] = {}
@@ -134,6 +136,14 @@ class MemorySolrTransport:
                     "fields": _schema_fields(),
                 }
             }
+        if path == "get":
+            realtime = (
+                self.documents if self._pending_documents is None else self._pending_documents
+            )
+            ids = {item for item in str(normalized.get("ids", "")).split(",") if item}
+            docs = [copy.deepcopy(item) for key, item in realtime.items() if key in ids]
+            docs.sort(key=lambda item: str(item["id"]))
+            return {"response": {"numFound": len(docs), "docs": docs}}
         if path != "select":
             raise AssertionError(f"unexpected GET path: {path}")
         docs = [copy.deepcopy(item) for item in self.documents.values()]
@@ -174,33 +184,48 @@ class MemorySolrTransport:
         if self.failure is not None:
             raise self.failure
         assert path == "update"
+        pending = (
+            copy.deepcopy(self.documents)
+            if self._pending_documents is None
+            else self._pending_documents
+        )
         if isinstance(payload, list):
             for raw_item in payload:
                 item = cast(dict[str, object], raw_item)
-                self.documents[str(item["id"])] = copy.deepcopy(item)
+                pending[str(item["id"])] = copy.deepcopy(item)
         elif isinstance(payload, dict) and "delete" in payload:
             delete = payload["delete"]
             if isinstance(delete, list):
                 for item in delete:
-                    self.documents.pop(str(item["id"]), None)
+                    pending.pop(str(item["id"]), None)
             elif isinstance(delete, dict):
                 query = str(delete["query"])
                 if query == "*:*":
-                    self.documents.clear()
+                    pending.clear()
                 elif query.startswith('repository:"'):
                     repository = query.removeprefix('repository:"').removesuffix('"')
                     repository = repository.replace("\\/", "/")
-                    self.documents = {
+                    pending = {
                         key: item
-                        for key, item in self.documents.items()
+                        for key, item in pending.items()
                         if item.get("repository") != repository
                     }
                 else:
                     raise AssertionError(f"unexpected delete query: {query}")
         elif isinstance(payload, dict) and "commit" in payload:
-            pass
+            if self._pending_documents is not None:
+                self.documents = self._pending_documents
+            self._pending_documents = None
+            return {"responseHeader": {"status": 0}}
+        elif isinstance(payload, dict) and "rollback" in payload:
+            self._pending_documents = None
+            return {"responseHeader": {"status": 0}}
         else:
             raise AssertionError(f"unexpected update payload: {payload!r}")
+        self._pending_documents = pending
+        if normalized.get("commit") == "true":
+            self.documents = pending
+            self._pending_documents = None
         return {"responseHeader": {"status": 0}}
 
 
@@ -1847,7 +1872,9 @@ def test_partial_scan_leaves_active_documents_and_snapshot_unchanged(tmp_path: P
 def test_knowledge_index_rebuilds_when_snapshot_is_missing_then_syncs(tmp_path: Path) -> None:
     (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
     transport = MemorySolrTransport()
-    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
+    )
     lifecycle = SolrKnowledgeIndex(_store(transport), indexer)
 
     first = lifecycle.sync(tmp_path)
@@ -1863,9 +1890,7 @@ def test_projection_version_mismatch_is_observable_and_forces_rebuild(
 ) -> None:
     (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
     transport = MemorySolrTransport()
-    indexer = RepositoryIndexer(
-        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
-    )
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
     predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
     legacy_store = SolrIndexStore(
         transport,
@@ -1874,22 +1899,242 @@ def test_projection_version_mismatch_is_observable_and_forces_rebuild(
         timer=lambda: 1.0,
     )
     SolrKnowledgeIndex(legacy_store, indexer).sync(tmp_path)
-    current_store = _store(transport)
+
+    class ObservingCurrentStore(SolrIndexStore):
+        prior_ready_during_validation = False
+
+        def _validate_staged_projection(
+            self,
+            *,
+            expected_records: tuple[dict[str, object], ...],
+            previous_records: tuple[dict[str, object], ...],
+            expected_snapshot: SolrIndexSnapshot,
+        ) -> None:
+            assert legacy_store.load_snapshot("example/repo").projection_version == predecessor
+            self.prior_ready_during_validation = True
+            super()._validate_staged_projection(
+                expected_records=expected_records,
+                previous_records=previous_records,
+                expected_snapshot=expected_snapshot,
+            )
+
+    current_store = ObservingCurrentStore(
+        transport,
+        _settings(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
 
     with pytest.raises(KnowledgeSearchError) as mismatch:
         current_store.load_snapshot("example/repo")
 
     assert mismatch.value.category == "schema_mismatch"
-    assert mismatch.value.metadata == {
-        "expected_projection_version": SOLR_PROJECTION_VERSION,
-        "actual_projection_version": predecessor,
-    }
+    assert mismatch.value.metadata["expected_projection_version"] == SOLR_PROJECTION_VERSION
+    assert mismatch.value.metadata["actual_projection_version"] == predecessor
+    assert mismatch.value.metadata["rebuild_required"] is True
+    inspection = current_store.inspect_projection("example/repo")
+    assert inspection["expected_projection_version"] == SOLR_PROJECTION_VERSION
+    assert inspection["actual_projection_version"] == predecessor
+    assert inspection["rebuild_required"] is True
 
     rebuilt = SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
 
     assert rebuilt.mode == "full_rebuild"
+    assert current_store.prior_ready_during_validation is True
     assert rebuilt.snapshot.projection_version == SOLR_PROJECTION_VERSION
     assert current_store.load_snapshot("example/repo") == rebuilt.snapshot
+    assert current_store.inspect_projection("example/repo")["rebuild_required"] is False
+
+    resumed = SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
+
+    assert resumed.mode == "incremental"
+    assert resumed.unchanged == rebuilt.snapshot.document_count
+
+
+def test_intermediate_v3_without_contract_fingerprint_requires_full_rebuild(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    store = _store(transport)
+    initial = SolrKnowledgeIndex(store, indexer).sync(tmp_path)
+    for record in transport.documents.values():
+        record.pop("projection_fingerprint", None)
+
+    with pytest.raises(KnowledgeSearchError) as mismatch:
+        store.load_snapshot("example/repo")
+
+    assert mismatch.value.metadata["expected_projection_version"] == SOLR_PROJECTION_VERSION
+    assert mismatch.value.metadata["actual_projection_version"] == SOLR_PROJECTION_VERSION
+    assert mismatch.value.metadata["actual_projection_fingerprint"] is None
+    assert mismatch.value.metadata["rebuild_required"] is True
+
+    rebuilt = SolrKnowledgeIndex(store, indexer).sync(tmp_path)
+
+    assert initial.mode == "full_rebuild"
+    assert rebuilt.mode == "full_rebuild"
+    assert store.load_snapshot("example/repo") == rebuilt.snapshot
+    assert all(
+        item.get("projection_fingerprint") == rebuilt.snapshot.projection_fingerprint
+        for item in transport.documents.values()
+    )
+
+
+def test_direct_incremental_sync_cannot_bypass_projection_rebuild_gate(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
+    )
+    predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
+    predecessor_store = SolrIndexStore(
+        transport,
+        replace(_settings(), projection_version=predecessor),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    ready_v2 = SolrKnowledgeIndex(predecessor_store, indexer).sync(tmp_path).snapshot
+    before = copy.deepcopy(transport.documents)
+    post_count = len(transport.post_calls)
+    current = indexer.index(tmp_path)
+
+    with pytest.raises(KnowledgeSearchError) as mismatch:
+        _store(transport).incremental_sync(current)
+
+    assert mismatch.value.category == "schema_mismatch"
+    assert mismatch.value.metadata["rebuild_required"] is True
+    assert len(transport.post_calls) == post_count
+    assert transport.documents == before
+    assert predecessor_store.load_snapshot("example/repo") == ready_v2
+
+
+def test_failed_v3_staging_preserves_ready_v2_until_activation(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
+    predecessor_store = SolrIndexStore(
+        transport,
+        replace(_settings(), projection_version=predecessor),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    ready_v2 = SolrKnowledgeIndex(predecessor_store, indexer).sync(tmp_path).snapshot
+    before = copy.deepcopy(transport.documents)
+
+    class RejectingV3Store(SolrIndexStore):
+        observed_prior_ready = False
+
+        def _validate_staged_projection(self, **kwargs: object) -> None:
+            assert predecessor_store.load_snapshot("example/repo") == ready_v2
+            assert predecessor_store.load_documents("example/repo")
+            self.observed_prior_ready = True
+            raise KnowledgeSearchError(
+                "injected staged validation failure",
+                category="index_update_failure",
+            )
+
+    current_store = RejectingV3Store(
+        transport,
+        _settings(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
+
+    assert current_store.observed_prior_ready is True
+    assert failed.value.metadata["activation"] == "not_attempted"
+    assert failed.value.metadata["prior_ready_snapshot_preserved"] is True
+    assert transport.documents == before
+    assert predecessor_store.load_snapshot("example/repo") == ready_v2
+    assert predecessor_store.load_documents("example/repo")
+    with pytest.raises(KnowledgeSearchError):
+        current_store.load_snapshot("example/repo")
+
+
+def test_mixed_projection_is_rejected_before_ready_snapshot_activation(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
+    predecessor_store = SolrIndexStore(
+        transport,
+        replace(_settings(), projection_version=predecessor),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    ready_v2 = SolrKnowledgeIndex(predecessor_store, indexer).sync(tmp_path).snapshot
+    before = copy.deepcopy(transport.documents)
+
+    original_get = transport.get
+
+    def corrupt_staged_get(
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        payload = original_get(path, params)
+        if path == "get":
+            response = cast(dict[str, object], payload["response"])
+            docs = cast(list[dict[str, object]], response["docs"])
+            knowledge = next(
+                (item for item in docs if item.get("record_kind") == "knowledge"),
+                None,
+            )
+            if knowledge is not None:
+                knowledge["projection_fingerprint"] = "sha256:incompatible"
+        return payload
+
+    transport.get = corrupt_staged_get  # type: ignore[method-assign]
+    current_store = _store(transport)
+
+    with pytest.raises(KnowledgeSearchError) as failed:
+        SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
+
+    assert failed.value.metadata["activation"] == "not_attempted"
+    assert transport.documents == before
+    assert predecessor_store.load_snapshot("example/repo") == ready_v2
+
+
+def test_abandoned_uncommitted_rebuild_is_discarded_before_next_full_rebuild(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(RepositoryIndexConfig(repository="example/repo", revision="rev-a"))
+    predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
+    predecessor_store = SolrIndexStore(
+        transport,
+        replace(_settings(), projection_version=predecessor),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    ready_v2 = SolrKnowledgeIndex(predecessor_store, indexer).sync(tmp_path).snapshot
+    abandoned = (
+        SolrProjectionCompiler()
+        .compile(_document(document_id="abandoned-v3", repository="example/repo"))
+        .to_solr()
+    )
+    transport.post("update", [abandoned], {"commit": "false", "wt": "json"})
+
+    assert predecessor_store.load_snapshot("example/repo") == ready_v2
+    assert "abandoned-v3" not in transport.documents
+
+    current_store = _store(transport)
+    rebuilt = SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
+
+    assert rebuilt.mode == "full_rebuild"
+    assert current_store.load_snapshot("example/repo") == rebuilt.snapshot
+    assert "abandoned-v3" not in transport.documents
+    assert len(current_store.load_documents("example/repo")) == rebuilt.snapshot.document_count
 
 
 def test_sync_resolves_repository_before_loading_previous_snapshot(tmp_path: Path) -> None:

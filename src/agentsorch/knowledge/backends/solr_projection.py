@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -17,6 +18,48 @@ from agentsorch.knowledge.search import KnowledgeSearchError
 
 
 SOLR_PROJECTION_VERSION = "3"
+_SOLR_PROJECTION_CONTRACT_REVISION = "1"
+_PROJECTED_KNOWLEDGE_FIELDS = (
+    "branch",
+    "canonical_payload",
+    "checksum",
+    "chunk_ref",
+    "content",
+    "content_identifiers_exact",
+    "dependency_targets",
+    "document_revision",
+    "documentation_text",
+    "filename",
+    "filename_exact",
+    "id",
+    "identifiers_exact",
+    "import_targets",
+    "knowledge_type",
+    "language",
+    "line_end",
+    "line_start",
+    "path",
+    "path_segments",
+    "path_text",
+    "projection_fingerprint",
+    "projection_version",
+    "record_kind",
+    "relation_targets",
+    "relation_tokens",
+    "relation_types",
+    "repository",
+    "route_mechanisms",
+    "route_methods",
+    "route_paths",
+    "source_checksum",
+    "source_ref",
+    "source_type",
+    "structural_tokens",
+    "symbol_tokens",
+    "symbol_types",
+    "symbols",
+    "technical_role",
+)
 _IDENTIFIER_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*(?![A-Za-z0-9_$])"
 )
@@ -32,6 +75,24 @@ _KNOWN_EVIDENCE_FIELDS = frozenset(
         "lexical",
     }
 )
+
+
+def projection_contract_fingerprint(
+    projection_version: str = SOLR_PROJECTION_VERSION,
+) -> str:
+    """Identify the complete stored projection contract, not only its major version.
+
+    Field-layout changes are included automatically. Semantic changes that preserve
+    the layout must bump ``_SOLR_PROJECTION_CONTRACT_REVISION``.
+    """
+
+    payload = {
+        "contract_revision": _SOLR_PROJECTION_CONTRACT_REVISION,
+        "fields": _PROJECTED_KNOWLEDGE_FIELDS,
+        "projection_version": projection_version,
+    }
+    rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(rendered.encode("utf-8")).hexdigest()
 
 
 def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
@@ -249,6 +310,7 @@ class SolrProjectionCompiler:
         if not projection_version.strip():
             raise ValueError("projection_version must not be empty")
         self.projection_version = projection_version
+        self.projection_fingerprint = projection_contract_fingerprint(projection_version)
 
     def compile(
         self,
@@ -263,54 +325,56 @@ class SolrProjectionCompiler:
             sort_keys=True,
             separators=(",", ":"),
         )
-        return ProjectedKnowledgeRecord.from_mapping(
-            {
-                "id": document.id,
-                "record_kind": "knowledge",
-                "source_type": document.source_type,
-                "source_ref": document.source_ref,
-                "chunk_ref": document.chunk_ref,
-                "repository": document.repository,
-                "branch": document.branch,
-                "document_revision": document.revision,
-                "path": document.path,
-                "filename": document.filename,
-                "language": document.language,
-                "knowledge_type": document.knowledge_type,
-                "technical_role": document.technical_role,
-                "symbols": list(document.symbols),
-                "symbol_types": list(document.symbol_types),
-                "symbol_tokens": list(_symbol_tokens(document)),
-                "content": document.content,
-                "line_start": document.line_start,
-                "line_end": document.line_end,
-                "checksum": document.checksum,
-                "source_checksum": document.provenance.source_checksum,
-                "identifiers_exact": list(identifiers),
-                "content_identifiers_exact": list(content_identifiers),
-                "filename_exact": document.filename.casefold(),
-                "path_text": document.path,
-                "path_segments": list(_path_segments(document)),
-                "route_methods": list(route_methods),
-                "route_paths": list(route_paths),
-                "route_mechanisms": list(route_mechanisms),
-                "import_targets": list(
-                    _casefold_identifiers(document.evidence.structure.import_sources)
-                ),
-                "dependency_targets": list(_dependency_targets(document)),
-                "relation_types": list(
-                    _casefold_identifiers(relation.relation_type for relation in relations)
-                ),
-                "relation_targets": list(
-                    _casefold_identifiers(relation.target for relation in relations)
-                ),
-                "relation_tokens": [relation.token for relation in relations],
-                "documentation_text": list(_documentation_text(document)),
-                "structural_tokens": list(_structural_tokens(document)),
-                "canonical_payload": canonical_payload,
-                "projection_version": self.projection_version,
-            }
-        )
+        projected = {
+            "id": document.id,
+            "record_kind": "knowledge",
+            "source_type": document.source_type,
+            "source_ref": document.source_ref,
+            "chunk_ref": document.chunk_ref,
+            "repository": document.repository,
+            "branch": document.branch,
+            "document_revision": document.revision,
+            "path": document.path,
+            "filename": document.filename,
+            "language": document.language,
+            "knowledge_type": document.knowledge_type,
+            "technical_role": document.technical_role,
+            "symbols": list(document.symbols),
+            "symbol_types": list(document.symbol_types),
+            "symbol_tokens": list(_symbol_tokens(document)),
+            "content": document.content,
+            "line_start": document.line_start,
+            "line_end": document.line_end,
+            "checksum": document.checksum,
+            "source_checksum": document.provenance.source_checksum,
+            "identifiers_exact": list(identifiers),
+            "content_identifiers_exact": list(content_identifiers),
+            "filename_exact": document.filename.casefold(),
+            "path_text": document.path,
+            "path_segments": list(_path_segments(document)),
+            "route_methods": list(route_methods),
+            "route_paths": list(route_paths),
+            "route_mechanisms": list(route_mechanisms),
+            "import_targets": list(
+                _casefold_identifiers(document.evidence.structure.import_sources)
+            ),
+            "dependency_targets": list(_dependency_targets(document)),
+            "relation_types": list(
+                _casefold_identifiers(relation.relation_type for relation in relations)
+            ),
+            "relation_targets": list(
+                _casefold_identifiers(relation.target for relation in relations)
+            ),
+            "relation_tokens": [relation.token for relation in relations],
+            "documentation_text": list(_documentation_text(document)),
+            "structural_tokens": list(_structural_tokens(document)),
+            "canonical_payload": canonical_payload,
+            "projection_fingerprint": self.projection_fingerprint,
+            "projection_version": self.projection_version,
+        }
+        if tuple(sorted(projected)) != _PROJECTED_KNOWLEDGE_FIELDS:
+            raise RuntimeError("Solr projection contract fields are out of sync")
+        return ProjectedKnowledgeRecord.from_mapping(projected)
 
 
 class SolrCanonicalDocumentReader:
@@ -318,6 +382,7 @@ class SolrCanonicalDocumentReader:
 
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
+        self.projection_fingerprint = projection_contract_fingerprint(projection_version)
 
     def read(self, value: Mapping[str, object]) -> KnowledgeDocument:
         if value.get("record_kind") != "knowledge":
@@ -333,6 +398,17 @@ class SolrCanonicalDocumentReader:
                 metadata={
                     "expected_projection_version": self.projection_version,
                     "actual_projection_version": actual_projection_version,
+                },
+            )
+        actual_projection_fingerprint = value.get("projection_fingerprint")
+        if actual_projection_fingerprint != self.projection_fingerprint:
+            raise KnowledgeSearchError(
+                "Solr knowledge projection contract is incompatible",
+                category="schema_mismatch",
+                metadata={
+                    "expected_projection_fingerprint": self.projection_fingerprint,
+                    "actual_projection_fingerprint": actual_projection_fingerprint,
+                    "rebuild_required": True,
                 },
             )
         payload = value.get("canonical_payload")

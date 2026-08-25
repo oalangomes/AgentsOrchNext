@@ -154,6 +154,7 @@ def targeted_incremental_sync(
     """Persist a proven delta without re-reading the complete Solr projection."""
 
     store._ensure_complete(result)
+    store._ensure_snapshot_compatible(previous_snapshot)
     started = store.timer()
     changes = result.changes
     upserts = (*changes.added, *(item.document for item in changes.updated))
@@ -355,7 +356,10 @@ def _load_documents_by_ids(
                     "{!terms f=id}" + ",".join(batch),
                 ],
                 "rows": len(batch),
-                "fl": "record_kind,projection_version,canonical_payload",
+                "fl": (
+                    "record_kind,projection_version,projection_fingerprint,"
+                    "canonical_payload"
+                ),
                 "sort": "id asc",
             }
         )

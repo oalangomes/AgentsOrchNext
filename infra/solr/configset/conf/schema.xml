@@ -64,6 +64,7 @@
   <field name="documentation_text" type="text_general" indexed="true" stored="true" multiValued="true"/>
   <field name="structural_tokens" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="canonical_payload" type="string" indexed="false" stored="true"/>
+  <field name="projection_fingerprint" type="string" indexed="true" stored="true"/>
   <field name="projection_version" type="string" indexed="true" stored="true"/>
 
   <field name="snapshot_revision" type="string" indexed="true" stored="true"/>

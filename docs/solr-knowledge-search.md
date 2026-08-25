@@ -199,9 +199,16 @@ Pre-v22 canonical payloads without lexical evidence remain readable as empty
 evidence and are never augmented with guessed facts. Their stale indexing
 fingerprint selects the existing full-rebuild path before corpus hydration. A
 snapshot written with another projection version is likewise incompatible,
-reports expected/actual versions, and triggers the existing full-rebuild path
-instead of mixing records. Schema validation continues to make every current
-field mandatory. Phase 2 adds the non-relation lexical and structural channels
+reports expected/actual versions, and triggers the full-rebuild path instead of
+mixing records. Projection v3 also persists a deterministic projection-contract
+fingerprint on each knowledge record and snapshot, so an intermediate snapshot
+already stamped `3` but missing part of the current v3 contract is rebuildable,
+not ready. Full rebuild validates the complete `commit=false` replacement via
+Solr realtime-get while the prior committed snapshot remains active, then uses
+one commit as the activation boundary. Failed staging rolls back the update log;
+status/inspect exposes expected/actual version and fingerprint plus the rebuild
+requirement. Schema validation continues to make every current field mandatory.
+Phase 2 adds the non-relation lexical and structural channels
 listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
 compatible projected channels queryable through the existing typed Solr query
 compiler. Phase 5 assigns the generic structural ranking hierarchy and emits

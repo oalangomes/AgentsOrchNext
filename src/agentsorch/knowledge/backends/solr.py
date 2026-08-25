@@ -36,6 +36,7 @@ from agentsorch.knowledge.backends.solr_projection import (
     _identifiers_from_values,
     extract_content_identifiers as _extract_content_identifiers,
     extract_identifiers as _extract_identifiers,
+    projection_contract_fingerprint,
 )
 
 
@@ -337,6 +338,7 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "documentation_text",
         "structural_tokens",
         "canonical_payload",
+        "projection_fingerprint",
         "projection_version",
         "snapshot_revision",
         "corpus_checksum",
@@ -368,6 +370,7 @@ _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "documentation_text": {"type": "text_general"},
     "structural_tokens": {"type": "identifier_ci"},
     "canonical_payload": {"type": "string", "indexed": False, "stored": True},
+    "projection_fingerprint": {"type": "string"},
 }
 
 
@@ -662,6 +665,9 @@ class SolrIndexSnapshot:
     projection_version: str
     indexed_at: str
     status: str = "ready"
+    projection_fingerprint: str | None = field(
+        default_factory=projection_contract_fingerprint
+    )
 
     @property
     def id(self) -> str:
@@ -677,6 +683,7 @@ class SolrIndexSnapshot:
             "snapshot_revision": self.revision,
             "corpus_checksum": self.corpus_checksum,
             "document_count": self.document_count,
+            "projection_fingerprint": self.projection_fingerprint,
             "projection_version": self.projection_version,
             "snapshot_indexed_at": self.indexed_at,
             "snapshot_status": self.status,
@@ -694,6 +701,11 @@ class SolrIndexSnapshot:
                 projection_version=str(value["projection_version"]),
                 indexed_at=str(value["snapshot_indexed_at"]),
                 status=str(value["snapshot_status"]),
+                projection_fingerprint=(
+                    None
+                    if value.get("projection_fingerprint") is None
+                    else str(value["projection_fingerprint"])
+                ),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise KnowledgeSearchError(
@@ -751,6 +763,9 @@ class SolrIndexStore:
         self.settings = settings
         self.mapper = SolrDocumentMapper(settings.projection_version)
         self.compiler = self.mapper.compiler
+        self.projection_fingerprint = projection_contract_fingerprint(
+            settings.projection_version
+        )
         self.clock = clock
         self.timer = timer
 
@@ -809,7 +824,9 @@ class SolrIndexStore:
                 category="schema_mismatch",
             )
         filters = ["record_kind:snapshot", _term_filter("repository", repository)]
-        response = self._select({"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"})
+        response = self._select(
+            {"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"}
+        )
         docs = response["docs"]
         if not docs:
             raise KnowledgeSearchError(
@@ -824,15 +841,7 @@ class SolrIndexStore:
                 metadata={"repository": repository, "snapshot_count": len(docs)},
             )
         snapshot = SolrIndexSnapshot.from_solr(docs[0])
-        if snapshot.projection_version != self.settings.projection_version:
-            raise KnowledgeSearchError(
-                "Solr snapshot projection version is incompatible",
-                category="schema_mismatch",
-                metadata={
-                    "expected_projection_version": self.settings.projection_version,
-                    "actual_projection_version": snapshot.projection_version,
-                },
-            )
+        self._ensure_snapshot_compatible(snapshot)
         if snapshot.status != "ready":
             raise KnowledgeSearchError(
                 "Solr snapshot is not ready",
@@ -840,6 +849,52 @@ class SolrIndexStore:
                 metadata={"snapshot_status": snapshot.status},
             )
         return snapshot
+
+    def inspect_projection(self, repository: str) -> dict[str, object]:
+        """Expose persisted projection compatibility without accepting it as ready."""
+
+        filters = ["record_kind:snapshot", _term_filter("repository", repository)]
+        response = self._select({"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"})
+        docs = response["docs"]
+        actual_version: str | None = None
+        actual_fingerprint: str | None = None
+        status: str | None = None
+        if len(docs) == 1:
+            snapshot = SolrIndexSnapshot.from_solr(docs[0])
+            actual_version = snapshot.projection_version
+            actual_fingerprint = snapshot.projection_fingerprint
+            status = snapshot.status
+        compatible = (
+            len(docs) == 1
+            and actual_version == self.settings.projection_version
+            and actual_fingerprint == self.projection_fingerprint
+            and status == "ready"
+        )
+        return {
+            "expected_projection_version": self.settings.projection_version,
+            "actual_projection_version": actual_version,
+            "expected_projection_fingerprint": self.projection_fingerprint,
+            "actual_projection_fingerprint": actual_fingerprint,
+            "snapshot_status": status,
+            "rebuild_required": not compatible,
+        }
+
+    def _ensure_snapshot_compatible(self, snapshot: SolrIndexSnapshot) -> None:
+        version_matches = snapshot.projection_version == self.settings.projection_version
+        fingerprint_matches = snapshot.projection_fingerprint == self.projection_fingerprint
+        if version_matches and fingerprint_matches:
+            return
+        raise KnowledgeSearchError(
+            "Solr snapshot projection contract is incompatible",
+            category="schema_mismatch",
+            metadata={
+                "expected_projection_version": self.settings.projection_version,
+                "actual_projection_version": snapshot.projection_version,
+                "expected_projection_fingerprint": self.projection_fingerprint,
+                "actual_projection_fingerprint": snapshot.projection_fingerprint,
+                "rebuild_required": True,
+            },
+        )
 
     def load_documents(self, repository: str) -> tuple[KnowledgeDocument, ...]:
         docs: list[KnowledgeDocument] = []
@@ -851,7 +906,9 @@ class SolrIndexStore:
                     "fq": ["record_kind:knowledge", _term_filter("repository", repository)],
                     "rows": self.settings.batch_size,
                     "start": start,
-                    "fl": "record_kind,projection_version,canonical_payload",
+                    "fl": (
+                        "record_kind,projection_version,projection_fingerprint,canonical_payload"
+                    ),
                     "sort": "id asc",
                 }
             )
@@ -887,11 +944,31 @@ class SolrIndexStore:
         self._ensure_complete(result)
         started = self.timer()
         snapshot = self._snapshot(result)
+        # A prior process may have stopped after commit=false staging. Solr's
+        # update log must be clean before deriving the active replacement set.
+        self._rollback()
         previous = self._load_stored_projection(result.repository)
+        projected_documents = tuple(
+            self.compiler.compile(document).to_solr() for document in result.documents
+        )
+        staged_records = (*projected_documents, snapshot.to_solr())
         try:
-            self._delete_repository(result.repository)
-            self._upsert_documents(result.documents)
+            self._delete_ids(record["id"] for record in previous.records)
+            self._upsert_records(projected_documents)
             self._stage_snapshot(snapshot)
+            self._validate_staged_projection(
+                expected_records=staged_records,
+                previous_records=previous.records,
+                expected_snapshot=snapshot,
+            )
+        except Exception as exc:  # noqa: BLE001 - discard must cover partial staging
+            self._discard_staged_after_failure(
+                repository=result.repository,
+                previous=previous,
+                operation="full_rebuild",
+                cause=exc,
+            )
+        try:
             self._commit()
             self._validate_projected_state(result.documents, snapshot)
         except Exception as exc:  # noqa: BLE001 - compensation must cover any failed mutation
@@ -913,6 +990,8 @@ class SolrIndexStore:
 
     def incremental_sync(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
         self._ensure_complete(result)
+        # Direct store callers must not bypass the coordinator's rebuild gate.
+        self.load_snapshot(result.repository)
         started = self.timer()
         changes = result.changes
         upserts = (*changes.added, *(item.document for item in changes.updated))
@@ -982,6 +1061,18 @@ class SolrIndexStore:
             {"commit": "false", "wt": "json"},
         )
 
+    def _delete_ids(self, ids: Iterable[object]) -> None:
+        unique = tuple(sorted({str(item) for item in ids}))
+        if not unique:
+            return
+        for offset in range(0, len(unique), self.settings.batch_size):
+            batch = unique[offset : offset + self.settings.batch_size]
+            self.transport.post(
+                "update",
+                {"delete": [{"id": item} for item in batch]},
+                {"commit": "false", "wt": "json"},
+            )
+
     def _stage_snapshot(self, snapshot: SolrIndexSnapshot) -> None:
         self.transport.post(
             "update",
@@ -991,6 +1082,124 @@ class SolrIndexStore:
 
     def _commit(self) -> None:
         self.transport.post("update", {"commit": {}}, {"wt": "json"})
+
+    def _rollback(self) -> None:
+        self.transport.post("update", {"rollback": {}}, {"wt": "json"})
+
+    def _validate_staged_projection(
+        self,
+        *,
+        expected_records: tuple[dict[str, object], ...],
+        previous_records: tuple[dict[str, object], ...],
+        expected_snapshot: SolrIndexSnapshot,
+    ) -> None:
+        expected_by_id = {
+            str(record["id"]): _comparable_projection_record(record) for record in expected_records
+        }
+        inspected_ids = tuple(
+            sorted(
+                {
+                    *expected_by_id,
+                    *(str(record["id"]) for record in previous_records),
+                }
+            )
+        )
+        actual_records = self._load_realtime_records(inspected_ids)
+        actual_by_id = {
+            str(record["id"]): _comparable_projection_record(record) for record in actual_records
+        }
+        if actual_by_id != expected_by_id:
+            raise KnowledgeSearchError(
+                "Solr staged projection does not match the complete compiled corpus",
+                category="index_update_failure",
+                metadata={
+                    "expected_record_count": len(expected_by_id),
+                    "actual_record_count": len(actual_by_id),
+                    "missing_ids": sorted(expected_by_id.keys() - actual_by_id.keys()),
+                    "unexpected_ids": sorted(actual_by_id.keys() - expected_by_id.keys()),
+                    "mismatched_ids": sorted(
+                        record_id
+                        for record_id in expected_by_id.keys() & actual_by_id.keys()
+                        if expected_by_id[record_id] != actual_by_id[record_id]
+                    ),
+                },
+            )
+        staged_snapshot = SolrIndexSnapshot.from_solr(actual_by_id[expected_snapshot.id])
+        self._ensure_snapshot_compatible(staged_snapshot)
+        if staged_snapshot != expected_snapshot or staged_snapshot.status != "ready":
+            raise KnowledgeSearchError(
+                "Solr staged snapshot does not describe a complete ready projection",
+                category="index_update_failure",
+            )
+
+    def _load_realtime_records(
+        self,
+        ids: tuple[str, ...],
+    ) -> tuple[dict[str, object], ...]:
+        records: list[dict[str, object]] = []
+        realtime_batch_size = min(50, self.settings.batch_size)
+        for offset in range(0, len(ids), realtime_batch_size):
+            batch = ids[offset : offset + realtime_batch_size]
+            payload = self.transport.get(
+                "get",
+                {"ids": ",".join(batch), "fl": "*", "wt": "json"},
+            )
+            response = payload.get("response")
+            if not isinstance(response, dict) or not isinstance(response.get("docs"), list):
+                raise KnowledgeSearchError(
+                    "Solr realtime-get response is invalid",
+                    category="response_parsing_failure",
+                )
+            for item in cast(list[object], response["docs"]):
+                if not isinstance(item, dict):
+                    raise KnowledgeSearchError(
+                        "Solr realtime-get returned a non-object record",
+                        category="response_parsing_failure",
+                    )
+                records.append(_without_solr_internal_fields(item))
+        return tuple(records)
+
+    def _discard_staged_after_failure(
+        self,
+        *,
+        repository: str,
+        previous: _StoredProjection,
+        operation: str,
+        cause: Exception,
+    ) -> NoReturn:
+        try:
+            self._rollback()
+            restored = self._load_projection_records(repository)
+            if _projection_records_checksum(restored) != _projection_records_checksum(
+                previous.records
+            ):
+                raise KnowledgeSearchError(
+                    "Solr rollback did not preserve the prior ready projection",
+                    category="index_update_failure",
+                )
+        except Exception as rollback_error:
+            raise KnowledgeSearchError(
+                "Solr rebuild staging failed and rollback could not preserve the prior projection",
+                category="index_update_failure",
+                metadata={
+                    "operation": operation,
+                    "rollback": "failed",
+                    "activation": "not_attempted",
+                    "cause_category": _error_category(cause),
+                    "rollback_category": _error_category(rollback_error),
+                },
+            ) from rollback_error
+        raise KnowledgeSearchError(
+            "Solr rebuild staging failed; the prior ready projection remains active",
+            category="index_update_failure",
+            metadata={
+                "operation": operation,
+                "rollback": "succeeded",
+                "activation": "not_attempted",
+                "prior_ready_snapshot_preserved": previous.snapshot is not None,
+                "cause_category": _error_category(cause),
+            },
+        ) from cause
 
     def _validate_projected_state(
         self,
@@ -1031,6 +1240,14 @@ class SolrIndexStore:
 
     def _load_stored_projection(self, repository: str) -> _StoredProjection:
         records = self._load_projection_records(repository)
+        raw_snapshot = next(
+            (
+                SolrIndexSnapshot.from_solr(record)
+                for record in records
+                if record.get("record_kind") == "snapshot"
+            ),
+            None,
+        )
         try:
             snapshot: SolrIndexSnapshot | None = self.load_snapshot(repository)
         except KnowledgeSearchError as exc:
@@ -1041,7 +1258,7 @@ class SolrIndexStore:
                 "index_stale",
             }:
                 raise
-            snapshot = None
+            snapshot = raw_snapshot
         try:
             documents = self.load_documents(repository)
         except KnowledgeSearchError as exc:
@@ -1105,6 +1322,7 @@ class SolrIndexStore:
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            projection_fingerprint=self.projection_fingerprint,
         )
 
     @staticmethod
@@ -1419,6 +1637,14 @@ def corpus_checksum(documents: Iterable[KnowledgeDocument]) -> str:
 
 def _without_solr_internal_fields(value: Mapping[str, object]) -> dict[str, object]:
     return {str(key): item for key, item in value.items() if key != "_version_"}
+
+
+def _comparable_projection_record(value: Mapping[str, object]) -> dict[str, object]:
+    return {
+        str(key): list(item) if isinstance(item, tuple) else item
+        for key, item in value.items()
+        if key != "_version_" and item is not None and item != [] and item != ()
+    }
 
 
 def _projection_records_checksum(records: Iterable[Mapping[str, object]]) -> str:

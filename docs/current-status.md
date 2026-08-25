@@ -132,6 +132,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   returned/truncation e relation edges pareados sem Solr explain bruto;
   relevancia permanece provider-local e nao altera satisfaction, authority,
   candidate budget ou policy do Context Resolver;
+- a Phase 6 separa o major `projection_version` de um fingerprint deterministico
+  do contrato Solr completo, fazendo snapshots v3 intermediarios/incompletos
+  exigirem full rebuild; o replacement completo e validado via realtime-get no
+  update log antes de um unico commit de ativacao, enquanto o snapshot ready
+  anterior permanece consultavel e falhas de staging executam rollback sem
+  expor corpus misto;
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
   `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela
