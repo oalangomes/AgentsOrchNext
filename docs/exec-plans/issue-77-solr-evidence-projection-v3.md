@@ -233,7 +233,52 @@ Projection v3 records can be compiled and round-tripped before any ranking optim
 
 ## P1 completion evidence — 2026-08-24
 
-Status: complete for the P1 slice; P2 was not started.
+Status: audit finding open; implementation stopped before canonical contract
+evolution. P2 was not started.
+
+### Phase 1 audit finding - canonical lexical contract gap
+
+The audit found that the compiler boundary delivered in P1 is not exclusively
+`KnowledgeDocument + projection configuration -> ProjectedKnowledgeRecord`.
+`SolrProjectionCompiler.compile()` accepts `lexical_identifiers`, and
+`SolrIndexStore` supplies that argument from the non-serialized
+`RepositoryIndexResult.lexical_identifier_observations` sidecar.
+
+The current canonical contract cannot preserve the same semantics for an
+arbitrary non-initial chunk without that sidecar:
+
+- full-source lexical analysis computes the opening string/comment/template
+  state before projecting `LexicalChunkProjection` onto each chunk;
+- `KnowledgeDocument.content` intentionally preserves only the raw chunk;
+- `KnowledgeDocument.evidence` does not contain the lexical mask, opening state
+  or complete exact content identifiers;
+- `KnowledgeDocument.provenance.source_checksum` proves source identity but is
+  opaque and cannot reconstruct missing source bytes or lexical state;
+- therefore identical chunk text can denote executable identifiers in one
+  source and quoted/comment prose in another, depending only on source content
+  before `line_start`.
+
+Re-lexing every non-initial chunk as if it starts in code creates false exact
+identifiers. Returning no identifiers for such chunks silently removes the
+existing full-source lexical capability. Mining only the currently typed
+structural evidence loses ordinary executable identifiers that are not modeled
+as symbols, relations or framework evidence and would also begin P2 semantics.
+Passing the sidecar, consulting the workspace or hiding observations in
+projection configuration leaves a second semantic source outside the canonical
+payload.
+
+The semantically safe options require an explicit canonical decision, such as
+representing the observed per-chunk lexical facts as typed canonical evidence,
+or changing the canonical chunking contract so every projected chunk is
+lexically self-contained. Either option changes canonical indexing semantics
+and requires a separately reviewed contract version, compatibility/read path
+and semantic regression proof.
+
+Per the issue #77 frozen decision and the audit remediation stop condition, no
+canonical model, indexing contract, compiler/store wiring or test was changed
+in this remediation attempt. The contract gap is recorded before any such
+evolution. The prior P1 Architecture Guardian PASS and P1 completion claim are
+superseded for this finding.
 
 Implementation decisions:
 
@@ -251,18 +296,30 @@ Implementation decisions:
 - an unknown future canonical evidence family is rejected fail-closed during
   hydration without rewriting the stored payload.
 
-AC evidence:
+AC evidence after the Phase 1 audit finding:
 
 | AC | Test/evidence | Result |
 |---|---|---|
-| AC-01 | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` | PASS |
-| AC-02 | same test asserts metadata immutability and absence of derived fields | PASS |
+| AC-01 | required compiler-input, deterministic-record, canonical-corpus rebuild and non-initial-chunk proofs | BLOCKED by the canonical lexical contract gap above; the existing deterministic fixture omits the external-input path |
+| AC-02 | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` still proves metadata immutability, but the store wiring reads the transient lexical sidecar | PARTIAL; canonical authority is not proved |
 | AC-03 (P1) | `test_projection_version_mismatch_is_observable_and_forces_rebuild`; builtin version uses the shared constant | PASS; P6 migration safety still pending |
-| AC-11 (boundary) | production diff does not touch Resolver/lifecycle/satisfaction | PASS in Architecture Guardian REVIEW |
-| AC-13 | exact canonical JSON plus semantic reader round-trip | PASS |
-| AC-16 (P0/P1) | production diff scan has no benchmark/repository/domain vocabulary | PASS |
-| AC-18 (P0) | frozen v2 Benchmark 006 config/baseline preserved; benchmark not run | PASS for baseline lock only |
-| AC-20 (P0/P1) | no P2+, SAP, Graph, vector or Slice03 behavior in diff | PASS |
+| AC-11 (boundary) | production diff does not touch Resolver/lifecycle/satisfaction | PASS; unaffected by this finding |
+| AC-13 | exact canonical JSON plus semantic reader round-trip equality | PASS |
+| AC-16 (P1 boundary) | production diff scan has no benchmark/repository/domain vocabulary | PASS; no benchmark-specific remediation was introduced |
+| AC-20 (P1) | audit stop record plus unchanged production diff | PASS; no P2+ behavior was introduced |
+
+Required Phase 1 architectural proof status:
+
+| Required proof | Test/evidence | Result |
+|---|---|---|
+| compiler has no external semantic observation input | `SolrProjectionCompiler.compile(..., lexical_identifiers=...)` and `SolrIndexStore._upsert_documents()` wiring | BLOCKED; the audited input still exists |
+| identical canonical document + configuration yields an identical record | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` covers the no-sidecar fixture only | BLOCKED; callers can supply different transient observations for the same canonical input |
+| canonical-corpus rebuild is independent of `RepositoryIndexResult.lexical_identifier_observations` | `test_full_rebuild_consumes_transient_full_source_lexical_observations` | BLOCKED; the existing test proves the opposite boundary |
+| non-initial chunk preserves correct lexical behavior without a second Solr truth source | `test_supported_chunk_without_full_source_lexical_projection_fails_closed` plus the full-rebuild sidecar test | BLOCKED; the canonical chunk lacks its opening lexical state |
+| `canonical_payload` remains lossless | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` and semantic reader round-trip | PASS |
+| `KnowledgeDocument.metadata` remains operational and free of derived fields | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe`; `test_full_rebuild_consumes_transient_full_source_lexical_observations` | PASS |
+| projection mismatch remains observable and selects the existing rebuild | `test_projection_version_mismatch_is_observable_and_forces_rebuild` | PASS |
+| no P2+ behavior enters the remediation diff | production/test diff is empty; only this P1 audit record changed | PASS |
 
 Validation evidence:
 
@@ -280,11 +337,13 @@ Benchmark 006                                       NOT RUN (explicit scope boun
 NeuroTrack tuning                                   NOT PERFORMED
 ```
 
-Architecture Guardian REVIEW/AUDIT verdict: `PASS`. No BLOCKER, MAJOR or MINOR
-finding was identified for P0/P1. The review confirmed AG-02, AG-03, AG-04,
-AG-09, AG-12, AG-15, AG-16 and AG-20. Missing proof is phase-owned: P2 channels,
-P3 relations, P4/P5 query/ranking/diagnostics, P6 live migration safety, P7 real
-corpus and P8 Benchmark 006 remain pending.
+Architecture Guardian PRECHECK verdict for the audit remediation: `BLOCK`.
+AG-02, AG-03, AG-04, AG-09, AG-12, AG-16, AG-17 and AG-20 prevent replacing
+the sidecar with another non-canonical input or discarding non-initial-chunk
+semantics. The block requires a canonical contract decision before production
+implementation can resume. P2 channels, P3 relations, P4/P5
+query/ranking/diagnostics, P6 live migration safety, P7 real corpus and P8
+Benchmark 006 remain pending and were not started by this remediation.
 
 ## ACs
 
@@ -757,10 +816,12 @@ These are implementation questions, not permission to break the frozen architect
 
 ## Completion record
 
-- current status: P0 and P1 complete; stopped before P2 as requested
+- current status: P0 complete; P1 audit finding blocked on a canonical lexical
+  contract decision; stopped before P2 as requested
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
-- P0/P1 Architecture Guardian review: PASS
+- P1 audit-remediation Architecture Guardian PRECHECK: BLOCK
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P2 channels through P8 corpus/benchmark evidence remain pending
+- residual risks: P1 canonical lexical contract gap plus P2 channels through P8
+  corpus/benchmark evidence remain pending
