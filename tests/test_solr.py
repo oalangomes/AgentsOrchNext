@@ -30,6 +30,10 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexResult,
     RepositoryIndexer,
 )
+from agentsorch.knowledge.repository.index_contract import (
+    IndexContractSolrSnapshot,
+    bind_indexing_contract_store,
+)
 from agentsorch.knowledge.repository.evidence import KnowledgeEvidence, LexicalEvidence
 from agentsorch.knowledge.repository.lexical import extract_lexical_code_identifiers
 from agentsorch.knowledge.backends.solr import (
@@ -1883,6 +1887,24 @@ def test_knowledge_index_rebuilds_when_snapshot_is_missing_then_syncs(tmp_path: 
     second = lifecycle.sync(tmp_path)
     assert second.mode == "incremental"
     assert second.unchanged == first.snapshot.document_count
+
+
+def test_bound_index_contract_snapshot_survives_staged_rebuild_validation(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
+    )
+    store = bind_indexing_contract_store(_store(transport), indexer)
+    result = indexer.index(tmp_path)
+
+    rebuilt = store.full_rebuild(result)
+
+    assert isinstance(rebuilt.snapshot, IndexContractSolrSnapshot)
+    assert store.load_snapshot("example/repo") == rebuilt.snapshot
+    assert rebuilt.snapshot.indexing_fingerprint is not None
 
 
 def test_projection_version_mismatch_is_observable_and_forces_rebuild(

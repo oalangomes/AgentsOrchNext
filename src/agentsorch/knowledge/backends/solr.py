@@ -1124,7 +1124,8 @@ class SolrIndexStore:
                     ),
                 },
             )
-        staged_snapshot = SolrIndexSnapshot.from_solr(actual_by_id[expected_snapshot.id])
+        snapshot_type = type(expected_snapshot)
+        staged_snapshot = snapshot_type.from_solr(actual_by_id[expected_snapshot.id])
         self._ensure_snapshot_compatible(staged_snapshot)
         if staged_snapshot != expected_snapshot or staged_snapshot.status != "ready":
             raise KnowledgeSearchError(
