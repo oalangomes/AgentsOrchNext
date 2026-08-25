@@ -117,17 +117,21 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `canonical_payload` e nao executa parsing lexical de source;
 - a Phase 2 da issue #77 projeta channels genericos e deterministas para exact
   identifiers, symbols/kinds, path segments, technical role, routes, imports,
-  manifest dependencies, typed documentation e structural descriptors; os
-  fields ainda nao alteram query mapping, ranking, boosts ou diagnostics;
+  manifest dependencies, typed documentation e structural descriptors;
 - a Phase 3 da issue #77 normaliza calls, references, imports e dependencies
   canonicos em `relation_types`, `relation_targets` e tokens pareados
   `relation_type:target`; esses fields sao uma projecao reconstruivel;
 - a Phase 4 da issue #77 amplia o compiler Solr existente para que os sinais
   `exact`, `semantic`, `reference` e `hint` consultem channels v3 compativeis;
   raw signals usam somente fields flat semanticamente compativeis, sem tentar
-  casar tokens prefixados que o contrato nao consegue construir; os novos
-  clauses usam contribuicao neutra e nao alteram ranking tuning,
-  matched-channel diagnostics, satisfaction, candidate budget ou Resolver;
+  casar tokens prefixados que o contrato nao consegue construir;
+- a Phase 5 aplica pesos genericos e configuraveis aos channels compatíveis,
+  permitindo que identidade exata, symbols e relações/estrutura provada
+  superem similaridade lexical rasa em fixtures neutras; diagnostics bounded
+  rastreiam query signal, channel, valor projetado, peso, rank pre-cutoff,
+  returned/truncation e relation edges pareados sem Solr explain bruto;
+  relevancia permanece provider-local e nao altera satisfaction, authority,
+  candidate budget ou policy do Context Resolver;
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
   `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela

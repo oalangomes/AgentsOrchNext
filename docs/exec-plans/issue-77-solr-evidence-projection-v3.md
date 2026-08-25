@@ -933,6 +933,84 @@ Every ranking rule motivated by a benchmark observation also has a neutral non-N
 
 - AC-10, AC-11, AC-12, AC-16.
 
+## P5 implementation evidence — 2026-08-25
+
+Status: implementation complete; normative gates and final Architecture
+Guardian REVIEW pending.
+
+### P5 Architecture Guardian PRECHECK
+
+Verdict: `PASS WITH CONCERNS`.
+
+Affected boundary: existing `SearchIntent` / `QuerySignal` compilation into
+Solr ranking, projected response fields, provider relevance and
+`SearchResult`/`EvidenceCandidate` diagnostics. Canonical Repository Knowledge
+and Context Resolver policy are outside the change.
+
+Invariants at risk: AG-02, AG-03, AG-09, AG-10, AG-12, AG-15, AG-16, AG-17 and
+AG-20. The minimum safe proof requires neutral result ordering rather than
+constant inspection, diagnostics derived from actually returned projection
+fields, preserved relation pairing, explicit output bounds/truncation, and
+negative evidence that relevance does not become authority, coverage or
+satisfaction.
+
+P6 migration, canonical contracts, RepositoryIndexer, Resolver policy,
+RequirementSatisfaction, candidate budget, lifecycle behavior, real-corpus
+validation and Benchmark 006 remain explicitly excluded.
+
+### Implemented ranking and diagnostic boundary
+
+The existing fielded Solr query remains the ranking mechanism. P5 replaces the
+P4 neutral contribution for compatible v3 flat fields with one generic,
+documented hierarchy:
+
+```text
+exact canonical identifier / symbol
+        > relation target
+        > route path / import / dependency
+        > route method or mechanism
+        > path and technical-role refinement
+        > content / documentation recall
+```
+
+Weights remain provider configuration and are emitted with per-signal factors
+in bounded query telemetry. No raw signal was reconnected to `symbol_tokens`,
+`relation_tokens` or `structural_tokens`. `relation_tokens` is requested only
+as projected diagnostic evidence: after a flat `relation_target` match, the
+backend selects complete stored edges having that exact target, retaining the
+canonical projected relation type instead of inferring one from the query.
+
+Returned candidates carry provider-local score, pre-cutoff rank, returned and
+output-truncation state, matched channel values/weights, query-signal to channel
+traces and paired relation edges. Passive not-returned candidates use the
+existing optional diagnostic window. Detail is bounded to 32 matched signals,
+eight values per channel, 16 relation edges and 256 characters per value; both
+candidate-window and match-detail truncation are explicit. Solr raw `explain`
+is neither requested nor exposed.
+
+### P5 AC -> test -> evidence
+
+| AC | Tests | Implementation/evidence | Result |
+|---|---|---|---|
+| AC-10 | `test_exact_identifier_match_outranks_shallow_prose`; `test_symbol_match_outranks_same_domain_content_without_symbol_identity`; `test_relation_target_outranks_lexical_noise_and_preserves_edge_pairing`; `test_role_path_and_documentation_refine_relevance_without_authority` | neutral behavioral transport evaluates the generated fielded query against actual `SolrProjectionCompiler` records; `_V3_SIGNAL_FIELD_FACTORS` and validated field boosts establish the generic hierarchy | PASS |
+| AC-11 (P5 boundary) | `test_role_path_and_documentation_refine_relevance_without_authority`; `test_knowledge_search_provider_normalizes_backend_results`; existing `test_search_requirement_contains_only_retrieval_allocation_hints` and RequirementSatisfaction suite | diagnostics remain `SearchResult.metadata` and survive ordinary `EvidenceCandidate` normalization; no authority/coverage/satisfaction output or Resolver policy change | PASS |
+| AC-12 | `test_relation_target_outranks_lexical_noise_and_preserves_edge_pairing`; `test_p5_diagnostics_are_deterministic_bounded_and_explicitly_truncated`; existing `test_diagnostic_window_observes_pre_cutoff_order_without_expanding_core_output` | `_matches` reads only returned projected fields; `_diagnostic_metadata` reports provider score, rank, returned state, limits and explicit truncation without raw explain | PASS |
+| AC-16 | all P5 ranking fixtures above plus production diff audit | fixtures and production policy use neutral identifiers, roles, paths and relations; no benchmark, repository, language, framework or domain vocabulary enters ranking | PASS |
+
+### P5 negative evidence
+
+- `relation_tokens`, `symbol_tokens` and `structural_tokens` remain absent from
+  raw query clauses; paired relation tokens are diagnostic inputs only;
+- the Solr response field list was expanded only with existing Projection v3
+  fields needed to verify matches; schema and projection representation are
+  unchanged;
+- provider diagnostics contain no authority, coverage,
+  `RequirementSatisfaction`, lifecycle transition or Context Resolver policy;
+- `rows` remains bounded by the existing output limit or explicitly configured
+  diagnostic window; `SearchScope.max_results` and repository candidate defaults
+  are unchanged;
+- Benchmark 006 and real-corpus/P6 migration harnesses were not executed.
+
 ---
 
 # Phase 6 — Safe v2 → v3 migration / rebuild

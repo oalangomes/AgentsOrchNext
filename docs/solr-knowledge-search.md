@@ -112,13 +112,21 @@ context_providers:
         projection_version: "3"
         batch_size: 200
         field_boosts:
-          identifiers_exact: 12
-          content_identifiers_exact: 14
-          symbols: 10
-          filename_exact: 8
+          identifiers_exact: 10
+          content_identifiers_exact: 16
+          symbols: 16
+          filename_exact: 6
           path_text: 3
           technical_role: 2
           content: 1
+          path_segments: 3
+          route_methods: 4
+          route_paths: 8
+          route_mechanisms: 4
+          import_targets: 8
+          dependency_targets: 8
+          relation_targets: 12
+          documentation_text: 0.75
         signal_type_boosts:
           exact: 1
           reference: 1
@@ -196,8 +204,8 @@ instead of mixing records. Schema validation continues to make every current
 field mandatory. Phase 2 adds the non-relation lexical and structural channels
 listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
 compatible projected channels queryable through the existing typed Solr query
-compiler. Ranking tuning and matched-channel diagnostics for those new channels
-remain reserved for Phase 5.
+compiler. Phase 5 assigns the generic structural ranking hierarchy and emits
+bounded matched-channel diagnostics from the projected fields returned by Solr.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,
@@ -229,11 +237,14 @@ There is no global high-boost `qf` across every term. In particular, semantic
 and hint values never inherit `identifiers_exact` or `symbols` boosts merely
 because their vocabulary appears in those fields. Field boosts and per-signal
 type multipliers are configurable with explicit zero-config defaults. The
-mapping has no product, repository or benchmark vocabulary. Newly enabled v3
-fields receive no field-specific boost in Phase 4: they inherit only the
-existing signal multiplier with a neutral field contribution. Their structural
-weighting and matched-channel diagnostics remain Phase 5 work. Prefixed fields
-such as `symbol_tokens`, `relation_tokens` and `structural_tokens` are not
+mapping has no product, repository or benchmark vocabulary. Phase 5 applies a
+generic hierarchy: exact canonical identifiers and symbols are strongest;
+relation targets follow; route/import/dependency structure is stronger than
+path/role refinement; content and documentation retain weaker recall roles.
+The field weights and signal factors are reported in typed query telemetry and
+are configurable only through the existing validated provider settings.
+Prefixed fields such as `symbol_tokens`, `relation_tokens` and
+`structural_tokens` are not
 queried from raw signals: `identifier_ci` preserves each complete value as one
 keyword, and the current query contract does not provide enough type/prefix
 information to construct those complete tokens without inference.
@@ -326,8 +337,12 @@ score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_scor
 
 The rank envelope prevents a lower BM25 rank from receiving a higher normalized
 score. Matched signals and observable channels—content/filename/path identifier
-provenance, symbol, filename, path, content and technical role—are reported
-without Solr `explain` overhead.
+provenance, symbol, path/source, route, import/dependency, relation target,
+documentation, content and technical role—are reported without Solr `explain`
+overhead. Channel values are read only from fields included in the Solr response.
+When a flat relation target matches, canonical projected `relation_tokens` are
+filtered by that exact target and reported as complete paired edges; relation
+type is never inferred from the raw signal.
 Exact content identifiers and symbols remain the strongest alignment evidence.
 Filename/path-only structural matches are deliberately weak. When the Query
 Plan exposes protected identifier-derived concepts, semantic reuse requires
@@ -353,12 +368,16 @@ Requirement allocation is explicitly `disabled_v1`.
 
 `diagnostic_candidate_window` is disabled by default. An offline harness may set
 it to a value larger than `SearchScope.max_results` to record passive
-`candidate_order_before_cutoff` entries (rank, source, raw/normalized diagnostic
-score, alignment, knowledge type, technical role, matched channels and returned
-flag). The backend still returns at most
+`candidate_order_before_cutoff` entries (rank, source, raw score, normalized
+provider relevance, alignment, matched channel values/weights, traced query
+signals, paired relation edges and returned flag). Per-candidate detail is
+bounded to 32 matched signals, eight values per channel, 16 relation edges and
+256 characters per value. Candidate-window and match-detail truncation are
+reported explicitly. The backend still returns at most
 `SearchScope.max_results` to the core, and diagnostic candidates never affect
 ranking, allocation, selection or satisfaction. No ground truth is accepted or
-recorded by the runtime.
+recorded by the runtime, and raw Solr explain payloads are never requested or
+exposed.
 
 ## Error taxonomy
 

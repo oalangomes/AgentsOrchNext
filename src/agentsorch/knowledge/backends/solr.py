@@ -115,10 +115,19 @@ _MATCH_CHANNELS_BY_SIGNAL_TYPE = {
             "path",
             "content",
             "technical_role",
+            "path_segment",
+            "route_method",
+            "route_path",
+            "route_mechanism",
+            "import_target",
+            "dependency_target",
+            "relation_target",
         }
     ),
-    "semantic": frozenset({"content", "path", "technical_role"}),
-    "hint": frozenset({"content", "path", "technical_role"}),
+    "semantic": frozenset({"content", "documentation", "path", "technical_role"}),
+    "hint": frozenset(
+        {"content", "path", "technical_role", "route_method", "route_mechanism"}
+    ),
 }
 _STRUCTURAL_CHANNEL_STRENGTH = {
     "identifier_exact_content": 1.0,
@@ -129,14 +138,28 @@ _STRUCTURAL_CHANNEL_STRENGTH = {
     "identifier_exact_path": 0.2,
     "path": 0.2,
     "technical_role": 0.2,
+    "path_segment": 0.3,
+    "route_method": 0.7,
+    "route_path": 0.9,
+    "route_mechanism": 0.7,
+    "import_target": 0.9,
+    "dependency_target": 0.9,
+    "relation_target": 1.0,
 }
 _SEMANTIC_CHANNEL_STRENGTH = {
     "content": 1.0,
+    "documentation": 0.75,
     "path": 0.25,
     "technical_role": 0.2,
+    "route_method": 0.4,
+    "route_mechanism": 0.4,
 }
 _SEMANTIC_REUSE_MAX = 0.8
 _HINT_ALIGNMENT_MAX = 0.2
+_MAX_DIAGNOSTIC_SIGNAL_MATCHES = 32
+_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL = 8
+_MAX_DIAGNOSTIC_RELATION_EDGES = 16
+_MAX_DIAGNOSTIC_VALUE_CHARS = 256
 _ALLOWED_BOOST_FIELDS = frozenset(
     {
         "identifiers_exact",
@@ -146,16 +169,32 @@ _ALLOWED_BOOST_FIELDS = frozenset(
         "path_text",
         "technical_role",
         "content",
+        "path_segments",
+        "route_methods",
+        "route_paths",
+        "route_mechanisms",
+        "import_targets",
+        "dependency_targets",
+        "relation_targets",
+        "documentation_text",
     }
 )
 DEFAULT_SOLR_FIELD_BOOSTS: dict[str, float] = {
-    "identifiers_exact": 12.0,
-    "content_identifiers_exact": 14.0,
-    "symbols": 10.0,
-    "filename_exact": 8.0,
+    "identifiers_exact": 10.0,
+    "content_identifiers_exact": 16.0,
+    "symbols": 16.0,
+    "filename_exact": 6.0,
     "path_text": 3.0,
     "technical_role": 2.0,
     "content": 1.0,
+    "path_segments": 3.0,
+    "route_methods": 4.0,
+    "route_paths": 8.0,
+    "route_mechanisms": 4.0,
+    "import_targets": 8.0,
+    "dependency_targets": 8.0,
+    "relation_targets": 12.0,
+    "documentation_text": 0.75,
 }
 DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS: dict[str, float] = {
     "exact": 1.0,
@@ -207,6 +246,58 @@ _V3_QUERY_FIELDS_BY_SIGNAL_TYPE: dict[str, tuple[str, ...]] = {
         "route_mechanisms",
     ),
 }
+_V3_SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
+    "exact": {},
+    "reference": {
+        "path_segments": 0.5,
+        "route_methods": 0.75,
+        "route_paths": 1.0,
+        "route_mechanisms": 0.75,
+        "import_targets": 1.0,
+        "dependency_targets": 1.0,
+        "relation_targets": 1.0,
+    },
+    "semantic": {"documentation_text": 1.0},
+    "hint": {
+        "route_methods": 0.25,
+        "route_mechanisms": 0.25,
+    },
+}
+_CHANNEL_QUERY_FIELDS = {
+    "identifier_exact_content": ("content_identifiers_exact", "identifiers_exact"),
+    "symbol": ("symbols",),
+    "identifier_exact_filename": ("filename_exact",),
+    "identifier_exact_path": ("identifiers_exact",),
+    "filename": ("filename_exact",),
+    "path": ("path_text",),
+    "content": ("content",),
+    "technical_role": ("technical_role",),
+    "path_segment": ("path_segments",),
+    "route_method": ("route_methods",),
+    "route_path": ("route_paths",),
+    "route_mechanism": ("route_mechanisms",),
+    "import_target": ("import_targets",),
+    "dependency_target": ("dependency_targets",),
+    "relation_target": ("relation_targets",),
+    "documentation": ("documentation_text",),
+}
+_KEYWORD_MATCH_CHANNELS = frozenset(
+    {
+        "identifier_exact_content",
+        "symbol",
+        "identifier_exact_filename",
+        "identifier_exact_path",
+        "filename",
+        "technical_role",
+        "path_segment",
+        "route_method",
+        "route_path",
+        "route_mechanism",
+        "import_target",
+        "dependency_target",
+        "relation_target",
+    }
+)
 _REQUIRED_SCHEMA_FIELDS = frozenset(
     {
         "id",
@@ -1101,8 +1192,13 @@ class SolrKnowledgeIndex:
 @dataclass(frozen=True)
 class _MatchEvidence:
     channels: tuple[str, ...]
+    channel_values: dict[str, tuple[str, ...]]
+    channel_boosts: dict[str, float]
     matched_terms: tuple[str, ...]
     matched_signals: tuple[QuerySignal, ...]
+    signal_matches: tuple[dict[str, object], ...]
+    relation_edges: tuple[str, ...]
+    diagnostics_truncated: bool
     alignment: float
     structural_alignment: float
     auxiliary_alignment: float
@@ -1168,19 +1264,20 @@ class SolrBackend:
         payload = transport.get("select", params)
         docs, num_found = _search_documents(payload)
         max_raw_score = max((_float_value(item.get("score")) for item in docs), default=0.0)
-        matches = tuple(_matches(intent, item) for item in docs)
+        matches = tuple(_matches(intent, item, settings) for item in docs)
+        provider_scores = _provider_relevance_scores(docs, matches, max_raw_score)
         results: list[SearchResult] = []
-        previous_score = 1.0
-        for item, match in zip(
-            docs[: scope.max_results],
-            matches[: scope.max_results],
-            strict=True,
+        output_truncated = num_found > min(len(docs), scope.max_results)
+        for pre_cutoff_rank, (item, match, normalized) in enumerate(
+            zip(
+                docs[: scope.max_results],
+                matches[: scope.max_results],
+                provider_scores[: scope.max_results],
+                strict=True,
+            ),
+            start=1,
         ):
             raw_score = _float_value(item.get("score"))
-            relative = raw_score / max_raw_score if max_raw_score > 0 else 0.0
-            proposed = _clamp((0.7 * relative) + (0.3 * match.alignment))
-            normalized = min(previous_score, proposed)
-            previous_score = normalized
             knowledge_type = str(item.get("knowledge_type", "unknown"))
             capabilities = _capabilities(knowledge_type, match)
             results.append(
@@ -1218,6 +1315,18 @@ class SolrBackend:
                         "symbols": item.get("symbols", []),
                         "source_checksum": item.get("source_checksum"),
                         "matched_channels": list(match.channels),
+                        "matched_channel_values": {
+                            key: list(value) for key, value in match.channel_values.items()
+                        },
+                        "matched_channel_boosts": dict(match.channel_boosts),
+                        "matched_query_signal_channels": list(match.signal_matches),
+                        "matched_relation_edges": list(match.relation_edges),
+                        "diagnostics_truncated": match.diagnostics_truncated,
+                        "pre_cutoff_rank": pre_cutoff_rank,
+                        "returned": True,
+                        "output_limit": scope.max_results,
+                        "output_truncated": output_truncated,
+                        "provider_relevance_score": normalized,
                         "matched_channels_by_signal_type": {
                             key: list(value)
                             for key, value in match.channels_by_signal_type.items()
@@ -1240,7 +1349,6 @@ class SolrBackend:
                 )
             )
         duration_ms = max(0, round((self.timer() - started) * 1_000))
-        output_truncated = num_found > len(results)
         return KnowledgeSearchResponse(
             backend=self.backend_id,
             status="found" if results else "not_found",
@@ -1289,6 +1397,7 @@ class SolrBackend:
                 **_diagnostic_metadata(
                     docs=docs,
                     matches=matches,
+                    provider_scores=provider_scores,
                     output_limit=scope.max_results,
                     max_raw_score=max_raw_score,
                     settings=settings,
@@ -1362,7 +1471,9 @@ def _search_params(
             "id,source_type,source_ref,chunk_ref,repository,branch,document_revision,"
             "path,filename,language,knowledge_type,technical_role,symbols,symbol_types,"
             "content,line_start,line_end,checksum,source_checksum,identifiers_exact,"
-            "content_identifiers_exact,filename_exact,path_text,projection_version,score"
+            "content_identifiers_exact,filename_exact,path_text,path_segments,route_methods,"
+            "route_paths,route_mechanisms,import_targets,dependency_targets,relation_types,"
+            "relation_targets,relation_tokens,documentation_text,projection_version,score"
         ),
         "sort": "score desc,id asc",
         "wt": "json",
@@ -1374,12 +1485,7 @@ def _typed_query_entries(intent: SearchIntent) -> tuple[tuple[str, str, float], 
     entries: dict[tuple[str, str], tuple[str, str, float]] = {}
     for signal in intent.signals:
         key = (signal.type, signal.value.casefold())
-        multiplier = max(0.1, signal.weight)
-        multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
-        if signal.protected:
-            multiplier *= 1.25
-        if signal.required:
-            multiplier *= 1.15
+        multiplier = _query_signal_multiplier(signal)
         entries.setdefault(key, (signal.type, signal.value, multiplier))
     for signal_type, values in (
         ("exact", intent.exact_terms),
@@ -1396,6 +1502,16 @@ def _typed_query_entries(intent: SearchIntent) -> tuple[tuple[str, str, float], 
     return tuple(entries.values())
 
 
+def _query_signal_multiplier(signal: QuerySignal) -> float:
+    multiplier = max(0.1, signal.weight)
+    multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
+    if signal.protected:
+        multiplier *= 1.25
+    if signal.required:
+        multiplier *= 1.15
+    return multiplier
+
+
 def _typed_query_clause(
     signal_type: str,
     value: str,
@@ -1403,16 +1519,43 @@ def _typed_query_clause(
     settings: SolrSettings,
 ) -> str:
     field_factors = _SIGNAL_FIELD_FACTORS[signal_type]
-    type_boost = settings.signal_type_boosts[signal_type]
     escaped = _escape_query(value.casefold())
     clauses = []
-    for field_name, field_factor in field_factors.items():
-        boost = settings.field_boosts[field_name] * field_factor * type_boost * multiplier
+    for field_name in field_factors:
+        boost = _query_field_boost(
+            signal_type,
+            field_name,
+            multiplier,
+            settings,
+        )
         clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
-    neutral_boost = type_boost * multiplier
     for field_name in _V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type]:
-        clauses.append(f'{field_name}:"{escaped}"^{neutral_boost:g}')
+        boost = _query_field_boost(
+            signal_type,
+            field_name,
+            multiplier,
+            settings,
+        )
+        clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
     return "(" + " OR ".join(clauses) + ")"
+
+
+def _query_field_boost(
+    signal_type: str,
+    field_name: str,
+    multiplier: float,
+    settings: SolrSettings,
+) -> float:
+    field_factor = _SIGNAL_FIELD_FACTORS[signal_type].get(
+        field_name,
+        _V3_SIGNAL_FIELD_FACTORS[signal_type].get(field_name, 0.0),
+    )
+    return (
+        settings.field_boosts[field_name]
+        * field_factor
+        * settings.signal_type_boosts[signal_type]
+        * multiplier
+    )
 
 
 def _typed_query_mapping_telemetry(
@@ -1431,6 +1574,30 @@ def _typed_query_mapping_telemetry(
             for signal_type, field_factors in _SIGNAL_FIELD_FACTORS.items()
         },
         "signal_type_boosts": dict(settings.signal_type_boosts),
+        "field_boosts": {
+            field_name: settings.field_boosts[field_name]
+            for field_name in sorted(
+                {
+                    *(
+                        field_name
+                        for fields in _SIGNAL_FIELD_FACTORS.values()
+                        for field_name in fields
+                    ),
+                    *(
+                        field_name
+                        for fields in _V3_SIGNAL_FIELD_FACTORS.values()
+                        for field_name in fields
+                    ),
+                }
+            )
+        },
+        "field_factors_by_signal_type": {
+            signal_type: {
+                **_SIGNAL_FIELD_FACTORS[signal_type],
+                **_V3_SIGNAL_FIELD_FACTORS[signal_type],
+            }
+            for signal_type in _SIGNAL_FIELD_FACTORS
+        },
     }
 
 
@@ -1472,6 +1639,7 @@ def _search_documents(payload: Mapping[str, object]) -> tuple[list[dict[str, obj
 def _matches(
     intent: SearchIntent,
     document: Mapping[str, object],
+    settings: SolrSettings,
 ) -> _MatchEvidence:
     filename_values = _string_values(document.get("filename"))
     path_values = _string_values(document.get("path"))
@@ -1486,36 +1654,147 @@ def _matches(
         "path": path_values,
         "content": _string_values(document.get("content")),
         "technical_role": _string_values(document.get("technical_role")),
+        "path_segment": _string_values(document.get("path_segments")),
+        "route_method": _string_values(document.get("route_methods")),
+        "route_path": _string_values(document.get("route_paths")),
+        "route_mechanism": _string_values(document.get("route_mechanisms")),
+        "import_target": _string_values(document.get("import_targets")),
+        "dependency_target": _string_values(document.get("dependency_targets")),
+        "relation_target": _string_values(document.get("relation_targets")),
+        "documentation": _string_values(document.get("documentation_text")),
     }
+    relation_tokens = _string_values(document.get("relation_tokens"))
     channels: set[str] = set()
+    channel_values: dict[str, tuple[str, ...]] = {}
+    channel_boosts: dict[str, float] = {}
     channels_by_signal_type: dict[str, set[str]] = {}
+    signal_matches: list[dict[str, object]] = []
+    relation_edges: list[str] = []
+    diagnostics_truncated = False
     structural_candidate_confidence, implementation_evidence = (
         _structural_candidate_evidence(document)
     )
     matched_terms: list[str] = []
 
-    def matched(term: str, signal_type: str) -> set[str]:
+    def matched(
+        term: str,
+        signal_type: str,
+        multiplier: float,
+        weighted_signal: QuerySignal | None,
+    ) -> set[str]:
+        nonlocal diagnostics_truncated
         needle = term.casefold()
         term_channels: set[str] = set()
+        term_channel_values: dict[str, tuple[str, ...]] = {}
+        term_channel_boosts: dict[str, float] = {}
         allowed_channels = _MATCH_CHANNELS_BY_SIGNAL_TYPE[signal_type]
         for channel, values in fields.items():
             if channel not in allowed_channels:
                 continue
-            channel_match = any(
-                needle == value
-                if channel.startswith("identifier_exact") or channel == "symbol"
-                else needle in value
+            matching_values = tuple(
+                value
                 for value in values
+                if (
+                    needle == value
+                    if channel in _KEYWORD_MATCH_CHANNELS
+                    else needle in value
+                )
             )
-            if channel_match:
+            if matching_values:
                 channels.add(channel)
                 term_channels.add(channel)
+                bounded_values = tuple(
+                    _bounded_diagnostic_value(value)
+                    for value in matching_values[:_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL]
+                )
+                if len(matching_values) > len(bounded_values):
+                    diagnostics_truncated = True
+                if bounded_values != matching_values[: len(bounded_values)]:
+                    diagnostics_truncated = True
+                term_channel_values[channel] = bounded_values
+                combined_values = tuple(
+                    dict.fromkeys((*channel_values.get(channel, ()), *bounded_values))
+                )
+                if len(combined_values) > _MAX_DIAGNOSTIC_VALUES_PER_CHANNEL:
+                    diagnostics_truncated = True
+                channel_values[channel] = combined_values[
+                    :_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL
+                ]
+                query_fields = {
+                    *_SIGNAL_FIELD_FACTORS[signal_type],
+                    *_V3_SIGNAL_FIELD_FACTORS[signal_type],
+                }
+                field_name = next(
+                    item
+                    for item in _CHANNEL_QUERY_FIELDS[channel]
+                    if item in query_fields
+                )
+                boost = _query_field_boost(
+                    signal_type,
+                    field_name,
+                    multiplier,
+                    settings,
+                )
+                term_channel_boosts[channel] = boost
+                channel_boosts[channel] = max(channel_boosts.get(channel, 0.0), boost)
         if term_channels:
             matched_terms.append(term)
             channels_by_signal_type.setdefault(signal_type, set()).update(term_channels)
+            matched_edges: tuple[str, ...] = ()
+            if "relation_target" in term_channels:
+                raw_matched_edges = tuple(
+                    token
+                    for token in relation_tokens
+                    if (parts := token.partition(":"))[1] and parts[2] == needle
+                )
+                if len(raw_matched_edges) > _MAX_DIAGNOSTIC_RELATION_EDGES:
+                    diagnostics_truncated = True
+                matched_edges = tuple(
+                    _bounded_diagnostic_value(value)
+                    for value in raw_matched_edges[:_MAX_DIAGNOSTIC_RELATION_EDGES]
+                )
+                if matched_edges != raw_matched_edges[: len(matched_edges)]:
+                    diagnostics_truncated = True
+                combined_edges = tuple(dict.fromkeys((*relation_edges, *matched_edges)))
+                if len(combined_edges) > _MAX_DIAGNOSTIC_RELATION_EDGES:
+                    diagnostics_truncated = True
+                relation_edges[:] = combined_edges[:_MAX_DIAGNOSTIC_RELATION_EDGES]
+            if len(signal_matches) < _MAX_DIAGNOSTIC_SIGNAL_MATCHES:
+                if len(term) > _MAX_DIAGNOSTIC_VALUE_CHARS or (
+                    weighted_signal is not None
+                    and len(weighted_signal.classification) > _MAX_DIAGNOSTIC_VALUE_CHARS
+                ):
+                    diagnostics_truncated = True
+                signal_matches.append(
+                    {
+                        "query_signal": {
+                            "type": signal_type,
+                            "value": _bounded_diagnostic_value(term),
+                            **(
+                                {
+                                    "classification": _bounded_diagnostic_value(
+                                        weighted_signal.classification
+                                    ),
+                                    "protected": weighted_signal.protected,
+                                    "required": weighted_signal.required,
+                                }
+                                if weighted_signal is not None
+                                else {}
+                            ),
+                        },
+                        "channels": {
+                            key: list(value)
+                            for key, value in sorted(term_channel_values.items())
+                        },
+                        "channel_boosts": dict(sorted(term_channel_boosts.items())),
+                        "relation_edges": list(matched_edges),
+                    }
+                )
+            else:
+                diagnostics_truncated = True
         return term_channels
 
-    weighted: list[tuple[str, str, float, QuerySignal | None]] = []
+    weighted: list[tuple[str, str, float, float, QuerySignal | None]] = []
     seen: set[tuple[str, str]] = set()
     for signal in intent.signals:
         key = (signal.type, signal.value.casefold())
@@ -1525,7 +1804,15 @@ def _matches(
         weight = max(0.1, signal.weight) * (1.25 if signal.protected else 1.0)
         if signal.required:
             weight *= 1.15
-        weighted.append((signal.type, signal.value, weight, signal))
+        weighted.append(
+            (
+                signal.type,
+                signal.value,
+                weight,
+                _query_signal_multiplier(signal),
+                signal,
+            )
+        )
     for signal_type, terms, weight in (
         ("exact", intent.exact_terms, 3.0),
         ("semantic", intent.semantic_terms, 1.0),
@@ -1535,7 +1822,7 @@ def _matches(
             term_key = (signal_type, term.casefold())
             if term_key not in seen:
                 seen.add(term_key)
-                weighted.append((signal_type, term, weight, None))
+                weighted.append((signal_type, term, weight, 1.0, None))
     structural_total = 0.0
     structural_matched = 0.0
     semantic_total = 0.0
@@ -1547,7 +1834,7 @@ def _matches(
     hint_matched = 0.0
     matched_semantic_concepts: set[str] = set()
     matched_signals: list[QuerySignal] = []
-    for signal_type, term, weight, weighted_signal in weighted:
+    for signal_type, term, weight, multiplier, weighted_signal in weighted:
         is_structural = signal_type in {"exact", "reference"}
         if is_structural:
             structural_total += weight
@@ -1557,7 +1844,7 @@ def _matches(
                 protected_semantic_total += weight
         else:
             hint_total += weight
-        term_channels = matched(term, signal_type)
+        term_channels = matched(term, signal_type, multiplier, weighted_signal)
         if term_channels:
             if is_structural:
                 structural_matched += weight * _channel_strength(
@@ -1618,8 +1905,17 @@ def _matches(
         alignment = 1.0
     return _MatchEvidence(
         channels=tuple(sorted(channels)),
-        matched_terms=_dedupe(matched_terms),
-        matched_signals=tuple(matched_signals),
+        channel_values={key: value for key, value in sorted(channel_values.items())},
+        channel_boosts=dict(sorted(channel_boosts.items())),
+        matched_terms=_dedupe(matched_terms)[:_MAX_DIAGNOSTIC_SIGNAL_MATCHES],
+        matched_signals=tuple(matched_signals[:_MAX_DIAGNOSTIC_SIGNAL_MATCHES]),
+        signal_matches=tuple(signal_matches),
+        relation_edges=tuple(relation_edges),
+        diagnostics_truncated=(
+            diagnostics_truncated
+            or len(_dedupe(matched_terms)) > _MAX_DIAGNOSTIC_SIGNAL_MATCHES
+            or len(matched_signals) > _MAX_DIAGNOSTIC_SIGNAL_MATCHES
+        ),
         alignment=alignment,
         structural_alignment=structural_alignment,
         auxiliary_alignment=auxiliary_alignment,
@@ -1699,10 +1995,28 @@ def _matches_structural_identity(
     )
 
 
+def _provider_relevance_scores(
+    docs: list[dict[str, object]],
+    matches: tuple[_MatchEvidence, ...],
+    max_raw_score: float,
+) -> tuple[float, ...]:
+    scores: list[float] = []
+    previous_score = 1.0
+    for document, match in zip(docs, matches, strict=True):
+        raw_score = _float_value(document.get("score"))
+        relative = raw_score / max_raw_score if max_raw_score > 0 else 0.0
+        proposed = _clamp((0.7 * relative) + (0.3 * match.alignment))
+        normalized = min(previous_score, proposed)
+        scores.append(normalized)
+        previous_score = normalized
+    return tuple(scores)
+
+
 def _diagnostic_metadata(
     *,
     docs: list[dict[str, object]],
     matches: tuple[_MatchEvidence, ...],
+    provider_scores: tuple[float, ...],
     output_limit: int,
     max_raw_score: float,
     settings: SolrSettings,
@@ -1723,16 +2037,46 @@ def _diagnostic_metadata(
                 if max_raw_score > 0
                 else 0.0
             ),
+            "provider_relevance_score": provider_score,
             "query_alignment_score": match.alignment,
             "knowledge_type": str(document.get("knowledge_type", "unknown")),
             "technical_role": _technical_role_value(document.get("technical_role")),
             "matched_channels": list(match.channels),
+            "matched_channel_values": {
+                key: list(value) for key, value in match.channel_values.items()
+            },
+            "matched_channel_boosts": dict(match.channel_boosts),
+            "matched_query_signal_channels": list(match.signal_matches),
+            "matched_relation_edges": list(match.relation_edges),
+            "diagnostics_truncated": match.diagnostics_truncated,
             "returned": rank <= output_limit,
         }
-        for rank, (document, match) in enumerate(zip(docs, matches, strict=True), start=1)
+        for rank, (document, match, provider_score) in enumerate(
+            zip(docs, matches, provider_scores, strict=True),
+            start=1,
+        )
     ]
+    diagnostics_truncated = num_found > len(order) or any(
+        match.diagnostics_truncated for match in matches
+    )
     return {
         "diagnostic_candidate_window": window,
+        "diagnostic_signal_match_limit": _MAX_DIAGNOSTIC_SIGNAL_MATCHES,
+        "diagnostic_values_per_channel_limit": _MAX_DIAGNOSTIC_VALUES_PER_CHANNEL,
+        "diagnostic_relation_edge_limit": _MAX_DIAGNOSTIC_RELATION_EDGES,
+        "diagnostic_value_character_limit": _MAX_DIAGNOSTIC_VALUE_CHARS,
+        "diagnostics_truncated": diagnostics_truncated,
+        "diagnostic_truncation_reasons": [
+            reason
+            for condition, reason in (
+                (num_found > len(order), "candidate_window"),
+                (
+                    any(match.diagnostics_truncated for match in matches),
+                    "candidate_match_detail",
+                ),
+            )
+            if condition
+        ],
         "candidates_found_before_cutoff": num_found,
         "candidates_observed_before_cutoff": len(order),
         "candidate_sources_before_cutoff": [item["source"] for item in order],
@@ -1843,6 +2187,12 @@ def _dedupe(values: Iterable[str]) -> tuple[str, ...]:
         if stripped:
             result.setdefault(stripped.casefold(), stripped)
     return tuple(result.values())
+
+
+def _bounded_diagnostic_value(value: str) -> str:
+    if len(value) <= _MAX_DIAGNOSTIC_VALUE_CHARS:
+        return value
+    return value[: _MAX_DIAGNOSTIC_VALUE_CHARS - 3] + "..."
 
 
 def _float_value(value: object) -> float:
