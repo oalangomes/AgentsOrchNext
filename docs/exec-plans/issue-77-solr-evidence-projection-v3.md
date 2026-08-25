@@ -630,11 +630,18 @@ without creating SAP-specific Solr schema branches.
 
 ## Tests
 
-- relation target is searchable;
+- relation type and target are emitted deterministically in the projected record;
+- relation target is present in an indexed/searchable Solr schema field, without
+  enabling it in query mapping yet;
 - same target under different relation types remains distinguishable;
-- relation type/target pairing survives diagnostics;
-- neutral fixtures demonstrate caller/reference ranking value;
+- relation type/target pairing is preserved deterministically by the paired
+  token/edge in the projected record;
 - unknown future evidence does not corrupt projection.
+
+P3 does not prove consumption of that pairing by retrieval diagnostics or
+ranking. Integration of the paired relation representation into diagnostics,
+including bounded relation-match explainability, belongs to P5. Neutral proof
+of caller/reference ranking value also belongs to P5.
 
 ## Exit gate
 
