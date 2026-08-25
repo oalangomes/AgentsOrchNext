@@ -109,6 +109,56 @@ def _dependency_targets(document: KnowledgeDocument) -> tuple[str, ...]:
     )
 
 
+@dataclass(frozen=True)
+class _ProjectedRelation:
+    """One rebuildable relation view compiled from typed canonical evidence."""
+
+    relation_type: str
+    target: str
+
+    @property
+    def token(self) -> str:
+        return f"{self.relation_type}:{self.target}"
+
+
+def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelation, ...]:
+    """Normalize only explicit canonical relation targets, preserving each pair."""
+
+    candidates: list[tuple[str, str]] = []
+    candidates.extend(
+        ("calls", call.target) for call in document.evidence.relations.calls
+    )
+    candidates.extend(
+        ("references", reference.target)
+        for reference in document.evidence.relations.references
+    )
+    candidates.extend(
+        ("imports", imported.source)
+        for imported in document.evidence.structure.imports
+    )
+    candidates.extend(
+        ("depends_on", dependency)
+        for dependency in document.evidence.relations.dependencies
+    )
+
+    manifest = document.evidence.manifest
+    if manifest is not None:
+        candidates.extend(
+            ("depends_on", dependency.identity)
+            for dependency in (*manifest.dependencies, *manifest.managed_dependencies)
+        )
+
+    relations: dict[tuple[str, str], _ProjectedRelation] = {}
+    for raw_type, raw_target in candidates:
+        relation_type = raw_type.strip().casefold()
+        target = raw_target.strip().casefold()
+        if not relation_type or not target:
+            continue
+        relation = _ProjectedRelation(relation_type=relation_type, target=target)
+        relations.setdefault((relation.relation_type, relation.target), relation)
+    return tuple(relations.values())
+
+
 def _documentation_text(document: KnowledgeDocument) -> tuple[str, ...]:
     values: list[str] = []
     for documentation in document.evidence.documentation:
@@ -207,6 +257,7 @@ class SolrProjectionCompiler:
         content_identifiers = extract_content_identifiers(document)
         identifiers = _aggregate_identifiers(document, content_identifiers)
         route_methods, route_paths, route_mechanisms = _route_channel_values(document)
+        relations = _canonical_relations(document)
         canonical_payload = json.dumps(
             document.to_mapping(),
             sort_keys=True,
@@ -247,6 +298,13 @@ class SolrProjectionCompiler:
                     _casefold_identifiers(document.evidence.structure.import_sources)
                 ),
                 "dependency_targets": list(_dependency_targets(document)),
+                "relation_types": list(
+                    _casefold_identifiers(relation.relation_type for relation in relations)
+                ),
+                "relation_targets": list(
+                    _casefold_identifiers(relation.target for relation in relations)
+                ),
+                "relation_tokens": [relation.token for relation in relations],
                 "documentation_text": list(_documentation_text(document)),
                 "structural_tokens": list(_structural_tokens(document)),
                 "canonical_payload": canonical_payload,

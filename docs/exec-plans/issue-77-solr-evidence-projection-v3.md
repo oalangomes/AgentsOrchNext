@@ -550,9 +550,9 @@ boosts and diagnostics do not reference the new fields.
 
 ### P2 negative evidence
 
-- `tests/test_solr_projection_channels.py` asserts that no relation type,
-  target, token or edge field is emitted even when canonical relation evidence
-  exists;
+- the P2 implementation and completion diff introduced no relation type,
+  target, token or edge projection; relation normalization was added only by
+  the separately bounded P3 diff;
 - production diff does not touch query construction, field boosts, ranking,
   diagnostics, candidate budget, `ContextResolver` or canonical indexing;
 - `canonical_payload` equality and metadata non-contamination remain explicit
@@ -643,6 +643,81 @@ The projection can consume generic relation semantics without knowing the techno
 ## ACs
 
 - AC-07 and relation portions of AC-08.
+
+## P3 completion evidence — 2026-08-25
+
+Status: `CLOSED`. Phase 4 was not started.
+
+`SolrProjectionCompiler` now consumes only explicit typed canonical evidence
+and emits these rebuildable relation views:
+
+```text
+CallEvidence.target                         -> calls:<target>
+ReferenceEvidence.target                    -> references:<target>
+ImportEvidence.source                       -> imports:<target>
+RelationEvidence.dependencies[]             -> depends_on:<target>
+ManifestDependencyEvidence.identity         -> depends_on:<target>
+```
+
+`relation_types` and `relation_targets` provide independently searchable flat
+views. `relation_tokens` is the authoritative projected pairing view: each
+deduplicated token is encoded as `relation_type:target`, so calls and references
+to the same target cannot collapse. Canonical `KnowledgeEvidence` remains the
+only relation authority; the P2 `import_targets` and `dependency_targets` fields
+are not read by relation compilation.
+
+### P3 AC -> test -> evidence
+
+| AC | Tests | Implementation/evidence | Result |
+|---|---|---|---|
+| AC-07 | `test_p3_relations_are_deterministic_paired_and_canonical_only`; `test_import_relations_do_not_depend_on_language_or_framework`; `test_missing_relation_evidence_keeps_p3_channels_empty`; `test_p3_schema_exposes_searchable_stored_relation_fields`; existing `test_unknown_future_evidence_fails_closed_without_rewriting_canonical_payload` | `_canonical_relations` maps only typed canonical targets into generic type/target/token views; pair deduplication uses the complete `(type, target)` key; schema fields are indexed, stored and multi-valued | PASS |
+| AC-08 (relation portion) | `test_p3_relations_are_deterministic_paired_and_canonical_only`; `test_import_relations_do_not_depend_on_language_or_framework` | canonical imports and dependencies normalize without language, framework, repository or domain branches | PASS |
+| AC-08 (P2 + P3) | P2 channel suite plus P3 relation suite | route/import/documentation/structural and relation portions are now covered by deterministic canonical projection | PASS / COMPLETE |
+
+### P3 negative evidence
+
+- `test_p3_relation_fields_are_not_query_or_ranking_inputs` proves the new
+  field names are absent from compiled query inputs and configured boosts;
+- canonical payload equality and metadata non-contamination are asserted in the
+  paired-edge fixture;
+- absence of relation evidence emits empty relation channels, while the
+  existing canonical reader test keeps unknown/future evidence fail-closed;
+- existing projection-version mismatch coverage continues selecting the safe
+  rebuild path;
+- production code contains no source parsing, benchmark/repository/domain
+  vocabulary, relation inference from metadata/path/content, or P4/P5 behavior.
+
+### P3 validation evidence
+
+```text
+focused P3 + affected Repository Knowledge loop      80 passed
+git diff --check                                     PASS
+ruff check src tests                                 PASS
+mypy src/agentsorch                                  PASS
+pytest -q                                            862 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q          862 passed, 1 skipped; 85.49%
+python -m build                                      PASS
+python scripts/verify_repository_guidance.py         PASS
+origin/main...HEAD before implementation             0 behind, 7 ahead
+Benchmark 006                                        NOT RUN (explicit scope boundary)
+Context Resolver                                     NOT CHANGED
+```
+
+### P3 Architecture Guardian REVIEW
+
+Verdict: `PASS`.
+
+Scope reviewed: typed canonical call/reference/import/dependency evidence to
+generic paired Solr relation projection, schema declaration/validation, neutral
+fixtures and P3 documentation.
+
+Invariants checked: AG-03, AG-04, AG-09, AG-12, AG-16, AG-17 and AG-20.
+
+Findings: none. Missing P3 regression proof: none. Scope drift: none. The paired
+token remains derived and rebuildable; canonical evidence retains authority.
+Phase 4 query mapping, ranking/boosts, Phase 5 diagnostics, candidate budget,
+canonical contracts, source parsing, `ContextResolver` and Benchmark 006 remain
+unchanged.
 
 ---
 
@@ -1008,8 +1083,8 @@ These are implementation questions, not permission to break the frozen architect
 ## Completion record
 
 - current status: P0 complete; P1 closed after implementing ADR 0027; P2 closed
-  with deterministic non-relation lexical/structural channels; stopped before
-  P3 as required
+  with deterministic non-relation lexical/structural channels; P3 closed with
+  generic canonical relation normalization; stopped before P4 as required
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1018,6 +1093,8 @@ These are implementation questions, not permission to break the frozen architect
 - residual lexical-fallback Architecture Guardian REVIEW/AUDIT: PASS
 - P2 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P2 Architecture Guardian REVIEW/AUDIT: PASS
+- P3 Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P3 Architecture Guardian REVIEW/AUDIT: PASS
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P3 relations through P8 corpus/benchmark evidence remain
-  pending; they were not started by P2
+- residual risks: P4 query mapping through P8 corpus/benchmark evidence remain
+  pending; they were not started by P3

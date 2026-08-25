@@ -58,6 +58,9 @@
   <field name="route_mechanisms" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="import_targets" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="dependency_targets" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="relation_types" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="relation_targets" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="relation_tokens" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="documentation_text" type="text_general" indexed="true" stored="true" multiValued="true"/>
   <field name="structural_tokens" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="canonical_payload" type="string" indexed="false" stored="true"/>

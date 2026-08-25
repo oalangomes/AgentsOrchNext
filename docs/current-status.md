@@ -118,8 +118,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - a Phase 2 da issue #77 projeta channels genericos e deterministas para exact
   identifiers, symbols/kinds, path segments, technical role, routes, imports,
   manifest dependencies, typed documentation e structural descriptors; os
-  fields ainda nao alteram query mapping, ranking, boosts ou diagnostics, e
-  relation normalization permanece reservada para P3;
+  fields ainda nao alteram query mapping, ranking, boosts ou diagnostics;
+- a Phase 3 da issue #77 normaliza calls, references, imports e dependencies
+  canonicos em `relation_types`, `relation_targets` e tokens pareados
+  `relation_type:target`; esses fields sao uma projecao reconstruivel e ainda
+  nao participam de queries, ranking, boosts ou diagnostics;
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
   `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela

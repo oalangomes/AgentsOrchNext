@@ -168,7 +168,7 @@ def _canonical_evidence() -> KnowledgeEvidence:
                 deprecated=True,
             ),
         ),
-        relations=RelationEvidence(dependencies=("p3-relation-not-projected",)),
+        relations=RelationEvidence(),
     )
 
 
@@ -227,13 +227,6 @@ def test_p2_generic_channels_are_deterministic_and_canonical_only() -> None:
         "manifest_package_manager:npm",
         "documentation_kind:jsdoc",
     }
-    assert {
-        "relation_types",
-        "relation_targets",
-        "relation_tokens",
-        "relation_edges",
-    }.isdisjoint(projected)
-
     canonical_payload = json.loads(str(projected["canonical_payload"]))
     assert canonical_payload == document.to_mapping()
     assert canonical_payload["metadata"] == {"chunk_strategy": "symbol"}

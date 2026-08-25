@@ -149,7 +149,12 @@ adds only index fields:
 - `route_methods`, `route_paths`, `route_mechanisms`: separate generic views of
   typed canonical route evidence;
 - `import_targets` and `dependency_targets`: flat canonical import-source and
-  manifest-dependency channels, without relation normalization;
+  manifest-dependency channels that remain parallel views rather than relation
+  authority;
+- `relation_types`, `relation_targets` and `relation_tokens`: generic views of
+  canonical calls, references, imports and dependencies; the paired
+  `relation_type:target` token preserves each edge even when multiple relation
+  types share one target;
 - `documentation_text`: typed documentation summaries, parameters, returns,
   throws and deprecation terms, separate from exact identifiers;
 - `structural_tokens`: generic source/knowledge/language, symbol-kind, section,
