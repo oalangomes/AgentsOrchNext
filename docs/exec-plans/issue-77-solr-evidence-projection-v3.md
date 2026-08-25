@@ -935,8 +935,7 @@ Every ranking rule motivated by a benchmark observation also has a neutral non-N
 
 ## P5 implementation evidence — 2026-08-25
 
-Status: implementation complete; normative gates and final Architecture
-Guardian REVIEW pending.
+Status: `CLOSED`. Phase 6 was not started.
 
 ### P5 Architecture Guardian PRECHECK
 
@@ -1010,6 +1009,50 @@ is neither requested nor exposed.
   diagnostic window; `SearchScope.max_results` and repository candidate defaults
   are unchanged;
 - Benchmark 006 and real-corpus/P6 migration harnesses were not executed.
+
+### P5 validation evidence
+
+```text
+focused P5 + affected Solr/provider/requirement loop  84 passed
+git diff --check HEAD^ HEAD                          PASS
+ruff check src tests                                PASS
+mypy src/agentsorch                                 PASS
+pytest -q                                           867 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q         867 passed, 1 skipped; 85.57%
+python -m build                                     PASS
+python scripts/verify_repository_guidance.py        PASS
+branch sync before P5 implementation                0 behind origin/main
+Benchmark 006                                       NOT RUN (explicit scope boundary)
+Context Resolver policy                             NOT CHANGED
+RequirementSatisfaction                             NOT CHANGED
+candidate budget                                    NOT CHANGED
+canonical contracts                                 NOT CHANGED
+```
+
+### P5 Architecture Guardian REVIEW
+
+Verdict: `PASS`.
+
+Scope reviewed: commit `d2b344e`, covering provider-local v3 channel weights,
+Solr response-field selection, matched-channel/signal diagnostics, bounded
+pre-cutoff telemetry, neutral behavioral fixtures and shipped-state
+documentation.
+
+Invariants checked: AG-01, AG-02, AG-03, AG-09, AG-10, AG-12, AG-15, AG-16,
+AG-17, AG-19 and AG-20.
+
+Findings: none. Residual P5 findings: none. Missing P5 regression proof: none.
+Scope drift: none. Result ordering is proven by evaluating generated fielded
+queries against actual neutral `SolrProjectionCompiler` records rather than by
+inspecting constants alone. Diagnostics read only projected fields explicitly
+returned by Solr, retain complete canonical relation edges, cap candidate and
+detail output, and expose truncation without requesting raw Solr explain.
+
+The provider continues returning ordinary `SearchResult[]` normalized into
+`EvidenceCandidate[]`. Solr relevance does not become authority, coverage or
+`RequirementSatisfaction`; Context Resolver policy, canonical contracts,
+candidate budget, lifecycle behavior and RepositoryIndexer are unchanged. P6,
+real-corpus validation and Benchmark 006 were not started.
 
 ---
 
@@ -1284,7 +1327,8 @@ These are implementation questions, not permission to break the frozen architect
 - current status: P0 complete; P1 closed after implementing ADR 0027; P2 closed
   with deterministic non-relation lexical/structural channels; P3 closed with
   generic canonical relation normalization; P4 closed with typed channel-aware
-  query compilation; stopped before P5 as required
+  query compilation; P5 closed with generic structural ranking and bounded
+  provider diagnostics; stopped before P6 as required
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1298,6 +1342,8 @@ These are implementation questions, not permission to break the frozen architect
 - P4 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P4 Architecture Guardian REVIEW/AUDIT: PASS after residual query/analyzer
   compatibility correction; residual findings: none
+- P5 Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P5 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P5 ranking/diagnostics through P8 corpus/benchmark evidence
-  remain pending; they were not started by P4
+- residual risks: P6 migration through P8 corpus/benchmark evidence remain
+  pending; they were not started by P5
