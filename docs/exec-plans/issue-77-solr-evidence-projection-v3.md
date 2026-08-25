@@ -97,6 +97,66 @@ executor called          false
 
 The baseline is evidence, not a test fixture to optimize against with repository-specific rules.
 
+## P0 completion evidence — 2026-08-24
+
+This implementation run is intentionally bounded to P0 and P1. It started from
+`origin/main` revision `ae6dc3b06278ea43d48a95fd5e76b4ea9ab1e820`, the merged
+Part 10.1/10.2 foundation, with the branch containing only this exec plan on top.
+The worktree was clean and `git rev-list --left-right --count origin/main...HEAD`
+reported `0 1` before production changes.
+
+The Projection v2 comparison baseline above remains unchanged. Benchmark 006
+was inspected only as a frozen control; it was not executed or tuned in P0/P1.
+
+### Current v2 boundary inventory
+
+- `SolrDocumentMapper` currently combines canonical serialization, derived Solr
+  field compilation and canonical hydration in
+  `src/agentsorch/knowledge/backends/solr.py`;
+- `SOLR_PROJECTION_VERSION` and the builtin provider default are v2;
+- projection mismatch is rejected before hydration/search and causes the
+  existing indexing coordinator to choose a full rebuild;
+- `canonical_payload` is the stored, non-indexed lossless representation used
+  to reconstruct previous canonical state;
+- schema/query/ranking diagnostics are the existing v2 behavior and remain
+  outside P1 except for wiring the explicit compiler boundary.
+
+### Architecture Guardian PRECHECK
+
+Verdict: `PASS WITH CONCERNS` for the P0/P1 slice.
+
+Affected boundaries are canonical Repository Knowledge → derived Solr
+projection, canonical read-back, projection settings/version and snapshot
+compatibility. Relevant invariants are AG-02, AG-03, AG-04, AG-09, AG-12,
+AG-15, AG-16 and AG-20.
+
+The minimum safe P1 proof is:
+
+1. an explicit deterministic compiler owns canonical → projected record;
+2. canonical round-trip and exact serialized payload remain lossless;
+3. compilation neither mutates nor adds derived fields to canonical metadata;
+4. projection-version mismatch reports expected/actual versions and requires
+   the existing full-rebuild path without bumping the indexing contract;
+5. unknown/future evidence fails safely or remains opaque in canonical payload,
+   never being silently rewritten as known canonical truth.
+
+Explicitly excluded from this run are P2+ channels, relations, query mapping,
+ranking/diagnostic tuning, live migration/corpus runs, Benchmark 006 execution,
+NeuroTrack tuning and any SAP/Slice03/vector/graph semantics.
+
+### P0/P1 AC evidence map
+
+| AC | P0/P1 proof planned | Evidence location |
+|---|---|---|
+| AC-01 | explicit compiler + deterministic record equality | focused projection tests |
+| AC-02 | canonical authority and metadata non-mutation/contamination assertions | focused projection tests |
+| AC-03 (P1 portion) | dynamic mismatch observability/rebuild selection; safe migration remains P6 | focused snapshot/index tests |
+| AC-11 (boundary only) | no Resolver/lifecycle/provider-satisfaction changes in diff | Architecture Guardian review |
+| AC-13 | exact canonical payload + semantic round-trip equality | focused projection tests |
+| AC-16 (precheck only) | production diff scan contains no benchmark/repository vocabulary | Architecture Guardian review |
+| AC-18 (P0 only) | v2 baseline preserved without benchmark execution | this completion evidence |
+| AC-20 (P0/P1) | diff contains no future-slice semantics | Architecture Guardian review |
+
 ## Primary code areas
 
 Expected areas include, subject to current repository structure:
@@ -170,6 +230,61 @@ Isolate deterministic canonical → Solr projection and introduce Projection v3 
 ## Exit gate
 
 Projection v3 records can be compiled and round-tripped before any ranking optimization exists.
+
+## P1 completion evidence — 2026-08-24
+
+Status: complete for the P1 slice; P2 was not started.
+
+Implementation decisions:
+
+- `src/agentsorch/knowledge/backends/solr_projection.py` now owns the explicit
+  `SolrProjectionCompiler -> ProjectedKnowledgeRecord` boundary;
+- canonical hydration is isolated in `SolrCanonicalDocumentReader`, so the
+  compiler cannot acquire reader/governance responsibilities;
+- `SolrDocumentMapper` remains as a compatibility facade for foundation callers;
+- `SolrIndexStore` persists compiler output directly;
+- `SOLR_PROJECTION_VERSION` and the builtin Solr provider default move to v3;
+- `INDEXING_CONTRACT_VERSION`, canonical models, Solr schema, v2 query mapping,
+  ranking weights and Benchmark 006 controls remain unchanged;
+- mismatch diagnostics preserve expected/actual projection versions and the
+  existing coordinator selects full rebuild dynamically;
+- an unknown future canonical evidence family is rejected fail-closed during
+  hydration without rewriting the stored payload.
+
+AC evidence:
+
+| AC | Test/evidence | Result |
+|---|---|---|
+| AC-01 | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` | PASS |
+| AC-02 | same test asserts metadata immutability and absence of derived fields | PASS |
+| AC-03 (P1) | `test_projection_version_mismatch_is_observable_and_forces_rebuild`; builtin version uses the shared constant | PASS; P6 migration safety still pending |
+| AC-11 (boundary) | production diff does not touch Resolver/lifecycle/satisfaction | PASS in Architecture Guardian REVIEW |
+| AC-13 | exact canonical JSON plus semantic reader round-trip | PASS |
+| AC-16 (P0/P1) | production diff scan has no benchmark/repository/domain vocabulary | PASS |
+| AC-18 (P0) | frozen v2 Benchmark 006 config/baseline preserved; benchmark not run | PASS for baseline lock only |
+| AC-20 (P0/P1) | no P2+, SAP, Graph, vector or Slice03 behavior in diff | PASS |
+
+Validation evidence:
+
+```text
+focused P0 baseline before production change        67 passed
+focused P1 loop                                     82 passed
+ruff check src tests                                PASS
+mypy src/agentsorch                                 PASS
+pytest -q                                           844 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q         844 passed, 1 skipped; 85.45%
+python -m build                                     PASS
+python scripts/verify_repository_guidance.py        PASS
+git diff --check                                    PASS
+Benchmark 006                                       NOT RUN (explicit scope boundary)
+NeuroTrack tuning                                   NOT PERFORMED
+```
+
+Architecture Guardian REVIEW/AUDIT verdict: `PASS`. No BLOCKER, MAJOR or MINOR
+finding was identified for P0/P1. The review confirmed AG-02, AG-03, AG-04,
+AG-09, AG-12, AG-15, AG-16 and AG-20. Missing proof is phase-owned: P2 channels,
+P3 relations, P4/P5 query/ranking/diagnostics, P6 live migration safety, P7 real
+corpus and P8 Benchmark 006 remain pending.
 
 ## ACs
 
@@ -642,9 +757,10 @@ These are implementation questions, not permission to break the frozen architect
 
 ## Completion record
 
-- final status: pending implementation
+- current status: P0 and P1 complete; stopped before P2 as requested
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
-- final Architecture Guardian audit: pending
-- residual risks: pending final corpus + benchmark evidence
+- P0/P1 Architecture Guardian review: PASS
+- final issue Architecture Guardian audit: pending after P2-P8
+- residual risks: P2 channels through P8 corpus/benchmark evidence remain pending

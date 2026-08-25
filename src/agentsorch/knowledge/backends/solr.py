@@ -24,22 +24,22 @@ from agentsorch.knowledge.search import (
 )
 from agentsorch.knowledge.search import SearchScope as KnowledgeSearchScope
 from agentsorch.context.query.planning import QuerySignal
-from agentsorch.knowledge.repository.evidence import KnowledgeEvidence
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
-    KnowledgeProvenance,
     RepositoryIndexer,
     RepositoryIndexResult,
 )
-from agentsorch.knowledge.repository.lexical import (
-    extract_lexical_code_identifiers,
-    supports_lexical_analysis,
+from agentsorch.knowledge.backends.solr_projection import (
+    SOLR_PROJECTION_VERSION,
+    SolrCanonicalDocumentReader,
+    SolrProjectionCompiler,
+    _identifiers_from_values,
+    extract_content_identifiers as _extract_content_identifiers,
+    extract_identifiers as _extract_identifiers,
 )
 
 
-SOLR_PROJECTION_VERSION = "2"
 _COLLECTION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
-_IDENTIFIER_PATTERN = re.compile(r"(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*(?![A-Za-z0-9_$])")
 _SEMANTIC_TOKEN_PATTERN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
 _EXECUTABLE_SYMBOL_TYPES = frozenset(
     {"class", "constructor", "function", "method", "procedure"}
@@ -241,6 +241,18 @@ _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
+    """Compatibility export for the projection compiler identifier policy."""
+
+    return _extract_identifiers(document)
+
+
+def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
+    """Compatibility export for source-aware exact identifier extraction."""
+
+    return _extract_content_identifiers(document)
 
 
 @dataclass(frozen=True)
@@ -490,57 +502,13 @@ class UrllibSolrTransport:
         return cast(dict[str, object], decoded)
 
 
-def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
-    """Extract whole programming identifiers without domain-specific vocabulary."""
-
-    content_identifiers = extract_content_identifiers(document)
-    return _aggregate_identifiers(document, content_identifiers)
-
-
-def _aggregate_identifiers(
-    document: KnowledgeDocument,
-    content_identifiers: tuple[str, ...],
-) -> tuple[str, ...]:
-    candidates: list[str] = [*document.symbols, document.filename]
-    candidates.extend(Path(document.path).parts)
-    structural_identifiers = _identifiers_from_values(candidates)
-    return tuple(dict.fromkeys((*structural_identifiers, *content_identifiers)))
-
-
-def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
-    result: dict[str, str] = {}
-    for candidate in values:
-        for match in _IDENTIFIER_PATTERN.finditer(candidate):
-            identifier = match.group(0)
-            result.setdefault(identifier.casefold(), identifier.casefold())
-    return tuple(result.values())
-
-
-def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
-    """Extract identifiers whose provenance is the chunk content itself."""
-
-    if supports_lexical_analysis(document.language):
-        if document.line_start != 1:
-            # A non-initial chunk without the transient full-source observation
-            # cannot prove its opening lexical state.
-            return ()
-        observed = extract_lexical_code_identifiers(
-            document.language,
-            document.content,
-        )
-        return _casefold_identifiers(observed or ())
-    return _identifiers_from_values((document.content,))
-
-
-def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(value.casefold() for value in values if value))
-
-
 class SolrDocumentMapper:
-    """Lossless projection between canonical documents and Solr records."""
+    """Compatibility facade over the explicit compiler and canonical reader."""
 
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
+        self.compiler = SolrProjectionCompiler(projection_version)
+        self.reader = SolrCanonicalDocumentReader(projection_version)
 
     def to_solr(
         self,
@@ -548,125 +516,13 @@ class SolrDocumentMapper:
         *,
         lexical_identifiers: tuple[str, ...] | None = None,
     ) -> dict[str, object]:
-        content_identifiers = (
-            _casefold_identifiers(lexical_identifiers)
-            if lexical_identifiers is not None
-            else extract_content_identifiers(document)
-        )
-        identifiers = _aggregate_identifiers(document, content_identifiers)
-        return {
-            "id": document.id,
-            "record_kind": "knowledge",
-            "source_type": document.source_type,
-            "source_ref": document.source_ref,
-            "chunk_ref": document.chunk_ref,
-            "repository": document.repository,
-            "branch": document.branch,
-            "document_revision": document.revision,
-            "path": document.path,
-            "filename": document.filename,
-            "language": document.language,
-            "knowledge_type": document.knowledge_type,
-            "technical_role": document.technical_role,
-            "symbols": list(document.symbols),
-            "symbol_types": list(document.symbol_types),
-            "content": document.content,
-            "line_start": document.line_start,
-            "line_end": document.line_end,
-            "checksum": document.checksum,
-            "source_checksum": document.provenance.source_checksum,
-            "identifiers_exact": list(identifiers),
-            "content_identifiers_exact": list(content_identifiers),
-            "filename_exact": document.filename.casefold(),
-            "path_text": document.path,
-            "canonical_payload": json.dumps(
-                document.to_mapping(), sort_keys=True, separators=(",", ":")
-            ),
-            "projection_version": self.projection_version,
-        }
+        return self.compiler.compile(
+            document,
+            lexical_identifiers=lexical_identifiers,
+        ).to_solr()
 
     def from_solr(self, value: Mapping[str, object]) -> KnowledgeDocument:
-        if value.get("record_kind") != "knowledge":
-            raise KnowledgeSearchError(
-                "Solr control record cannot be reconstructed as knowledge",
-                category="response_parsing_failure",
-            )
-        if value.get("projection_version") != self.projection_version:
-            raise KnowledgeSearchError(
-                "Solr knowledge projection version is incompatible",
-                category="schema_mismatch",
-            )
-        payload = value.get("canonical_payload")
-        if not isinstance(payload, str):
-            raise KnowledgeSearchError(
-                "Solr knowledge record has no canonical payload",
-                category="response_parsing_failure",
-            )
-        try:
-            data = json.loads(payload)
-            provenance_data = data["provenance"]
-            provenance = KnowledgeProvenance(
-                source_ref=str(provenance_data["source_ref"]),
-                chunk_ref=str(provenance_data["chunk_ref"]),
-                repository=str(provenance_data["repository"]),
-                revision=str(provenance_data["revision"]),
-                path=str(provenance_data["path"]),
-                line_start=int(provenance_data["line_start"]),
-                line_end=int(provenance_data["line_end"]),
-                source_checksum=str(provenance_data["source_checksum"]),
-            )
-            metadata = data.get("metadata", {})
-            if not isinstance(metadata, dict):
-                raise TypeError("metadata must be an object")
-
-            raw_evidence: object | None
-            if "evidence" in data:
-                raw_evidence = data["evidence"]
-            else:
-                raw_evidence = metadata.get("evidence")
-
-            if raw_evidence is not None and not isinstance(raw_evidence, Mapping):
-                raise TypeError("evidence must be an object")
-
-            evidence = (
-                KnowledgeEvidence.from_mapping(raw_evidence)
-                if isinstance(raw_evidence, Mapping)
-                else KnowledgeEvidence()
-            )
-
-            return KnowledgeDocument(
-                id=str(data["id"]),
-                source_type=str(data["source_type"]),
-                source_ref=str(data["source_ref"]),
-                chunk_ref=str(data["chunk_ref"]),
-                repository=str(data["repository"]),
-                branch=None if data.get("branch") is None else str(data["branch"]),
-                revision=str(data["revision"]),
-                path=str(data["path"]),
-                filename=str(data["filename"]),
-                language=None if data.get("language") is None else str(data["language"]),
-                knowledge_type=str(data["knowledge_type"]),
-                technical_role=(
-                    None if data.get("technical_role") is None else str(data["technical_role"])
-                ),
-                symbols=tuple(str(item) for item in data.get("symbols", [])),
-                symbol_types=tuple(str(item) for item in data.get("symbol_types", [])),
-                content=str(data["content"]),
-                line_start=int(data["line_start"]),
-                line_end=int(data["line_end"]),
-                checksum=str(data["checksum"]),
-                provenance=provenance,
-                metadata=cast(dict[str, object], metadata),
-                indexed_at=str(data["indexed_at"]),
-                evidence=evidence,
-                corpus_purpose=str(data.get("corpus_purpose", "unknown")),
-                source_origin=str(data.get("source_origin", "unknown")),
-            )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise KnowledgeSearchError(
-                "Solr canonical payload is invalid",
-                category="response_parsing_failure",
-            ) from exc
+        return self.reader.read(value)
 
 
 @dataclass(frozen=True)
@@ -767,6 +623,7 @@ class SolrIndexStore:
         self.transport = transport
         self.settings = settings
         self.mapper = SolrDocumentMapper(settings.projection_version)
+        self.compiler = self.mapper.compiler
         self.clock = clock
         self.timer = timer
 
@@ -991,10 +848,10 @@ class SolrIndexStore:
         observations = lexical_identifier_observations or {}
         for document in documents:
             batch.append(
-                self.mapper.to_solr(
+                self.compiler.compile(
                     document,
                     lexical_identifiers=observations.get(document.id),
-                )
+                ).to_solr()
             )
             if len(batch) == self.settings.batch_size:
                 self.transport.post("update", batch, {"commit": "false", "wt": "json"})

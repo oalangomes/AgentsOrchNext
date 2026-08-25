@@ -109,7 +109,7 @@ context_providers:
         url: http://localhost:8983/solr
         collection: agentsorch-knowledge
         timeout_seconds: 10
-        projection_version: "2"
+        projection_version: "3"
         batch_size: 200
         field_boosts:
           identifiers_exact: 12
@@ -160,10 +160,13 @@ Python function, Go function, or Rust function declaration. Match telemetry dist
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
-The structural provenance field changes persisted retrieval semantics, so
-`SOLR_PROJECTION_VERSION` is explicitly `2`. A v1 snapshot is incompatible and
-triggers a full rebuild instead of leaving unchanged documents without the new
-field. Schema validation also makes the field mandatory.
+`SOLR_PROJECTION_VERSION` is now v3 and canonical-to-Solr compilation is owned
+explicitly by `SolrProjectionCompiler`; canonical hydration remains a separate
+reader responsibility. The P1 v3 contract retains the established projected
+field set while later issue #77 phases add generic channels. A snapshot written
+with another projection version is incompatible, reports expected/actual
+versions, and triggers the existing full-rebuild path instead of mixing records.
+Schema validation continues to make every current field mandatory.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,

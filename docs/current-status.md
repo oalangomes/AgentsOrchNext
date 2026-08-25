@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 21 de agosto de 2026.
+Data de referencia: 24 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -111,13 +111,18 @@ Demand -> ExecutionPlan -> CanonicalContextState
   opcional;
 - projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
   sync incremental seguro, rebuild e Docker Compose local pinado;
+- boundary explicito `SolrProjectionCompiler -> ProjectedKnowledgeRecord` para
+  a Projection v3, deterministico e separado da hidratacao canonica; o recorte
+  P1 preserva `canonical_payload`, nao altera o indexing contract e ainda nao
+  implementa os canais/ranking das fases P2+ da issue #77;
 - indexing contract v9 com declaracoes JS/TS top-level simples para
   `const`/`let`/`var`, coalescencia de bindings no mesmo statement e exports
   ESM diretamente observaveis; CommonJS permanece adiado ate existir prova
   deterministica de statement top-level; identificadores exatos de Python,
   JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
   `${...}` de templates e derivando o estado lexical do source completo antes
-  de projetar cada chunk, enquanto schema e projection Solr permanecem v2;
+  de projetar cada chunk; esse comportamento canonico permanece preservado na
+  Projection Solr v3;
 - hardening adicional de spans JS/TS mantém o invariant de chunking sem overlap:
   tipos multiline precisam provar seu terminador e callables multiline nao podem
   consumir uma declaracao top-level seguinte; regressions reproduzem os casos
@@ -221,7 +226,8 @@ patterns, regressions baseados nos sources reais e um harness que separa
 `knowledge_type`, e trata `docsNeurotrackAPP` como `documentation-corpus` para
 interpretacao de cardinalidade. Um novo run local e novo Architecture Guardian
 AUDIT sao obrigatorios antes de restaurar o status de concluido. Dart e variantes
-MJS/CJS/MTS permanecem observacoes fora do escopo; projection Solr continua v2.
+MJS/CJS/MTS permanecem observacoes fora do escopo; Projection Solr v3 P1 nao
+altera esses limites canonicos.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

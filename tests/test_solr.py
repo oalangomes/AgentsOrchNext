@@ -40,6 +40,11 @@ from agentsorch.knowledge.backends.solr import (
     extract_content_identifiers,
     extract_identifiers,
 )
+from agentsorch.knowledge.backends.solr_projection import (
+    ProjectedKnowledgeRecord,
+    SolrCanonicalDocumentReader,
+    SolrProjectionCompiler,
+)
 
 
 _SCHEMA_TYPES = {
@@ -305,6 +310,57 @@ def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() 
         list[str], projection["content_identifiers_exact"]
     )
     assert reconstructed == document
+
+
+def test_projection_compiler_is_deterministic_lossless_and_metadata_safe() -> None:
+    document = _document()
+    metadata_before = copy.deepcopy(document.metadata)
+    compiler = SolrProjectionCompiler()
+
+    first = compiler.compile(document)
+    second = compiler.compile(document)
+    record = first.to_solr()
+    expected_canonical_payload = json.dumps(
+        document.to_mapping(),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+    assert isinstance(first, ProjectedKnowledgeRecord)
+    assert first == second
+    assert record == second.to_solr()
+    assert record["canonical_payload"] == expected_canonical_payload
+    assert SolrCanonicalDocumentReader().read(record) == document
+    assert document.metadata == metadata_before
+    canonical = json.loads(str(record["canonical_payload"]))
+    assert canonical["metadata"] == metadata_before
+    assert {
+        "identifiers_exact",
+        "content_identifiers_exact",
+        "filename_exact",
+        "path_text",
+        "projection_version",
+    }.isdisjoint(canonical["metadata"])
+
+
+def test_unknown_future_evidence_fails_closed_without_rewriting_canonical_payload() -> None:
+    record = SolrProjectionCompiler().compile(_document()).to_solr()
+    canonical = json.loads(str(record["canonical_payload"]))
+    canonical["evidence"]["future_relation_pack"] = {
+        "kind": "future_relation",
+        "target": "SharedContract",
+    }
+    future_payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    record["canonical_payload"] = future_payload
+
+    with pytest.raises(KnowledgeSearchError) as unsupported:
+        SolrCanonicalDocumentReader().read(record)
+
+    assert unsupported.value.category == "response_parsing_failure"
+    assert unsupported.value.metadata["unknown_evidence_fields"] == [
+        "future_relation_pack"
+    ]
+    assert record["canonical_payload"] == future_payload
 
 
 def test_js_exact_content_identifiers_exclude_strings_comments_and_keep_code() -> None:
@@ -1690,6 +1746,40 @@ def test_knowledge_index_rebuilds_when_snapshot_is_missing_then_syncs(tmp_path: 
     second = lifecycle.sync(tmp_path)
     assert second.mode == "incremental"
     assert second.unchanged == first.snapshot.document_count
+
+
+def test_projection_version_mismatch_is_observable_and_forces_rebuild(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "source.py").write_text("value = 1\n", encoding="utf-8")
+    transport = MemorySolrTransport()
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(repository="example/repo", revision="rev-a")
+    )
+    predecessor = f"{SOLR_PROJECTION_VERSION}-synthetic-predecessor"
+    legacy_store = SolrIndexStore(
+        transport,
+        replace(_settings(), projection_version=predecessor),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    SolrKnowledgeIndex(legacy_store, indexer).sync(tmp_path)
+    current_store = _store(transport)
+
+    with pytest.raises(KnowledgeSearchError) as mismatch:
+        current_store.load_snapshot("example/repo")
+
+    assert mismatch.value.category == "schema_mismatch"
+    assert mismatch.value.metadata == {
+        "expected_projection_version": SOLR_PROJECTION_VERSION,
+        "actual_projection_version": predecessor,
+    }
+
+    rebuilt = SolrKnowledgeIndex(current_store, indexer).sync(tmp_path)
+
+    assert rebuilt.mode == "full_rebuild"
+    assert rebuilt.snapshot.projection_version == SOLR_PROJECTION_VERSION
+    assert current_store.load_snapshot("example/repo") == rebuilt.snapshot
 
 
 def test_sync_resolves_repository_before_loading_previous_snapshot(tmp_path: Path) -> None:

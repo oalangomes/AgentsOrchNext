@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from importlib.resources import files
 
-from agentsorch.knowledge.backends.solr import SolrSettings, _typed_query_clause
+from agentsorch.knowledge.backends.solr import (
+    SOLR_PROJECTION_VERSION,
+    SolrSettings,
+    _typed_query_clause,
+)
 
 
 def _builtin_solr_settings() -> SolrSettings:
@@ -26,6 +30,7 @@ def test_builtin_exact_identifier_ranking_prioritizes_symbol_declarations() -> N
         settings,
     )
 
+    assert settings.projection_version == SOLR_PROJECTION_VERSION
     assert settings.field_boosts["symbols"] == 50
     assert 'symbols:"getusersubscription"^50' in clause
     assert 'content_identifiers_exact:"getusersubscription"^14' in clause
