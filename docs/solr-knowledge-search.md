@@ -8,7 +8,7 @@ selection.
 ```text
 RepositoryIndexer
     -> KnowledgeDocument[]
-        -> SolrDocumentMapper
+        -> SolrProjectionCompiler
             -> SolrIndexStore
                 -> SolrBackend
                     -> SearchResult[]
@@ -138,8 +138,9 @@ adds only index fields:
 
 - `identifiers_exact`: generic whole identifiers from content, symbols,
   filename and path, normalized case-insensitively with a keyword analyzer;
-- `content_identifiers_exact`: backend-only identifiers derived from chunk
-  content, kept separate so implementation evidence has structural provenance;
+- `content_identifiers_exact`: a projected search field compiled from canonical
+  `KnowledgeEvidence.lexical.exact_identifiers` for supported source languages,
+  kept separate so implementation evidence has structural provenance;
 - `filename_exact`: case-insensitive whole filename;
 - `path_text`: analyzed path text;
 - `canonical_payload`: stored-only lossless canonical document used as the
@@ -160,13 +161,23 @@ Python function, Go function, or Rust function declaration. Match telemetry dist
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
-`SOLR_PROJECTION_VERSION` is now v3 and canonical-to-Solr compilation is owned
+`SOLR_PROJECTION_VERSION` is v3 and canonical-to-Solr compilation is owned
 explicitly by `SolrProjectionCompiler`; canonical hydration remains a separate
-reader responsibility. The P1 v3 contract retains the established projected
-field set while later issue #77 phases add generic channels. A snapshot written
-with another projection version is incompatible, reports expected/actual
-versions, and triggers the existing full-rebuild path instead of mixing records.
-Schema validation continues to make every current field mandatory.
+reader responsibility. Its only semantic input is the canonical
+`KnowledgeDocument` (plus immutable projection configuration owned by the
+compiler). It never consumes indexing observations, consults the workspace or
+re-lexes a non-initial chunk as an isolated source. Full-source lexical analysis
+is persisted first as typed canonical evidence by indexing contract v22, then
+compiled into the established P1 projected fields. The canonical indexing
+contract version and Solr projection version are intentionally independent.
+
+Pre-v22 canonical payloads without lexical evidence remain readable as empty
+evidence and are never augmented with guessed facts. Their stale indexing
+fingerprint selects the existing full-rebuild path before corpus hydration. A
+snapshot written with another projection version is likewise incompatible,
+reports expected/actual versions, and triggers the existing full-rebuild path
+instead of mixing records. Schema validation continues to make every current
+field mandatory. Later issue #77 phases may add generic channels; P1 does not.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,

@@ -253,7 +253,6 @@ class DocumentRepositoryIndexer(HtmlRepositoryIndexer):
             documents=documents,
             changes=changes,
             telemetry=telemetry,
-            lexical_identifier_observations=base.lexical_identifier_observations,
         )
 
     def _index_document_sources(

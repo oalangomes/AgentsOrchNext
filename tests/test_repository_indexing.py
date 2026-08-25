@@ -747,8 +747,11 @@ def test_result_and_telemetry_are_backend_neutral_and_serializable(tmp_path: Pat
     assert mapping["documents"]
     assert mapping["changes"]
     assert mapping["telemetry"]
-    assert "lexical_identifier_observations" not in mapping
-    assert result.lexical_identifier_observations
+    assert not hasattr(result, "lexical_identifier_observations")
+    assert result.documents[0].evidence.lexical.exact_identifiers == ("value",)
+    assert mapping["documents"][0]["evidence"]["lexical"] == {
+        "exact_identifiers": ["value"]
+    }
     assert set(result.documents[0].metadata) == {
         "chunk_discriminator",
         "chunk_strategy",

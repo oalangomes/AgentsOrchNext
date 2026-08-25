@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -28,6 +29,7 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexResult,
     RepositoryIndexer,
 )
+from agentsorch.knowledge.repository.evidence import KnowledgeEvidence, LexicalEvidence
 from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrBackend,
@@ -343,6 +345,17 @@ def test_projection_compiler_is_deterministic_lossless_and_metadata_safe() -> No
     }.isdisjoint(canonical["metadata"])
 
 
+def test_projection_compiler_accepts_only_canonical_document_input() -> None:
+    assert tuple(inspect.signature(SolrProjectionCompiler.compile).parameters) == (
+        "self",
+        "document",
+    )
+    assert tuple(inspect.signature(SolrDocumentMapper.to_solr).parameters) == (
+        "self",
+        "document",
+    )
+
+
 def test_unknown_future_evidence_fails_closed_without_rewriting_canonical_payload() -> None:
     record = SolrProjectionCompiler().compile(_document()).to_solr()
     canonical = json.loads(str(record["canonical_payload"]))
@@ -361,6 +374,19 @@ def test_unknown_future_evidence_fails_closed_without_rewriting_canonical_payloa
         "future_relation_pack"
     ]
     assert record["canonical_payload"] == future_payload
+
+
+def test_previous_canonical_payload_without_lexical_evidence_is_readable() -> None:
+    record = SolrProjectionCompiler().compile(_document()).to_solr()
+    canonical = json.loads(str(record["canonical_payload"]))
+    canonical["evidence"].pop("lexical")
+    previous_payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    record["canonical_payload"] = previous_payload
+
+    restored = SolrCanonicalDocumentReader().read(record)
+
+    assert restored.evidence.lexical == LexicalEvidence()
+    assert record["canonical_payload"] == previous_payload
 
 
 def test_js_exact_content_identifiers_exclude_strings_comments_and_keep_code() -> None:
@@ -475,7 +501,7 @@ def test_exact_identifier_hygiene_covers_python_java_and_compatible_fallback() -
     assert {"you", "are", "an", "empathetic", "neurocoach"} <= markdown_ids
 
 
-def test_supported_chunk_without_full_source_lexical_projection_fails_closed() -> None:
+def test_previous_contract_non_initial_chunk_without_lexical_evidence_fails_closed() -> None:
     initial = _document(
         path="src/messages.js",
         language="javascript",
@@ -490,6 +516,26 @@ def test_supported_chunk_without_full_source_lexical_projection_fails_closed() -
     )
 
     assert extract_content_identifiers(document) == ()
+
+
+def test_non_initial_chunk_uses_canonical_source_proven_lexical_evidence() -> None:
+    initial = _document(
+        path="src/messages.js",
+        language="javascript",
+        symbols=(),
+        content="User.findById(id) inside continued template expression",
+    )
+    document = replace(
+        initial,
+        line_start=20,
+        line_end=20,
+        provenance=replace(initial.provenance, line_start=20, line_end=20),
+        evidence=KnowledgeEvidence(
+            lexical=LexicalEvidence(exact_identifiers=("User", "findById", "id"))
+        ),
+    )
+
+    assert extract_content_identifiers(document) == ("user", "findbyid", "id")
 
 
 def test_code_and_tests_remain_distinct_in_the_same_projection() -> None:
@@ -1499,7 +1545,7 @@ def test_full_rebuild_incremental_add_update_remove_and_unchanged(tmp_path: Path
     assert not any(item.get("path") == "b.py" for item in transport.documents.values())
 
 
-def test_full_rebuild_consumes_transient_full_source_lexical_observations(
+def test_full_rebuild_uses_canonical_full_source_lexical_evidence(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "messages.js").write_text(
@@ -1519,8 +1565,9 @@ def test_full_rebuild_consumes_transient_full_source_lexical_observations(
         )
     ).index(tmp_path)
     transport = MemorySolrTransport()
+    store = _store(transport)
 
-    _store(transport).full_rebuild(result)
+    store.full_rebuild(result)
 
     projected = sorted(
         (
@@ -1537,8 +1584,26 @@ def test_full_rebuild_consumes_transient_full_source_lexical_observations(
         "id",
     }
     canonical = json.loads(str(projected[1]["canonical_payload"]))
+    assert canonical["evidence"]["lexical"]["exact_identifiers"] == [
+        "User",
+        "findById",
+        "id",
+    ]
     assert "lexical_identifiers" not in canonical["metadata"]
     assert "evidence" not in canonical["metadata"]
+    assert not hasattr(result, "lexical_identifier_observations")
+
+    reconstructed = store.load_documents("example/repo")
+    rebuilt_identifiers = {
+        item.id: SolrProjectionCompiler()
+        .compile(item)
+        .to_solr()["content_identifiers_exact"]
+        for item in reconstructed
+    }
+
+    assert rebuilt_identifiers == {
+        str(item["id"]): item["content_identifiers_exact"] for item in projected
+    }
 
 
 def _incremental_results(

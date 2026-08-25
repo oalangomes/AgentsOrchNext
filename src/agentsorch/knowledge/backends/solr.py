@@ -513,13 +513,8 @@ class SolrDocumentMapper:
     def to_solr(
         self,
         document: KnowledgeDocument,
-        *,
-        lexical_identifiers: tuple[str, ...] | None = None,
     ) -> dict[str, object]:
-        return self.compiler.compile(
-            document,
-            lexical_identifiers=lexical_identifiers,
-        ).to_solr()
+        return self.compiler.compile(document).to_solr()
 
     def from_solr(self, value: Mapping[str, object]) -> KnowledgeDocument:
         return self.reader.read(value)
@@ -763,12 +758,7 @@ class SolrIndexStore:
         previous = self._load_stored_projection(result.repository)
         try:
             self._delete_repository(result.repository)
-            self._upsert_documents(
-                result.documents,
-                lexical_identifier_observations=(
-                    result.lexical_identifier_observations
-                ),
-            )
+            self._upsert_documents(result.documents)
             self._stage_snapshot(snapshot)
             self._commit()
             self._validate_projected_state(result.documents, snapshot)
@@ -797,12 +787,7 @@ class SolrIndexStore:
         snapshot = self._snapshot(result)
         previous = self._load_stored_projection(result.repository)
         try:
-            self._upsert_documents(
-                upserts,
-                lexical_identifier_observations=(
-                    result.lexical_identifier_observations
-                ),
-            )
+            self._upsert_documents(upserts)
             if changes.removed:
                 self.transport.post(
                     "update",
@@ -838,21 +823,10 @@ class SolrIndexStore:
     def _upsert_documents(
         self,
         documents: Iterable[KnowledgeDocument],
-        *,
-        lexical_identifier_observations: Mapping[
-            str,
-            tuple[str, ...],
-        ] | None = None,
     ) -> None:
         batch: list[dict[str, object]] = []
-        observations = lexical_identifier_observations or {}
         for document in documents:
-            batch.append(
-                self.compiler.compile(
-                    document,
-                    lexical_identifiers=observations.get(document.id),
-                ).to_solr()
-            )
+            batch.append(self.compiler.compile(document).to_solr())
             if len(batch) == self.settings.batch_size:
                 self.transport.post("update", batch, {"commit": "false", "wt": "json"})
                 batch = []

@@ -32,6 +32,7 @@ _KNOWN_EVIDENCE_FIELDS = frozenset(
         "relations",
         "manifest",
         "documentation",
+        "lexical",
     }
 )
 
@@ -66,9 +67,12 @@ def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
     if supports_lexical_analysis(document.language):
+        canonical = document.evidence.lexical.exact_identifiers
+        if canonical:
+            return _casefold_identifiers(canonical)
         if document.line_start != 1:
-            # A non-initial chunk without the transient full-source observation
-            # cannot prove its opening lexical state.
+            # Previous-contract documents have no source-aware lexical evidence.
+            # A non-initial chunk cannot safely reconstruct its opening state.
             return ()
         observed = extract_lexical_code_identifiers(
             document.language,
@@ -116,14 +120,8 @@ class SolrProjectionCompiler:
     def compile(
         self,
         document: KnowledgeDocument,
-        *,
-        lexical_identifiers: tuple[str, ...] | None = None,
     ) -> ProjectedKnowledgeRecord:
-        content_identifiers = (
-            _casefold_identifiers(lexical_identifiers)
-            if lexical_identifiers is not None
-            else extract_content_identifiers(document)
-        )
+        content_identifiers = extract_content_identifiers(document)
         identifiers = _aggregate_identifiers(document, content_identifiers)
         canonical_payload = json.dumps(
             document.to_mapping(),

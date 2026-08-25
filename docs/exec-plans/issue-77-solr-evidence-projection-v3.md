@@ -233,10 +233,79 @@ Projection v3 records can be compiled and round-tripped before any ranking optim
 
 ## P1 completion evidence — 2026-08-24
 
-Status: audit finding open; implementation stopped before canonical contract
-evolution. P2 was not started.
+Status: `CLOSED` after the ADR 0027 canonical-contract remediation completed on
+2026-08-25. P2 was not started.
 
-### Phase 1 audit finding - canonical lexical contract gap
+### ADR 0027 remediation implementation
+
+ADR 0027 resolves the previously recorded contract gap by making the smallest
+canonical change: `KnowledgeEvidence.lexical.exact_identifiers` now persists
+the source-proven per-chunk facts already produced by full-source lexical
+analysis. It does not persist lexer state, masks, parser dumps or source bytes.
+`RepositoryIndexer` writes the typed evidence into each `KnowledgeDocument`,
+including non-initial chunks, and remains backend-neutral.
+
+This genuine canonical semantic change evolves the indexing contract from v21
+to v22. It is independent from Solr Projection v3. A prior canonical payload
+without the new evidence family remains readable as empty evidence and is not
+silently enriched; an incompatible indexing fingerprint selects the established
+full-rebuild path before loading the stale corpus for incremental sync.
+
+`RepositoryIndexResult.lexical_identifier_observations` no longer has another
+responsibility and was removed. `SolrProjectionCompiler.compile(document)` now
+has only the canonical document as its runtime input and compiles exact content
+identifiers from canonical evidence. `canonical_payload` remains the exact
+serialized document, while `KnowledgeDocument.metadata` remains operational.
+
+Metadata was rejected because the facts are semantic; the sidecar was rejected
+because it created a second projection authority; isolated chunk re-lexing was
+rejected because it loses opening lexical state; and lexically self-contained
+chunking was rejected because it would alter cross-language chunk identities
+and boundaries when the existing fact can be represented losslessly. These are
+the implementation consequences of ADR 0027, not a new decision in this plan.
+
+### P1 AC -> test -> evidence
+
+| AC | Test/evidence | Result |
+|---|---|---|
+| AC-01 | `test_projection_compiler_accepts_only_canonical_document_input`; `test_projection_compiler_is_deterministic_lossless_and_metadata_safe`; `test_full_rebuild_uses_canonical_full_source_lexical_evidence` in `tests/test_solr.py` | PASS: explicit deterministic canonical-only compiler and canonical-corpus rebuild |
+| AC-02 | `test_result_and_telemetry_are_backend_neutral_and_serializable` in `tests/test_repository_indexing.py`; deterministic/lossless compiler test in `tests/test_solr.py` | PASS: canonical authority is complete and metadata has no semantic leakage |
+| AC-03 (P1) | `test_contract_version_participates_in_fingerprint_without_mutating_projection`; `test_indexing_contract_mismatch_forces_rebuild_before_loading_corpus`; `test_projection_version_mismatch_is_observable_and_forces_rebuild` | PASS: independent version axes, observable mismatch and existing rebuild selection |
+| AC-11 (P1 boundary) | changed-path/diff audit; no `ContextResolver`, lifecycle, satisfaction, authority or coverage production file changed | PASS |
+| AC-13 | `test_knowledge_evidence_mapping_round_trip_is_lossless`; `test_lexical_evidence_round_trip_is_deterministic_and_deduplicated`; `test_previous_canonical_payload_without_lexical_evidence_is_readable`; canonical payload assertions in the compiler/rebuild tests | PASS: current payload is lossless and prior payloads remain readable without guessed facts |
+| AC-16 (P1 boundary) | production diff vocabulary/scope audit | PASS: no benchmark, repository, framework, language or domain-specific rule |
+| AC-20 (P1) | changed-path/diff audit plus Architecture Guardian REVIEW | PASS: no P2+ channel, relation, query, ranking, diagnostic or budget behavior |
+
+### Required Phase 1 architectural proof
+
+| Required proof | Test/evidence | Result |
+|---|---|---|
+| compiler has no external semantic observation input | signature inspection for `SolrProjectionCompiler.compile` and `SolrDocumentMapper.to_solr`; production references removed | PASS |
+| identical canonical document + configuration yields an identical record | `test_projection_compiler_is_deterministic_lossless_and_metadata_safe` | PASS |
+| canonical-corpus rebuild is independent of the removed sidecar | `test_full_rebuild_uses_canonical_full_source_lexical_evidence` | PASS |
+| non-initial chunk preserves source-aware lexical behavior | `test_non_initial_chunk_uses_canonical_source_proven_lexical_evidence` plus JS/template, Python/docstring, Java/text-block and Groovy source-aware regressions | PASS |
+| canonical lexical evidence round-trips deterministically | `test_knowledge_evidence_mapping_round_trip_is_lossless`; `test_lexical_evidence_round_trip_is_deterministic_and_deduplicated` | PASS |
+| `canonical_payload` remains lossless | deterministic compiler, canonical reader and full-rebuild reconstruction assertions | PASS |
+| `KnowledgeDocument.metadata` remains operational | repository-result and compiler metadata negative assertions | PASS |
+| projection mismatch remains observable and selects rebuild | `test_projection_version_mismatch_is_observable_and_forces_rebuild` | PASS |
+| no P2+ behavior enters the remediation diff | changed paths and production diff review | PASS |
+
+Validation evidence for the remediation:
+
+```text
+focused Repository Knowledge + Solr loop            151 passed
+git diff --check                                    PASS
+ruff check src tests                                PASS
+mypy src/agentsorch                                 PASS
+pytest -q                                           848 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q         848 passed, 1 skipped; 85.46%
+python -m build                                     PASS
+python scripts/verify_repository_guidance.py        PASS
+Benchmark 006                                       NOT RUN (explicit scope boundary)
+Context Resolver                                    NOT CHANGED
+```
+
+### Superseded Phase 1 audit finding - canonical lexical contract gap
 
 The audit found that the compiler boundary delivered in P1 is not exclusively
 `KnowledgeDocument + projection configuration -> ProjectedKnowledgeRecord`.
@@ -296,7 +365,8 @@ Implementation decisions:
 - an unknown future canonical evidence family is rejected fail-closed during
   hydration without rewriting the stored payload.
 
-AC evidence after the Phase 1 audit finding:
+Historical AC evidence at the time of the Phase 1 audit finding (superseded by
+the remediation evidence above):
 
 | AC | Test/evidence | Result |
 |---|---|---|
@@ -308,7 +378,7 @@ AC evidence after the Phase 1 audit finding:
 | AC-16 (P1 boundary) | production diff scan has no benchmark/repository/domain vocabulary | PASS; no benchmark-specific remediation was introduced |
 | AC-20 (P1) | audit stop record plus unchanged production diff | PASS; no P2+ behavior was introduced |
 
-Required Phase 1 architectural proof status:
+Historical architectural proof status before ADR 0027 implementation:
 
 | Required proof | Test/evidence | Result |
 |---|---|---|
@@ -337,7 +407,9 @@ Benchmark 006                                       NOT RUN (explicit scope boun
 NeuroTrack tuning                                   NOT PERFORMED
 ```
 
-Architecture Guardian PRECHECK verdict for the audit remediation: `BLOCK`.
+Architecture Guardian PRECHECK verdict before ADR 0027 resolved the contract
+decision: `BLOCK`. The 2026-08-25 remediation PRECHECK was
+`PASS WITH CONCERNS`; its minimum proof is captured above.
 AG-02, AG-03, AG-04, AG-09, AG-12, AG-16, AG-17 and AG-20 prevent replacing
 the sidecar with another non-canonical input or discarding non-initial-chunk
 semantics. The block requires a canonical contract decision before production
@@ -816,12 +888,13 @@ These are implementation questions, not permission to break the frozen architect
 
 ## Completion record
 
-- current status: P0 complete; P1 audit finding blocked on a canonical lexical
-  contract decision; stopped before P2 as requested
+- current status: P0 complete; P1 closed after implementing ADR 0027 and
+  removing the transient semantic sidecar; stopped before P2 as requested
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
-- P1 audit-remediation Architecture Guardian PRECHECK: BLOCK
+- P1 audit-remediation Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P1 audit-remediation Architecture Guardian REVIEW/AUDIT: PASS
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P1 canonical lexical contract gap plus P2 channels through P8
-  corpus/benchmark evidence remain pending
+- residual risks: P2 channels through P8 corpus/benchmark evidence remain
+  pending; they were not started by this remediation

@@ -112,10 +112,17 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
   sync incremental seguro, rebuild e Docker Compose local pinado;
 - boundary explicito `SolrProjectionCompiler -> ProjectedKnowledgeRecord` para
-  a Projection v3, deterministico e separado da hidratacao canonica; o recorte
-  P1 preserva `canonical_payload`, nao altera o indexing contract e ainda nao
-  implementa os canais/ranking das fases P2+ da issue #77;
-- indexing contract v9 com declaracoes JS/TS top-level simples para
+  a Projection v3, deterministico e separado da hidratacao canonica; o compiler
+  depende somente de `KnowledgeDocument` e configuracao de projecao, preserva
+  `canonical_payload` e nao implementa os canais/ranking das fases P2+ da issue
+  #77;
+- indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
+  por chunk, observados por analise lexical do source completo, para
+  `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela
+  projecao Solr sem contaminar `KnowledgeDocument.metadata`; payloads anteriores
+  sem essa familia permanecem legiveis como evidencia vazia e o fingerprint
+  incompatível seleciona o rebuild existente;
+- o contrato inclui declaracoes JS/TS top-level simples para
   `const`/`let`/`var`, coalescencia de bindings no mesmo statement e exports
   ESM diretamente observaveis; CommonJS permanece adiado ate existir prova
   deterministica de statement top-level; identificadores exatos de Python,
