@@ -41,6 +41,7 @@
   <field name="technical_role" type="identifier_ci" indexed="true" stored="true"/>
   <field name="symbols" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="symbol_types" type="string" indexed="true" stored="true" multiValued="true"/>
+  <field name="symbol_tokens" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="content" type="text_general" indexed="true" stored="true"/>
   <field name="line_start" type="pint" indexed="true" stored="true"/>
   <field name="line_end" type="pint" indexed="true" stored="true"/>
@@ -51,6 +52,14 @@
   <field name="content_identifiers_exact" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="filename_exact" type="identifier_ci" indexed="true" stored="true"/>
   <field name="path_text" type="text_general" indexed="true" stored="true"/>
+  <field name="path_segments" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="route_methods" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="route_paths" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="route_mechanisms" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="import_targets" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="dependency_targets" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
+  <field name="documentation_text" type="text_general" indexed="true" stored="true" multiValued="true"/>
+  <field name="structural_tokens" type="identifier_ci" indexed="true" stored="true" multiValued="true"/>
   <field name="canonical_payload" type="string" indexed="false" stored="true"/>
   <field name="projection_version" type="string" indexed="true" stored="true"/>
 

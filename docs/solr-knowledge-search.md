@@ -141,8 +141,19 @@ adds only index fields:
 - `content_identifiers_exact`: a projected search field compiled from canonical
   `KnowledgeEvidence.lexical.exact_identifiers` for supported source languages,
   kept separate so implementation evidence has structural provenance;
+- `symbol_tokens`: paired generic `kind:name` tokens compiled from canonical
+  symbol names and kinds;
 - `filename_exact`: case-insensitive whole filename;
 - `path_text`: analyzed path text;
+- `path_segments`: case-insensitive repository-relative path segments;
+- `route_methods`, `route_paths`, `route_mechanisms`: separate generic views of
+  typed canonical route evidence;
+- `import_targets` and `dependency_targets`: flat canonical import-source and
+  manifest-dependency channels, without relation normalization;
+- `documentation_text`: typed documentation summaries, parameters, returns,
+  throws and deprecation terms, separate from exact identifiers;
+- `structural_tokens`: generic source/knowledge/language, symbol-kind, section,
+  configuration, manifest and documentation-kind descriptors;
 - `canonical_payload`: stored-only lossless canonical document used as the
   previous state for incremental indexing;
 - `projection_version`: compatibility guard.
@@ -177,7 +188,10 @@ fingerprint selects the existing full-rebuild path before corpus hydration. A
 snapshot written with another projection version is likewise incompatible,
 reports expected/actual versions, and triggers the existing full-rebuild path
 instead of mixing records. Schema validation continues to make every current
-field mandatory. Later issue #77 phases may add generic channels; P1 does not.
+field mandatory. Phase 2 adds the non-relation lexical and structural channels
+listed above. Query compilation, ranking, matched-channel diagnostics and
+relation type/target pairing remain unchanged and are reserved for their later
+issue #77 phases.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,

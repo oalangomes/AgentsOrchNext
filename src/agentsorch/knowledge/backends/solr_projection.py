@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import cast
 
@@ -72,6 +72,103 @@ def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value.casefold() for value in values if value))
 
 
+def _symbol_tokens(document: KnowledgeDocument) -> tuple[str, ...]:
+    return _casefold_identifiers(
+        f"{kind}:{name}"
+        for name, kind in zip(document.symbols, document.symbol_types, strict=False)
+        if name and kind
+    )
+
+
+def _path_segments(document: KnowledgeDocument) -> tuple[str, ...]:
+    return _casefold_identifiers(PurePosixPath(document.path).parts)
+
+
+def _route_channel_values(
+    document: KnowledgeDocument,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    routes = document.evidence.behavior.routes
+    return (
+        _casefold_identifiers(
+            route.http_method for route in routes if route.http_method is not None
+        ),
+        _casefold_identifiers(route.path for route in routes),
+        _casefold_identifiers(
+            route.mechanism for route in routes if route.mechanism is not None
+        ),
+    )
+
+
+def _dependency_targets(document: KnowledgeDocument) -> tuple[str, ...]:
+    manifest = document.evidence.manifest
+    if manifest is None:
+        return ()
+    return _casefold_identifiers(
+        dependency.identity
+        for dependency in (*manifest.dependencies, *manifest.managed_dependencies)
+    )
+
+
+def _documentation_text(document: KnowledgeDocument) -> tuple[str, ...]:
+    values: list[str] = []
+    for documentation in document.evidence.documentation:
+        if documentation.summary:
+            values.append(documentation.summary)
+        for parameter in documentation.parameters:
+            values.append(parameter.name)
+            if parameter.description:
+                values.append(parameter.description)
+        if documentation.returns:
+            values.append(documentation.returns)
+        for thrown in documentation.throws:
+            values.append(thrown.name)
+            if thrown.description:
+                values.append(thrown.description)
+        if documentation.deprecated:
+            values.append("deprecated")
+    return tuple(dict.fromkeys(value for value in values if value))
+
+
+def _structural_tokens(document: KnowledgeDocument) -> tuple[str, ...]:
+    values = [
+        f"source_type:{document.source_type}",
+        f"knowledge_type:{document.knowledge_type}",
+    ]
+    if document.language:
+        values.append(f"language:{document.language}")
+    values.extend(f"symbol_kind:{kind}" for kind in document.symbol_types if kind)
+
+    section = document.evidence.section
+    if section is not None:
+        values.extend(
+            (
+                f"section_strategy:{section.strategy}",
+                f"section_kind:{section.kind}",
+            )
+        )
+    values.extend(
+        f"config_key:{key}" for key in document.evidence.behavior.config_keys if key
+    )
+
+    manifest = document.evidence.manifest
+    if manifest is not None:
+        values.append(f"manifest_ecosystem:{manifest.ecosystem}")
+        for kind, value in (
+            ("manifest_packaging", manifest.packaging),
+            ("manifest_module_type", manifest.module_type),
+            ("manifest_package_manager", manifest.package_manager),
+        ):
+            if value:
+                values.append(f"{kind}:{value}")
+
+    values.extend(
+        f"documentation_kind:{documentation.kind}"
+        for documentation in document.evidence.documentation
+        if documentation.kind
+    )
+    return _casefold_identifiers(values)
+
+
 @dataclass(frozen=True)
 class ProjectedKnowledgeRecord:
     """Immutable deterministic values for one rebuildable Solr record."""
@@ -109,6 +206,7 @@ class SolrProjectionCompiler:
     ) -> ProjectedKnowledgeRecord:
         content_identifiers = extract_content_identifiers(document)
         identifiers = _aggregate_identifiers(document, content_identifiers)
+        route_methods, route_paths, route_mechanisms = _route_channel_values(document)
         canonical_payload = json.dumps(
             document.to_mapping(),
             sort_keys=True,
@@ -131,6 +229,7 @@ class SolrProjectionCompiler:
                 "technical_role": document.technical_role,
                 "symbols": list(document.symbols),
                 "symbol_types": list(document.symbol_types),
+                "symbol_tokens": list(_symbol_tokens(document)),
                 "content": document.content,
                 "line_start": document.line_start,
                 "line_end": document.line_end,
@@ -140,6 +239,16 @@ class SolrProjectionCompiler:
                 "content_identifiers_exact": list(content_identifiers),
                 "filename_exact": document.filename.casefold(),
                 "path_text": document.path,
+                "path_segments": list(_path_segments(document)),
+                "route_methods": list(route_methods),
+                "route_paths": list(route_paths),
+                "route_mechanisms": list(route_mechanisms),
+                "import_targets": list(
+                    _casefold_identifiers(document.evidence.structure.import_sources)
+                ),
+                "dependency_targets": list(_dependency_targets(document)),
+                "documentation_text": list(_documentation_text(document)),
+                "structural_tokens": list(_structural_tokens(document)),
                 "canonical_payload": canonical_payload,
                 "projection_version": self.projection_version,
             }

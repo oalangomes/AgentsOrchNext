@@ -513,6 +513,81 @@ All non-relation v3 channel families are deterministic and covered independently
 
 - AC-04, AC-05, AC-06, AC-08.
 
+## P2 completion evidence — 2026-08-25
+
+Status: `CLOSED`. Phase 3 was not started.
+
+The compiler now emits explicit, deterministic non-relation channel fields from
+canonical input already available in `KnowledgeDocument` and
+`KnowledgeEvidence`:
+
+```text
+content                              <- KnowledgeDocument.content
+content_identifiers_exact            <- KnowledgeEvidence.lexical
+symbols / symbol_types / tokens      <- canonical symbol names + kinds
+path_text / path_segments            <- canonical repository-relative path
+technical_role                       <- canonical technical role only
+route methods / paths / mechanisms   <- typed canonical routes
+import_targets                       <- typed canonical import sources
+dependency_targets                   <- typed manifest dependencies
+documentation_text                   <- typed canonical documentation
+structural_tokens                    <- canonical source/section/manifest descriptors
+```
+
+`RelationEvidence` is deliberately not consumed by these helpers. Imports and
+manifest dependencies are flat P2 channel views; no relation type/target pair,
+edge token or relation diagnostic exists. The existing query mapper, ranking,
+boosts and diagnostics do not reference the new fields.
+
+### P2 AC -> test -> evidence
+
+| AC | Tests | Implementation/evidence | Result |
+|---|---|---|---|
+| AC-04 | `test_p2_generic_channels_are_deterministic_and_canonical_only`; `test_documentation_and_comments_never_enter_exact_identifier_channel`; existing RepositoryIndexer lexical hygiene suite | `content_identifiers_exact` is compiled only from canonical `LexicalEvidence`; documentation has its own field | PASS |
+| AC-05 | `test_p2_generic_channels_are_deterministic_and_canonical_only` | existing `symbols`/`symbol_types` plus deterministic `symbol_tokens=kind:name` | PASS |
+| AC-06 | `test_projection_does_not_infer_technical_role_from_path` | compiler copies only `KnowledgeDocument.technical_role`; path remains a separate signal | PASS |
+| AC-08 (P2) | `test_p2_generic_channels_are_deterministic_and_canonical_only`; `test_missing_canonical_evidence_keeps_p2_channels_empty`; `test_p2_schema_exposes_generic_channels_as_indexed_stored_fields`; schema validation tests | route/import/manifest-dependency/documentation/structural fields are explicit, indexed and fail closed | PASS; relation portion remains P3 |
+
+### P2 negative evidence
+
+- `tests/test_solr_projection_channels.py` asserts that no relation type,
+  target, token or edge field is emitted even when canonical relation evidence
+  exists;
+- production diff does not touch query construction, field boosts, ranking,
+  diagnostics, candidate budget, `ContextResolver` or canonical indexing;
+- `canonical_payload` equality and metadata non-contamination remain explicit
+  in the neutral P2 fixture;
+- no source parser, repository/domain vocabulary or benchmark rule was added to
+  Solr.
+
+### P2 validation evidence
+
+```text
+focused P2 + affected Repository Knowledge loop     132 passed
+git diff --check                                    PASS
+ruff check src tests                                PASS
+mypy src/agentsorch                                 PASS
+pytest -q                                           854 passed, 1 skipped
+pytest --cov=agentsorch --cov-branch ... -q         854 passed, 1 skipped; 85.48%
+python -m build                                     PASS
+python scripts/verify_repository_guidance.py        PASS
+Benchmark 006                                       NOT RUN (explicit scope boundary)
+Context Resolver                                    NOT CHANGED
+```
+
+### P2 Architecture Guardian REVIEW
+
+Verdict: `PASS`.
+
+Scope reviewed: canonical Repository Knowledge to non-relation Solr channel
+compilation, schema declaration/validation and neutral regression fixtures.
+Invariants checked: AG-03, AG-04, AG-09, AG-12, AG-16, AG-17 and AG-20.
+
+Findings: none. Missing P2 regression proof: none. Scope drift: none. Relation
+normalization, query mapping, ranking/boosts, matched-channel diagnostics,
+candidate budget, canonical contracts, source parsing, `ContextResolver` and
+Benchmark 006 remain unchanged.
+
 ---
 
 # Phase 3 — Generic relationship normalization
@@ -932,14 +1007,17 @@ These are implementation questions, not permission to break the frozen architect
 
 ## Completion record
 
-- current status: P0 complete; P1 closed after implementing ADR 0027 and
-  removing the transient semantic sidecar; stopped before P2 as requested
+- current status: P0 complete; P1 closed after implementing ADR 0027; P2 closed
+  with deterministic non-relation lexical/structural channels; stopped before
+  P3 as required
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
 - P1 audit-remediation Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P1 audit-remediation independent audit: PASS WITH FINDINGS
 - residual lexical-fallback Architecture Guardian REVIEW/AUDIT: PASS
+- P2 Architecture Guardian PRECHECK: PASS WITH CONCERNS
+- P2 Architecture Guardian REVIEW/AUDIT: PASS
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P2 channels through P8 corpus/benchmark evidence remain
-  pending; they were not started by this remediation
+- residual risks: P3 relations through P8 corpus/benchmark evidence remain
+  pending; they were not started by P2
