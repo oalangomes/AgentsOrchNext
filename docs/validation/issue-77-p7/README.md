@@ -1,15 +1,22 @@
 # Issue #77 — P7 resumed validation
 
-Head under test: `10bb1ec7c565b1b11110f776de493680e9f082bc`.
-Status: **BLOCKED**, not a completed real-corpus validation.
+Current handoff: **READY TO RESUME** after the bounded harness correction based
+on `bc3f1ec5ff94c06caa6c926b9e40f24101548d83`. See
+[harness-remediation.md](harness-remediation.md) for regression/gate evidence
+and Architecture Guardian REVIEW. No Tier A or full corpus run was resumed;
+P7 and AC-15/AC-17 are not complete.
+
+The historical blocked run below tested
+`10bb1ec7c565b1b11110f776de493680e9f082bc`.
 
 The exec plan owns the AC-15 / AC-17 handoff. The previous Part 10 corpus
 artifacts remain historical v2 evidence and were not overwritten or relabeled
 as a v3 run.
 
-## Read-only blocker reproduction
+## Historical read-only blocker reproduction
 
-Run from the repository root with the project Python environment:
+Executed from the repository root with the project Python environment at the
+historical head (not the corrected classifier):
 
 ```python
 from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
@@ -27,20 +34,24 @@ state, reasons = validation_state(
 print(state, reasons)
 ```
 
-Observed result at this head:
+Observed result at that head:
 
 ```text
 CURRENT_RUN_INVALID_SNAPSHOT ['snapshot_projection_version_not_2']
 ```
 
 `blocker-reproduction.json` records the inputs and result. This is a controlled
-classifier input, not a record of persisted corruption. The snapshot check in
+classifier input, not a record of persisted corruption. The old snapshot check in
 `capture_solr.py:261` and document check at `capture_solr.py:519` both pin v2;
-`run.sh` invokes that same capture module. The current classifier cannot prove
-the configured v3 corpus gate. No harness correction was made after the user's
-explicit new-structural-problem stop condition was reached.
+`run.sh` invokes that same capture module. That classifier could not prove
+the configured v3 corpus gate. No harness correction was made during the
+historical blocked run after the user's new-structural-problem stop condition.
+The subsequent authorized correction requires **both** runtime version and
+runtime fingerprint: the version-only input above now correctly fails with
+`snapshot_projection_fingerprint_mismatch`. A complete compatible input is
+covered by the new capture/finalize regression, not by rewriting this artifact.
 
-## Evidence boundaries
+## Historical evidence boundaries
 
 - The polymorphic staged-reader fix is already committed in `10bb1ec`; it was
   not reapplied. Its focused regression is included in the normal suite.
@@ -62,7 +73,7 @@ explicit new-structural-problem stop condition was reached.
 - The pre-existing executable-bit-only change in `run.sh` was preserved.
 - P8 and Benchmark 006 were not started.
 
-## Architecture Guardian REVIEW
+## Historical Architecture Guardian REVIEW
 
 Verdict: **BLOCK** for P7 closure.
 
@@ -92,6 +103,9 @@ safety semantics, the remaining Tier A zero-mutation matrix, and the full
 Scope drift: none. No new production change; no weakened safety/policy;
 Benchmark 006 not run.
 
-Minimal next action: explicitly authorize the bounded harness compatibility
+Minimal next action at that time: explicitly authorize the bounded harness compatibility
 correction and classifier regressions, then resume the remaining operational
 sequence. A green normal suite cannot close AC-15 or AC-17.
+
+The harness correction is now authorized and complete as documented in
+`harness-remediation.md`; operational resumption remains a separate action.

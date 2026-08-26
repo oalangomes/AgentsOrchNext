@@ -1222,7 +1222,10 @@ Do not proceed to Benchmark 006 if real-corpus validation reveals:
 
 ## P7 resumed validation — 2026-08-25
 
-Status: `BLOCKED`; resumed exactly at
+Current handoff: `READY TO RESUME` after the bounded harness correction below;
+P7 is **not closed**. No operational sequence was resumed by that correction.
+
+Historical run status: `BLOCKED`; resumed exactly at
 `10bb1ec7c565b1b11110f776de493680e9f082bc`. P1–P6 remain closed. P8 and
 Benchmark 006 have not started.
 
@@ -1252,9 +1255,9 @@ were absent after the local runtime restart. The preceding successful rebuild
 is retained as historical run evidence, not falsely presented as a currently
 available snapshot or as a completed same-revision no-op proof.
 
-### New blocker: configured corpus classifier still requires Projection v2
+### Historical blocker: configured corpus classifier required Projection v2
 
-`scripts/part10_local_validation/capture_solr.py::validation_state` requires the
+At the blocked run, `scripts/part10_local_validation/capture_solr.py::validation_state` required the
 literal projection version `"2"` and emits
 `snapshot_projection_version_not_2` otherwise. Its per-document validation also
 requires `"2"`. The configured `run.sh` invokes this classifier directly. Thus a
@@ -1263,7 +1266,7 @@ successful ready v3 rebuild with the correct revision is classified as
 validation evidence. A numeric-only substitution would also fail to prove the
 complete v3 fingerprint contract established by P6.
 
-The read-only reproduction at this exact head calls the existing classifier
+The read-only reproduction at `10bb1ec` calls the then-existing classifier
 with the runtime `SOLR_PROJECTION_VERSION`, a ready snapshot, matching revision
 and successful rebuild exit code. It returns
 `CURRENT_RUN_INVALID_SNAPSHOT / snapshot_projection_version_not_2`.
@@ -1285,10 +1288,10 @@ Markdown/document policy.
 
 | AC | Test / operational proof | Evidence | Status |
 |---|---|---|---|
-| AC-15 | bound snapshot regression and corrected AgentsOrchNext rebuild; full Tier A same-revision rebuild → sync still required | `test_bound_index_contract_snapshot_survives_staged_rebuild_validation`; carried-forward 4,644-document rebuild; no completed Tier A zero-mutation matrix | BLOCKED |
-| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | read-only existing-classifier reproduction in `docs/validation/issue-77-p7/blocker-reproduction.json`; harness still rejects runtime v3 as v2-incompatible | BLOCKED |
+| AC-15 | bound snapshot regression and corrected AgentsOrchNext rebuild; full Tier A same-revision rebuild → sync still required | `test_bound_index_contract_snapshot_survives_staged_rebuild_validation`; carried-forward 4,644-document rebuild; no completed Tier A zero-mutation matrix | PENDING operational resumption; not PASS |
+| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | historical reproduction retained; runtime-contract classifier correction and regressions below unblock the harness, but the full corpus was not resumed | PENDING operational resumption; not PASS |
 
-### P7 normative gates and final Architecture Guardian REVIEW
+### Historical P7 normative gates and Architecture Guardian REVIEW
 
 Gates rerun at `10bb1ec` during this resumption:
 
@@ -1328,6 +1331,60 @@ evidence. There were no new rebuilds, invalid ready activations or observed
 canonical/safety regressions in this resumption. Unexecuted corpus checks are
 not represented as PASS. P7 remains `BLOCKED`; P8 and Benchmark 006 remain
 `NOT STARTED` / `NOT RUN`.
+
+### Bounded P7 harness blocker correction — 2026-08-25
+
+Base head: `bc3f1ec5ff94c06caa6c926b9e40f24101548d83`. This follow-up fixes only
+the authorized validation-harness blocker. It does not restart Tier A, run the
+35-repository corpus, close AC-15/AC-17, or revisit the committed post-P6 fix.
+
+Architecture Guardian PRECHECK: the affected boundary is development capture
+and classification of persisted projection records, not production snapshot
+lifecycle. Risks are version-only acceptance, omitted fingerprint fields,
+knowledge violations that do not block finalization, and stale/safety records
+being promoted to current. Minimum proof is positive/negative runtime-contract
+compatibility plus unchanged classification/finalization through the existing
+capture pipeline. No new canonical or provider semantics are needed.
+
+`capture_solr.py::projection_mismatches` reads
+`solr_projection.SOLR_PROJECTION_VERSION` and
+`solr_projection.projection_contract_fingerprint(version)` from the runtime for
+both snapshots and knowledge records. No replacement literal version or copied
+fingerprint contract is introduced. `FIELDS` and representative samples now
+include `projection_fingerprint`. Ready/current snapshots require both contract
+values; incompatible knowledge records retain per-field violation counters and
+also emit `incompatible_knowledge_projection` objective findings, so the existing
+finalizer cannot report `final_gate_ready=true` for them.
+
+The ordering of rebuild-failure classification, revision/readiness checks,
+current/stale counts, safety rejection, empty and materialization handling is
+unchanged. `finalize_corpus.py` is unchanged. The canonical indexing fingerprint
+remains a separate axis; no canonical payload is rewritten. No production,
+schema, ranking, query, Resolver, satisfaction, budget or document-policy file
+is changed.
+
+#### Harness requirement -> tests -> evidence
+
+All tests below are in `tests/test_corpus_validation_harness.py` and exercise
+neutral temporary fixtures. Capture/finalize tests write and inspect the real
+JSON reports; the mocked read-only Solr transport honors `fl`, using a real
+`SolrProjectionCompiler` record. No real corpus or Solr lifecycle is invoked.
+
+| Requirement | Test | Evidence |
+|---|---|---|
+| Current version + current fingerprint accepted | `test_snapshot_requires_runtime_projection_contract` (compatible case) | `CURRENT_RUN_VALIDATED`, no violations, fingerprint returned by field selection and retained in sample, final gate true |
+| Wrong/missing version rejected | same test (version cases) | `CURRENT_RUN_INVALID_SNAPSHOT`, version mismatch reason, zero knowledge reads, final gate false |
+| Current version + missing/wrong fingerprint rejected | same test (fingerprint cases) | fingerprint mismatch reason, zero knowledge reads, final gate false; version-only acceptance impossible |
+| Runtime contract, not a numeric pin | `test_projection_expectations_follow_runtime_not_a_numeric_pin` | future runtime version and same-version fingerprint changes are consumed without editing the harness |
+| Incompatible knowledge reported and blocks gate | `test_incompatible_knowledge_projection_is_a_blocking_violation` | exact per-field counters and objective finding; final gate false; source record/canonical payload unchanged |
+| Current/stale/safety/empty/rebuild-failure semantics preserved | `test_current_stale_safety_empty_and_failure_accounting_is_preserved` | stale docs excluded, only current docs fetched, expected safety with/without predecessor, empty is not failure, unexpected failures remain blocking; canonical indexing fingerprint distinct |
+| Safety is not weakened | `test_safety_rejection_still_requires_typed_incomplete_observation` | complete observation or absent blockers cannot become expected safety rejection |
+
+Validation results and final Architecture Guardian REVIEW are recorded in
+`docs/validation/issue-77-p7/harness-remediation.md`. Historical
+`blocker-reproduction.json` and `gates.json` are preserved, not relabeled as new
+corpus evidence. The handoff is `READY TO RESUME`, subject to explicit user
+resumption; P7 is not `PASS / CLOSED`. P8 and Benchmark 006 remain not started.
 
 ---
 
