@@ -1,116 +1,81 @@
-# Issue #77 — P7 resumed validation
+# Issue #77 — Phase 7 governance closure
 
-Current operational status: **IN PROGRESS**, resumed at
-`0768be9f66bdd718343c13816032e89e8abdefa8`. See
-[operational-resumption.md](operational-resumption.md) for this run. P7 and
-AC-15/AC-17 are not yet complete.
+Status: **PASS / CLOSED** on
+`8a3d2199ae2cf68004c42e71e61b7642907a7374`.
 
-Previous handoff: **READY TO RESUME** after the bounded harness correction based
-on `bc3f1ec5ff94c06caa6c926b9e40f24101548d83`. See
-[harness-remediation.md](harness-remediation.md) for regression/gate evidence
-and Architecture Guardian REVIEW. That harness-only correction did not resume
-Tier A or the full corpus.
+P1–P6 remain **PASS / CLOSED**. P8 was not started and Benchmark 006 was not
+executed. This closure changed documentation only; it did not rerun Tier A or
+the 35-repository corpus.
 
-The historical blocked run below tested
-`10bb1ec7c565b1b11110f776de493680e9f082bc`.
+## Acceptance evidence
 
-The exec plan owns the AC-15 / AC-17 handoff. The previous Part 10 corpus
-artifacts remain historical v2 evidence and were not overwritten or relabeled
-as a v3 run.
+| Criterion | Persisted evidence | Result |
+|---|---|---|
+| AC-15 | [`tier-a/determinism.json`](tier-a/determinism.json), the five locked revisions, rebuild/sync results and before/after audits | **PASS** |
+| AC-17 | [`../repository-knowledge-part10-local-corpus/run-metadata.json`](../repository-knowledge-part10-local-corpus/run-metadata.json), [`quality-findings.json`](../repository-knowledge-part10-local-corpus/quality-findings.json), [`snapshots.json`](../repository-knowledge-part10-local-corpus/snapshots.json), [`corpus-summary.json`](../repository-knowledge-part10-local-corpus/corpus-summary.json) and [`validation-report.md`](../repository-knowledge-part10-local-corpus/validation-report.md) | **PASS** |
 
-## Historical read-only blocker reproduction
+Tier A proves same-revision rebuild → sync determinism across AgentsOrchNext,
+NeuroTrack_MS, neurotrack-app, Scripts-Sinistros and open-notebook. All five
+syncs are incremental no-ops with zero added, updated or deleted documents.
+Canonical payload and Projection v3 digests are unchanged, all canonical
+recompilation comparisons pass, and all projection mismatch counts are zero.
 
-Executed from the repository root with the project Python environment at the
-historical head (not the corrected classifier):
+The configured corpus run completed with `exit_code=0` and `complete=true`:
 
-```python
-from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION
-from scripts.part10_local_validation.capture_solr import validation_state
+- catalog: `35`;
+- materialized: `34`;
+- `CURRENT_RUN_VALIDATED`: `33`;
+- `EXPECTED_SAFETY_REJECTION`: `1`;
+- `EMPTY_NO_CORPUS`: `1`;
+- current validated documents: `45,954`;
+- unexpected rebuild failures: `0`;
+- current invalid snapshots: `0`;
+- stale documents counted as current: `0`;
+- objective violation occurrences: `0`;
+- `final_gate_ready=true`.
 
-state, reasons = validation_state(
-    rebuild_exit_code=0,
-    snapshot={
-        "snapshot_status": "ready",
-        "projection_version": SOLR_PROJECTION_VERSION,
-        "snapshot_revision": "neutral-revision",
-    },
-    expected_revision="neutral-revision",
-)
-print(state, reasons)
-```
+All 33 current snapshots are `ready`, use Projection v3 and the same current
+projection fingerprint, and their document counts sum to the independently
+reported `45,954`. Relative to the preceding persisted v2 corpus evidence, 30
+repository counts are unchanged and the only three changed repositories grew
+at newer revisions, for a net increase of 396 documents. There is no unexplained
+systemic document loss.
 
-Observed result at that head:
+## Safety and hardening findings
 
-```text
-CURRENT_RUN_INVALID_SNAPSHOT ['snapshot_projection_version_not_2']
-```
+Sheffield remains an expected, fail-closed safety observation. Its rebuild
+returned typed `unsafe_snapshot` because `max_files` left traversal and removal
+detection incomplete. The active snapshot was not changed, no partial snapshot
+was accepted, it contributed zero current documents, and the finalizer classified
+it as `EXPECTED_SAFETY_REJECTION`, not an unexpected rebuild failure.
 
-`blocker-reproduction.json` records the inputs and result. This is a controlled
-classifier input, not a record of persisted corruption. The old snapshot check in
-`capture_solr.py:261` and document check at `capture_solr.py:519` both pin v2;
-`run.sh` invokes that same capture module. That classifier could not prove
-the configured v3 corpus gate. No harness correction was made during the
-historical blocked run after the user's new-structural-problem stop condition.
-The subsequent authorized correction requires **both** runtime version and
-runtime fingerprint: the version-only input above now correctly fails with
-`snapshot_projection_fingerprint_mismatch`. A complete compatible input is
-covered by the new capture/finalize regression, not by rewriting this artifact.
+P7 discovered a post-P6 polymorphic staged-snapshot validation defect: the staged
+reader reconstructed the base snapshot type and therefore omitted the derived
+index-contract fingerprint during comparison. The operation failed closed with
+activation not attempted and rollback successful; no invalid ready snapshot was
+published. Commit `10bb1ec` preserves the expected snapshot subtype during the
+read and adds `test_bound_index_contract_snapshot_survives_staged_rebuild_validation`.
+This is P7-discovered hardening with no safety breach.
 
-## Historical evidence boundaries
+P7 also exposed a literal-v2 classifier defect in the validation harness. The
+bounded remediation in `0768be9` makes the development harness consume the
+runtime projection version and fingerprint, preserves current/stale/safety/empty
+accounting, and adds positive and negative regressions. It does not change
+production projection semantics, canonical contracts, query/ranking behavior,
+candidate budgets, Context Resolver or RequirementSatisfaction. Historical
+reproduction and remediation evidence remain in
+[`blocker-reproduction.json`](blocker-reproduction.json) and
+[`harness-remediation.md`](harness-remediation.md).
 
-- The polymorphic staged-reader fix is already committed in `10bb1ec`; it was
-  not reapplied. Its focused regression is included in the normal suite.
-- Prior corrected-source live evidence: `2 passed in 132.55s`.
-- Prior real AgentsOrchNext rebuild: `4,644` documents, ready snapshot. This is
-  carried-forward evidence, not a completed Tier A mutation-free sync proof.
-- The disposable Solr container and `/tmp` clones from that interrupted run
-  were absent after restart. The temporary empty container created during this
-  resumption was removed when the new blocker was established.
-- The original Solr service was restored with its original volume untouched:
-  `agentsorch-knowledge` retained `40,990` total records and
-  `agentsorch-neurotrack` retained `16,015`. These are old collection counts,
-  **not** current-run v3 validated document totals.
-- No new real rebuild or full corpus run occurred in this resumption; no
-  current-run invalid snapshot, canonical corruption or unsafe activation was
-  observed. The unexecuted corpus is not claimed as regression-free.
-- No production, query, ranking, candidate-budget, Resolver, satisfaction,
-  canonical-contract, Markdown or document-policy change was made.
-- The pre-existing executable-bit-only change in `run.sh` was preserved.
-- P8 and Benchmark 006 were not started.
+## Final Architecture Guardian REVIEW
 
-## Historical Architecture Guardian REVIEW
+Verdict: **PASS**. Invariants checked: AG-02, AG-03, AG-04, AG-09, AG-12,
+AG-16, AG-17, AG-19 and AG-20. No canonical corruption, stale/current accounting
+regression, projection nondeterminism, migration/snapshot safety regression,
+scope drift or unexplained systemic document loss was found. There is no missing
+P7 regression proof and no residual P7 finding.
 
-Verdict: **BLOCK** for P7 closure.
-
-Scope reviewed: the committed post-P6 polymorphic snapshot-reader hardening,
-its focused regression, the configured corpus classifier, and this resumed
-validation evidence. P1–P6 were not deeply reaudited or reopened.
-
-Invariants checked: AG-02, AG-03, AG-04, AG-09, AG-12, AG-16, AG-17, AG-19,
-AG-20.
-
-Finding: **MAJOR / P7 BLOCKER** — `capture_solr.py::validation_state` and its
-document loop use a literal-v2 compatibility test. A ready, matching-revision
-runtime-v3 input is classified as current-invalid. This prevents trustworthy
-AC-17 accounting and cannot be repaired by treating old v2 corpus metrics as
-current evidence (AG-09, AG-12, AG-17, AG-20).
-
-The already-committed polymorphic read retains the existing snapshot subtype
-and indexing fingerprint; it does not invent canonical fields or bypass the
-precommit record comparison. The original false negative failed closed; no
-safety breach is claimed or observed.
-
-Missing regression proof: runtime-compatible v3 positive classification,
-incompatible/missing fingerprint negative classification, unchanged stale and
-safety semantics, the remaining Tier A zero-mutation matrix, and the full
-35-repository operational gate.
-
-Scope drift: none. No new production change; no weakened safety/policy;
-Benchmark 006 not run.
-
-Minimal next action at that time: explicitly authorize the bounded harness compatibility
-correction and classifier regressions, then resume the remaining operational
-sequence. A green normal suite cannot close AC-15 or AC-17.
-
-The harness correction is now authorized and complete as documented in
-`harness-remediation.md`; operational resumption remains a separate action.
+The full review contract and cross-artifact evidence are recorded in
+[`../repository-knowledge-part10-local-corpus/architecture-guardian.md`](../repository-knowledge-part10-local-corpus/architecture-guardian.md).
+The operational resumption record remains historical evidence of the run before
+finalization; it is superseded as status authority by this closure.

@@ -1,6 +1,9 @@
 # P7 operational resumption at 0768be9
 
-Status: **IN PROGRESS**. P1–P6 remain closed. No P8 or Benchmark 006.
+Historical status: **SUPERSEDED BY P7 PASS / CLOSED**. This record describes the
+operational run while it was still in progress. The completed evidence and final
+governance verdict are in [README.md](README.md). P1–P6 remain closed. No P8 or
+Benchmark 006.
 
 ## Scope and Architecture Guardian PRECHECK
 

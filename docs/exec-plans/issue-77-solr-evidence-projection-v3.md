@@ -1220,11 +1220,13 @@ Do not proceed to Benchmark 006 if real-corpus validation reveals:
 
 - AC-15, AC-17.
 
-## P7 resumed validation — 2026-08-25
+## P7 resumed validation and closure — 2026-08-25/26
 
-Current status: `IN PROGRESS`, operationally resumed at
-`0768be9f66bdd718343c13816032e89e8abdefa8` after the bounded harness correction
-below. Live Solr and Tier A are PASS; full corpus and final review are pending.
+Current status: `PASS / CLOSED` at
+`8a3d2199ae2cf68004c42e71e61b7642907a7374`. Live Solr, Tier A determinism,
+the configured full corpus and the final Architecture Guardian REVIEW are PASS.
+The historical blocked/resumption records below are retained as audit history,
+not current status.
 
 Historical run status: `BLOCKED`; resumed exactly at
 `10bb1ec7c565b1b11110f776de493680e9f082bc`. P1–P6 remain closed. P8 and
@@ -1290,7 +1292,7 @@ Markdown/document policy.
 | AC | Test / operational proof | Evidence | Status |
 |---|---|---|---|
 | AC-15 | live Solr; same-revision rebuild → sync across the five foundation Tier A repositories | `docs/validation/issue-77-p7/tier-a/determinism.json`, locked revisions and per-repository rebuild/sync plus before/after canonical/projection digests; zero add/update/delete in all five | PASS |
-| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | runtime-contract classifier correction is closed; configured harness now running at `0768be9`, with remaining full-corpus integrity/accounting evidence pending | IN PROGRESS; not PASS |
+| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | `docs/validation/repository-knowledge-part10-local-corpus/`: complete run, 35 catalog / 34 materialized / 33 current validated / 1 expected safety rejection / 1 empty, 45,954 documents, zero unexpected failures/invalid-current/stale-current/objective violations, `final_gate_ready=true` | PASS |
 
 ### Historical P7 normative gates and Architecture Guardian REVIEW
 
@@ -1330,8 +1332,8 @@ was restored with its original volume and total record counts (`40,990` and
 `16,015`) preserved; these old collection counts are not current-run v3
 evidence. There were no new rebuilds, invalid ready activations or observed
 canonical/safety regressions in this resumption. Unexecuted corpus checks are
-not represented as PASS. P7 remains `BLOCKED`; P8 and Benchmark 006 remain
-`NOT STARTED` / `NOT RUN`.
+not represented as PASS. At that historical checkpoint P7 was `BLOCKED`; P8 and
+Benchmark 006 were `NOT STARTED` / `NOT RUN`.
 
 ### Bounded P7 harness blocker correction — 2026-08-25
 
@@ -1384,8 +1386,48 @@ JSON reports; the mocked read-only Solr transport honors `fl`, using a real
 Validation results and final Architecture Guardian REVIEW are recorded in
 `docs/validation/issue-77-p7/harness-remediation.md`. Historical
 `blocker-reproduction.json` and `gates.json` are preserved, not relabeled as new
-corpus evidence. The handoff is `READY TO RESUME`, subject to explicit user
-resumption; P7 is not `PASS / CLOSED`. P8 and Benchmark 006 remain not started.
+corpus evidence. At that historical checkpoint the handoff was
+`READY TO RESUME`, subject to explicit user resumption; P7 was not
+`PASS / CLOSED`. P8 and Benchmark 006 were not started.
+
+### Final P7 governance closure — 2026-08-26
+
+Closure reviewed the committed evidence without rerunning Tier A or the corpus.
+`docs/validation/repository-knowledge-part10-local-corpus/run-metadata.json`
+records `exit_code=0` and `complete=true`. The final corpus accounts for all 35
+catalog repositories as 33 `CURRENT_RUN_VALIDATED`, one
+`EXPECTED_SAFETY_REJECTION` and one `EMPTY_NO_CORPUS`; 34 were materialized.
+There are 45,954 current validated documents, zero unexpected rebuild failures,
+zero current invalid snapshots, zero stale documents counted as current, zero
+projection/objective violations and `final_gate_ready=true`.
+
+The expected Sheffield failure remains typed `unsafe_snapshot` with
+`blockers=[max_files]`, `removal_detection_complete=false` and
+`scan_traversal_complete=false`. The active snapshot was not changed, no partial
+snapshot was activated and the failure is not counted as unexpected.
+
+Tier A independently proves five same-revision rebuild → sync no-ops with zero
+added/updated/deleted documents and unchanged canonical/projection digests.
+Across the full corpus, all 33 current snapshots are ready Projection v3 records
+with the same current projection fingerprint and counts summing to 45,954.
+Compared with the preceding persisted v2 corpus, 30 repository counts are
+unchanged; the three repositories at newer revisions increased by 24, 129 and
+243 documents. No canonical corruption, stale/current regression, projection
+nondeterminism, migration/snapshot safety regression or unexplained systemic
+document loss is present.
+
+The post-P6 polymorphic staged-snapshot reader defect remains recorded as
+P7-discovered hardening. It failed closed before activation; the bounded fix
+preserves the expected snapshot subtype/indexing fingerprint and no safety breach
+occurred. The literal-v2 classifier defect and its runtime-version/fingerprint
+remediation remain validation-harness hardening only, with no production semantic
+change.
+
+Architecture Guardian REVIEW verdict: `PASS`. Invariants checked: AG-02, AG-03,
+AG-04, AG-09, AG-12, AG-16, AG-17, AG-19 and AG-20. Findings: none. Missing P7
+regression proof: none. Scope drift: none. The full review is in
+`docs/validation/repository-knowledge-part10-local-corpus/architecture-guardian.md`.
+P7, AC-15 and AC-17 are `PASS / CLOSED`. P8 and Benchmark 006 were not started.
 
 ---
 
@@ -1580,8 +1622,9 @@ These are implementation questions, not permission to break the frozen architect
   generic canonical relation normalization; P4 closed with typed channel-aware
   query compilation; P5 closed with generic structural ranking and bounded
   provider diagnostics; P6 closed with precommit persisted-projection validation,
-  atomic v3 activation and predecessor rollback safety; P7 resumed at `10bb1ec`
-  and blocked by the configured corpus classifier's literal-v2 requirement
+  atomic v3 activation and predecessor rollback safety; P7 closed at `8a3d219`
+  after Tier A determinism, the configured 35-repository corpus and final
+  Architecture Guardian REVIEW passed
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1599,8 +1642,7 @@ These are implementation questions, not permission to break the frozen architect
 - P5 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
 - P6 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P6 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
-- P7 Architecture Guardian REVIEW: BLOCK; configured corpus classifier still
-  requires literal-v2 projections; AC-15 and AC-17 remain blocked
+- P7 Architecture Guardian REVIEW: PASS; AC-15 and AC-17 PASS; residual
+  findings: none
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P7 real-corpus/determinism remains blocked by the documented
-  harness compatibility defect; P8 benchmark evidence is pending and not started
+- residual risks: none for P7; P8 benchmark evidence is pending and not started

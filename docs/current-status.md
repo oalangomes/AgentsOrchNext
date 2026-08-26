@@ -243,20 +243,19 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-Repository Knowledge 10.1/10.2 permanece em **revalidacao final de corpus**. Os
-gates anteriores ao ultimo remediation haviam passado com `734 passed, 1 skipped`
-e branch coverage `85.09%`, mas a primeira bateria multi-repository revelou dois
-defeitos reais de structural span em TypeScript/TSX (`NeuroTrack_Web` e
-`open-notebook`) e mostrou que o agregado de `32.088` documentos misturava
-snapshots anteriores de rebuilds que falharam. Esse agregado foi superseded e nao
-e mais criterio de aceite. A branch agora contem correcoes bounded para os dois
-patterns, regressions baseados nos sources reais e um harness que separa
-`CURRENT_RUN_VALIDATED` de snapshots stale, mede documentos por source path e por
-`knowledge_type`, e trata `docsNeurotrackAPP` como `documentation-corpus` para
-interpretacao de cardinalidade. Um novo run local e novo Architecture Guardian
-AUDIT sao obrigatorios antes de restaurar o status de concluido. Dart e variantes
-MJS/CJS/MTS permanecem observacoes fora do escopo; Projection Solr v3 P1 nao
-altera esses limites canonicos.
+Repository Knowledge 10.1/10.2 e a Phase 7 da Projection Solr v3 estao
+**PASS / CLOSED** na branch de issue #77. O corpus configurado concluiu com 35
+repositorios no catalogo, 34 materializados, 33 `CURRENT_RUN_VALIDATED`, um
+`EXPECTED_SAFETY_REJECTION` fail-closed (Sheffield) e um `EMPTY_NO_CORPUS`.
+Foram validados 45.954 documentos atuais, sem rebuild inesperado, snapshot atual
+invalido, documento stale contado como atual ou violacao objetiva;
+`final_gate_ready=true`. O Tier A provou rebuild → sync na mesma revisao como
+no-op nos cinco repositorios, sem add/update/delete e sem mudanca nos digests
+canonico ou de projecao. O Architecture Guardian REVIEW final passou sem finding
+residual de P7. O hardening do reader polimorfico de snapshot falhou fechado e
+nao publicou snapshot invalido; a correcao do classificador literal-v2 pertence
+somente ao harness de validacao e nao alterou semantica de producao. P8 e
+Benchmark 006 ainda nao foram iniciados.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
