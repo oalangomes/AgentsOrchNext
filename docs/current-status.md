@@ -255,7 +255,10 @@ canonico ou de projecao. O Architecture Guardian REVIEW final passou sem finding
 residual de P7. O hardening do reader polimorfico de snapshot falhou fechado e
 nao publicou snapshot invalido; a correcao do classificador literal-v2 pertence
 somente ao harness de validacao e nao alterou semantica de producao. P8 e
-Benchmark 006 ainda nao foram iniciados.
+Benchmark 006 foram medidos sem mudanca de producao ou controles: Projection v3
+manteve Recall@80 em 1/3, implementation retrieval `FAIL`, tests retrieval
+`PASS`, false coverage 1 e executor nao chamado. O alvo P8 nao foi atingido e a
+issue #77 permanece aberta; nao houve tuning ou fechamento final.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "issue": 77,
+  "phase": 8,
+  "measurement_date": "2026-08-26",
+  "agentsorch_revision": "4e15c07e00e51d722e475922e1b0710d64f79c4c",
+  "benchmark_repository": "oalangomes/NeuroTrack_MS",
+  "benchmark_repository_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+  "candidate_budget": 80,
+  "diagnostic_window": 200,
+  "executor_disabled": true,
+  "arm_difference": "Solr projection_version only: frozen v2 baseline versus v3 measurement",
+  "raw_artifacts": {
+    "v2": {
+      "run_id": "run_0fb39d30c1bf",
+      "directory": "benchmarks/006/artifacts/solr/run_0fb39d30c1bf",
+      "context_resolution_sha256": "5e4e7c0aead2db4ed1df00c0c7129995e28773b4f2ea19df9e7a6fbc7523de71",
+      "result_sha256": "20bae087b8a72e83984cd7a12a7eea347c16740276cbfeba17a544ea44bdfc74",
+      "solr_index_sha256": "203968ab6e10bc2d46c62e25c7b97ad64d97515e81cda8e504385fdf34102119",
+      "projection_version": "2",
+      "document_count": 9620,
+      "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
+    },
+    "v3": {
+      "run_id": "run_f73a04b10d6a",
+      "directory": "benchmarks/006/artifacts/solr/run_f73a04b10d6a",
+      "context_resolution_sha256": "80d84a413d5b5d752bc5294f8416ea3985a688450ceed13b7278f52ce30dc412",
+      "result_sha256": "b2aa6cc04d3c36d3de47e61acfddf8c6ab14ed096db7e54a37bd3d6a4ffe0d9e",
+      "solr_index_sha256": "41eb79d13169bacd08fc44c9e2fab3966f206294e7a5e78dd0b507596f3cbe32",
+      "projection_version": "3",
+      "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+      "document_count": 9620,
+      "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
+    }
+  },
+  "control_hashes_before_and_after": {
+    "benchmarks/006/config/config.yaml": "6b172c0aac2b52bf191f1a31384e21d1955e5c9c78a9da1cf6e29f109316a613",
+    "benchmarks/006/ground-truth.json": "ea60a40190aa6b9c50c21d5b13149a9bc14b0ecd52ae618075e077aad176f152",
+    "benchmarks/006/validate.py": "8d1be287f0e14f1c6afd2cf6b1c9213355ec8d50e48b390d89408b109d1e6661",
+    "benchmarks/006/demand.txt": "30daca1117cc110652dab87fd1fc7ba35c0ba5c8d1f753a36ace344d54723300"
+  },
+  "production_tree_hash_before_and_after": "3bffd1254b1a3a89ec534fdc42dbd93f19567bc608c19293869a21208f197f27"
+}
