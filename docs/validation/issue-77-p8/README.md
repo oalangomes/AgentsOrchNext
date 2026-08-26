@@ -142,10 +142,15 @@ store:
 [evidence-manifest.json](evidence-manifest.json) records their key SHA-256
 digests, projection versions, identical corpus checksum, control hashes and the
 unchanged production-tree hash. The required PRECHECK is in
-[architecture-guardian-precheck.md](architecture-guardian-precheck.md).
+[architecture-guardian-precheck.md](architecture-guardian-precheck.md). The
+subsequent issue-level governance decision is recorded in
+[final-architecture-guardian-audit.md](final-architecture-guardian-audit.md).
 
 ## Stop condition
 
-Target achieved: **NO**. Phase 8 stops at measurement and documentation. Issue
-#77 remains open; no final issue closure or post-result tuning was performed.
-
+Target achieved: **NO**. Phase 8 stopped at measurement and documentation, with
+no post-result tuning. The later final audit did not reinterpret this result:
+it classified the remaining limitation outside Projection v3, under the
+ContextNeed-driven Context Resolution/lifecycle semantics tracked by issue #3.
+Issue #77 is therefore ready to merge and close with the P8 result preserved as
+red; Benchmark 006 requires an E2E rerun after the issue #3 work.

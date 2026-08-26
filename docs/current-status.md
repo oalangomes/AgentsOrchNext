@@ -243,8 +243,8 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-Repository Knowledge 10.1/10.2 e a Phase 7 da Projection Solr v3 estao
-**PASS / CLOSED** na branch de issue #77. O corpus configurado concluiu com 35
+Repository Knowledge 10.1/10.2 e a Projection Solr v3 da issue #77 estao
+**PASS / CLOSED**. O corpus configurado concluiu com 35
 repositorios no catalogo, 34 materializados, 33 `CURRENT_RUN_VALIDATED`, um
 `EXPECTED_SAFETY_REJECTION` fail-closed (Sheffield) e um `EMPTY_NO_CORPUS`.
 Foram validados 45.954 documentos atuais, sem rebuild inesperado, snapshot atual
@@ -257,8 +257,16 @@ nao publicou snapshot invalido; a correcao do classificador literal-v2 pertence
 somente ao harness de validacao e nao alterou semantica de producao. P8 e
 Benchmark 006 foram medidos sem mudanca de producao ou controles: Projection v3
 manteve Recall@80 em 1/3, implementation retrieval `FAIL`, tests retrieval
-`PASS`, false coverage 1 e executor nao chamado. O alvo P8 nao foi atingido e a
-issue #77 permanece aberta; nao houve tuning ou fechamento final.
+`PASS`, false coverage 1 e executor nao chamado. O alvo P8 permanece **NAO
+ATINGIDO** e nao houve tuning. O Architecture Guardian AUDIT final classificou
+o residual fora da Projection v3: a projecao preserva os identificadores,
+symbols, relacoes e documentacao canonicos, mas o query plan congelado nao
+carrega os sinais repository-native necessarios para distinguir a reutilizacao
+arquitetural correta, e a satisfacao atual aceita cobertura sem o exact
+structural anchor. Essa dependencia pertence ao ContextNeed-driven Context
+Resolution/lifecycle semantics da issue #3; Benchmark 006 deve ser reexecutado
+E2E depois desse trabalho. A entrega da issue #77 esta completa, sem finding
+residual no seu escopo, embora o resultado P8 continue vermelho.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

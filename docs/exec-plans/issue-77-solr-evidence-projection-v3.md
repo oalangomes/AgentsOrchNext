@@ -1624,7 +1624,9 @@ These are implementation questions, not permission to break the frozen architect
   provider diagnostics; P6 closed with precommit persisted-projection validation,
   atomic v3 activation and predecessor rollback safety; P7 closed at `8a3d219`
   after Tier A determinism, the configured 35-repository corpus and final
-  Architecture Guardian REVIEW passed
+  Architecture Guardian REVIEW passed; P8 measurement complete at `8679383`
+  with the target honestly not achieved; final issue-level governance audit
+  passed and the issue #77 delivery is complete
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: measured at K=80 in P8; target not achieved
@@ -1646,11 +1648,15 @@ These are implementation questions, not permission to break the frozen architect
   findings: none
 - P8 Architecture Guardian PRECHECK: PASS WITH CONCERNS for the measurement-only
   boundary
-- final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P8 preserved Recall@80 at 1/3, implementation retrieval FAIL,
+- final issue Architecture Guardian AUDIT: PASS; residual issue #77 findings:
+  none
+- residual dependency: P8 preserved Recall@80 at 1/3, implementation retrieval FAIL,
   tests retrieval PASS and false coverage 1; correct implementation sources
   remained outside K=80 while the known false positive moved to rank 1 through
-  content/documentation/path evidence without the exact structural anchor
+  content/documentation/path evidence without the exact structural anchor. The
+  missing ContextNeed-driven repository-native query signals and authoritative
+  satisfaction/lifecycle semantics belong to issue #3, not Projection v3.
+  Benchmark 006 requires a later E2E rerun after that work
 
 P8 was executed as a measurement-only run on 2026-08-26. The frozen v2 artifact
 `run_0fb39d30c1bf` was compared with Projection v3 artifact
@@ -1659,6 +1665,10 @@ configuration, ground truth, validator and executor-free mode. V3 did not
 improve Recall@80 or requirements: the service/controller/test ranks changed
 from 91/183/51 to 102/194/56, and the same
 `medicationReportController.js` false positive remained satisfying coverage.
-The target is not achieved, issue #77 remains open, and no post-measurement
-tuning or final issue closure was performed. Evidence is under
+The target remains not achieved and no post-measurement tuning was performed.
+The final Architecture Guardian AUDIT subsequently classified the remaining
+limitation outside Projection v3 and found no residual issue #77 finding. The
+delivery is ready to merge and close while preserving the P8 red result;
+ContextNeed-driven Context Resolution/lifecycle semantics remain tracked by
+issue #3, followed by a later Benchmark 006 E2E rerun. Evidence is under
 `docs/validation/issue-77-p8/`.
