@@ -1,0 +1,485 @@
+# Exec plan — #3 Context Resolution V2
+
+status: active
+issue: #3
+pr: pending
+owner: Context Resolution / governed execution
+
+## Goal
+
+Evolve the existing `ContextResolver` path so lifecycle-provided
+`ContextNeed[]` drive provider-independent planning, governed resolution,
+satisfaction, projection and replay, including optional structured Internal
+Inference through the existing Execution/Receipt mechanics.
+
+This plan is a task handoff. It cites, but does not restate, the normative issue
+and ADR contracts.
+
+## Authority and required reading
+
+- issue #3, including its owner comment;
+- PR #81 merge commit `adc1ad7193892fb4c8933a5f96059afcb4f505bd`;
+- `AGENTS.md`, `CODEX_RULES.md` and applicable subtree `AGENTS.md` files;
+- `docs/document-authority.md`;
+- `docs/adr/0016-execution-context-envelope.md`;
+- `docs/adr/0004-coder-adapters.md`;
+- `docs/adr/0008-governed-state-and-context.md`;
+- `docs/adr/0018-new-project-v1-and-execution-policy.md`;
+- `docs/adr/0024-demand-persistent-lifecycle-aggregate.md`;
+- `docs/adr/0025-governed-context-access-and-retrieval-cache.md`;
+- `docs/adr/0026-opencode-governed-executor-adapter.md`;
+- `docs/adr/0028-governed-internal-inference-existing-execution-runtime.md`;
+- `docs/context-need.md`;
+- `docs/context-packs.md`;
+- `docs/execution-context-envelope.md`;
+- `docs/context-resolution.md`;
+- `docs/canonical-demand-state.md`;
+- `docs/runtime-and-coder-adapters.md`;
+- `docs/current-status.md`;
+- Architecture Guardian invariants `AG-01` through `AG-20`, with emphasis on
+  `AG-02`, `AG-04`, `AG-05`, `AG-08` through `AG-11`, `AG-13`, `AG-14`,
+  `AG-16`, `AG-17` and `AG-20`.
+
+## Boundary
+
+### Starts with
+
+`main` at `adc1ad7193892fb4c8933a5f96059afcb4f505bd`, where PR #81/ADR 0028 is
+merged and the existing resolver already provides deterministic query signals,
+provider-independent candidates, ranking, satisfaction, bounded traversal,
+targeted passes, projection coverage and bootstrap/lifecycle-neutral entry
+points.
+
+### Ends with
+
+The same resolver consumes lifecycle-owned Needs, resolves reusable and fetched
+evidence under explicit policy, supports deterministic/LLM-assisted/hybrid
+planning through a replaceable strategy boundary, persists accepted inference
+and resolution facts before their effects, and reconstructs them without
+external work during replay. Lifecycle execution still uses
+`ExecutionContextEnvelope -> ExecutionResult`.
+
+## Non-goals / forbidden expansion
+
+- derive or reinterpret lifecycle `ContextNeed`s;
+- create another resolver, Execution runtime, aggregate, scheduler, lifecycle
+  or event stream;
+- create synthetic `PlanStep`s or a universal Executor Registry/taxonomy;
+- introduce provider/vendor syntax into semantic planning;
+- duplicate vendor adapters for inference;
+- certify an existing adapter without enforceable compatibility evidence;
+- add automatic model discovery, cost/quota routing or implicit model defaults;
+- expand LocalSemantic into a search engine or change Projection v3/Solr
+  ownership;
+- increase candidate budgets or add Benchmark 006/repository/domain-specific
+  vocabulary;
+- modify or integrate `feat/issue-43-slice-03` in this branch;
+- run Benchmark 006 before deterministic contracts, replay proof and final
+  Architecture Guardian review are green.
+
+## Frozen decisions
+
+- `ContextNeed` is supplied by the lifecycle/context foundation and is not
+  derived by this work.
+- Existing `ContextResolutionInput`, `ContextResolutionRequirement`,
+  `EvidenceRequirement`, `RequirementSatisfaction`, `ContextQuery`,
+  `QuerySignal`, `EvidenceCandidate`, `CandidateEvaluation`,
+  `ContextResolutionReport` and `ContextResolver` are evolution points, not
+  concepts to duplicate.
+- The existing `ContextQuery`/`QuerySignal` semantic shape is the starting point
+  for the accepted query plan. P1 must decide explicitly whether its persisted
+  semantics fit an additive evolution or require a next schema version; no
+  alias/type may claim lossless compatibility without round-trip proof.
+- Query planning receives bounded governed Need inputs. It does not read the
+  workspace, call providers or invoke a CLI/model directly.
+- Deterministic planning remains independently usable and is the fallback only
+  when caller policy explicitly permits the triggering failure category.
+- Internal Inference uses `InferenceRequest -> Execution -> InferenceResult` and
+  the same execution identity/audit/Receipt mechanics as lifecycle execution,
+  without using an Envelope or PlanStep as a semantic adapter.
+- Effective Internal Inference permissions are resolved by governed runtime
+  policy and binding selection, default-deny, before adapter invocation.
+- An adapter is eligible only through an explicit inference compatibility
+  profile. Incompatibility is detected before a model call.
+- Model output remains a structured proposal. Size, schema identity/version,
+  parse, schema, caller-policy and provenance validation all precede acceptance.
+- Accepted inference facts are durably recorded before the plan can reach a
+  ContextProvider. Replay only reads those facts and performs no selection,
+  adapter/model/CLI/provider call or fallback.
+- Relevance, Need grounding, authority, trust and satisfaction remain separate
+  explainable decisions.
+- Follow-up is limited by resolution-pass policy and may use only bounded,
+  provenance-carrying vocabulary observed in governed inputs or first-pass
+  evidence.
+- Candidate, provider, pass, inference-attempt, output and time budgets apply to
+  the whole resolution request. Processing multiple Needs must not multiply a
+  nominal per-request bound into unbounded work.
+
+## Current implementation inventory
+
+- Resolver/contracts/ranking: `src/agentsorch/context/resolution.py`,
+  `src/agentsorch/context/ranking.py`.
+- Deterministic query planning: `src/agentsorch/context/query/planning.py`.
+- Provider boundary: `src/agentsorch/context/retrieval.py`,
+  `src/agentsorch/context/providers/`, `src/agentsorch/knowledge/search.py`.
+- Lifecycle `ContextNeed`, reuse and projection integration:
+  `src/agentsorch/lifecycle/configured.py`.
+- Execution contracts/mechanics: `src/agentsorch/lifecycle/runtime.py`,
+  `src/agentsorch/lifecycle/definitions.py`, `src/agentsorch/contracts.py`,
+  `src/agentsorch/execution/adapters.py`.
+- Demand execution audit/replay: `src/agentsorch/lifecycle/state.py`.
+- Transitional bootstrap persistence/replay: `src/agentsorch/runtime.py`,
+  `src/agentsorch/state.py`.
+- Configuration/public exports: `src/agentsorch/configuration.py`,
+  `src/agentsorch/__init__.py`, defaults and applicable schemas.
+
+## Risks and failure modes
+
+- planning remains Demand-wide because Need semantics are tunneled only through
+  an id/knowledge type or an opaque metadata map;
+- a requested/new identifier is accidentally promoted to observed repository
+  proof, or an inferred alias is emitted as exact;
+- reuse is checked by only one lifecycle caller, allowing other resolver callers
+  to perform avoidable planning/provider/model work;
+- provider capabilities are copied into candidate proof or broad similarity
+  closes a required Need;
+- follow-up repeats the first query, consumes unbounded candidate text, or loses
+  observed-vocabulary provenance;
+- an inference helper becomes a hidden second runtime or bypasses binding,
+  permission, timeout, cancellation, Receipt or adapter compatibility;
+- lifecycle-oriented `CoderInvocation` or `ExecutionResult` is relabeled as an
+  inference contract and silently loses semantics;
+- current Codex/Copilot adapters inherit repository/user capabilities or are
+  treated as compatible without proof;
+- accepted inference affects provider retrieval before persistence succeeds;
+- replay performs fallback or effectful resolution because only the final query
+  plan, not its acceptance facts, was recorded;
+- report evolution is written under schema version 2 despite incompatible
+  semantics;
+- lifecycle-native Envelope execution regresses while extracting shared
+  mechanical execution code;
+- E2E tests pass through fixture-specific vocabulary or a larger candidate
+  budget rather than generic grounding.
+
+## Phased implementation
+
+### P0 — Baseline and PRECHECK
+
+- record branch/base/PR #81 evidence;
+- inspect the existing resolver, planner, providers, execution/adapters,
+  persistence/replay and relevant tests;
+- create this plan and run Architecture Guardian PRECHECK;
+- stop before production changes.
+
+Exit gate: PRECHECK is not `FAIL`; every finding is assigned to a later phase or
+recorded as a blocker.
+
+### P0 Architecture Guardian PRECHECK — 2026-08-26
+
+#### Verdict
+
+`PASS WITH FINDINGS`
+
+The plan is safe to enter P1. Approval is phase-gated: the P1 contract decisions
+and tests must close the first two findings before execution/adapters or resolver
+integration production changes begin.
+
+#### Scope reviewed
+
+Issue #3 exec plan and the current boundaries from lifecycle `ContextNeed` and
+resolver planning through provider retrieval, candidate governance, projection,
+Execution/Receipt audit and replay. No production diff was reviewed because none
+exists.
+
+#### Invariants checked
+
+`AG-01`, `AG-02`, `AG-04`, `AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-11`,
+`AG-13`, `AG-14`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
+
+#### Findings
+
+1. **MAJOR — Need semantics are not yet a sufficient explicit planning input.**
+   `ContextResolutionRequirement` in
+   `src/agentsorch/context/resolution.py` carries id/type/required plus opaque
+   derivation/provenance, while `_build_context_query_from_inputs(...)` still
+   starts from Demand-wide text/state inputs. `ContextNeed` v2 in
+   `src/agentsorch/lifecycle/configured.py` likewise has no first-class bounded
+   subject/question/reference fields. This threatens `AG-09`, `AG-17` and
+   `AG-20`. P1 must select an explicit lossless/versioned Need-to-planning input
+   and prove old-reader/round-trip behavior before P2 production changes.
+2. **MAJOR — existing Execution mechanics do not yet expose a shared neutral
+   seam.** `CoderAdapter.build_invocation(...)` in
+   `src/agentsorch/execution/adapters.py` requires `PlanStep`, while
+   `DemandRepository.write_execution_envelope_audit(...)` and
+   `write_execution_result_audit(...)` in `src/agentsorch/lifecycle/state.py`
+   assume lifecycle Envelope/result shapes. A casual adapter would either fake a
+   PlanStep or create a second runtime, threatening `AG-05`, `AG-08`, `AG-13`
+   and ADR 0028. P1/P3 must identify and test the smallest mechanical shared
+   contract below both semantic request types before integrating inference.
+3. **MAJOR — lifecycle resolver consumption currently lacks the required full
+   pre-consumption persistence boundary.**
+   `ConfiguredLifecycleRuntime._resolve_need_with_context_resolver(...)` returns
+   a report whose selected evidence is consumed by `_resolve_context(...)`, but
+   the lifecycle path does not first persist the versioned resolution report and
+   accepted-plan facts. Bootstrap `RunStore.write_context_resolution(...)`
+   persists only after resolution has already completed. This threatens
+   `AG-04` and `AG-13`. P4/P7 must make persistence success a prerequisite to
+   provider/downstream consumption and prove ordering with spies/failure tests.
+4. **MINOR — current targeted retrieval is bounded but not yet evidence-grounded.**
+   `ContextResolver._targeted_retrieve(...)` currently sets
+   `focused_query = query`, so it repeats the initial plan instead of deriving a
+   pass-indexed plan from bounded observed evidence. P6 already owns the minimal
+   correction and must preserve request-global budgets (`AG-09`, `AG-10`).
+5. **MINOR — issue state is operationally inconsistent with the requested
+   implementation.** GitHub reports #3 as closed, while accepted ADR 0028 and
+   the explicit user instruction authorize its implementation. This is not an
+   architecture blocker, but PR text must not use `Closes #3` unless repository
+   issue-state intent is reconciled.
+
+#### Missing regression proof
+
+The AC table supplies the required plan, but P1 must make these tests concrete
+before their corresponding production phases: semantic round-trip/version
+compatibility; no synthetic PlanStep; no second execution/event path;
+persistence-before-provider ordering; replay zero-effects; and global budget
+enforcement across multiple Needs.
+
+#### Scope drift
+
+None in the proposed phases. Benchmark 006, Projection v3/Solr tuning,
+automatic model routing, vendor adapter duplication and Slice 03 are explicitly
+excluded.
+
+#### Minimal next action
+
+P1 only: write contract/compatibility characterization tests and resolve the two
+open contract seams. Do not yet integrate a concrete model adapter or change the
+resolver/provider execution flow.
+
+### P1 — Contract and compatibility characterization
+
+- add focused tests for the existing public/persisted shapes and forbidden
+  semantic collapses;
+- define the minimum Need planning input, accepted plan/provenance, strategy
+  selection, inference request/result, validation outcome and audit fact shapes;
+- decide schema evolution explicitly, including prior readers/upcasters and
+  semantic round-trip tests where persisted/public shapes change;
+- keep lifecycle Need derivation and provider compilation unchanged.
+
+Exit gate: contracts and versioning are reviewable independently; no model,
+provider or E2E execution is needed.
+
+### P2 — Need-driven deterministic planning harness
+
+- put the existing deterministic planner behind the replaceable strategy
+  contract;
+- derive each plan only from the supplied Need plus allowed governed signals;
+- preserve requested, explicit/governed, observed and inferred origins;
+- keep direct references structural and provider syntax absent;
+- enforce request-global planning/signal budgets across all Needs;
+- prove identical inputs/config produce identical accepted plans.
+
+Exit gate: deterministic fixtures cover novel requested identifiers and generic
+Need wording without calling providers, executors or inference.
+
+### P3 — Shared governed Internal Inference boundary
+
+- implement `InferenceRequest`/`InferenceResult` as contracts distinct from
+  PlanStep, Envelope, ExecutionResult and raw adapter output;
+- reuse/extract only the minimum execution identity, selection, invocation,
+  timeout/cancellation and Receipt mechanics below lifecycle and inference
+  request types;
+- make binding, executor and adapter roles explicit without a new registry;
+- add explicit adapter compatibility and fail-closed default-deny permission
+  projection;
+- use injectable deterministic compatible adapters/fakes for the Harness before
+  certifying any concrete CLI.
+
+Exit gate: two compatible fake adapters preserve equivalent structured
+semantics; an incompatible adapter produces zero model/process calls; lifecycle
+Envelope tests remain unchanged and green.
+
+### P4 — Validation, persistence ordering and replay
+
+- normalize bounded adapter output into `InferenceResult`;
+- validate output size, schema id/version, structured parse, schema,
+  caller-owned policy and provenance/correlation in order;
+- persist request/config/binding digests, safe identities, Execution/Receipt
+  refs, result digest, validation outcome, accepted proposal and bounded
+  attempt/fallback facts before returning an accepted proposal;
+- persist every accepted query plan before provider consumption, including a
+  deterministic plan or a deterministic fallback accepted after a recorded
+  inference skip/failure;
+- extend the existing Demand execution/audit persistence and replay path rather
+  than creating inference storage/event ownership beside it;
+- make persistence failure prevent downstream consumption.
+
+Exit gate: replay reproduces accepted/skipped/failed/fallback facts with zero
+binding, selection, adapter/CLI/model/provider/fallback work.
+
+### P5 — Incremental resolver pipeline evolution
+
+- make reusable governed evidence an explicit resolver input/evaluation phase;
+- plan and resolve only still-unmet Need portions;
+- apply provider/candidate/pass budgets globally across the request rather than
+  restarting full budgets independently for every Need;
+- preserve direct-reference-before-discovery behavior and provider eligibility;
+- keep candidate normalization/dedup and universal `EvidenceCandidate` output;
+- evolve candidate-by-Need evaluation so relevance, grounding, authority, trust
+  and satisfaction remain separately auditable;
+- keep unresolved required/optional semantics explicit.
+
+Exit gate: the same `ContextResolver` handles reuse through final selection and
+satisfaction; no optional inference/provider call occurs for already-satisfied
+Needs.
+
+### P6 — Bounded evidence-grounded follow-up and strategy integration
+
+- build follow-up planning input from the unmet Need and bounded first-pass
+  observed evidence/diagnostics;
+- preserve observed-versus-inferred provenance and pass index;
+- enforce total pass/output/attempt/time budgets;
+- integrate deterministic, LLM-assisted and hybrid selection/fallback;
+- enforce the persistence-before-provider-call boundary for every accepted plan.
+
+Exit gate: invalid/unpersisted inference cannot cause retrieval, and follow-up
+stops deterministically at policy bounds.
+
+### P7 — Projection and lifecycle integration
+
+- pass lifecycle-owned Needs and governed reusable evidence into the evolved
+  resolver without moving derivation into it;
+- persist the versioned resolution report/facts and selected evidence before
+  projection consumption;
+- re-evaluate satisfaction after projection;
+- block an execution-ready Envelope when required coverage is unresolved or
+  lost, while preserving optional limitations/waivers;
+- preserve bootstrap compatibility and local-semantic/Solr provider semantics.
+
+Exit gate: deterministic lifecycle E2E proves the complete boundary through
+Envelope creation or pre-execution blocking, with no lifecycle authority granted
+to inference/provider output.
+
+### P8 — Full validation, documentation and Architecture Guardian AUDIT
+
+- update normative/descriptive docs only for implemented behavior;
+- run focused suites, full required repository gates and final Architecture
+  Guardian REVIEW/AUDIT;
+- verify production/config/test fixtures contain no Benchmark 006-specific
+  vocabulary, budget increase or provider leakage;
+- only after P8 approval, schedule the separately controlled Benchmark 006
+  rerun with frozen controls.
+
+Exit gate: all AC evidence is concrete and final AUDIT has no unresolved blocker.
+
+## Acceptance evidence
+
+The numbered rows map one-to-one to the issue's deterministic Engineering
+Harness scenarios; short labels below avoid duplicating the normative text.
+
+| AC | Proof | Planned test/evidence | Phase | Status |
+|---|---|---|---|---|
+| AC-01 | reuse has zero external/planner effects | `tests/test_context_resolution_issue03.py` | P5 | pending |
+| AC-02 | direct reference precedes discovery | existing governance tests + issue03 regression | P5 | pending |
+| AC-03 | below-threshold discovery rejected | existing governance tests | P5 | pending |
+| AC-04 | authority precedence after eligibility/grounding | issue03 evaluation fixture | P5 | pending |
+| AC-05 | bounded relationship type/depth/nodes/cycles | existing V2 tests + regression | P5 | pending |
+| AC-06 | provider fallback preserves unresolved reference | issue03 resolver fixture | P5 | pending |
+| AC-07 | context/executor/inference network policies differ | `tests/test_internal_inference.py` | P3 | pending |
+| AC-08 | projection loss invalidates readiness | existing composition/lifecycle tests + E2E | P7 | pending |
+| AC-09 | required unresolved Need cannot reach Envelope | issue03 E2E | P7 | pending |
+| AC-10 | optional unresolved Need remains explicit | issue03 E2E | P7 | pending |
+| AC-11 | provider order/ranking deterministic | issue03 resolver fixture | P5 | pending |
+| AC-12 | replay calls neither providers nor planner inference | `tests/test_internal_inference_replay.py` | P4 | pending |
+| AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | pending |
+| AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | pending |
+| AC-15 | requested identifier is not observed proof | `tests/test_query_planning_issue03.py` | P2 | pending |
+| AC-16 | inferred alias remains semantic until grounded | planning/evaluation fixture | P2/P5 | pending |
+| AC-17 | semantic similarity cannot create false coverage | issue03 satisfaction fixture | P5 | pending |
+| AC-18 | follow-up uses bounded observed vocabulary | issue03 follow-up fixture | P6 | pending |
+| AC-19 | follow-up stops at pass budget | issue03 follow-up fixture | P6 | pending |
+| AC-20 | deterministic fallback follows explicit policy | internal inference strategy test | P6 | pending |
+| AC-21 | recorded result replays identical plan | internal inference replay test | P4 | pending |
+| AC-22 | plan contains no backend syntax | query strategy contract test | P2 | pending |
+| AC-23 | inference uses adapter path without PlanStep | internal inference boundary test | P3 | pending |
+| AC-24 | compatible adapter swap preserves semantics | internal inference adapter contract test | P3 | pending |
+| AC-25 | planner cannot invoke CLI/subprocess/vendor SDK | dependency-boundary/monkeypatch test | P3 | pending |
+| AC-26 | permissions do not inherit lifecycle writes | permission projection test | P3 | pending |
+| AC-27 | existing Execution/Receipt path; no parallel runtime | audit artifact/event assertions | P3/P4 | pending |
+| AC-28 | incompatible adapter fails before model call | adapter compatibility test | P3 | pending |
+| AC-29 | restricted default-deny capability matrix | permission parameter matrix | P3 | pending |
+| AC-30 | invalid outputs have no acceptance/retrieval | validation negative matrix | P4 | pending |
+| AC-31 | accepted facts persist before consumption | ordered persistence/provider spy test | P4/P6 | pending |
+| AC-32 | replay has zero selection/model/fallback effects | replay side-effect matrix | P4 | pending |
+
+Additional cross-cutting proof:
+
+| AC | Proof | Planned test/evidence | Phase | Status |
+|---|---|---|---|---|
+| AC-33 | canonical/public schema evolution is lossless | schema + round-trip/previous-reader tests | P1 | pending |
+| AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | pending |
+| AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | pending |
+| AC-36 | model/executor selection is explicit, no routing invention | config and selection tests | P3 | pending |
+| AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | pending |
+| AC-38 | no benchmark tuning/budget change | diff/config scan + Guardian review | P8 | pending |
+
+## Negative assertions
+
+- zero provider/inference calls when reusable evidence satisfies the Need;
+- zero model/process calls for incompatible binding/adapter or denied policy;
+- zero provider calls after rejected or unpersisted inference output;
+- zero synthetic PlanStep, Envelope, Artifact, GateEvaluation, StageOutcome,
+  Transition, approval or direct canonical-state mutation from inference;
+- zero new aggregate/scheduler/event stream and zero universal executor registry;
+- zero replay binding/model/adapter/CLI/provider/fallback/session effects;
+- zero implicit workspace read/write, shell, web/tools, external directory,
+  plugin, MCP, persistent session or subagent grant;
+- zero provider-specific syntax in the accepted semantic plan;
+- zero external evidence in repository-file-only state fields;
+- zero Benchmark 006/NeuroTrack vocabulary or candidate-budget inflation.
+
+## Open questions
+
+1. `ContextNeed` v2 and `ContextResolutionRequirement` currently expose stable
+   identity, knowledge type and derivation/provenance, but no first-class bounded
+   subject/question/reference fields. P1 must choose the smallest explicit,
+   versioned representation that supplies Need semantics without moving
+   derivation into the resolver or hiding the contract in opaque metadata.
+2. Execution identity/audit/Receipt behavior is currently split between the
+   lifecycle runtime/repository and the transitional bootstrap runtime/adapters.
+   P1/P3 must identify the smallest mechanical extraction/reuse point; introducing
+   a second inference runtime or relabeling `CoderInvocation` is forbidden.
+3. Existing Codex/Copilot adapters are PlanStep-oriented and are not proven to
+   enforce the full restricted Internal Inference profile. They remain
+   inference-incompatible until tests prove every required compatibility
+   property; deterministic fakes are sufficient for initial contract proof.
+
+## Implementation notes
+
+- Add tests before each production slice and keep the AC table current.
+- Prefer typed fields over policy-significant opaque metadata.
+- Preserve old readers/facades where compatibility is promised.
+- Do not run Benchmark 006 in P1–P7.
+
+## Validation
+
+Focused tests grow phase-by-phase. Before completion run:
+
+```bash
+git diff --check
+ruff check src tests
+mypy src/agentsorch
+pytest -q
+pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
+python -m build
+python scripts/verify_repository_guidance.py
+```
+
+## Completion record
+
+- branch: `codex/issue-3-internal-inference`
+- base: `adc1ad7193892fb4c8933a5f96059afcb4f505bd`
+- Architecture Guardian PRECHECK: `PASS WITH FINDINGS`
+- final status: pending
+- merged PR: pending
+- residual risks: pending
