@@ -1,0 +1,39 @@
+ M docs/validation/repository-knowledge-part10-local-corpus/README.md
+ M docs/validation/repository-knowledge-part10-local-corpus/architecture-guardian.md
+ M docs/validation/repository-knowledge-part10-local-corpus/artifact-sizes.txt
+ M docs/validation/repository-knowledge-part10-local-corpus/corpus-summary.json
+ D docs/validation/repository-knowledge-part10-local-corpus/foundation-checkpoint.md
+ D docs/validation/repository-knowledge-part10-local-corpus/git-status-before-commit.txt
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/bootstrap-agentsorch-knowledge.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/bootstrap-agentsorch-neurotrack.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/gates/build.log
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/gates/mypy.log
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/gates/pytest-coverage.log
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/gates/pytest.log
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/orchestrate-after-rebuild.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/orchestrate-dry-run.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_AgentsOrchNext.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_NeuroTrack_Integrations.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_NeuroTrack_MS.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_NeuroTrack_Web.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_agentsorch.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_docsNeurotrackAPP.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_ea-fc-sheffield-hub.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_neurotrack-app.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_open-notebook.json
+ M docs/validation/repository-knowledge-part10-local-corpus/logs/rebuild/oalangomes_roboapostas.json
+ M docs/validation/repository-knowledge-part10-local-corpus/manifest.runtime.yaml
+ M docs/validation/repository-knowledge-part10-local-corpus/quality-findings.json
+ M docs/validation/repository-knowledge-part10-local-corpus/rebuild-plan.tsv
+ M docs/validation/repository-knowledge-part10-local-corpus/rebuild-results.tsv
+ M docs/validation/repository-knowledge-part10-local-corpus/repository-corpus-lock.json
+ M docs/validation/repository-knowledge-part10-local-corpus/repository-inventory.json
+ M docs/validation/repository-knowledge-part10-local-corpus/representative-samples.json
+ M docs/validation/repository-knowledge-part10-local-corpus/snapshots.json
+ M docs/validation/repository-knowledge-part10-local-corpus/source-extension-inventory.json
+ M docs/validation/repository-knowledge-part10-local-corpus/source-scan-coverage.json
+ M docs/validation/repository-knowledge-part10-local-corpus/validation-report.md
+?? docs/validation/repository-knowledge-part10-local-corpus/git-status-after-publish.txt
+?? docs/validation/repository-knowledge-part10-local-corpus/git-status-before-publish.txt
+?? docs/validation/repository-knowledge-part10-local-corpus/repository-materialization.json
+?? docs/validation/repository-knowledge-part10-local-corpus/run-metadata.json

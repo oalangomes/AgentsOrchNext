@@ -7,7 +7,8 @@
       "observation": "source_kinds_not_included",
       "validation_state": "CURRENT_RUN_VALIDATED",
       "source_kinds": {
-        ".conf": 1
+        ".conf": 1,
+        ".ps1": 1
       }
     },
     {
@@ -408,7 +409,7 @@
   "finding_count": 0,
   "rebuild_failure_count": 0,
   "current_validated_repository_count": 33,
-  "sample_count": 329,
+  "sample_count": 331,
   "expected_safety_rejections": [
     {
       "repository": "oalangomes/ea-fc-sheffield-hub",

@@ -1,5 +1,5 @@
 {
-  "manifest": "/tmp/agentsorch-part10-local-repositories.yaml",
+  "manifest": "/tmp/agentsorch-part10-validation.w2eMre/manifest.runtime.yaml",
   "max_concurrency": 4,
   "operation": "sync",
   "purposes": {
@@ -14,25 +14,25 @@
   },
   "repositories": [
     {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "omestree",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__actions-runners",
       "projection": {
         "backend": "solr",
         "collection": "agentsorch-knowledge"
       },
       "purpose": "local-code",
       "repository": {
-        "branch": "docs/governed-runtime-product-thesis",
-        "id": "oalangomes/agentsorch",
-        "revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6"
+        "branch": null,
+        "id": "oalangomes/actions-runners",
+        "revision": "f69c48b128600970d79d861a2bfce66ca01b9971"
       },
       "result": {
         "added": 0,
         "deleted": 0,
         "discovery": {
-          "base_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "base_revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
           "changed_paths": 0,
-          "current_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "current_revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
           "mode": "git-delta",
           "reason": "safe_git_delta",
           "removed_paths": 0,
@@ -43,83 +43,615 @@
         "mode": "incremental",
         "noop": true,
         "snapshot": {
-          "branch": "docs/governed-runtime-product-thesis",
-          "corpus_checksum": "63b8526b2c265d65407b0abcbda341f8278f80e85bf74c26e5ecfeefe5422b0f",
-          "document_count": 6352,
-          "id": "snapshot:70590549df0322687bc3771127ec5fd317963d35bfc3596a3207118090fd341e",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "branch": null,
+          "corpus_checksum": "97b78c0314b4aa8d1dbe2ae3b46132a59701750df375b72b90d5b966eabd591b",
+          "document_count": 439,
+          "id": "snapshot:aeadbf2c61cdf4d6e2932bb6981deb9cff4b045ebe721ab57dc1240f85038f6a",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
-          "repository": "oalangomes/agentsorch",
-          "snapshot_indexed_at": "2026-08-21T12:24:06.296788+00:00",
-          "snapshot_revision": "6b2d63643aff76094e1a2443aa01399455d4a9d6",
+          "repository": "oalangomes/actions-runners",
+          "snapshot_indexed_at": "2026-08-26T12:00:44.375794+00:00",
+          "snapshot_revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
           "snapshot_status": "ready"
         },
-        "unchanged": 6352,
+        "unchanged": 439,
         "updated": 0
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/omestree",
-        "workspace": "/home/alangomes/projetos/GitHub/omestree"
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__actions-runners",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__actions-runners"
       },
       "status": "succeeded"
     },
     {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "agentsorch-next-part10",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__agentsorch",
       "projection": {
         "backend": "solr",
         "collection": "agentsorch-knowledge"
       },
       "purpose": "local-code",
       "repository": {
-        "branch": "feat/repository-indexing-evolution-10-1-10-2",
-        "id": "oalangomes/AgentsOrchNext",
-        "revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6"
+        "branch": null,
+        "id": "oalangomes/agentsorch",
+        "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e"
       },
       "result": {
         "added": 0,
         "deleted": 0,
         "discovery": {
-          "base_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
-          "changed_paths": 19,
-          "current_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+          "base_revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+          "changed_paths": 0,
+          "current_revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
           "mode": "git-delta",
           "reason": "safe_git_delta",
           "removed_paths": 0,
-          "targeted_paths": 19
+          "targeted_paths": 0
         },
         "duration_ms": 0,
-        "indexing_duration_ms": 628,
+        "indexing_duration_ms": 0,
         "mode": "incremental",
         "noop": true,
         "snapshot": {
-          "branch": "feat/repository-indexing-evolution-10-1-10-2",
-          "corpus_checksum": "219f21da7678f6aa8b732d7c235cf70632e89e92e49af7b0f43a05705664d694",
-          "document_count": 3840,
-          "id": "snapshot:cc493c4ae1bb348e8f8cc350a7bca56d572c2c41e2720927793ebf6118ccc814",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "branch": null,
+          "corpus_checksum": "3d4f6ed1aaca89b18361e11f85abaf01366a56c6a8493150f67b862538f3ae33",
+          "document_count": 6482,
+          "id": "snapshot:70590549df0322687bc3771127ec5fd317963d35bfc3596a3207118090fd341e",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
-          "repository": "oalangomes/AgentsOrchNext",
-          "snapshot_indexed_at": "2026-08-21T12:26:29.845952+00:00",
-          "snapshot_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+          "repository": "oalangomes/agentsorch",
+          "snapshot_indexed_at": "2026-08-26T12:01:14.471694+00:00",
+          "snapshot_revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
           "snapshot_status": "ready"
         },
-        "unchanged": 3840,
+        "unchanged": 6482,
         "updated": 0
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/agentsorch-next-part10",
-        "workspace": "/home/alangomes/projetos/GitHub/agentsorch-next-part10"
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__agentsorch",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__agentsorch"
       },
       "status": "succeeded"
     },
     {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "docsNeurotrackAPP",
+      "indexing_fingerprint": "sha256:89331461595b86d2175298eb397b65c8318d1b48f04ba10144ab35ed52d2bbb9",
+      "name": "agentsorch-next",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "feat/repository-knowledge-projection-v3",
+        "id": "oalangomes/AgentsOrchNext",
+        "revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff",
+          "changed_paths": 0,
+          "current_revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": "feat/repository-knowledge-projection-v3",
+          "corpus_checksum": "136ec00973cff92e8cc69b57dc48bbaaa11b8e654c2a224278cdc9824d537124",
+          "document_count": 4664,
+          "id": "snapshot:cc493c4ae1bb348e8f8cc350a7bca56d572c2c41e2720927793ebf6118ccc814",
+          "indexing_fingerprint": "sha256:89331461595b86d2175298eb397b65c8318d1b48f04ba10144ab35ed52d2bbb9",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/AgentsOrchNext",
+          "snapshot_indexed_at": "2026-08-26T12:05:01.571305+00:00",
+          "snapshot_revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 4664,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///home/alangomes/projetos/GitHub/agentsorch-next",
+        "workspace": "/home/alangomes/projetos/GitHub/agentsorch-next"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__alan-portfolio",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/alan-portfolio",
+        "revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+          "changed_paths": 0,
+          "current_revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "8a5a9f6a32ede345a895368b968cd191e97643c8c16f219bdb5bd96c01fb25c1",
+          "document_count": 300,
+          "id": "snapshot:4803d390e6c7aa09c699b4802c3901e24b6f6da93ba049ec13c8c21ef61be5ac",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/alan-portfolio",
+          "snapshot_indexed_at": "2026-08-26T12:07:42.963451+00:00",
+          "snapshot_revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 300,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alan-portfolio",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alan-portfolio"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__alangomessilva.github.io",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/alangomessilva.github.io",
+        "revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+          "changed_paths": 0,
+          "current_revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "702b83422cae9435f31818ae08d1b17e046cfa689f7e77440f7d2bcb79f75875",
+          "document_count": 1,
+          "id": "snapshot:5867714fb7e6fcaf343c31fd50fc9c97327f868954414b9525e938b0eb9b086f",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/alangomessilva.github.io",
+          "snapshot_indexed_at": "2026-08-26T12:08:04.539633+00:00",
+          "snapshot_revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alangomessilva.github.io",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alangomessilva.github.io"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__bjj-treino-app",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/bjj-treino-app",
+        "revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+          "changed_paths": 0,
+          "current_revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "efe88b3fd905ae39a9e56ea9f011e0ff4efe1e3d24d418c099a23dfb16c41916",
+          "document_count": 8,
+          "id": "snapshot:0847790f8bb1ac86dc527b9bef9af4c128cbdcc3c57e8ec09f79cb450dcd6bc8",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/bjj-treino-app",
+          "snapshot_indexed_at": "2026-08-26T12:08:14.679095+00:00",
+          "snapshot_revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 8,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__bjj-treino-app",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__bjj-treino-app"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__c4Gen",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/c4Gen",
+        "revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+          "changed_paths": 0,
+          "current_revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "8819f32d83146a743f51676f98584681456c6ad4b5411648ee4bd4bcbddad144",
+          "document_count": 865,
+          "id": "snapshot:85922bb4dfa76146ded2505870d9b8eff3c060e5b1400d991c7d371a3e351d8d",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/c4Gen",
+          "snapshot_indexed_at": "2026-08-26T12:08:25.631057+00:00",
+          "snapshot_revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 865,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__c4Gen",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__c4Gen"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__caverna-cortes",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/caverna-cortes",
+        "revision": "40d358a2553a9fddf48bac25951847232d1350fc"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+          "changed_paths": 0,
+          "current_revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "f5aae41fa4427f59ce85298dec33122d1167cbe92d66ed42beaba3be2b0ea63f",
+          "document_count": 52,
+          "id": "snapshot:9c2a1c4b996e7220cd83c82e9bdf6852e9a3a23f19c3d72ba1670eb4ba2e564a",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/caverna-cortes",
+          "snapshot_indexed_at": "2026-08-26T12:09:06.452904+00:00",
+          "snapshot_revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 52,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__caverna-cortes",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__caverna-cortes"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__cavernaBJJ",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/cavernaBJJ",
+        "revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+          "changed_paths": 0,
+          "current_revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "77276175cc4880444f758877f95cf904503b2324628bb87468991a33dd6851b2",
+          "document_count": 131,
+          "id": "snapshot:dfff01d5e4ac68ad5dfb1edd860a7c0fde6bebda423a150b3263cd838696a44a",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/cavernaBJJ",
+          "snapshot_indexed_at": "2026-08-26T12:09:17.662136+00:00",
+          "snapshot_revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 131,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cavernaBJJ",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cavernaBJJ"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__cotacao-frete-internacional",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/cotacao-frete-internacional",
+        "revision": "b5146036459516ff980a5bf9de61426db0222624"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "b5146036459516ff980a5bf9de61426db0222624",
+          "changed_paths": 0,
+          "current_revision": "b5146036459516ff980a5bf9de61426db0222624",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "a34af7ceb43347b8ecd42cfc9de03454f166907187485e2d56beb5141587c1f8",
+          "document_count": 251,
+          "id": "snapshot:8bd64ee558a672749a3307587839831d4a06794eacf429b297ac3ecf0060862f",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/cotacao-frete-internacional",
+          "snapshot_indexed_at": "2026-08-26T12:09:30.379420+00:00",
+          "snapshot_revision": "b5146036459516ff980a5bf9de61426db0222624",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 251,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao-frete-internacional",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao-frete-internacional"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__cotacao.frete.api",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/cotacao.frete.api",
+        "revision": "872c34c32f0949ce02095f957bb69a0cb18ce245"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+          "changed_paths": 0,
+          "current_revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "b3f4880b84926cf98d5a85c5f9ca66f2b342d9d2fadcf2c54ee18f8384abbaa1",
+          "document_count": 117,
+          "id": "snapshot:244f37bd8fb86f4ff3fd12897394c00e7a9613d14be15db4416526268f9f077a",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/cotacao.frete.api",
+          "snapshot_indexed_at": "2026-08-26T12:09:50.117509+00:00",
+          "snapshot_revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 117,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao.frete.api",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao.frete.api"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__default_node_repo",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/default_node_repo",
+        "revision": "02b731374910fdb23559706f58de8188e8d6b3c5"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+          "changed_paths": 0,
+          "current_revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "79b2e7081a0ec9cd13fbe7946499b205d6a0cee8a6acfd4e82c106ac039be321",
+          "document_count": 198,
+          "id": "snapshot:85f8604f20c42f3ccd3409226a6f726326eb0d18310bacea2792e3ab0bb4cde6",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/default_node_repo",
+          "snapshot_indexed_at": "2026-08-26T12:10:02.529328+00:00",
+          "snapshot_revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 198,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__default_node_repo",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__default_node_repo"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__docsNeurotrackAPP",
       "projection": {
         "backend": "solr",
         "collection": "agentsorch-neurotrack"
@@ -148,18 +680,19 @@
         "noop": true,
         "snapshot": {
           "branch": "gh-pages",
-          "corpus_checksum": "aa68ad823ab8577883fdf622b03da68273d4582e61db0ff33de9214fdd19afde",
-          "document_count": 2480,
+          "corpus_checksum": "1c65ed270f2ff7ad5b40ed8d0dfaceeff7d68c51e682a82c734900c8a85112eb",
+          "document_count": 2484,
           "id": "snapshot:972c989b73c0032859ea174e40685bb99684883b138535054ecfded387fa5f79",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
           "repository": "oalangomes/docsNeurotrackAPP",
-          "snapshot_indexed_at": "2026-08-21T12:27:59.986277+00:00",
+          "snapshot_indexed_at": "2026-08-26T12:10:18.290373+00:00",
           "snapshot_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
           "snapshot_status": "ready"
         },
-        "unchanged": 2480,
+        "unchanged": 2484,
         "updated": 0
       },
       "source": {
@@ -175,15 +708,14 @@
         "message": "repository observation is incomplete; active Solr snapshot was not changed",
         "metadata": {
           "blockers": [
-            "max_files",
-            "unsafe_path_or_symlink"
+            "max_files"
           ],
           "removal_detection_complete": false,
           "scan_traversal_complete": false
         }
       },
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "ea-fc-sheffield-hub",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__ea-fc-sheffield-hub",
       "phase": "execute",
       "projection": {
         "backend": "solr",
@@ -191,89 +723,37 @@
       },
       "purpose": "local-code",
       "repository": {
-        "branch": "master",
+        "branch": null,
         "id": "oalangomes/ea-fc-sheffield-hub",
-        "revision": "514ed4a48f77cf39a20160730c3cfc37a530878e"
+        "revision": "b47c90cd4495fad45972e0b304f6ec96bfdfcc23"
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/ea-fc-sheffield-hub",
-        "workspace": "/home/alangomes/projetos/GitHub/ea-fc-sheffield-hub"
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ea-fc-sheffield-hub",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ea-fc-sheffield-hub"
       },
       "status": "failed"
     },
     {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "neurotrack-app",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__flowgrammers-skills",
       "projection": {
         "backend": "solr",
-        "collection": "agentsorch-neurotrack"
+        "collection": "agentsorch-knowledge"
       },
-      "purpose": "neurotrack",
+      "purpose": "local-code",
       "repository": {
-        "branch": "epic/78-mobile-v2-redesign",
-        "id": "oalangomes/neurotrack-app",
-        "revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1"
+        "branch": null,
+        "id": "oalangomes/flowgrammers-skills",
+        "revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7"
       },
       "result": {
         "added": 0,
         "deleted": 0,
         "discovery": {
-          "base_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
-          "changed_paths": 1,
-          "current_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
-          "mode": "git-delta",
-          "reason": "safe_git_delta",
-          "removed_paths": 0,
-          "targeted_paths": 1
-        },
-        "duration_ms": 0,
-        "indexing_duration_ms": 54,
-        "mode": "incremental",
-        "noop": true,
-        "snapshot": {
-          "branch": "epic/78-mobile-v2-redesign",
-          "corpus_checksum": "2aae3ea8f651cc2d5b30e6336fc9e9d4380b54f02e9bd2fca84de35e34e6c0eb",
-          "document_count": 1077,
-          "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
-          "record_kind": "snapshot",
-          "repository": "oalangomes/neurotrack-app",
-          "snapshot_indexed_at": "2026-08-21T12:29:03.298160+00:00",
-          "snapshot_revision": "f43de37c1f6a13bec626cf1f65968208cb9350f1",
-          "snapshot_status": "ready"
-        },
-        "unchanged": 1077,
-        "updated": 0
-      },
-      "source": {
-        "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/neurotrack-app",
-        "workspace": "/home/alangomes/projetos/GitHub/neurotrack-app"
-      },
-      "status": "succeeded"
-    },
-    {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "NeuroTrack_Integrations",
-      "projection": {
-        "backend": "solr",
-        "collection": "agentsorch-neurotrack"
-      },
-      "purpose": "neurotrack",
-      "repository": {
-        "branch": "master",
-        "id": "oalangomes/NeuroTrack_Integrations",
-        "revision": "7ac06b0a657c70761426fa413975340e0bbfc53f"
-      },
-      "result": {
-        "added": 0,
-        "deleted": 0,
-        "discovery": {
-          "base_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "base_revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
           "changed_paths": 0,
-          "current_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "current_revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
           "mode": "git-delta",
           "reason": "safe_git_delta",
           "removed_paths": 0,
@@ -284,48 +764,897 @@
         "mode": "incremental",
         "noop": true,
         "snapshot": {
-          "branch": "master",
-          "corpus_checksum": "4f819336306901d6f40379fcac0099f0d33156f01b0bef0165e2e17f18d824fb",
-          "document_count": 283,
-          "id": "snapshot:e685985976f836b4fbc191634094d0613c892f0b0d2a3422df14efc893470207",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "branch": null,
+          "corpus_checksum": "dd031845aafe50a970841c309d7ddd8f6f0115c84abb10397f3eba0362efd8b0",
+          "document_count": 7069,
+          "id": "snapshot:1601bd79b71142e8da996ba17bc650979f43f3be54a6ce2bb8d32c4906b8c297",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
-          "repository": "oalangomes/NeuroTrack_Integrations",
-          "snapshot_indexed_at": "2026-08-21T12:29:32.750716+00:00",
-          "snapshot_revision": "7ac06b0a657c70761426fa413975340e0bbfc53f",
+          "repository": "oalangomes/flowgrammers-skills",
+          "snapshot_indexed_at": "2026-08-26T12:11:53.501806+00:00",
+          "snapshot_revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
           "snapshot_status": "ready"
         },
-        "unchanged": 283,
+        "unchanged": 7069,
         "updated": 0
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_Integrations",
-        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_Integrations"
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__flowgrammers-skills",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__flowgrammers-skills"
       },
       "status": "succeeded"
     },
     {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "NeuroTrack_MS",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__frontroboapostas",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/frontroboapostas",
+        "revision": "bc698e0b396f44cd08933209dbb191f31faa88c8"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+          "changed_paths": 0,
+          "current_revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "a13514f75a5ea6ae90004c7e49de9bacbb542ae6ed284d6f2dcb6ec6b5d930b9",
+          "document_count": 1,
+          "id": "snapshot:0e8d66e95e6a9dec0ac8871021ce7c48a43e2be7b3e3a9e327cd802f3c315965",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/frontroboapostas",
+          "snapshot_indexed_at": "2026-08-26T12:15:50.131047+00:00",
+          "snapshot_revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__frontroboapostas",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__frontroboapostas"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__me_passa_a_cola",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/me_passa_a_cola",
+        "revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+          "changed_paths": 0,
+          "current_revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "7537cf50c354d42fc9672ae6da861f63c382eb2bb8658c0c7bf2dbbb239fc922",
+          "document_count": 435,
+          "id": "snapshot:4a2f806d41cfce51f089c82bd578f84de2304ce963e54fc997ee8cbcb1140e01",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/me_passa_a_cola",
+          "snapshot_indexed_at": "2026-08-26T12:16:02.881280+00:00",
+          "snapshot_revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 435,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__me_passa_a_cola",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__me_passa_a_cola"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__mockerGeneral",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/mockerGeneral",
+        "revision": "8896308157a198ec859b51cdfa85afddb6a1c023"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+          "changed_paths": 0,
+          "current_revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "ecf2256c4c514a22204183b4684ac09c52b86dcd4145bc7ffd4ef68e499618dd",
+          "document_count": 34,
+          "id": "snapshot:692449fbadab83c42cc32e1b943643f43a3444c2fcbeea9a3116912ec7eb7f33",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/mockerGeneral",
+          "snapshot_indexed_at": "2026-08-26T12:16:27.307523+00:00",
+          "snapshot_revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 34,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__mockerGeneral",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__mockerGeneral"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__neurotrack-app",
       "projection": {
         "backend": "solr",
         "collection": "agentsorch-neurotrack"
       },
       "purpose": "neurotrack",
       "repository": {
-        "branch": "main",
-        "id": "oalangomes/NeuroTrack_MS",
-        "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+        "branch": null,
+        "id": "oalangomes/neurotrack-app",
+        "revision": "25700b6a9a866f404678e70669deba60e338e0a2"
       },
       "result": {
         "added": 0,
         "deleted": 0,
         "discovery": {
-          "base_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "base_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
           "changed_paths": 0,
-          "current_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "current_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+          "document_count": 1982,
+          "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/neurotrack-app",
+          "snapshot_indexed_at": "2026-08-26T12:16:43.041201+00:00",
+          "snapshot_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1982,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__neurotrack-app",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__neurotrack-app"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__NeuroTrack_Integrations",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/NeuroTrack_Integrations",
+        "revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+          "changed_paths": 0,
+          "current_revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "2c21a3c43116f4266dbaaa4490c39ebb01ab4c8e2691d35c3b1b7656214fde62",
+          "document_count": 319,
+          "id": "snapshot:e685985976f836b4fbc191634094d0613c892f0b0d2a3422df14efc893470207",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/NeuroTrack_Integrations",
+          "snapshot_indexed_at": "2026-08-26T12:17:53.413995+00:00",
+          "snapshot_revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 319,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Integrations",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Integrations"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__NeuroTrack_MS",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/NeuroTrack_MS",
+        "revision": "3584eae22969e41432533be85a0605c49dd7ec6d"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+          "changed_paths": 0,
+          "current_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "2d406d3a4fdfd647410d9795babaeffac9dff99dd1f9966812fb74b0c7fbf615",
+          "document_count": 9749,
+          "id": "snapshot:5f6a70bb2b4b3145038a0ce2a412e736e997055907885de5efc813a790ee8098",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/NeuroTrack_MS",
+          "snapshot_indexed_at": "2026-08-26T12:18:23.789436+00:00",
+          "snapshot_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 9749,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_MS",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_MS"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__NeuroTrack_Web",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/NeuroTrack_Web",
+        "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+          "changed_paths": 0,
+          "current_revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "caeeb7e79b9662cf7e52db43fab2211f64a201b24629f2d2ce5012de07832d2c",
+          "document_count": 1443,
+          "id": "snapshot:d224c5bd28eef0396078f00e3a8d5478a11fd7d14eb0939e3dc2eb4f3cc8d34c",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/NeuroTrack_Web",
+          "snapshot_indexed_at": "2026-08-26T12:23:49.687877+00:00",
+          "snapshot_revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1443,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Web",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Web"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__Neurotrackmobile",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-neurotrack"
+      },
+      "purpose": "neurotrack",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/Neurotrackmobile",
+        "revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+          "changed_paths": 0,
+          "current_revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "78837456ca60b7d0b7995d4fc5aaa64086601a6721fb4e567cbc18539ab8298c",
+          "document_count": 275,
+          "id": "snapshot:145d79656d1589791a94ddd167f1e5c5123bcb741169e057b7bb48e2c740da3c",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/Neurotrackmobile",
+          "snapshot_indexed_at": "2026-08-26T12:24:48.786028+00:00",
+          "snapshot_revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 275,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Neurotrackmobile",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Neurotrackmobile"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__O-Sangue-Prospero",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/O-Sangue-Prospero",
+        "revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+          "changed_paths": 0,
+          "current_revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "d36e58daa41d72184b36c4ec548584f308a255b21e4eb54e58e4d73f108c9487",
+          "document_count": 35,
+          "id": "snapshot:b68c5fe47161c5ce1555ade39eaaf9de1384d57b2962b578ce653d9f8f0c1ef0",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/O-Sangue-Prospero",
+          "snapshot_indexed_at": "2026-08-26T12:25:07.930036+00:00",
+          "snapshot_revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 35,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__O-Sangue-Prospero",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__O-Sangue-Prospero"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__oalangomes",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/oalangomes",
+        "revision": "1a40289047a078252aa5ed33476a569e9604830c"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "1a40289047a078252aa5ed33476a569e9604830c",
+          "changed_paths": 0,
+          "current_revision": "1a40289047a078252aa5ed33476a569e9604830c",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "85d5c78030de14f07cc6ccd0c6b35f3fffd5f4f183da62bffbefc573040c62b8",
+          "document_count": 8,
+          "id": "snapshot:d7f60ab799bfd768dce739950bfc779162ce9890d7e086e68994732673d57356",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/oalangomes",
+          "snapshot_indexed_at": "2026-08-26T12:25:17.979089+00:00",
+          "snapshot_revision": "1a40289047a078252aa5ed33476a569e9604830c",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 8,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__oalangomes",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__oalangomes"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__open-notebook",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/open-notebook",
+        "revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+          "changed_paths": 0,
+          "current_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "2d42586e1bfa9a05ef5245bd115fffab0fb2e442fc1f36f26fd35c3e816ef1a4",
+          "document_count": 4798,
+          "id": "snapshot:6702515fa62586247d82085fd86a4d7fc5d059315a6117b8ef12203e5c54ba4e",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/open-notebook",
+          "snapshot_indexed_at": "2026-08-26T12:25:31.979012+00:00",
+          "snapshot_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 4798,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__open-notebook",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__open-notebook"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__outfit-store",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/outfit-store",
+        "revision": "c46b117765706f24eef103dd9a6316d300465fd2"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+          "changed_paths": 0,
+          "current_revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "45af7ab55b5aad0d78066e96a46fd57045a1fe487891906cfff84cd081fe997e",
+          "document_count": 251,
+          "id": "snapshot:942eed427df649f0c32799a3b326090d8684ef1b94714574d134097a30b0472b",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/outfit-store",
+          "snapshot_indexed_at": "2026-08-26T12:28:16.539752+00:00",
+          "snapshot_revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 251,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__outfit-store",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__outfit-store"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__poc-api-ecomm",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/poc-api-ecomm",
+        "revision": "c47b5594cf97e507be4acd18440467b2d8dae372"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+          "changed_paths": 0,
+          "current_revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "65ab5130a223f0f15dd78bb83e9c714ceb4f64c4fc255857ca4df0de0e94ab7d",
+          "document_count": 20,
+          "id": "snapshot:2c76fe3602fc508d150497b5ed1699758cc4c080d6efc620282a30946e408b45",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/poc-api-ecomm",
+          "snapshot_indexed_at": "2026-08-26T12:28:35.660389+00:00",
+          "snapshot_revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 20,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__poc-api-ecomm",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__poc-api-ecomm"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__ponto-inteligente-api",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/ponto-inteligente-api",
+        "revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+          "changed_paths": 0,
+          "current_revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "9672b8ad7a8842510b2442beee281e928da2667fa102412182e84f4c23eba815",
+          "document_count": 125,
+          "id": "snapshot:b4a6148bb667cee2859896228cdab7de4206aeb17cac0b3bee785b8ecd8c35e4",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/ponto-inteligente-api",
+          "snapshot_indexed_at": "2026-08-26T12:28:46.113475+00:00",
+          "snapshot_revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 125,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ponto-inteligente-api",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ponto-inteligente-api"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__raiz-ou-nutella-api",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/raiz-ou-nutella-api",
+        "revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+          "changed_paths": 0,
+          "current_revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "a7ea01b57aa67267eeb97fa9a4f7c05b9c1a4b68dfa435fe5c95dea1d16258fb",
+          "document_count": 1,
+          "id": "snapshot:30d7fe24f1fe5b275a376e42aaa3fa2c8d120c80fbd82879c0c5b164ec50811e",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/raiz-ou-nutella-api",
+          "snapshot_indexed_at": "2026-08-26T12:29:01.804609+00:00",
+          "snapshot_revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 1,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__raiz-ou-nutella-api",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__raiz-ou-nutella-api"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__roboapostas",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/roboapostas",
+        "revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+          "changed_paths": 0,
+          "current_revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "de8c647edeba86fe5cde0c73b847e6d638da9d90f032458bf6cd2b5c2d6d0645",
+          "document_count": 2451,
+          "id": "snapshot:f67e0e4016451fb7b04004c10f75196f3e28a4b26095ed95cf3854e5a7edcc23",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/roboapostas",
+          "snapshot_indexed_at": "2026-08-26T12:29:13.654722+00:00",
+          "snapshot_revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 2451,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__roboapostas",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__roboapostas"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__Scripts-Sinistros",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": "main",
+        "id": "oalangomes/Scripts-Sinistros",
+        "revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+          "changed_paths": 0,
+          "current_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
           "mode": "git-delta",
           "reason": "safe_git_delta",
           "removed_paths": 0,
@@ -337,99 +1666,48 @@
         "noop": true,
         "snapshot": {
           "branch": "main",
-          "corpus_checksum": "067cb1b07cc16e9393b89d1a1db765a918ae77ceb8997237e485b467163bc94c",
-          "document_count": 9538,
-          "id": "snapshot:5f6a70bb2b4b3145038a0ce2a412e736e997055907885de5efc813a790ee8098",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "corpus_checksum": "cb04e722fca4b89e03a8ef60386e8b7323432aeebf9b96b0a096b357695148a5",
+          "document_count": 926,
+          "id": "snapshot:7362982666ff0372769c0041fff0ee8a852209033951e9d6936849000c691a0f",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
-          "repository": "oalangomes/NeuroTrack_MS",
-          "snapshot_indexed_at": "2026-08-21T12:29:51.224510+00:00",
-          "snapshot_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+          "repository": "oalangomes/Scripts-Sinistros",
+          "snapshot_indexed_at": "2026-08-26T12:30:42.857469+00:00",
+          "snapshot_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
           "snapshot_status": "ready"
         },
-        "unchanged": 9538,
+        "unchanged": 926,
         "updated": 0
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_MS",
-        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_MS"
+        "source_ref": "file:///home/alangomes/projetos/GitHub/Scripts-Sinistros",
+        "workspace": "/home/alangomes/projetos/GitHub/Scripts-Sinistros"
       },
       "status": "succeeded"
     },
     {
-      "error": {
-        "category": "source_invalid",
-        "message": "partially overlapping symbol spans are not safe for structural chunking: symbol='NeuroButton', line_start=43, cursor=53",
-        "metadata": {}
-      },
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "NeuroTrack_Web",
-      "phase": "execute",
-      "projection": {
-        "backend": "solr",
-        "collection": "agentsorch-neurotrack"
-      },
-      "purpose": "neurotrack",
-      "repository": {
-        "branch": "epic/web-v2-redesign",
-        "id": "oalangomes/NeuroTrack_Web",
-        "revision": "8cedfafae19e530893ba6349f197e36e6c869fe6"
-      },
-      "source": {
-        "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/NeuroTrack_Web",
-        "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_Web"
-      },
-      "status": "failed"
-    },
-    {
-      "error": {
-        "category": "source_invalid",
-        "message": "partially overlapping symbol spans are not safe for structural chunking: symbol='convertReferencesToMarkdownLinks', line_start=174, cursor=178",
-        "metadata": {}
-      },
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "open-notebook",
-      "phase": "execute",
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__springstudy",
       "projection": {
         "backend": "solr",
         "collection": "agentsorch-knowledge"
       },
       "purpose": "local-code",
       "repository": {
-        "branch": "merge-with-main",
-        "id": "oalangomes/open-notebook",
-        "revision": "bbff6a2814ee12f9afaf7547b9855a801041857f"
-      },
-      "source": {
-        "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/open-notebook",
-        "workspace": "/home/alangomes/projetos/GitHub/open-notebook"
-      },
-      "status": "failed"
-    },
-    {
-      "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-      "name": "roboapostas",
-      "projection": {
-        "backend": "solr",
-        "collection": "agentsorch-knowledge"
-      },
-      "purpose": "local-code",
-      "repository": {
-        "branch": "docs/avaliacao",
-        "id": "oalangomes/roboapostas",
-        "revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05"
+        "branch": null,
+        "id": "oalangomes/springstudy",
+        "revision": "f52acfe555465ea81de4b35c1af43194e91723ca"
       },
       "result": {
         "added": 0,
         "deleted": 0,
         "discovery": {
-          "base_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "base_revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
           "changed_paths": 0,
-          "current_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "current_revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
           "mode": "git-delta",
           "reason": "safe_git_delta",
           "removed_paths": 0,
@@ -440,25 +1718,79 @@
         "mode": "incremental",
         "noop": true,
         "snapshot": {
-          "branch": "docs/avaliacao",
-          "corpus_checksum": "451a8c054196edde39057561fec6f7d6d6a85e4d95c923820e4f30667796b760",
-          "document_count": 2473,
-          "id": "snapshot:f67e0e4016451fb7b04004c10f75196f3e28a4b26095ed95cf3854e5a7edcc23",
-          "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
-          "projection_version": "2",
+          "branch": null,
+          "corpus_checksum": "47d3b50bc2fce24d4d24eae7b7d169f0676a68bf5f8000650db094125da48b49",
+          "document_count": 1,
+          "id": "snapshot:031c56cac586180424ddc7aa71a4013f7dc9cc61ef07806d92c1f7c42ab936a8",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
           "record_kind": "snapshot",
-          "repository": "oalangomes/roboapostas",
-          "snapshot_indexed_at": "2026-08-21T12:33:01.210815+00:00",
-          "snapshot_revision": "e326c7984461c38b1d5ab9a9284f4f4c9ec91b05",
+          "repository": "oalangomes/springstudy",
+          "snapshot_indexed_at": "2026-08-26T12:31:23.487532+00:00",
+          "snapshot_revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
           "snapshot_status": "ready"
         },
-        "unchanged": 2473,
+        "unchanged": 1,
         "updated": 0
       },
       "source": {
         "provider": "local-workspace",
-        "source_ref": "file:///home/alangomes/projetos/GitHub/roboapostas",
-        "workspace": "/home/alangomes/projetos/GitHub/roboapostas"
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__springstudy",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__springstudy"
+      },
+      "status": "succeeded"
+    },
+    {
+      "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+      "name": "oalangomes__Teste-Amaro-",
+      "projection": {
+        "backend": "solr",
+        "collection": "agentsorch-knowledge"
+      },
+      "purpose": "local-code",
+      "repository": {
+        "branch": null,
+        "id": "oalangomes/Teste-Amaro-",
+        "revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0"
+      },
+      "result": {
+        "added": 0,
+        "deleted": 0,
+        "discovery": {
+          "base_revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+          "changed_paths": 0,
+          "current_revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+          "mode": "git-delta",
+          "reason": "safe_git_delta",
+          "removed_paths": 0,
+          "targeted_paths": 0
+        },
+        "duration_ms": 0,
+        "indexing_duration_ms": 0,
+        "mode": "incremental",
+        "noop": true,
+        "snapshot": {
+          "branch": null,
+          "corpus_checksum": "952e844e059833660640f86d831f58ec83b796b1b5cd77cd23b196708b00b03d",
+          "document_count": 39,
+          "id": "snapshot:4fa09e3cf83152d097094140b086a85f0ddcafedfcf640f48cb5562601f8c8fd",
+          "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+          "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+          "projection_version": "3",
+          "record_kind": "snapshot",
+          "repository": "oalangomes/Teste-Amaro-",
+          "snapshot_indexed_at": "2026-08-26T12:31:35.650717+00:00",
+          "snapshot_revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+          "snapshot_status": "ready"
+        },
+        "unchanged": 39,
+        "updated": 0
+      },
+      "source": {
+        "provider": "local-workspace",
+        "source_ref": "file:///tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Teste-Amaro-",
+        "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Teste-Amaro-"
       },
       "status": "succeeded"
     }
@@ -469,10 +1801,10 @@
   },
   "status": "partial_failure",
   "summary": {
-    "failed": 3,
+    "failed": 1,
     "skipped": 0,
-    "succeeded": 7,
-    "total": 10
+    "succeeded": 33,
+    "total": 34
   },
   "version": 1
 }
