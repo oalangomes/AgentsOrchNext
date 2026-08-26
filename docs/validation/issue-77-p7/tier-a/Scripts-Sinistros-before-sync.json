@@ -1,0 +1,534 @@
+{
+  "repository": "oalangomes/Scripts-Sinistros",
+  "collection": "agentsorch-p7-tier-a",
+  "revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+  "documents": 926,
+  "snapshot_documents": 926,
+  "projection_version": "3",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "snapshot_status": "ready",
+  "corpus_checksum": "cb04e722fca4b89e03a8ef60386e8b7323432aeebf9b96b0a096b357695148a5",
+  "snapshot_checksum": "cb04e722fca4b89e03a8ef60386e8b7323432aeebf9b96b0a096b357695148a5",
+  "canonical_payload_digest": "f18291a7ae5e331f74b407b717b2bca77ebbcb1cf099db0aed27fbe0ed76d747",
+  "projection_digest": "5b9b45c6f3de6bd228e414b80108bdbd42c4db4c87a4f0ef3f11f4e12c219d94",
+  "channel_document_counts": {
+    "content_identifiers_exact": 914,
+    "identifiers_exact": 926,
+    "path_segments": 926,
+    "structural_tokens": 926,
+    "import_targets": 283,
+    "relation_types": 283,
+    "relation_targets": 283,
+    "relation_tokens": 283,
+    "symbols": 196,
+    "symbol_tokens": 196,
+    "technical_role": 43
+  },
+  "languages": {
+    "<none>": 618,
+    "groovy": 265,
+    "markdown": 25,
+    "python": 18
+  },
+  "projection_mismatch_count": 0,
+  "projection_mismatch_examples": [],
+  "fresh_observation_difference_fields": {
+    "indexed_at": 926
+  },
+  "fresh_observation_clock": "2026-08-26T02:12:49.685698+00:00",
+  "fresh_canonical_documents": 926,
+  "fresh_canonical_equal": true,
+  "document_policy": {
+    "enabled": false,
+    "include_patterns": [
+      "*.pdf",
+      "*.xlsx"
+    ],
+    "formats": [
+      "pdf",
+      "xlsx"
+    ],
+    "max_files": 200,
+    "max_file_bytes": 20000000,
+    "max_total_bytes": 64000000,
+    "source": null,
+    "version": 1
+  },
+  "diagnostic_probes": [
+    {
+      "field": "content_identifiers_exact",
+      "intent": {
+        "exact_terms": [
+          "$syncjobcodec"
+        ],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": []
+      },
+      "status": "found",
+      "returned": 4,
+      "found": 4,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 4,
+        "identifier_exact_content": 2
+      },
+      "sample": [
+        {
+          "id": "kdoc_4f5d71442056df5b3ba161ec9673b49afc0beced5011cf7a04581504687bda3f",
+          "source": "Groovys Sinistros/Sync /s.txt",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/Groovys%20Sinistros/Sync%20/s.txt",
+          "pre_cutoff_rank": 1,
+          "raw_score": 34.94196,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              ";;vivoproductentitlement:marketingfulldescription;false;true;false;false\n;;vivoproductentitlement:vivoproducts;false;true;false;false\n;;vivoproductentitlement:entitlement;false;true;false;false\n;;vivooffercomposition:anatelcode;false;true;false;false\n;;..."
+            ],
+            "identifier_exact_content": [
+              "$syncjobcodec"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$syncjobcodec"
+              },
+              "channels": {
+                "content": [
+                  ";;vivoproductentitlement:marketingfulldescription;false;true;false;false\n;;vivoproductentitlement:vivoproducts;false;true;false;false\n;;vivoproductentitlement:entitlement;false;true;false;false\n;;vivooffercomposition:anatelcode;false;true;false;false\n;;..."
+                ],
+                "identifier_exact_content": [
+                  "$syncjobcodec"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_2a4d2a30bce0d638d5ecca704a990906231a620589ffc43a1d780333e1202826",
+          "source": "Groovys Sinistros/Sync /s.txt",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/Groovys%20Sinistros/Sync%20/s.txt",
+          "pre_cutoff_rank": 2,
+          "raw_score": 32.577114,
+          "normalized_diagnostic_score": 0.9323207398783583,
+          "provider_relevance_score": 0.9526245179148507,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "compare\n$syncjobcodec=sync salesforce catalogo com vivonlsproductcatalog:staged->salesforce:online\n\ninsert_update syncattributedescriptorconfig;syncjob(code)[unique=true,default=$syncjobcodec];attributedescriptor(enclosingtype(code),qualifier)[unique=tr..."
+            ],
+            "identifier_exact_content": [
+              "$syncjobcodec"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$syncjobcodec"
+              },
+              "channels": {
+                "content": [
+                  "compare\n$syncjobcodec=sync salesforce catalogo com vivonlsproductcatalog:staged->salesforce:online\n\ninsert_update syncattributedescriptorconfig;syncjob(code)[unique=true,default=$syncjobcodec];attributedescriptor(enclosingtype(code),qualifier)[unique=tr..."
+                ],
+                "identifier_exact_content": [
+                  "$syncjobcodec"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "relation_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 54,
+      "found": 54,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 7,
+        "import_target": 54,
+        "relation_target": 54
+      },
+      "sample": [
+        {
+          "id": "kdoc_2e7257b8eb9ecfb2de244b30a9cab522f76bca1155412042d7ee3e7ceecc3692",
+          "source": "DeletarVariantesComPrefixoOldRollback.groovy",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/DeletarVariantesComPrefixoOldRollback.groovy",
+          "pre_cutoff_rank": 1,
+          "raw_score": 64.074356,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+            ],
+            "import_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ],
+            "relation_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+                ],
+                "import_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ],
+                "relation_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_c4a3b5f49f5a3a5d4ef8a2f4cbad2bfaa69838d66acebaca9607850eeeee0f61",
+          "source": "AtualizarVariantesComPrefixoOldRollback.groovy",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/AtualizarVariantesComPrefixoOldRollback.groovy",
+          "pre_cutoff_rank": 2,
+          "raw_score": 64.074356,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+            ],
+            "import_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ],
+            "relation_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+                ],
+                "import_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ],
+                "relation_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "import_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 54,
+      "found": 54,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 7,
+        "import_target": 54,
+        "relation_target": 54
+      },
+      "sample": [
+        {
+          "id": "kdoc_2e7257b8eb9ecfb2de244b30a9cab522f76bca1155412042d7ee3e7ceecc3692",
+          "source": "DeletarVariantesComPrefixoOldRollback.groovy",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/DeletarVariantesComPrefixoOldRollback.groovy",
+          "pre_cutoff_rank": 1,
+          "raw_score": 64.074356,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+            ],
+            "import_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ],
+            "relation_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+                ],
+                "import_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ],
+                "relation_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_c4a3b5f49f5a3a5d4ef8a2f4cbad2bfaa69838d66acebaca9607850eeeee0f61",
+          "source": "AtualizarVariantesComPrefixoOldRollback.groovy",
+          "source_ref": "repository://oalangomes/Scripts-Sinistros/AtualizarVariantesComPrefixoOldRollback.groovy",
+          "pre_cutoff_rank": 2,
+          "raw_score": 64.074356,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+            ],
+            "import_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ],
+            "relation_target": [
+              "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel\r\nimport de.hybris.platform.catalog.catalogversionservice\r\nimport de.hybris.platform.catalog.model.catalogversionmodel\r\n\r\nexecute()\r\n\r\n"
+                ],
+                "import_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ],
+                "relation_target": [
+                  "br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+                "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel",
+            "depends_on:br.com.vivo.catalogservices.model.vivobillingofferproductvariantmodel"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    }
+  ]
+}

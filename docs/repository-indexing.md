@@ -10,10 +10,11 @@ Repository / source of truth
             -> backend projection (Solr or another index)
 ```
 
-`RepositoryIndexer` never imports a search backend, `ContextResolver`, or an
-evidence contract. A future backend receives complete `KnowledgeDocument`
-values and does not need to inspect the filesystem to understand source,
-classification, symbols, chunk boundaries, or provenance.
+`RepositoryIndexer` never imports a search backend or `ContextResolver`. It
+produces complete `KnowledgeDocument` values with typed `KnowledgeEvidence`, so
+a future backend does not need to inspect the filesystem to understand source,
+classification, symbols, chunk boundaries, provenance, or source-proven lexical
+facts.
 
 ## Identity
 
@@ -104,6 +105,31 @@ Supported symbols become chunks. Large symbols are split using the same
 bounded line chunker. Content outside symbols and unsupported languages use
 line chunks with configurable size and overlap. Every emitted range is
 one-based, inclusive, and reproducible.
+
+### Canonical lexical evidence
+
+For supported programming languages, exact identifiers are observed by a
+single deterministic lexical analysis of the complete source and projected
+onto each emitted chunk as `KnowledgeEvidence.lexical.exact_identifiers`.
+Consequently a non-initial chunk preserves the opening string, comment and
+template state established by preceding source bytes without requiring a
+backend to re-read the workspace or guess that the chunk starts in code.
+
+This evidence contains only the per-chunk exact identifiers proven by the
+source analysis. Lexer state, masks, source bytes and AST implementation details
+are not persisted. The evidence is backend-neutral canonical truth: it is not
+stored in operational `KnowledgeDocument.metadata`, and it is not carried by a
+transient indexing-result side channel. Re-lexing an isolated non-initial chunk
+or maintaining a Solr-only lexical observation would create a second semantic
+source and is forbidden.
+
+The canonical indexing contract moved from v21 to v22 because this is a
+serialized semantic addition to `KnowledgeEvidence`. That version is
+independent from Solr Projection v3. Readers remain compatible with pre-v22
+payloads by hydrating absent lexical evidence as empty; they do not invent
+facts. A persisted snapshot with the preceding indexing fingerprint is stale
+and selects the existing full-rebuild path before its corpus is loaded for
+incremental projection.
 
 ## Incremental lifecycle
 

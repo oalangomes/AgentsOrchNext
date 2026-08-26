@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 21 de agosto de 2026.
+Data de referencia: 24 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -111,13 +111,47 @@ Demand -> ExecutionPlan -> CanonicalContextState
   opcional;
 - projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
   sync incremental seguro, rebuild e Docker Compose local pinado;
-- indexing contract v9 com declaracoes JS/TS top-level simples para
+- boundary explicito `SolrProjectionCompiler -> ProjectedKnowledgeRecord` para
+  a Projection v3, deterministico e separado da hidratacao canonica; o compiler
+  depende somente de `KnowledgeDocument` e configuracao de projecao, preserva
+  `canonical_payload` e nao executa parsing lexical de source;
+- a Phase 2 da issue #77 projeta channels genericos e deterministas para exact
+  identifiers, symbols/kinds, path segments, technical role, routes, imports,
+  manifest dependencies, typed documentation e structural descriptors;
+- a Phase 3 da issue #77 normaliza calls, references, imports e dependencies
+  canonicos em `relation_types`, `relation_targets` e tokens pareados
+  `relation_type:target`; esses fields sao uma projecao reconstruivel;
+- a Phase 4 da issue #77 amplia o compiler Solr existente para que os sinais
+  `exact`, `semantic`, `reference` e `hint` consultem channels v3 compativeis;
+  raw signals usam somente fields flat semanticamente compativeis, sem tentar
+  casar tokens prefixados que o contrato nao consegue construir;
+- a Phase 5 aplica pesos genericos e configuraveis aos channels compatíveis,
+  permitindo que identidade exata, symbols e relações/estrutura provada
+  superem similaridade lexical rasa em fixtures neutras; diagnostics bounded
+  rastreiam query signal, channel, valor projetado, peso, rank pre-cutoff,
+  returned/truncation e relation edges pareados sem Solr explain bruto;
+  relevancia permanece provider-local e nao altera satisfaction, authority,
+  candidate budget ou policy do Context Resolver;
+- a Phase 6 separa o major `projection_version` de um fingerprint deterministico
+  do contrato Solr completo, fazendo snapshots v3 intermediarios/incompletos
+  exigirem full rebuild; o replacement completo e validado via realtime-get no
+  update log antes de um unico commit de ativacao, enquanto o snapshot ready
+  anterior permanece consultavel e falhas de staging executam rollback sem
+  expor corpus misto;
+- indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
+  por chunk, observados por analise lexical do source completo, para
+  `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela
+  projecao Solr sem contaminar `KnowledgeDocument.metadata`; payloads anteriores
+  sem essa familia permanecem legiveis como evidencia vazia e o fingerprint
+  incompatível seleciona o rebuild existente;
+- o contrato inclui declaracoes JS/TS top-level simples para
   `const`/`let`/`var`, coalescencia de bindings no mesmo statement e exports
   ESM diretamente observaveis; CommonJS permanece adiado ate existir prova
   deterministica de statement top-level; identificadores exatos de Python,
   JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
   `${...}` de templates e derivando o estado lexical do source completo antes
-  de projetar cada chunk, enquanto schema e projection Solr permanecem v2;
+  de projetar cada chunk; esse comportamento canonico permanece preservado na
+  Projection Solr v3;
 - hardening adicional de spans JS/TS mantém o invariant de chunking sem overlap:
   tipos multiline precisam provar seu terminador e callables multiline nao podem
   consumir uma declaracao top-level seguinte; regressions reproduzem os casos
@@ -209,19 +243,30 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-Repository Knowledge 10.1/10.2 permanece em **revalidacao final de corpus**. Os
-gates anteriores ao ultimo remediation haviam passado com `734 passed, 1 skipped`
-e branch coverage `85.09%`, mas a primeira bateria multi-repository revelou dois
-defeitos reais de structural span em TypeScript/TSX (`NeuroTrack_Web` e
-`open-notebook`) e mostrou que o agregado de `32.088` documentos misturava
-snapshots anteriores de rebuilds que falharam. Esse agregado foi superseded e nao
-e mais criterio de aceite. A branch agora contem correcoes bounded para os dois
-patterns, regressions baseados nos sources reais e um harness que separa
-`CURRENT_RUN_VALIDATED` de snapshots stale, mede documentos por source path e por
-`knowledge_type`, e trata `docsNeurotrackAPP` como `documentation-corpus` para
-interpretacao de cardinalidade. Um novo run local e novo Architecture Guardian
-AUDIT sao obrigatorios antes de restaurar o status de concluido. Dart e variantes
-MJS/CJS/MTS permanecem observacoes fora do escopo; projection Solr continua v2.
+Repository Knowledge 10.1/10.2 e a Projection Solr v3 da issue #77 estao
+**PASS / CLOSED**. O corpus configurado concluiu com 35
+repositorios no catalogo, 34 materializados, 33 `CURRENT_RUN_VALIDATED`, um
+`EXPECTED_SAFETY_REJECTION` fail-closed (Sheffield) e um `EMPTY_NO_CORPUS`.
+Foram validados 45.954 documentos atuais, sem rebuild inesperado, snapshot atual
+invalido, documento stale contado como atual ou violacao objetiva;
+`final_gate_ready=true`. O Tier A provou rebuild → sync na mesma revisao como
+no-op nos cinco repositorios, sem add/update/delete e sem mudanca nos digests
+canonico ou de projecao. O Architecture Guardian REVIEW final passou sem finding
+residual de P7. O hardening do reader polimorfico de snapshot falhou fechado e
+nao publicou snapshot invalido; a correcao do classificador literal-v2 pertence
+somente ao harness de validacao e nao alterou semantica de producao. P8 e
+Benchmark 006 foram medidos sem mudanca de producao ou controles: Projection v3
+manteve Recall@80 em 1/3, implementation retrieval `FAIL`, tests retrieval
+`PASS`, false coverage 1 e executor nao chamado. O alvo P8 permanece **NAO
+ATINGIDO** e nao houve tuning. O Architecture Guardian AUDIT final classificou
+o residual fora da Projection v3: a projecao preserva os identificadores,
+symbols, relacoes e documentacao canonicos, mas o query plan congelado nao
+carrega os sinais repository-native necessarios para distinguir a reutilizacao
+arquitetural correta, e a satisfacao atual aceita cobertura sem o exact
+structural anchor. Essa dependencia pertence ao ContextNeed-driven Context
+Resolution/lifecycle semantics da issue #3; Benchmark 006 deve ser reexecutado
+E2E depois desse trabalho. A entrega da issue #77 esta completa, sem finding
+residual no seu escopo, embora o resultado P8 continue vermelho.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

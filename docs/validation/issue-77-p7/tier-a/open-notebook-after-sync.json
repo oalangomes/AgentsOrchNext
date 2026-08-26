@@ -1,0 +1,641 @@
+{
+  "repository": "oalangomes/open-notebook",
+  "collection": "agentsorch-p7-tier-a",
+  "revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+  "documents": 4798,
+  "snapshot_documents": 4798,
+  "projection_version": "3",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "snapshot_status": "ready",
+  "corpus_checksum": "2d42586e1bfa9a05ef5245bd115fffab0fb2e442fc1f36f26fd35c3e816ef1a4",
+  "snapshot_checksum": "2d42586e1bfa9a05ef5245bd115fffab0fb2e442fc1f36f26fd35c3e816ef1a4",
+  "canonical_payload_digest": "dd55e156c142b04632618f52edc0aabb0dab5e94443e077e29348e704eb28393",
+  "projection_digest": "c2f1894e24b3f7ae96abb6d98bb9b964a7865789d25aecf26c4a0f11470e9ac4",
+  "channel_document_counts": {
+    "content_identifiers_exact": 4658,
+    "identifiers_exact": 4798,
+    "path_segments": 4798,
+    "structural_tokens": 4798,
+    "import_targets": 1541,
+    "relation_types": 1559,
+    "relation_targets": 1559,
+    "relation_tokens": 1559,
+    "symbols": 1261,
+    "symbol_tokens": 1261,
+    "technical_role": 638,
+    "documentation_text": 499,
+    "route_paths": 110,
+    "route_methods": 112,
+    "dependency_targets": 8
+  },
+  "languages": {
+    "markdown": 2859,
+    "python": 731,
+    "typescript": 1014,
+    "json": 118,
+    "yaml": 48,
+    "shell": 11,
+    "javascript": 9,
+    "<none>": 3,
+    "makefile": 2,
+    "dockerfile": 1,
+    "toml": 1,
+    "ini": 1
+  },
+  "projection_mismatch_count": 0,
+  "projection_mismatch_examples": [],
+  "diagnostic_probes": [
+    {
+      "field": "content_identifiers_exact",
+      "intent": {
+        "exact_terms": [
+          "$backup_dir"
+        ],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": []
+      },
+      "status": "found",
+      "returned": 3,
+      "found": 3,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 2,
+        "identifier_exact_content": 2
+      },
+      "sample": [
+        {
+          "id": "kdoc_2b03db010e22408054832a18920abb8308f34fd809e6a1df011af8f50686d3dd",
+          "source": "docs/5-CONFIGURATION/advanced.md",
+          "source_ref": "repository://oalangomes/open-notebook/docs/5-CONFIGURATION/advanced.md",
+          "pre_cutoff_rank": 1,
+          "raw_score": 128.10144,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "# create backup\ntar -czf \"$backup_dir/open-notebook-$date.tar.gz\" \\\n  /path/to/notebook_data \\\n  /path/to/surreal_data\n\n"
+            ],
+            "identifier_exact_content": [
+              "$backup_dir"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$backup_dir"
+              },
+              "channels": {
+                "content": [
+                  "# create backup\ntar -czf \"$backup_dir/open-notebook-$date.tar.gz\" \\\n  /path/to/notebook_data \\\n  /path/to/surreal_data\n\n"
+                ],
+                "identifier_exact_content": [
+                  "$backup_dir"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_6c6a6b1e9d4cf246af3f58a6a1cb1d0cb18ce1ba78cebbd89abacc823d6594ba",
+          "source": "docs/5-CONFIGURATION/advanced.md",
+          "source_ref": "repository://oalangomes/open-notebook/docs/5-CONFIGURATION/advanced.md",
+          "pre_cutoff_rank": 2,
+          "raw_score": 113.16217,
+          "normalized_diagnostic_score": 0.883379374970336,
+          "provider_relevance_score": 0.9183655624792351,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "# keep only last 7 days\nfind \"$backup_dir\" -name \"open-notebook-*.tar.gz\" -mtime +7 -delete\n\necho \"backup complete: open-notebook-$date.tar.gz\"\n```\n\nadd to cron:\n```bash\n"
+            ],
+            "identifier_exact_content": [
+              "$backup_dir"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$backup_dir"
+              },
+              "channels": {
+                "content": [
+                  "# keep only last 7 days\nfind \"$backup_dir\" -name \"open-notebook-*.tar.gz\" -mtime +7 -delete\n\necho \"backup complete: open-notebook-$date.tar.gz\"\n```\n\nadd to cron:\n```bash\n"
+                ],
+                "identifier_exact_content": [
+                  "$backup_dir"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "relation_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "../[id]/page",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 14,
+      "found": 14,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 3,
+        "import_target": 11,
+        "relation_target": 11
+      },
+      "sample": [
+        {
+          "id": "kdoc_4c1ecc96e7775b4877e3143625291f5f688a5cedc50fc192c13bc61d7567df5a",
+          "source": "frontend/src/app/(dashboard)/notebooks/components/ChatColumn.tsx",
+          "source_ref": "repository://oalangomes/open-notebook/frontend/src/app/%28dashboard%29/notebooks/components/ChatColumn.tsx",
+          "pre_cutoff_rank": 1,
+          "raw_score": 57.766857,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "'use client'\n\nimport { usememo } from 'react'\nimport { usenotebookchat } from '@/lib/hooks/usenotebookchat'\nimport { usenotes } from '@/lib/hooks/use-notes'\nimport { chatpanel } from '@/components/source/chatpanel'\nimport { loadingspinner } from '@/comp..."
+            ],
+            "import_target": [
+              "../[id]/page"
+            ],
+            "relation_target": [
+              "../[id]/page"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../[id]/page",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "'use client'\n\nimport { usememo } from 'react'\nimport { usenotebookchat } from '@/lib/hooks/usenotebookchat'\nimport { usenotes } from '@/lib/hooks/use-notes'\nimport { chatpanel } from '@/components/source/chatpanel'\nimport { loadingspinner } from '@/comp..."
+                ],
+                "import_target": [
+                  "../[id]/page"
+                ],
+                "relation_target": [
+                  "../[id]/page"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../[id]/page",
+                "depends_on:../[id]/page"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../[id]/page",
+            "depends_on:../[id]/page"
+          ],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_5fe191f8da96a3cf4c27e35bcb5ee7ded77c79189c75dad2c90364b3feced5b8",
+          "source": "frontend/src/app/(dashboard)/notebooks/components/ChatColumn.tsx",
+          "source_ref": "repository://oalangomes/open-notebook/frontend/src/app/%28dashboard%29/notebooks/components/ChatColumn.tsx",
+          "pre_cutoff_rank": 2,
+          "raw_score": 53.99144,
+          "normalized_diagnostic_score": 0.9346438910463831,
+          "provider_relevance_score": 0.9542507237324682,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "../[id]/page"
+            ],
+            "relation_target": [
+              "../[id]/page"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../[id]/page",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "../[id]/page"
+                ],
+                "relation_target": [
+                  "../[id]/page"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../[id]/page",
+                "depends_on:../[id]/page"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../[id]/page",
+            "depends_on:../[id]/page"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "route_paths",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "/by-provider/{provider}",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 7,
+      "found": 7,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 5,
+        "route_path": 1
+      },
+      "sample": [
+        {
+          "id": "kdoc_313849ea5a196be00f31567952df4ba5080acbdab789b39a2199d7f25b91223f",
+          "source": "api/routers/credentials.py",
+          "source_ref": "repository://oalangomes/open-notebook/api/routers/credentials.py",
+          "pre_cutoff_rank": 1,
+          "raw_score": 21.85111,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 0.97,
+          "query_alignment_score": 0.9,
+          "knowledge_type": "code",
+          "technical_role": "provider",
+          "matched_channels": [
+            "content",
+            "route_path"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "@router.get(\"/by-provider/{provider}\", response_model=list[credentialresponse])\nasync def list_credentials_by_provider(provider: str):\n    \"\"\"list all credentials for a specific provider.\"\"\"\n    try:\n        credentials = await credential.get_by_provide..."
+            ],
+            "route_path": [
+              "/by-provider/{provider}"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "route_path": 8.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "/by-provider/{provider}",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "@router.get(\"/by-provider/{provider}\", response_model=list[credentialresponse])\nasync def list_credentials_by_provider(provider: str):\n    \"\"\"list all credentials for a specific provider.\"\"\"\n    try:\n        credentials = await credential.get_by_provide..."
+                ],
+                "route_path": [
+                  "/by-provider/{provider}"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "route_path": 8.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_ffb6d24a738310dd51e32d0ea7dd01021ab13920f863f7ffb0610f59c46a36be",
+          "source": "api/routers/models.py",
+          "source_ref": "repository://oalangomes/open-notebook/api/routers/models.py",
+          "pre_cutoff_rank": 2,
+          "raw_score": 1.0328835,
+          "normalized_diagnostic_score": 0.04726915474774509,
+          "provider_relevance_score": 0.27308840832342157,
+          "query_alignment_score": 0.8,
+          "knowledge_type": "code",
+          "technical_role": "provider",
+          "matched_channels": [
+            "content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "@router.get(\"/models/by-provider/{provider}\", response_model=list[modelresponse])\nasync def get_models_by_provider(provider: str):\n    \"\"\"\n    get all registered models for a specific provider.\n\n    returns models from the database that belong to the sp..."
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "/by-provider/{provider}",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "@router.get(\"/models/by-provider/{provider}\", response_model=list[modelresponse])\nasync def get_models_by_provider(provider: str):\n    \"\"\"\n    get all registered models for a specific provider.\n\n    returns models from the database that belong to the sp..."
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "import_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "../[id]/page",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 14,
+      "found": 14,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 3,
+        "import_target": 11,
+        "relation_target": 11
+      },
+      "sample": [
+        {
+          "id": "kdoc_4c1ecc96e7775b4877e3143625291f5f688a5cedc50fc192c13bc61d7567df5a",
+          "source": "frontend/src/app/(dashboard)/notebooks/components/ChatColumn.tsx",
+          "source_ref": "repository://oalangomes/open-notebook/frontend/src/app/%28dashboard%29/notebooks/components/ChatColumn.tsx",
+          "pre_cutoff_rank": 1,
+          "raw_score": 57.766857,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "'use client'\n\nimport { usememo } from 'react'\nimport { usenotebookchat } from '@/lib/hooks/usenotebookchat'\nimport { usenotes } from '@/lib/hooks/use-notes'\nimport { chatpanel } from '@/components/source/chatpanel'\nimport { loadingspinner } from '@/comp..."
+            ],
+            "import_target": [
+              "../[id]/page"
+            ],
+            "relation_target": [
+              "../[id]/page"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../[id]/page",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "'use client'\n\nimport { usememo } from 'react'\nimport { usenotebookchat } from '@/lib/hooks/usenotebookchat'\nimport { usenotes } from '@/lib/hooks/use-notes'\nimport { chatpanel } from '@/components/source/chatpanel'\nimport { loadingspinner } from '@/comp..."
+                ],
+                "import_target": [
+                  "../[id]/page"
+                ],
+                "relation_target": [
+                  "../[id]/page"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../[id]/page",
+                "depends_on:../[id]/page"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../[id]/page",
+            "depends_on:../[id]/page"
+          ],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_5fe191f8da96a3cf4c27e35bcb5ee7ded77c79189c75dad2c90364b3feced5b8",
+          "source": "frontend/src/app/(dashboard)/notebooks/components/ChatColumn.tsx",
+          "source_ref": "repository://oalangomes/open-notebook/frontend/src/app/%28dashboard%29/notebooks/components/ChatColumn.tsx",
+          "pre_cutoff_rank": 2,
+          "raw_score": 53.99144,
+          "normalized_diagnostic_score": 0.9346438910463831,
+          "provider_relevance_score": 0.9542507237324682,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "../[id]/page"
+            ],
+            "relation_target": [
+              "../[id]/page"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../[id]/page",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "../[id]/page"
+                ],
+                "relation_target": [
+                  "../[id]/page"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../[id]/page",
+                "depends_on:../[id]/page"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../[id]/page",
+            "depends_on:../[id]/page"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    }
+  ]
+}

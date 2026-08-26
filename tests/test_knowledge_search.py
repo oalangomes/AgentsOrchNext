@@ -62,7 +62,17 @@ class FixtureSearchBackend:
             reasons=("symbol:NeedleIdentifier",),
             revision=scope.revision,
             checksum="sha256:fixture",
-            metadata={"symbols": ["NeedleIdentifier"]},
+            metadata={
+                "symbols": ["NeedleIdentifier"],
+                "matched_query_signal_channels": [
+                    {
+                        "query_signal": {"type": "exact", "value": "NeedleIdentifier"},
+                        "channels": {"symbol": ["needleidentifier"]},
+                    }
+                ],
+                "pre_cutoff_rank": 1,
+                "returned": True,
+            },
         )
         return KnowledgeSearchResponse(
             backend=self.backend_id,
@@ -148,6 +158,9 @@ def test_knowledge_search_provider_normalizes_backend_results(tmp_path: Path) ->
     assert result.candidates[0].source_identity == "src/needle.py"
     assert result.candidates[0].metadata["search_result_id"] == "search_result_fixture"
     assert result.candidates[0].metadata["matched_query_signals"]
+    assert result.candidates[0].metadata["matched_query_signal_channels"]
+    assert result.candidates[0].metadata["pre_cutoff_rank"] == 1
+    assert result.candidates[0].metadata["returned"] is True
     search_requirement = backend.calls[0][2][0]
     assert search_requirement.id == "implementation"
     assert search_requirement.knowledge_type == "code"

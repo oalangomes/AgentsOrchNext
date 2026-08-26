@@ -132,8 +132,8 @@ def test_repository_indexes_groovy_with_structural_and_lexical_evidence(tmp_path
     )
     identifiers = {
         identifier
-        for values in result.lexical_identifier_observations.values()
-        for identifier in values
+        for document in result.documents
+        for identifier in document.evidence.lexical.exact_identifiers
     }
     assert "productService" in identifiers
     assert "repair" in identifiers
@@ -159,8 +159,8 @@ def test_groovy_multiline_strings_do_not_create_exact_identifiers(tmp_path: Path
     result = _indexer().index(tmp_path)
     identifiers = {
         identifier
-        for values in result.lexical_identifier_observations.values()
-        for identifier in values
+        for document in result.documents
+        for identifier in document.evidence.lexical.exact_identifiers
     }
 
     assert {"realService", "execute"} <= identifiers
@@ -182,8 +182,8 @@ def test_groovy_slashy_literals_do_not_leak_exact_identifiers(tmp_path: Path) ->
     result = _indexer().index(tmp_path)
     identifiers = {
         identifier
-        for values in result.lexical_identifier_observations.values()
-        for identifier in values
+        for document in result.documents
+        for identifier in document.evidence.lexical.exact_identifiers
     }
 
     assert {"realService", "execute"} <= identifiers

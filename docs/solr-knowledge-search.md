@@ -8,7 +8,7 @@ selection.
 ```text
 RepositoryIndexer
     -> KnowledgeDocument[]
-        -> SolrDocumentMapper
+        -> SolrProjectionCompiler
             -> SolrIndexStore
                 -> SolrBackend
                     -> SearchResult[]
@@ -109,16 +109,24 @@ context_providers:
         url: http://localhost:8983/solr
         collection: agentsorch-knowledge
         timeout_seconds: 10
-        projection_version: "2"
+        projection_version: "3"
         batch_size: 200
         field_boosts:
-          identifiers_exact: 12
-          content_identifiers_exact: 14
-          symbols: 10
-          filename_exact: 8
+          identifiers_exact: 10
+          content_identifiers_exact: 16
+          symbols: 16
+          filename_exact: 6
           path_text: 3
           technical_role: 2
           content: 1
+          path_segments: 3
+          route_methods: 4
+          route_paths: 8
+          route_mechanisms: 4
+          import_targets: 8
+          dependency_targets: 8
+          relation_targets: 12
+          documentation_text: 0.75
         signal_type_boosts:
           exact: 1
           reference: 1
@@ -138,10 +146,27 @@ adds only index fields:
 
 - `identifiers_exact`: generic whole identifiers from content, symbols,
   filename and path, normalized case-insensitively with a keyword analyzer;
-- `content_identifiers_exact`: backend-only identifiers derived from chunk
-  content, kept separate so implementation evidence has structural provenance;
+- `content_identifiers_exact`: a projected search field compiled from canonical
+  `KnowledgeEvidence.lexical.exact_identifiers` for supported source languages,
+  kept separate so implementation evidence has structural provenance;
+- `symbol_tokens`: paired generic `kind:name` tokens compiled from canonical
+  symbol names and kinds;
 - `filename_exact`: case-insensitive whole filename;
 - `path_text`: analyzed path text;
+- `path_segments`: case-insensitive repository-relative path segments;
+- `route_methods`, `route_paths`, `route_mechanisms`: separate generic views of
+  typed canonical route evidence;
+- `import_targets` and `dependency_targets`: flat canonical import-source and
+  manifest-dependency channels that remain parallel views rather than relation
+  authority;
+- `relation_types`, `relation_targets` and `relation_tokens`: generic views of
+  canonical calls, references, imports and dependencies; the paired
+  `relation_type:target` token preserves each edge even when multiple relation
+  types share one target;
+- `documentation_text`: typed documentation summaries, parameters, returns,
+  throws and deprecation terms, separate from exact identifiers;
+- `structural_tokens`: generic source/knowledge/language, symbol-kind, section,
+  configuration, manifest and documentation-kind descriptors;
 - `canonical_payload`: stored-only lossless canonical document used as the
   previous state for incremental indexing;
 - `projection_version`: compatibility guard.
@@ -160,10 +185,34 @@ Python function, Go function, or Rust function declaration. Match telemetry dist
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
-The structural provenance field changes persisted retrieval semantics, so
-`SOLR_PROJECTION_VERSION` is explicitly `2`. A v1 snapshot is incompatible and
-triggers a full rebuild instead of leaving unchanged documents without the new
-field. Schema validation also makes the field mandatory.
+`SOLR_PROJECTION_VERSION` is v3 and canonical-to-Solr compilation is owned
+explicitly by `SolrProjectionCompiler`; canonical hydration remains a separate
+reader responsibility. Its only semantic input is the canonical
+`KnowledgeDocument` (plus immutable projection configuration owned by the
+compiler). It never consumes indexing observations, consults the workspace or
+re-lexes a non-initial chunk as an isolated source. Full-source lexical analysis
+is persisted first as typed canonical evidence by indexing contract v22, then
+compiled into the established P1 projected fields. The canonical indexing
+contract version and Solr projection version are intentionally independent.
+
+Pre-v22 canonical payloads without lexical evidence remain readable as empty
+evidence and are never augmented with guessed facts. Their stale indexing
+fingerprint selects the existing full-rebuild path before corpus hydration. A
+snapshot written with another projection version is likewise incompatible,
+reports expected/actual versions, and triggers the full-rebuild path instead of
+mixing records. Projection v3 also persists a deterministic projection-contract
+fingerprint on each knowledge record and snapshot, so an intermediate snapshot
+already stamped `3` but missing part of the current v3 contract is rebuildable,
+not ready. Full rebuild validates the complete `commit=false` replacement via
+Solr realtime-get while the prior committed snapshot remains active, then uses
+one commit as the activation boundary. Failed staging rolls back the update log;
+status/inspect exposes expected/actual version and fingerprint plus the rebuild
+requirement. Schema validation continues to make every current field mandatory.
+Phase 2 adds the non-relation lexical and structural channels
+listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
+compatible projected channels queryable through the existing typed Solr query
+compiler. Phase 5 assigns the generic structural ranking hierarchy and emits
+bounded matched-channel diagnostics from the projected fields returned by Solr.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,
@@ -181,18 +230,31 @@ stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
 query remains OR-based—an exact term is strongly boosted, not made mandatory—
 but each type reaches only its intended fields:
 
-- `exact`: content identifiers and symbols strongest, then broad identifiers,
-  filename and a content fallback;
-- `reference`: filename/path strongest, then symbols, broad identifiers,
-  technical role and a small content fallback;
-- `semantic`: content normally, with moderate path and technical-role signals;
-- `hint`: weak content, path and technical-role signals only.
+- `exact`: the established content identifiers, symbols, broad identifiers,
+  filename and content fallback;
+- `reference`: the established filename/path, symbols, broad identifiers,
+  technical-role and content opportunities, plus generic path segments,
+  routes, imports, dependencies and flat relation targets;
+- `semantic`: established content/path/technical-role recall plus typed
+  `documentation_text`;
+- `hint`: established weak content/path/technical-role opportunities plus
+  generic route method/mechanism fields.
 
 There is no global high-boost `qf` across every term. In particular, semantic
 and hint values never inherit `identifiers_exact` or `symbols` boosts merely
 because their vocabulary appears in those fields. Field boosts and per-signal
 type multipliers are configurable with explicit zero-config defaults. The
-mapping has no product, repository or benchmark vocabulary.
+mapping has no product, repository or benchmark vocabulary. Phase 5 applies a
+generic hierarchy: exact canonical identifiers and symbols are strongest;
+relation targets follow; route/import/dependency structure is stronger than
+path/role refinement; content and documentation retain weaker recall roles.
+The field weights and signal factors are reported in typed query telemetry and
+are configurable only through the existing validated provider settings.
+Prefixed fields such as `symbol_tokens`, `relation_tokens` and
+`structural_tokens` are not
+queried from raw signals: `identifier_ci` preserves each complete value as one
+keyword, and the current query contract does not provide enough type/prefix
+information to construct those complete tokens without inference.
 
 ## Architectural technical roles
 
@@ -282,8 +344,12 @@ score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_scor
 
 The rank envelope prevents a lower BM25 rank from receiving a higher normalized
 score. Matched signals and observable channels—content/filename/path identifier
-provenance, symbol, filename, path, content and technical role—are reported
-without Solr `explain` overhead.
+provenance, symbol, path/source, route, import/dependency, relation target,
+documentation, content and technical role—are reported without Solr `explain`
+overhead. Channel values are read only from fields included in the Solr response.
+When a flat relation target matches, canonical projected `relation_tokens` are
+filtered by that exact target and reported as complete paired edges; relation
+type is never inferred from the raw signal.
 Exact content identifiers and symbols remain the strongest alignment evidence.
 Filename/path-only structural matches are deliberately weak. When the Query
 Plan exposes protected identifier-derived concepts, semantic reuse requires
@@ -309,12 +375,16 @@ Requirement allocation is explicitly `disabled_v1`.
 
 `diagnostic_candidate_window` is disabled by default. An offline harness may set
 it to a value larger than `SearchScope.max_results` to record passive
-`candidate_order_before_cutoff` entries (rank, source, raw/normalized diagnostic
-score, alignment, knowledge type, technical role, matched channels and returned
-flag). The backend still returns at most
+`candidate_order_before_cutoff` entries (rank, source, raw score, normalized
+provider relevance, alignment, matched channel values/weights, traced query
+signals, paired relation edges and returned flag). Per-candidate detail is
+bounded to 32 matched signals, eight values per channel, 16 relation edges and
+256 characters per value. Candidate-window and match-detail truncation are
+reported explicitly. The backend still returns at most
 `SearchScope.max_results` to the core, and diagnostic candidates never affect
 ranking, allocation, selection or satisfaction. No ground truth is accepted or
-recorded by the runtime.
+recorded by the runtime, and raw Solr explain payloads are never requested or
+exposed.
 
 ## Error taxonomy
 

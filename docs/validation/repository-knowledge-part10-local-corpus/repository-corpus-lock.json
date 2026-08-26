@@ -96,9 +96,9 @@
     {
       "repository": "oalangomes/NeuroTrack_MS",
       "default_branch": "main",
-      "remote_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-      "validated_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-      "materialization_state": "LOCAL_REUSED"
+      "remote_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+      "validated_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+      "materialization_state": "TEMP_CLONE"
     },
     {
       "repository": "oalangomes/docsNeurotrackAPP",
@@ -154,7 +154,7 @@
       "default_branch": "main",
       "remote_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
       "validated_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
-      "materialization_state": "TEMP_CLONE"
+      "materialization_state": "LOCAL_REUSED"
     },
     {
       "repository": "oalangomes/neurotrack-app",
@@ -222,8 +222,8 @@
     {
       "repository": "oalangomes/actions-runners",
       "default_branch": "master",
-      "remote_revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
-      "validated_revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
+      "remote_revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
+      "validated_revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
       "materialization_state": "TEMP_CLONE"
     },
     {
@@ -243,8 +243,8 @@
     {
       "repository": "oalangomes/AgentsOrchNext",
       "default_branch": "main",
-      "remote_revision": "070ea637732684013dca2cf521ef86eba302093d",
-      "validated_revision": "4e097717188766ae8d81e4c8f61d8d0524592d7a",
+      "remote_revision": "cef74474f4422e5fc0ae014457c5db980b292f15",
+      "validated_revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff",
       "materialization_state": "CURRENT_WORKTREE"
     }
   ]

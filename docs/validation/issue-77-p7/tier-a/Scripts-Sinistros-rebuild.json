@@ -1,0 +1,22 @@
+{
+  "added": 926,
+  "deleted": 0,
+  "duration_ms": 37113,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "main",
+    "corpus_checksum": "cb04e722fca4b89e03a8ef60386e8b7323432aeebf9b96b0a096b357695148a5",
+    "document_count": 926,
+    "id": "snapshot:7362982666ff0372769c0041fff0ee8a852209033951e9d6936849000c691a0f",
+    "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "projection_version": "3",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/Scripts-Sinistros",
+    "snapshot_indexed_at": "2026-08-26T02:12:49.886154+00:00",
+    "snapshot_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

@@ -509,11 +509,6 @@ class RepositoryIndexResult:
     documents: tuple[KnowledgeDocument, ...]
     changes: RepositoryIndexChanges
     telemetry: RepositoryIndexTelemetry
-    lexical_identifier_observations: dict[str, tuple[str, ...]] = field(
-        default_factory=dict,
-        repr=False,
-        compare=False,
-    )
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -534,12 +529,6 @@ class _Chunk:
     line_end: int
     symbols: tuple[SymbolSpan, ...]
     strategy: str = "source-lines"
-
-
-@dataclass(frozen=True)
-class _IndexedSource:
-    documents: tuple[KnowledgeDocument, ...]
-    lexical_identifier_observations: dict[str, tuple[str, ...]]
 
 
 class RepositoryIndexer:
@@ -605,14 +594,7 @@ class RepositoryIndexer:
             )
             for source in scan.sources
         )
-        documents = tuple(
-            document for indexed in indexed_sources for document in indexed.documents
-        )
-        lexical_identifier_observations = {
-            document_id: identifiers
-            for indexed in indexed_sources
-            for document_id, identifiers in indexed.lexical_identifier_observations.items()
-        }
+        documents = tuple(document for indexed in indexed_sources for document in indexed)
         documents = tuple(sorted(documents, key=_document_order))
         _validate_document_uniqueness(documents, repository=repository, corpus="current")
         previous = tuple(previous_documents)
@@ -645,7 +627,6 @@ class RepositoryIndexer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
-            lexical_identifier_observations=lexical_identifier_observations,
         )
 
     def _documents_for_source(
@@ -656,7 +637,7 @@ class RepositoryIndexer:
         branch: str | None,
         revision: str,
         indexed_at: str,
-    ) -> _IndexedSource:
+    ) -> tuple[KnowledgeDocument, ...]:
         language = _detect_language(source.relative)
         knowledge_type = _classify(source.relative, self.config.classification_rules)
         extractor = self.symbol_extractors.get(language or "")
@@ -697,7 +678,6 @@ class RepositoryIndexer:
         lexical_source = analyze_lexical_source(language, source.content)
         source_ref = _source_ref(repository, source.relative)
         documents: list[KnowledgeDocument] = []
-        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
         for chunk in chunks:
             lexical = (
                 lexical_source.project(
@@ -723,12 +703,7 @@ class RepositoryIndexer:
                 lexical=lexical,
             )
             documents.append(document)
-            if lexical is not None:
-                lexical_identifier_observations[document.id] = lexical.identifiers
-        return _IndexedSource(
-            documents=tuple(documents),
-            lexical_identifier_observations=lexical_identifier_observations,
-        )
+        return tuple(documents)
 
     def _document(
         self,
@@ -784,6 +759,7 @@ class RepositoryIndexer:
             chunk_content=chunk.content,
             chunk_line_start=chunk.line_start,
             lexical_content=(lexical.masked_content if lexical is not None else None),
+            lexical_identifiers=(lexical.identifiers if lexical is not None else ()),
         )
         metadata: dict[str, object] = {
             "chunk_discriminator": chunk.discriminator,

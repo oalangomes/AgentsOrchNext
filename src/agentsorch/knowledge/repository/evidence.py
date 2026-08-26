@@ -209,6 +209,28 @@ class RelationEvidence:
 
 
 @dataclass(frozen=True)
+class LexicalEvidence:
+    """Source-proven identifier facts observed for one canonical chunk."""
+
+    exact_identifiers: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        normalized = tuple(
+            dict.fromkeys(identifier for identifier in self.exact_identifiers if identifier)
+        )
+        if normalized != self.exact_identifiers:
+            object.__setattr__(self, "exact_identifiers", normalized)
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"exact_identifiers": list(self.exact_identifiers)}
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> LexicalEvidence:
+        data = value or {}
+        return cls(exact_identifiers=_strings(data.get("exact_identifiers")))
+
+
+@dataclass(frozen=True)
 class KnowledgeEvidence:
     """Canonical backend-neutral evidence attached to one KnowledgeDocument."""
 
@@ -219,6 +241,7 @@ class KnowledgeEvidence:
     relations: RelationEvidence = field(default_factory=RelationEvidence)
     manifest: ManifestEvidence | None = None
     documentation: tuple[DocumentationEvidence, ...] = ()
+    lexical: LexicalEvidence = field(default_factory=LexicalEvidence)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -229,6 +252,7 @@ class KnowledgeEvidence:
             "relations": self.relations.to_mapping(),
             "manifest": None if self.manifest is None else self.manifest.to_mapping(),
             "documentation": [item.to_mapping() for item in self.documentation],
+            "lexical": self.lexical.to_mapping(),
         }
 
     @classmethod
@@ -240,6 +264,7 @@ class KnowledgeEvidence:
         raw_behavior = data.get("behavior")
         raw_relations = data.get("relations")
         raw_manifest = data.get("manifest")
+        raw_lexical = data.get("lexical")
         return cls(
             symbol=(
                 SymbolEvidence.from_mapping(raw_symbol)
@@ -272,6 +297,11 @@ class KnowledgeEvidence:
                 else None
             ),
             documentation=documentation_evidence_from_mapping(data.get("documentation")),
+            lexical=LexicalEvidence.from_mapping(
+                cast(Mapping[str, object], raw_lexical)
+                if isinstance(raw_lexical, Mapping)
+                else None
+            ),
         )
 
 
@@ -434,6 +464,7 @@ def build_knowledge_evidence(
     chunk_content: str = "",
     chunk_line_start: int = 1,
     lexical_content: str | None = None,
+    lexical_identifiers: tuple[str, ...] = (),
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
@@ -578,6 +609,7 @@ def build_knowledge_evidence(
         ),
         manifest=manifest,
         documentation=documentation,
+        lexical=LexicalEvidence(exact_identifiers=lexical_identifiers),
     )
 
 

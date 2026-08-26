@@ -27,27 +27,3 @@ misreported as capability gaps.
 
 All intermediate clones live outside the published artifact tree, so validation
 workspaces cannot become input to the AgentsOrchNext repository corpus.
-
-## Current checkpoint
-
-The latest full-corpus run closed with:
-
-- 35 repositories in the catalog;
-- 34 materialized repositories;
-- 33 `CURRENT_RUN_VALIDATED` repositories;
-- one expected Sheffield safety rejection;
-- one empty repository;
-- 45,558 current validated documents;
-- zero stale documents counted as current evidence;
-- zero objective violations;
-- `final_gate_ready=true`.
-
-Deeper local gates subsequently passed for live Solr integration, same-revision
-rebuild→sync determinism across five representative repositories, XLSX ingestion
-and safe removal, corrupt-XLSX fail-closed preservation, and two-page textual PDF
-ingestion.
-
-`foundation-checkpoint.md` records those results and the intentionally retained
-Benchmark 006 Projection v2 baseline. The benchmark remains red for retrieval and
-false coverage and is explicitly deferred for comparison after Part 10.3 / Evidence
-Projection v3; it is not represented as a retrieval-readiness PASS.

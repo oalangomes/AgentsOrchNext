@@ -24,22 +24,23 @@ from agentsorch.knowledge.search import (
 )
 from agentsorch.knowledge.search import SearchScope as KnowledgeSearchScope
 from agentsorch.context.query.planning import QuerySignal
-from agentsorch.knowledge.repository.evidence import KnowledgeEvidence
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
-    KnowledgeProvenance,
     RepositoryIndexer,
     RepositoryIndexResult,
 )
-from agentsorch.knowledge.repository.lexical import (
-    extract_lexical_code_identifiers,
-    supports_lexical_analysis,
+from agentsorch.knowledge.backends.solr_projection import (
+    SOLR_PROJECTION_VERSION,
+    SolrCanonicalDocumentReader,
+    SolrProjectionCompiler,
+    _identifiers_from_values,
+    extract_content_identifiers as _extract_content_identifiers,
+    extract_identifiers as _extract_identifiers,
+    projection_contract_fingerprint,
 )
 
 
-SOLR_PROJECTION_VERSION = "2"
 _COLLECTION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
-_IDENTIFIER_PATTERN = re.compile(r"(?<![A-Za-z0-9_$])[A-Za-z_$][A-Za-z0-9_$]*(?![A-Za-z0-9_$])")
 _SEMANTIC_TOKEN_PATTERN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+")
 _EXECUTABLE_SYMBOL_TYPES = frozenset(
     {"class", "constructor", "function", "method", "procedure"}
@@ -115,10 +116,19 @@ _MATCH_CHANNELS_BY_SIGNAL_TYPE = {
             "path",
             "content",
             "technical_role",
+            "path_segment",
+            "route_method",
+            "route_path",
+            "route_mechanism",
+            "import_target",
+            "dependency_target",
+            "relation_target",
         }
     ),
-    "semantic": frozenset({"content", "path", "technical_role"}),
-    "hint": frozenset({"content", "path", "technical_role"}),
+    "semantic": frozenset({"content", "documentation", "path", "technical_role"}),
+    "hint": frozenset(
+        {"content", "path", "technical_role", "route_method", "route_mechanism"}
+    ),
 }
 _STRUCTURAL_CHANNEL_STRENGTH = {
     "identifier_exact_content": 1.0,
@@ -129,14 +139,28 @@ _STRUCTURAL_CHANNEL_STRENGTH = {
     "identifier_exact_path": 0.2,
     "path": 0.2,
     "technical_role": 0.2,
+    "path_segment": 0.3,
+    "route_method": 0.7,
+    "route_path": 0.9,
+    "route_mechanism": 0.7,
+    "import_target": 0.9,
+    "dependency_target": 0.9,
+    "relation_target": 1.0,
 }
 _SEMANTIC_CHANNEL_STRENGTH = {
     "content": 1.0,
+    "documentation": 0.75,
     "path": 0.25,
     "technical_role": 0.2,
+    "route_method": 0.4,
+    "route_mechanism": 0.4,
 }
 _SEMANTIC_REUSE_MAX = 0.8
 _HINT_ALIGNMENT_MAX = 0.2
+_MAX_DIAGNOSTIC_SIGNAL_MATCHES = 32
+_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL = 8
+_MAX_DIAGNOSTIC_RELATION_EDGES = 16
+_MAX_DIAGNOSTIC_VALUE_CHARS = 256
 _ALLOWED_BOOST_FIELDS = frozenset(
     {
         "identifiers_exact",
@@ -146,16 +170,32 @@ _ALLOWED_BOOST_FIELDS = frozenset(
         "path_text",
         "technical_role",
         "content",
+        "path_segments",
+        "route_methods",
+        "route_paths",
+        "route_mechanisms",
+        "import_targets",
+        "dependency_targets",
+        "relation_targets",
+        "documentation_text",
     }
 )
 DEFAULT_SOLR_FIELD_BOOSTS: dict[str, float] = {
-    "identifiers_exact": 12.0,
-    "content_identifiers_exact": 14.0,
-    "symbols": 10.0,
-    "filename_exact": 8.0,
+    "identifiers_exact": 10.0,
+    "content_identifiers_exact": 16.0,
+    "symbols": 16.0,
+    "filename_exact": 6.0,
     "path_text": 3.0,
     "technical_role": 2.0,
     "content": 1.0,
+    "path_segments": 3.0,
+    "route_methods": 4.0,
+    "route_paths": 8.0,
+    "route_mechanisms": 4.0,
+    "import_targets": 8.0,
+    "dependency_targets": 8.0,
+    "relation_targets": 12.0,
+    "documentation_text": 0.75,
 }
 DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS: dict[str, float] = {
     "exact": 1.0,
@@ -190,6 +230,75 @@ _SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
         "technical_role": 0.15,
     },
 }
+_V3_QUERY_FIELDS_BY_SIGNAL_TYPE: dict[str, tuple[str, ...]] = {
+    "exact": (),
+    "reference": (
+        "path_segments",
+        "route_methods",
+        "route_paths",
+        "route_mechanisms",
+        "import_targets",
+        "dependency_targets",
+        "relation_targets",
+    ),
+    "semantic": ("documentation_text",),
+    "hint": (
+        "route_methods",
+        "route_mechanisms",
+    ),
+}
+_V3_SIGNAL_FIELD_FACTORS: dict[str, dict[str, float]] = {
+    "exact": {},
+    "reference": {
+        "path_segments": 0.5,
+        "route_methods": 0.75,
+        "route_paths": 1.0,
+        "route_mechanisms": 0.75,
+        "import_targets": 1.0,
+        "dependency_targets": 1.0,
+        "relation_targets": 1.0,
+    },
+    "semantic": {"documentation_text": 1.0},
+    "hint": {
+        "route_methods": 0.25,
+        "route_mechanisms": 0.25,
+    },
+}
+_CHANNEL_QUERY_FIELDS = {
+    "identifier_exact_content": ("content_identifiers_exact", "identifiers_exact"),
+    "symbol": ("symbols",),
+    "identifier_exact_filename": ("filename_exact",),
+    "identifier_exact_path": ("identifiers_exact",),
+    "filename": ("filename_exact",),
+    "path": ("path_text",),
+    "content": ("content",),
+    "technical_role": ("technical_role",),
+    "path_segment": ("path_segments",),
+    "route_method": ("route_methods",),
+    "route_path": ("route_paths",),
+    "route_mechanism": ("route_mechanisms",),
+    "import_target": ("import_targets",),
+    "dependency_target": ("dependency_targets",),
+    "relation_target": ("relation_targets",),
+    "documentation": ("documentation_text",),
+}
+_KEYWORD_MATCH_CHANNELS = frozenset(
+    {
+        "identifier_exact_content",
+        "symbol",
+        "identifier_exact_filename",
+        "identifier_exact_path",
+        "filename",
+        "technical_role",
+        "path_segment",
+        "route_method",
+        "route_path",
+        "route_mechanism",
+        "import_target",
+        "dependency_target",
+        "relation_target",
+    }
+)
 _REQUIRED_SCHEMA_FIELDS = frozenset(
     {
         "id",
@@ -207,6 +316,7 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "technical_role",
         "symbols",
         "symbol_types",
+        "symbol_tokens",
         "content",
         "line_start",
         "line_end",
@@ -216,7 +326,19 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "content_identifiers_exact",
         "filename_exact",
         "path_text",
+        "path_segments",
+        "route_methods",
+        "route_paths",
+        "route_mechanisms",
+        "import_targets",
+        "dependency_targets",
+        "relation_types",
+        "relation_targets",
+        "relation_tokens",
+        "documentation_text",
+        "structural_tokens",
         "canonical_payload",
+        "projection_fingerprint",
         "projection_version",
         "snapshot_revision",
         "corpus_checksum",
@@ -233,14 +355,39 @@ _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "content_identifiers_exact": {"type": "identifier_ci"},
     "filename_exact": {"type": "identifier_ci"},
     "symbols": {"type": "identifier_ci"},
+    "symbol_tokens": {"type": "identifier_ci"},
     "content": {"type": "text_general"},
     "path_text": {"type": "text_general"},
+    "path_segments": {"type": "identifier_ci"},
+    "route_methods": {"type": "identifier_ci"},
+    "route_paths": {"type": "identifier_ci"},
+    "route_mechanisms": {"type": "identifier_ci"},
+    "import_targets": {"type": "identifier_ci"},
+    "dependency_targets": {"type": "identifier_ci"},
+    "relation_types": {"type": "identifier_ci"},
+    "relation_targets": {"type": "identifier_ci"},
+    "relation_tokens": {"type": "identifier_ci"},
+    "documentation_text": {"type": "text_general"},
+    "structural_tokens": {"type": "identifier_ci"},
     "canonical_payload": {"type": "string", "indexed": False, "stored": True},
+    "projection_fingerprint": {"type": "string"},
 }
 
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
+    """Compatibility export for the projection compiler identifier policy."""
+
+    return _extract_identifiers(document)
+
+
+def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
+    """Compatibility export for source-aware exact identifier extraction."""
+
+    return _extract_content_identifiers(document)
 
 
 @dataclass(frozen=True)
@@ -490,183 +637,22 @@ class UrllibSolrTransport:
         return cast(dict[str, object], decoded)
 
 
-def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
-    """Extract whole programming identifiers without domain-specific vocabulary."""
-
-    content_identifiers = extract_content_identifiers(document)
-    return _aggregate_identifiers(document, content_identifiers)
-
-
-def _aggregate_identifiers(
-    document: KnowledgeDocument,
-    content_identifiers: tuple[str, ...],
-) -> tuple[str, ...]:
-    candidates: list[str] = [*document.symbols, document.filename]
-    candidates.extend(Path(document.path).parts)
-    structural_identifiers = _identifiers_from_values(candidates)
-    return tuple(dict.fromkeys((*structural_identifiers, *content_identifiers)))
-
-
-def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
-    result: dict[str, str] = {}
-    for candidate in values:
-        for match in _IDENTIFIER_PATTERN.finditer(candidate):
-            identifier = match.group(0)
-            result.setdefault(identifier.casefold(), identifier.casefold())
-    return tuple(result.values())
-
-
-def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
-    """Extract identifiers whose provenance is the chunk content itself."""
-
-    if supports_lexical_analysis(document.language):
-        if document.line_start != 1:
-            # A non-initial chunk without the transient full-source observation
-            # cannot prove its opening lexical state.
-            return ()
-        observed = extract_lexical_code_identifiers(
-            document.language,
-            document.content,
-        )
-        return _casefold_identifiers(observed or ())
-    return _identifiers_from_values((document.content,))
-
-
-def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(value.casefold() for value in values if value))
-
-
 class SolrDocumentMapper:
-    """Lossless projection between canonical documents and Solr records."""
+    """Compatibility facade over the explicit compiler and canonical reader."""
 
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
+        self.compiler = SolrProjectionCompiler(projection_version)
+        self.reader = SolrCanonicalDocumentReader(projection_version)
 
     def to_solr(
         self,
         document: KnowledgeDocument,
-        *,
-        lexical_identifiers: tuple[str, ...] | None = None,
     ) -> dict[str, object]:
-        content_identifiers = (
-            _casefold_identifiers(lexical_identifiers)
-            if lexical_identifiers is not None
-            else extract_content_identifiers(document)
-        )
-        identifiers = _aggregate_identifiers(document, content_identifiers)
-        return {
-            "id": document.id,
-            "record_kind": "knowledge",
-            "source_type": document.source_type,
-            "source_ref": document.source_ref,
-            "chunk_ref": document.chunk_ref,
-            "repository": document.repository,
-            "branch": document.branch,
-            "document_revision": document.revision,
-            "path": document.path,
-            "filename": document.filename,
-            "language": document.language,
-            "knowledge_type": document.knowledge_type,
-            "technical_role": document.technical_role,
-            "symbols": list(document.symbols),
-            "symbol_types": list(document.symbol_types),
-            "content": document.content,
-            "line_start": document.line_start,
-            "line_end": document.line_end,
-            "checksum": document.checksum,
-            "source_checksum": document.provenance.source_checksum,
-            "identifiers_exact": list(identifiers),
-            "content_identifiers_exact": list(content_identifiers),
-            "filename_exact": document.filename.casefold(),
-            "path_text": document.path,
-            "canonical_payload": json.dumps(
-                document.to_mapping(), sort_keys=True, separators=(",", ":")
-            ),
-            "projection_version": self.projection_version,
-        }
+        return self.compiler.compile(document).to_solr()
 
     def from_solr(self, value: Mapping[str, object]) -> KnowledgeDocument:
-        if value.get("record_kind") != "knowledge":
-            raise KnowledgeSearchError(
-                "Solr control record cannot be reconstructed as knowledge",
-                category="response_parsing_failure",
-            )
-        if value.get("projection_version") != self.projection_version:
-            raise KnowledgeSearchError(
-                "Solr knowledge projection version is incompatible",
-                category="schema_mismatch",
-            )
-        payload = value.get("canonical_payload")
-        if not isinstance(payload, str):
-            raise KnowledgeSearchError(
-                "Solr knowledge record has no canonical payload",
-                category="response_parsing_failure",
-            )
-        try:
-            data = json.loads(payload)
-            provenance_data = data["provenance"]
-            provenance = KnowledgeProvenance(
-                source_ref=str(provenance_data["source_ref"]),
-                chunk_ref=str(provenance_data["chunk_ref"]),
-                repository=str(provenance_data["repository"]),
-                revision=str(provenance_data["revision"]),
-                path=str(provenance_data["path"]),
-                line_start=int(provenance_data["line_start"]),
-                line_end=int(provenance_data["line_end"]),
-                source_checksum=str(provenance_data["source_checksum"]),
-            )
-            metadata = data.get("metadata", {})
-            if not isinstance(metadata, dict):
-                raise TypeError("metadata must be an object")
-
-            raw_evidence: object | None
-            if "evidence" in data:
-                raw_evidence = data["evidence"]
-            else:
-                raw_evidence = metadata.get("evidence")
-
-            if raw_evidence is not None and not isinstance(raw_evidence, Mapping):
-                raise TypeError("evidence must be an object")
-
-            evidence = (
-                KnowledgeEvidence.from_mapping(raw_evidence)
-                if isinstance(raw_evidence, Mapping)
-                else KnowledgeEvidence()
-            )
-
-            return KnowledgeDocument(
-                id=str(data["id"]),
-                source_type=str(data["source_type"]),
-                source_ref=str(data["source_ref"]),
-                chunk_ref=str(data["chunk_ref"]),
-                repository=str(data["repository"]),
-                branch=None if data.get("branch") is None else str(data["branch"]),
-                revision=str(data["revision"]),
-                path=str(data["path"]),
-                filename=str(data["filename"]),
-                language=None if data.get("language") is None else str(data["language"]),
-                knowledge_type=str(data["knowledge_type"]),
-                technical_role=(
-                    None if data.get("technical_role") is None else str(data["technical_role"])
-                ),
-                symbols=tuple(str(item) for item in data.get("symbols", [])),
-                symbol_types=tuple(str(item) for item in data.get("symbol_types", [])),
-                content=str(data["content"]),
-                line_start=int(data["line_start"]),
-                line_end=int(data["line_end"]),
-                checksum=str(data["checksum"]),
-                provenance=provenance,
-                metadata=cast(dict[str, object], metadata),
-                indexed_at=str(data["indexed_at"]),
-                evidence=evidence,
-                corpus_purpose=str(data.get("corpus_purpose", "unknown")),
-                source_origin=str(data.get("source_origin", "unknown")),
-            )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise KnowledgeSearchError(
-                "Solr canonical payload is invalid",
-                category="response_parsing_failure",
-            ) from exc
+        return self.reader.read(value)
 
 
 @dataclass(frozen=True)
@@ -679,6 +665,9 @@ class SolrIndexSnapshot:
     projection_version: str
     indexed_at: str
     status: str = "ready"
+    projection_fingerprint: str | None = field(
+        default_factory=projection_contract_fingerprint
+    )
 
     @property
     def id(self) -> str:
@@ -694,6 +683,7 @@ class SolrIndexSnapshot:
             "snapshot_revision": self.revision,
             "corpus_checksum": self.corpus_checksum,
             "document_count": self.document_count,
+            "projection_fingerprint": self.projection_fingerprint,
             "projection_version": self.projection_version,
             "snapshot_indexed_at": self.indexed_at,
             "snapshot_status": self.status,
@@ -711,6 +701,11 @@ class SolrIndexSnapshot:
                 projection_version=str(value["projection_version"]),
                 indexed_at=str(value["snapshot_indexed_at"]),
                 status=str(value["snapshot_status"]),
+                projection_fingerprint=(
+                    None
+                    if value.get("projection_fingerprint") is None
+                    else str(value["projection_fingerprint"])
+                ),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise KnowledgeSearchError(
@@ -767,6 +762,10 @@ class SolrIndexStore:
         self.transport = transport
         self.settings = settings
         self.mapper = SolrDocumentMapper(settings.projection_version)
+        self.compiler = self.mapper.compiler
+        self.projection_fingerprint = projection_contract_fingerprint(
+            settings.projection_version
+        )
         self.clock = clock
         self.timer = timer
 
@@ -825,7 +824,9 @@ class SolrIndexStore:
                 category="schema_mismatch",
             )
         filters = ["record_kind:snapshot", _term_filter("repository", repository)]
-        response = self._select({"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"})
+        response = self._select(
+            {"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"}
+        )
         docs = response["docs"]
         if not docs:
             raise KnowledgeSearchError(
@@ -840,15 +841,7 @@ class SolrIndexStore:
                 metadata={"repository": repository, "snapshot_count": len(docs)},
             )
         snapshot = SolrIndexSnapshot.from_solr(docs[0])
-        if snapshot.projection_version != self.settings.projection_version:
-            raise KnowledgeSearchError(
-                "Solr snapshot projection version is incompatible",
-                category="schema_mismatch",
-                metadata={
-                    "expected_projection_version": self.settings.projection_version,
-                    "actual_projection_version": snapshot.projection_version,
-                },
-            )
+        self._ensure_snapshot_compatible(snapshot)
         if snapshot.status != "ready":
             raise KnowledgeSearchError(
                 "Solr snapshot is not ready",
@@ -856,6 +849,52 @@ class SolrIndexStore:
                 metadata={"snapshot_status": snapshot.status},
             )
         return snapshot
+
+    def inspect_projection(self, repository: str) -> dict[str, object]:
+        """Expose persisted projection compatibility without accepting it as ready."""
+
+        filters = ["record_kind:snapshot", _term_filter("repository", repository)]
+        response = self._select({"q": "*:*", "fq": filters, "rows": 2, "fl": "*", "sort": "id asc"})
+        docs = response["docs"]
+        actual_version: str | None = None
+        actual_fingerprint: str | None = None
+        status: str | None = None
+        if len(docs) == 1:
+            snapshot = SolrIndexSnapshot.from_solr(docs[0])
+            actual_version = snapshot.projection_version
+            actual_fingerprint = snapshot.projection_fingerprint
+            status = snapshot.status
+        compatible = (
+            len(docs) == 1
+            and actual_version == self.settings.projection_version
+            and actual_fingerprint == self.projection_fingerprint
+            and status == "ready"
+        )
+        return {
+            "expected_projection_version": self.settings.projection_version,
+            "actual_projection_version": actual_version,
+            "expected_projection_fingerprint": self.projection_fingerprint,
+            "actual_projection_fingerprint": actual_fingerprint,
+            "snapshot_status": status,
+            "rebuild_required": not compatible,
+        }
+
+    def _ensure_snapshot_compatible(self, snapshot: SolrIndexSnapshot) -> None:
+        version_matches = snapshot.projection_version == self.settings.projection_version
+        fingerprint_matches = snapshot.projection_fingerprint == self.projection_fingerprint
+        if version_matches and fingerprint_matches:
+            return
+        raise KnowledgeSearchError(
+            "Solr snapshot projection contract is incompatible",
+            category="schema_mismatch",
+            metadata={
+                "expected_projection_version": self.settings.projection_version,
+                "actual_projection_version": snapshot.projection_version,
+                "expected_projection_fingerprint": self.projection_fingerprint,
+                "actual_projection_fingerprint": snapshot.projection_fingerprint,
+                "rebuild_required": True,
+            },
+        )
 
     def load_documents(self, repository: str) -> tuple[KnowledgeDocument, ...]:
         docs: list[KnowledgeDocument] = []
@@ -867,7 +906,9 @@ class SolrIndexStore:
                     "fq": ["record_kind:knowledge", _term_filter("repository", repository)],
                     "rows": self.settings.batch_size,
                     "start": start,
-                    "fl": "record_kind,projection_version,canonical_payload",
+                    "fl": (
+                        "record_kind,projection_version,projection_fingerprint,canonical_payload"
+                    ),
                     "sort": "id asc",
                 }
             )
@@ -903,16 +944,31 @@ class SolrIndexStore:
         self._ensure_complete(result)
         started = self.timer()
         snapshot = self._snapshot(result)
+        # A prior process may have stopped after commit=false staging. Solr's
+        # update log must be clean before deriving the active replacement set.
+        self._rollback()
         previous = self._load_stored_projection(result.repository)
+        projected_documents = tuple(
+            self.compiler.compile(document).to_solr() for document in result.documents
+        )
+        staged_records = (*projected_documents, snapshot.to_solr())
         try:
-            self._delete_repository(result.repository)
-            self._upsert_documents(
-                result.documents,
-                lexical_identifier_observations=(
-                    result.lexical_identifier_observations
-                ),
-            )
+            self._delete_ids(record["id"] for record in previous.records)
+            self._upsert_records(projected_documents)
             self._stage_snapshot(snapshot)
+            self._validate_staged_projection(
+                expected_records=staged_records,
+                previous_records=previous.records,
+                expected_snapshot=snapshot,
+            )
+        except Exception as exc:  # noqa: BLE001 - discard must cover partial staging
+            self._discard_staged_after_failure(
+                repository=result.repository,
+                previous=previous,
+                operation="full_rebuild",
+                cause=exc,
+            )
+        try:
             self._commit()
             self._validate_projected_state(result.documents, snapshot)
         except Exception as exc:  # noqa: BLE001 - compensation must cover any failed mutation
@@ -934,18 +990,15 @@ class SolrIndexStore:
 
     def incremental_sync(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
         self._ensure_complete(result)
+        # Direct store callers must not bypass the coordinator's rebuild gate.
+        self.load_snapshot(result.repository)
         started = self.timer()
         changes = result.changes
         upserts = (*changes.added, *(item.document for item in changes.updated))
         snapshot = self._snapshot(result)
         previous = self._load_stored_projection(result.repository)
         try:
-            self._upsert_documents(
-                upserts,
-                lexical_identifier_observations=(
-                    result.lexical_identifier_observations
-                ),
-            )
+            self._upsert_documents(upserts)
             if changes.removed:
                 self.transport.post(
                     "update",
@@ -981,21 +1034,10 @@ class SolrIndexStore:
     def _upsert_documents(
         self,
         documents: Iterable[KnowledgeDocument],
-        *,
-        lexical_identifier_observations: Mapping[
-            str,
-            tuple[str, ...],
-        ] | None = None,
     ) -> None:
         batch: list[dict[str, object]] = []
-        observations = lexical_identifier_observations or {}
         for document in documents:
-            batch.append(
-                self.mapper.to_solr(
-                    document,
-                    lexical_identifiers=observations.get(document.id),
-                )
-            )
+            batch.append(self.compiler.compile(document).to_solr())
             if len(batch) == self.settings.batch_size:
                 self.transport.post("update", batch, {"commit": "false", "wt": "json"})
                 batch = []
@@ -1019,6 +1061,18 @@ class SolrIndexStore:
             {"commit": "false", "wt": "json"},
         )
 
+    def _delete_ids(self, ids: Iterable[object]) -> None:
+        unique = tuple(sorted({str(item) for item in ids}))
+        if not unique:
+            return
+        for offset in range(0, len(unique), self.settings.batch_size):
+            batch = unique[offset : offset + self.settings.batch_size]
+            self.transport.post(
+                "update",
+                {"delete": [{"id": item} for item in batch]},
+                {"commit": "false", "wt": "json"},
+            )
+
     def _stage_snapshot(self, snapshot: SolrIndexSnapshot) -> None:
         self.transport.post(
             "update",
@@ -1028,6 +1082,125 @@ class SolrIndexStore:
 
     def _commit(self) -> None:
         self.transport.post("update", {"commit": {}}, {"wt": "json"})
+
+    def _rollback(self) -> None:
+        self.transport.post("update", {"rollback": {}}, {"wt": "json"})
+
+    def _validate_staged_projection(
+        self,
+        *,
+        expected_records: tuple[dict[str, object], ...],
+        previous_records: tuple[dict[str, object], ...],
+        expected_snapshot: SolrIndexSnapshot,
+    ) -> None:
+        expected_by_id = {
+            str(record["id"]): _comparable_projection_record(record) for record in expected_records
+        }
+        inspected_ids = tuple(
+            sorted(
+                {
+                    *expected_by_id,
+                    *(str(record["id"]) for record in previous_records),
+                }
+            )
+        )
+        actual_records = self._load_realtime_records(inspected_ids)
+        actual_by_id = {
+            str(record["id"]): _comparable_projection_record(record) for record in actual_records
+        }
+        if actual_by_id != expected_by_id:
+            raise KnowledgeSearchError(
+                "Solr staged projection does not match the complete compiled corpus",
+                category="index_update_failure",
+                metadata={
+                    "expected_record_count": len(expected_by_id),
+                    "actual_record_count": len(actual_by_id),
+                    "missing_ids": sorted(expected_by_id.keys() - actual_by_id.keys()),
+                    "unexpected_ids": sorted(actual_by_id.keys() - expected_by_id.keys()),
+                    "mismatched_ids": sorted(
+                        record_id
+                        for record_id in expected_by_id.keys() & actual_by_id.keys()
+                        if expected_by_id[record_id] != actual_by_id[record_id]
+                    ),
+                },
+            )
+        snapshot_type = type(expected_snapshot)
+        staged_snapshot = snapshot_type.from_solr(actual_by_id[expected_snapshot.id])
+        self._ensure_snapshot_compatible(staged_snapshot)
+        if staged_snapshot != expected_snapshot or staged_snapshot.status != "ready":
+            raise KnowledgeSearchError(
+                "Solr staged snapshot does not describe a complete ready projection",
+                category="index_update_failure",
+            )
+
+    def _load_realtime_records(
+        self,
+        ids: tuple[str, ...],
+    ) -> tuple[dict[str, object], ...]:
+        records: list[dict[str, object]] = []
+        realtime_batch_size = min(50, self.settings.batch_size)
+        for offset in range(0, len(ids), realtime_batch_size):
+            batch = ids[offset : offset + realtime_batch_size]
+            payload = self.transport.get(
+                "get",
+                {"ids": ",".join(batch), "fl": "*", "wt": "json"},
+            )
+            response = payload.get("response")
+            if not isinstance(response, dict) or not isinstance(response.get("docs"), list):
+                raise KnowledgeSearchError(
+                    "Solr realtime-get response is invalid",
+                    category="response_parsing_failure",
+                )
+            for item in cast(list[object], response["docs"]):
+                if not isinstance(item, dict):
+                    raise KnowledgeSearchError(
+                        "Solr realtime-get returned a non-object record",
+                        category="response_parsing_failure",
+                    )
+                records.append(_without_solr_internal_fields(item))
+        return tuple(records)
+
+    def _discard_staged_after_failure(
+        self,
+        *,
+        repository: str,
+        previous: _StoredProjection,
+        operation: str,
+        cause: Exception,
+    ) -> NoReturn:
+        try:
+            self._rollback()
+            restored = self._load_projection_records(repository)
+            if _projection_records_checksum(restored) != _projection_records_checksum(
+                previous.records
+            ):
+                raise KnowledgeSearchError(
+                    "Solr rollback did not preserve the prior ready projection",
+                    category="index_update_failure",
+                )
+        except Exception as rollback_error:
+            raise KnowledgeSearchError(
+                "Solr rebuild staging failed and rollback could not preserve the prior projection",
+                category="index_update_failure",
+                metadata={
+                    "operation": operation,
+                    "rollback": "failed",
+                    "activation": "not_attempted",
+                    "cause_category": _error_category(cause),
+                    "rollback_category": _error_category(rollback_error),
+                },
+            ) from rollback_error
+        raise KnowledgeSearchError(
+            "Solr rebuild staging failed; the prior ready projection remains active",
+            category="index_update_failure",
+            metadata={
+                "operation": operation,
+                "rollback": "succeeded",
+                "activation": "not_attempted",
+                "prior_ready_snapshot_preserved": previous.snapshot is not None,
+                "cause_category": _error_category(cause),
+            },
+        ) from cause
 
     def _validate_projected_state(
         self,
@@ -1068,6 +1241,14 @@ class SolrIndexStore:
 
     def _load_stored_projection(self, repository: str) -> _StoredProjection:
         records = self._load_projection_records(repository)
+        raw_snapshot = next(
+            (
+                SolrIndexSnapshot.from_solr(record)
+                for record in records
+                if record.get("record_kind") == "snapshot"
+            ),
+            None,
+        )
         try:
             snapshot: SolrIndexSnapshot | None = self.load_snapshot(repository)
         except KnowledgeSearchError as exc:
@@ -1078,7 +1259,7 @@ class SolrIndexStore:
                 "index_stale",
             }:
                 raise
-            snapshot = None
+            snapshot = raw_snapshot
         try:
             documents = self.load_documents(repository)
         except KnowledgeSearchError as exc:
@@ -1142,6 +1323,7 @@ class SolrIndexStore:
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            projection_fingerprint=self.projection_fingerprint,
         )
 
     @staticmethod
@@ -1229,8 +1411,13 @@ class SolrKnowledgeIndex:
 @dataclass(frozen=True)
 class _MatchEvidence:
     channels: tuple[str, ...]
+    channel_values: dict[str, tuple[str, ...]]
+    channel_boosts: dict[str, float]
     matched_terms: tuple[str, ...]
     matched_signals: tuple[QuerySignal, ...]
+    signal_matches: tuple[dict[str, object], ...]
+    relation_edges: tuple[str, ...]
+    diagnostics_truncated: bool
     alignment: float
     structural_alignment: float
     auxiliary_alignment: float
@@ -1296,19 +1483,20 @@ class SolrBackend:
         payload = transport.get("select", params)
         docs, num_found = _search_documents(payload)
         max_raw_score = max((_float_value(item.get("score")) for item in docs), default=0.0)
-        matches = tuple(_matches(intent, item) for item in docs)
+        matches = tuple(_matches(intent, item, settings) for item in docs)
+        provider_scores = _provider_relevance_scores(docs, matches, max_raw_score)
         results: list[SearchResult] = []
-        previous_score = 1.0
-        for item, match in zip(
-            docs[: scope.max_results],
-            matches[: scope.max_results],
-            strict=True,
+        output_truncated = num_found > min(len(docs), scope.max_results)
+        for pre_cutoff_rank, (item, match, normalized) in enumerate(
+            zip(
+                docs[: scope.max_results],
+                matches[: scope.max_results],
+                provider_scores[: scope.max_results],
+                strict=True,
+            ),
+            start=1,
         ):
             raw_score = _float_value(item.get("score"))
-            relative = raw_score / max_raw_score if max_raw_score > 0 else 0.0
-            proposed = _clamp((0.7 * relative) + (0.3 * match.alignment))
-            normalized = min(previous_score, proposed)
-            previous_score = normalized
             knowledge_type = str(item.get("knowledge_type", "unknown"))
             capabilities = _capabilities(knowledge_type, match)
             results.append(
@@ -1346,6 +1534,18 @@ class SolrBackend:
                         "symbols": item.get("symbols", []),
                         "source_checksum": item.get("source_checksum"),
                         "matched_channels": list(match.channels),
+                        "matched_channel_values": {
+                            key: list(value) for key, value in match.channel_values.items()
+                        },
+                        "matched_channel_boosts": dict(match.channel_boosts),
+                        "matched_query_signal_channels": list(match.signal_matches),
+                        "matched_relation_edges": list(match.relation_edges),
+                        "diagnostics_truncated": match.diagnostics_truncated,
+                        "pre_cutoff_rank": pre_cutoff_rank,
+                        "returned": True,
+                        "output_limit": scope.max_results,
+                        "output_truncated": output_truncated,
+                        "provider_relevance_score": normalized,
                         "matched_channels_by_signal_type": {
                             key: list(value)
                             for key, value in match.channels_by_signal_type.items()
@@ -1368,7 +1568,6 @@ class SolrBackend:
                 )
             )
         duration_ms = max(0, round((self.timer() - started) * 1_000))
-        output_truncated = num_found > len(results)
         return KnowledgeSearchResponse(
             backend=self.backend_id,
             status="found" if results else "not_found",
@@ -1417,6 +1616,7 @@ class SolrBackend:
                 **_diagnostic_metadata(
                     docs=docs,
                     matches=matches,
+                    provider_scores=provider_scores,
                     output_limit=scope.max_results,
                     max_raw_score=max_raw_score,
                     settings=settings,
@@ -1438,6 +1638,14 @@ def corpus_checksum(documents: Iterable[KnowledgeDocument]) -> str:
 
 def _without_solr_internal_fields(value: Mapping[str, object]) -> dict[str, object]:
     return {str(key): item for key, item in value.items() if key != "_version_"}
+
+
+def _comparable_projection_record(value: Mapping[str, object]) -> dict[str, object]:
+    return {
+        str(key): list(item) if isinstance(item, tuple) else item
+        for key, item in value.items()
+        if key != "_version_" and item is not None and item != [] and item != ()
+    }
 
 
 def _projection_records_checksum(records: Iterable[Mapping[str, object]]) -> str:
@@ -1490,7 +1698,9 @@ def _search_params(
             "id,source_type,source_ref,chunk_ref,repository,branch,document_revision,"
             "path,filename,language,knowledge_type,technical_role,symbols,symbol_types,"
             "content,line_start,line_end,checksum,source_checksum,identifiers_exact,"
-            "content_identifiers_exact,filename_exact,path_text,projection_version,score"
+            "content_identifiers_exact,filename_exact,path_text,path_segments,route_methods,"
+            "route_paths,route_mechanisms,import_targets,dependency_targets,relation_types,"
+            "relation_targets,relation_tokens,documentation_text,projection_version,score"
         ),
         "sort": "score desc,id asc",
         "wt": "json",
@@ -1502,12 +1712,7 @@ def _typed_query_entries(intent: SearchIntent) -> tuple[tuple[str, str, float], 
     entries: dict[tuple[str, str], tuple[str, str, float]] = {}
     for signal in intent.signals:
         key = (signal.type, signal.value.casefold())
-        multiplier = max(0.1, signal.weight)
-        multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
-        if signal.protected:
-            multiplier *= 1.25
-        if signal.required:
-            multiplier *= 1.15
+        multiplier = _query_signal_multiplier(signal)
         entries.setdefault(key, (signal.type, signal.value, multiplier))
     for signal_type, values in (
         ("exact", intent.exact_terms),
@@ -1524,6 +1729,16 @@ def _typed_query_entries(intent: SearchIntent) -> tuple[tuple[str, str, float], 
     return tuple(entries.values())
 
 
+def _query_signal_multiplier(signal: QuerySignal) -> float:
+    multiplier = max(0.1, signal.weight)
+    multiplier *= 1.0 + (max(0, signal.priority) / 100.0)
+    if signal.protected:
+        multiplier *= 1.25
+    if signal.required:
+        multiplier *= 1.15
+    return multiplier
+
+
 def _typed_query_clause(
     signal_type: str,
     value: str,
@@ -1531,13 +1746,43 @@ def _typed_query_clause(
     settings: SolrSettings,
 ) -> str:
     field_factors = _SIGNAL_FIELD_FACTORS[signal_type]
-    type_boost = settings.signal_type_boosts[signal_type]
     escaped = _escape_query(value.casefold())
     clauses = []
-    for field_name, field_factor in field_factors.items():
-        boost = settings.field_boosts[field_name] * field_factor * type_boost * multiplier
+    for field_name in field_factors:
+        boost = _query_field_boost(
+            signal_type,
+            field_name,
+            multiplier,
+            settings,
+        )
+        clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
+    for field_name in _V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type]:
+        boost = _query_field_boost(
+            signal_type,
+            field_name,
+            multiplier,
+            settings,
+        )
         clauses.append(f'{field_name}:"{escaped}"^{boost:g}')
     return "(" + " OR ".join(clauses) + ")"
+
+
+def _query_field_boost(
+    signal_type: str,
+    field_name: str,
+    multiplier: float,
+    settings: SolrSettings,
+) -> float:
+    field_factor = _SIGNAL_FIELD_FACTORS[signal_type].get(
+        field_name,
+        _V3_SIGNAL_FIELD_FACTORS[signal_type].get(field_name, 0.0),
+    )
+    return (
+        settings.field_boosts[field_name]
+        * field_factor
+        * settings.signal_type_boosts[signal_type]
+        * multiplier
+    )
 
 
 def _typed_query_mapping_telemetry(
@@ -1548,10 +1793,38 @@ def _typed_query_mapping_telemetry(
     return {
         "signal_type_counts": _distribution(signal_type for signal_type, _, _ in entries),
         "fields_by_signal_type": {
-            signal_type: list(field_factors)
+            signal_type: list(
+                dict.fromkeys(
+                    (*field_factors, *_V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type])
+                )
+            )
             for signal_type, field_factors in _SIGNAL_FIELD_FACTORS.items()
         },
         "signal_type_boosts": dict(settings.signal_type_boosts),
+        "field_boosts": {
+            field_name: settings.field_boosts[field_name]
+            for field_name in sorted(
+                {
+                    *(
+                        field_name
+                        for fields in _SIGNAL_FIELD_FACTORS.values()
+                        for field_name in fields
+                    ),
+                    *(
+                        field_name
+                        for fields in _V3_SIGNAL_FIELD_FACTORS.values()
+                        for field_name in fields
+                    ),
+                }
+            )
+        },
+        "field_factors_by_signal_type": {
+            signal_type: {
+                **_SIGNAL_FIELD_FACTORS[signal_type],
+                **_V3_SIGNAL_FIELD_FACTORS[signal_type],
+            }
+            for signal_type in _SIGNAL_FIELD_FACTORS
+        },
     }
 
 
@@ -1593,6 +1866,7 @@ def _search_documents(payload: Mapping[str, object]) -> tuple[list[dict[str, obj
 def _matches(
     intent: SearchIntent,
     document: Mapping[str, object],
+    settings: SolrSettings,
 ) -> _MatchEvidence:
     filename_values = _string_values(document.get("filename"))
     path_values = _string_values(document.get("path"))
@@ -1607,36 +1881,147 @@ def _matches(
         "path": path_values,
         "content": _string_values(document.get("content")),
         "technical_role": _string_values(document.get("technical_role")),
+        "path_segment": _string_values(document.get("path_segments")),
+        "route_method": _string_values(document.get("route_methods")),
+        "route_path": _string_values(document.get("route_paths")),
+        "route_mechanism": _string_values(document.get("route_mechanisms")),
+        "import_target": _string_values(document.get("import_targets")),
+        "dependency_target": _string_values(document.get("dependency_targets")),
+        "relation_target": _string_values(document.get("relation_targets")),
+        "documentation": _string_values(document.get("documentation_text")),
     }
+    relation_tokens = _string_values(document.get("relation_tokens"))
     channels: set[str] = set()
+    channel_values: dict[str, tuple[str, ...]] = {}
+    channel_boosts: dict[str, float] = {}
     channels_by_signal_type: dict[str, set[str]] = {}
+    signal_matches: list[dict[str, object]] = []
+    relation_edges: list[str] = []
+    diagnostics_truncated = False
     structural_candidate_confidence, implementation_evidence = (
         _structural_candidate_evidence(document)
     )
     matched_terms: list[str] = []
 
-    def matched(term: str, signal_type: str) -> set[str]:
+    def matched(
+        term: str,
+        signal_type: str,
+        multiplier: float,
+        weighted_signal: QuerySignal | None,
+    ) -> set[str]:
+        nonlocal diagnostics_truncated
         needle = term.casefold()
         term_channels: set[str] = set()
+        term_channel_values: dict[str, tuple[str, ...]] = {}
+        term_channel_boosts: dict[str, float] = {}
         allowed_channels = _MATCH_CHANNELS_BY_SIGNAL_TYPE[signal_type]
         for channel, values in fields.items():
             if channel not in allowed_channels:
                 continue
-            channel_match = any(
-                needle == value
-                if channel.startswith("identifier_exact") or channel == "symbol"
-                else needle in value
+            matching_values = tuple(
+                value
                 for value in values
+                if (
+                    needle == value
+                    if channel in _KEYWORD_MATCH_CHANNELS
+                    else needle in value
+                )
             )
-            if channel_match:
+            if matching_values:
                 channels.add(channel)
                 term_channels.add(channel)
+                bounded_values = tuple(
+                    _bounded_diagnostic_value(value)
+                    for value in matching_values[:_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL]
+                )
+                if len(matching_values) > len(bounded_values):
+                    diagnostics_truncated = True
+                if bounded_values != matching_values[: len(bounded_values)]:
+                    diagnostics_truncated = True
+                term_channel_values[channel] = bounded_values
+                combined_values = tuple(
+                    dict.fromkeys((*channel_values.get(channel, ()), *bounded_values))
+                )
+                if len(combined_values) > _MAX_DIAGNOSTIC_VALUES_PER_CHANNEL:
+                    diagnostics_truncated = True
+                channel_values[channel] = combined_values[
+                    :_MAX_DIAGNOSTIC_VALUES_PER_CHANNEL
+                ]
+                query_fields = {
+                    *_SIGNAL_FIELD_FACTORS[signal_type],
+                    *_V3_SIGNAL_FIELD_FACTORS[signal_type],
+                }
+                field_name = next(
+                    item
+                    for item in _CHANNEL_QUERY_FIELDS[channel]
+                    if item in query_fields
+                )
+                boost = _query_field_boost(
+                    signal_type,
+                    field_name,
+                    multiplier,
+                    settings,
+                )
+                term_channel_boosts[channel] = boost
+                channel_boosts[channel] = max(channel_boosts.get(channel, 0.0), boost)
         if term_channels:
             matched_terms.append(term)
             channels_by_signal_type.setdefault(signal_type, set()).update(term_channels)
+            matched_edges: tuple[str, ...] = ()
+            if "relation_target" in term_channels:
+                raw_matched_edges = tuple(
+                    token
+                    for token in relation_tokens
+                    if (parts := token.partition(":"))[1] and parts[2] == needle
+                )
+                if len(raw_matched_edges) > _MAX_DIAGNOSTIC_RELATION_EDGES:
+                    diagnostics_truncated = True
+                matched_edges = tuple(
+                    _bounded_diagnostic_value(value)
+                    for value in raw_matched_edges[:_MAX_DIAGNOSTIC_RELATION_EDGES]
+                )
+                if matched_edges != raw_matched_edges[: len(matched_edges)]:
+                    diagnostics_truncated = True
+                combined_edges = tuple(dict.fromkeys((*relation_edges, *matched_edges)))
+                if len(combined_edges) > _MAX_DIAGNOSTIC_RELATION_EDGES:
+                    diagnostics_truncated = True
+                relation_edges[:] = combined_edges[:_MAX_DIAGNOSTIC_RELATION_EDGES]
+            if len(signal_matches) < _MAX_DIAGNOSTIC_SIGNAL_MATCHES:
+                if len(term) > _MAX_DIAGNOSTIC_VALUE_CHARS or (
+                    weighted_signal is not None
+                    and len(weighted_signal.classification) > _MAX_DIAGNOSTIC_VALUE_CHARS
+                ):
+                    diagnostics_truncated = True
+                signal_matches.append(
+                    {
+                        "query_signal": {
+                            "type": signal_type,
+                            "value": _bounded_diagnostic_value(term),
+                            **(
+                                {
+                                    "classification": _bounded_diagnostic_value(
+                                        weighted_signal.classification
+                                    ),
+                                    "protected": weighted_signal.protected,
+                                    "required": weighted_signal.required,
+                                }
+                                if weighted_signal is not None
+                                else {}
+                            ),
+                        },
+                        "channels": {
+                            key: list(value)
+                            for key, value in sorted(term_channel_values.items())
+                        },
+                        "channel_boosts": dict(sorted(term_channel_boosts.items())),
+                        "relation_edges": list(matched_edges),
+                    }
+                )
+            else:
+                diagnostics_truncated = True
         return term_channels
 
-    weighted: list[tuple[str, str, float, QuerySignal | None]] = []
+    weighted: list[tuple[str, str, float, float, QuerySignal | None]] = []
     seen: set[tuple[str, str]] = set()
     for signal in intent.signals:
         key = (signal.type, signal.value.casefold())
@@ -1646,7 +2031,15 @@ def _matches(
         weight = max(0.1, signal.weight) * (1.25 if signal.protected else 1.0)
         if signal.required:
             weight *= 1.15
-        weighted.append((signal.type, signal.value, weight, signal))
+        weighted.append(
+            (
+                signal.type,
+                signal.value,
+                weight,
+                _query_signal_multiplier(signal),
+                signal,
+            )
+        )
     for signal_type, terms, weight in (
         ("exact", intent.exact_terms, 3.0),
         ("semantic", intent.semantic_terms, 1.0),
@@ -1656,7 +2049,7 @@ def _matches(
             term_key = (signal_type, term.casefold())
             if term_key not in seen:
                 seen.add(term_key)
-                weighted.append((signal_type, term, weight, None))
+                weighted.append((signal_type, term, weight, 1.0, None))
     structural_total = 0.0
     structural_matched = 0.0
     semantic_total = 0.0
@@ -1668,7 +2061,7 @@ def _matches(
     hint_matched = 0.0
     matched_semantic_concepts: set[str] = set()
     matched_signals: list[QuerySignal] = []
-    for signal_type, term, weight, weighted_signal in weighted:
+    for signal_type, term, weight, multiplier, weighted_signal in weighted:
         is_structural = signal_type in {"exact", "reference"}
         if is_structural:
             structural_total += weight
@@ -1678,7 +2071,7 @@ def _matches(
                 protected_semantic_total += weight
         else:
             hint_total += weight
-        term_channels = matched(term, signal_type)
+        term_channels = matched(term, signal_type, multiplier, weighted_signal)
         if term_channels:
             if is_structural:
                 structural_matched += weight * _channel_strength(
@@ -1739,8 +2132,17 @@ def _matches(
         alignment = 1.0
     return _MatchEvidence(
         channels=tuple(sorted(channels)),
-        matched_terms=_dedupe(matched_terms),
-        matched_signals=tuple(matched_signals),
+        channel_values={key: value for key, value in sorted(channel_values.items())},
+        channel_boosts=dict(sorted(channel_boosts.items())),
+        matched_terms=_dedupe(matched_terms)[:_MAX_DIAGNOSTIC_SIGNAL_MATCHES],
+        matched_signals=tuple(matched_signals[:_MAX_DIAGNOSTIC_SIGNAL_MATCHES]),
+        signal_matches=tuple(signal_matches),
+        relation_edges=tuple(relation_edges),
+        diagnostics_truncated=(
+            diagnostics_truncated
+            or len(_dedupe(matched_terms)) > _MAX_DIAGNOSTIC_SIGNAL_MATCHES
+            or len(matched_signals) > _MAX_DIAGNOSTIC_SIGNAL_MATCHES
+        ),
         alignment=alignment,
         structural_alignment=structural_alignment,
         auxiliary_alignment=auxiliary_alignment,
@@ -1820,10 +2222,28 @@ def _matches_structural_identity(
     )
 
 
+def _provider_relevance_scores(
+    docs: list[dict[str, object]],
+    matches: tuple[_MatchEvidence, ...],
+    max_raw_score: float,
+) -> tuple[float, ...]:
+    scores: list[float] = []
+    previous_score = 1.0
+    for document, match in zip(docs, matches, strict=True):
+        raw_score = _float_value(document.get("score"))
+        relative = raw_score / max_raw_score if max_raw_score > 0 else 0.0
+        proposed = _clamp((0.7 * relative) + (0.3 * match.alignment))
+        normalized = min(previous_score, proposed)
+        scores.append(normalized)
+        previous_score = normalized
+    return tuple(scores)
+
+
 def _diagnostic_metadata(
     *,
     docs: list[dict[str, object]],
     matches: tuple[_MatchEvidence, ...],
+    provider_scores: tuple[float, ...],
     output_limit: int,
     max_raw_score: float,
     settings: SolrSettings,
@@ -1844,16 +2264,46 @@ def _diagnostic_metadata(
                 if max_raw_score > 0
                 else 0.0
             ),
+            "provider_relevance_score": provider_score,
             "query_alignment_score": match.alignment,
             "knowledge_type": str(document.get("knowledge_type", "unknown")),
             "technical_role": _technical_role_value(document.get("technical_role")),
             "matched_channels": list(match.channels),
+            "matched_channel_values": {
+                key: list(value) for key, value in match.channel_values.items()
+            },
+            "matched_channel_boosts": dict(match.channel_boosts),
+            "matched_query_signal_channels": list(match.signal_matches),
+            "matched_relation_edges": list(match.relation_edges),
+            "diagnostics_truncated": match.diagnostics_truncated,
             "returned": rank <= output_limit,
         }
-        for rank, (document, match) in enumerate(zip(docs, matches, strict=True), start=1)
+        for rank, (document, match, provider_score) in enumerate(
+            zip(docs, matches, provider_scores, strict=True),
+            start=1,
+        )
     ]
+    diagnostics_truncated = num_found > len(order) or any(
+        match.diagnostics_truncated for match in matches
+    )
     return {
         "diagnostic_candidate_window": window,
+        "diagnostic_signal_match_limit": _MAX_DIAGNOSTIC_SIGNAL_MATCHES,
+        "diagnostic_values_per_channel_limit": _MAX_DIAGNOSTIC_VALUES_PER_CHANNEL,
+        "diagnostic_relation_edge_limit": _MAX_DIAGNOSTIC_RELATION_EDGES,
+        "diagnostic_value_character_limit": _MAX_DIAGNOSTIC_VALUE_CHARS,
+        "diagnostics_truncated": diagnostics_truncated,
+        "diagnostic_truncation_reasons": [
+            reason
+            for condition, reason in (
+                (num_found > len(order), "candidate_window"),
+                (
+                    any(match.diagnostics_truncated for match in matches),
+                    "candidate_match_detail",
+                ),
+            )
+            if condition
+        ],
         "candidates_found_before_cutoff": num_found,
         "candidates_observed_before_cutoff": len(order),
         "candidate_sources_before_cutoff": [item["source"] for item in order],
@@ -1964,6 +2414,12 @@ def _dedupe(values: Iterable[str]) -> tuple[str, ...]:
         if stripped:
             result.setdefault(stripped.casefold(), stripped)
     return tuple(result.values())
+
+
+def _bounded_diagnostic_value(value: str) -> str:
+    if len(value) <= _MAX_DIAGNOSTIC_VALUE_CHARS:
+        return value
+    return value[: _MAX_DIAGNOSTIC_VALUE_CHARS - 3] + "..."
 
 
 def _float_value(value: object) -> float:
