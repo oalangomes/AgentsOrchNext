@@ -1,10 +1,15 @@
 # Issue #77 — P7 resumed validation
 
-Current handoff: **READY TO RESUME** after the bounded harness correction based
+Current operational status: **IN PROGRESS**, resumed at
+`0768be9f66bdd718343c13816032e89e8abdefa8`. See
+[operational-resumption.md](operational-resumption.md) for this run. P7 and
+AC-15/AC-17 are not yet complete.
+
+Previous handoff: **READY TO RESUME** after the bounded harness correction based
 on `bc3f1ec5ff94c06caa6c926b9e40f24101548d83`. See
 [harness-remediation.md](harness-remediation.md) for regression/gate evidence
-and Architecture Guardian REVIEW. No Tier A or full corpus run was resumed;
-P7 and AC-15/AC-17 are not complete.
+and Architecture Guardian REVIEW. That harness-only correction did not resume
+Tier A or the full corpus.
 
 The historical blocked run below tested
 `10bb1ec7c565b1b11110f776de493680e9f082bc`.

@@ -1222,8 +1222,9 @@ Do not proceed to Benchmark 006 if real-corpus validation reveals:
 
 ## P7 resumed validation — 2026-08-25
 
-Current handoff: `READY TO RESUME` after the bounded harness correction below;
-P7 is **not closed**. No operational sequence was resumed by that correction.
+Current status: `IN PROGRESS`, operationally resumed at
+`0768be9f66bdd718343c13816032e89e8abdefa8` after the bounded harness correction
+below. Live Solr and Tier A are PASS; full corpus and final review are pending.
 
 Historical run status: `BLOCKED`; resumed exactly at
 `10bb1ec7c565b1b11110f776de493680e9f082bc`. P1–P6 remain closed. P8 and
@@ -1288,8 +1289,8 @@ Markdown/document policy.
 
 | AC | Test / operational proof | Evidence | Status |
 |---|---|---|---|
-| AC-15 | bound snapshot regression and corrected AgentsOrchNext rebuild; full Tier A same-revision rebuild → sync still required | `test_bound_index_contract_snapshot_survives_staged_rebuild_validation`; carried-forward 4,644-document rebuild; no completed Tier A zero-mutation matrix | PENDING operational resumption; not PASS |
-| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | historical reproduction retained; runtime-contract classifier correction and regressions below unblock the harness, but the full corpus was not resumed | PENDING operational resumption; not PASS |
+| AC-15 | live Solr; same-revision rebuild → sync across the five foundation Tier A repositories | `docs/validation/issue-77-p7/tier-a/determinism.json`, locked revisions and per-repository rebuild/sync plus before/after canonical/projection digests; zero add/update/delete in all five | PASS |
+| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | runtime-contract classifier correction is closed; configured harness now running at `0768be9`, with remaining full-corpus integrity/accounting evidence pending | IN PROGRESS; not PASS |
 
 ### Historical P7 normative gates and Architecture Guardian REVIEW
 

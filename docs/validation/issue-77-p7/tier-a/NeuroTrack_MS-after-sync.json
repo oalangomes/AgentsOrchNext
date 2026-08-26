@@ -1,0 +1,614 @@
+{
+  "repository": "oalangomes/NeuroTrack_MS",
+  "collection": "agentsorch-p7-tier-a",
+  "revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+  "documents": 9749,
+  "snapshot_documents": 9749,
+  "projection_version": "3",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "snapshot_status": "ready",
+  "corpus_checksum": "2d406d3a4fdfd647410d9795babaeffac9dff99dd1f9966812fb74b0c7fbf615",
+  "snapshot_checksum": "2d406d3a4fdfd647410d9795babaeffac9dff99dd1f9966812fb74b0c7fbf615",
+  "canonical_payload_digest": "97a9eefc6808c57ff9a3b1e031a014e60a13b0a1bcdf7421c7bfbc894102b7f9",
+  "projection_digest": "84d6e6c68e35e98f0a46d6e7f975c03e9b24970b48332f2d2190e83803181f0a",
+  "channel_document_counts": {
+    "content_identifiers_exact": 9092,
+    "identifiers_exact": 9749,
+    "symbols": 3832,
+    "symbol_tokens": 3832,
+    "path_segments": 9749,
+    "import_targets": 5755,
+    "documentation_text": 628,
+    "structural_tokens": 9749,
+    "relation_types": 5876,
+    "relation_targets": 5876,
+    "relation_tokens": 5876,
+    "technical_role": 5144,
+    "route_paths": 78,
+    "route_methods": 79,
+    "dependency_targets": 18
+  },
+  "languages": {
+    "javascript": 5957,
+    "markdown": 2630,
+    "json": 939,
+    "yaml": 135,
+    "shell": 71,
+    "html": 10,
+    "dockerfile": 1,
+    "<none>": 4,
+    "properties": 2
+  },
+  "projection_mismatch_count": 0,
+  "projection_mismatch_examples": [],
+  "diagnostic_probes": [
+    {
+      "field": "content_identifiers_exact",
+      "intent": {
+        "exact_terms": [
+          "$accept"
+        ],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": []
+      },
+      "status": "found",
+      "returned": 69,
+      "found": 69,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 1,
+        "identifier_exact_content": 1
+      },
+      "sample": [
+        {
+          "id": "kdoc_16f7505a6fe29b22990dd0e42ff05bd24c24099067f803b2e461e6e26de996a7",
+          "source": ".github/workflows/auto-release-notes.yml",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/.github/workflows/auto-release-notes.yml",
+          "pre_cutoff_rank": 1,
+          "raw_score": 28.920763,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "configuration",
+          "technical_role": "configuration",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "                  # preserva ordem aproximada imprimindo de cima para baixo usando array auxiliar\n                }\n              ' \\\n            | awk 'seen[$0]++==0' \\\n          )\"\n\n          [ -n \"${changelog:-}\" ] || changelog=\"- atualizações menore..."
+            ],
+            "identifier_exact_content": [
+              "$accept"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$accept"
+              },
+              "channels": {
+                "content": [
+                  "                  # preserva ordem aproximada imprimindo de cima para baixo usando array auxiliar\n                }\n              ' \\\n            | awk 'seen[$0]++==0' \\\n          )\"\n\n          [ -n \"${changelog:-}\" ] || changelog=\"- atualizações menore..."
+                ],
+                "identifier_exact_content": [
+                  "$accept"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_43ebb0ca78e29a1f367fc1bbc23f19d4aba7a24b4bfaead8fb7bc744300561c5",
+          "source": "docs/reference/api/api/billing.md",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/docs/reference/api/api/billing.md",
+          "pre_cutoff_rank": 2,
+          "raw_score": 2.13238,
+          "normalized_diagnostic_score": 0.07373180299565402,
+          "provider_relevance_score": 0.05161226209695781,
+          "query_alignment_score": 0.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [],
+          "matched_channel_values": {},
+          "matched_channel_boosts": {},
+          "matched_query_signal_channels": [],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "relation_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "#constants/agendavisualmappings.js",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 43,
+      "found": 43,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 5,
+        "import_target": 24,
+        "relation_target": 24
+      },
+      "sample": [
+        {
+          "id": "kdoc_1f73ee3e46b9f990c8bcaa74e60f68a9b2f635070811c2aff8fb4160ec4a49d1",
+          "source": "src/modules/agenda/validations/agendaValidation.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/agenda/validations/agendaValidation.js",
+          "pre_cutoff_rank": 1,
+          "raw_score": 73.19803,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import joi from 'joi';\nimport { booleanqueryschema, objectidschema } from '#shared/validations/commonschemas.js';\nimport { agenda_visual_category_list } from '#constants/agendavisualmappings.js';\n\n"
+            ],
+            "import_target": [
+              "#constants/agendavisualmappings.js"
+            ],
+            "relation_target": [
+              "#constants/agendavisualmappings.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "#constants/agendavisualmappings.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import joi from 'joi';\nimport { booleanqueryschema, objectidschema } from '#shared/validations/commonschemas.js';\nimport { agenda_visual_category_list } from '#constants/agendavisualmappings.js';\n\n"
+                ],
+                "import_target": [
+                  "#constants/agendavisualmappings.js"
+                ],
+                "relation_target": [
+                  "#constants/agendavisualmappings.js"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:#constants/agendavisualmappings.js",
+                "depends_on:#constants/agendavisualmappings.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:#constants/agendavisualmappings.js",
+            "depends_on:#constants/agendavisualmappings.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_659f68921306ad615d3dc5b18157c93ebb37ac9b665897d48331b60e5f2fcbb5",
+          "source": "src/modules/agenda/validations/agendaValidation.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/agenda/validations/agendaValidation.js",
+          "pre_cutoff_rank": 2,
+          "raw_score": 71.375015,
+          "normalized_diagnostic_score": 0.975094753233113,
+          "provider_relevance_score": 0.982566327263179,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "#constants/agendavisualmappings.js"
+            ],
+            "relation_target": [
+              "#constants/agendavisualmappings.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "#constants/agendavisualmappings.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "#constants/agendavisualmappings.js"
+                ],
+                "relation_target": [
+                  "#constants/agendavisualmappings.js"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:#constants/agendavisualmappings.js",
+                "depends_on:#constants/agendavisualmappings.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:#constants/agendavisualmappings.js",
+            "depends_on:#constants/agendavisualmappings.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "route_paths",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "/:id",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 1410,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 14,
+        "route_path": 12
+      },
+      "sample": [
+        {
+          "id": "kdoc_faed9f3f4902dac1a509045532622b4c379b6f84147c4e4546b4ce62f28c8894",
+          "source": "src/modules/dependent/routes/index.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/dependent/routes/index.js",
+          "pre_cutoff_rank": 1,
+          "raw_score": 9.127238,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 0.97,
+          "query_alignment_score": 0.9,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "route_path"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "\nrouter.patch('/:id', authenticateuser, /** @type {requesthandler} */(updatedependenthandler));\n\n/**\n * @swagger\n * /dependents/{id}:\n *   delete:\n *     summary: remove dependent\n *     tags: [dependents]\n *     security:\n *       - bearerauth: []\n *  ..."
+            ],
+            "route_path": [
+              "/:id"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "route_path": 8.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "/:id",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "\nrouter.patch('/:id', authenticateuser, /** @type {requesthandler} */(updatedependenthandler));\n\n/**\n * @swagger\n * /dependents/{id}:\n *   delete:\n *     summary: remove dependent\n *     tags: [dependents]\n *     security:\n *       - bearerauth: []\n *  ..."
+                ],
+                "route_path": [
+                  "/:id"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "route_path": 8.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_7d83f1e6195a02fa7991b6851f03fb85a4d550aa0bb54a4dff908884f78fd969",
+          "source": "src/modules/dependent/routes/index.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/dependent/routes/index.js",
+          "pre_cutoff_rank": 2,
+          "raw_score": 9.099156,
+          "normalized_diagnostic_score": 0.9969232751463258,
+          "provider_relevance_score": 0.967846292602428,
+          "query_alignment_score": 0.9,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "route_path"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "\nrouter.delete('/:id', authenticateuser, /** @type {requesthandler} */(deletedependenthandler));\n\nexport { router as dependentroutes };\n"
+            ],
+            "route_path": [
+              "/:id"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "route_path": 8.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "/:id",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "\nrouter.delete('/:id', authenticateuser, /** @type {requesthandler} */(deletedependenthandler));\n\nexport { router as dependentroutes };\n"
+                ],
+                "route_path": [
+                  "/:id"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "route_path": 8.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "import_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "#constants/agendavisualmappings.js",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 43,
+      "found": 43,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 5,
+        "import_target": 24,
+        "relation_target": 24
+      },
+      "sample": [
+        {
+          "id": "kdoc_1f73ee3e46b9f990c8bcaa74e60f68a9b2f635070811c2aff8fb4160ec4a49d1",
+          "source": "src/modules/agenda/validations/agendaValidation.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/agenda/validations/agendaValidation.js",
+          "pre_cutoff_rank": 1,
+          "raw_score": 73.19803,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "import joi from 'joi';\nimport { booleanqueryschema, objectidschema } from '#shared/validations/commonschemas.js';\nimport { agenda_visual_category_list } from '#constants/agendavisualmappings.js';\n\n"
+            ],
+            "import_target": [
+              "#constants/agendavisualmappings.js"
+            ],
+            "relation_target": [
+              "#constants/agendavisualmappings.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "#constants/agendavisualmappings.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "import joi from 'joi';\nimport { booleanqueryschema, objectidschema } from '#shared/validations/commonschemas.js';\nimport { agenda_visual_category_list } from '#constants/agendavisualmappings.js';\n\n"
+                ],
+                "import_target": [
+                  "#constants/agendavisualmappings.js"
+                ],
+                "relation_target": [
+                  "#constants/agendavisualmappings.js"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:#constants/agendavisualmappings.js",
+                "depends_on:#constants/agendavisualmappings.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:#constants/agendavisualmappings.js",
+            "depends_on:#constants/agendavisualmappings.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_659f68921306ad615d3dc5b18157c93ebb37ac9b665897d48331b60e5f2fcbb5",
+          "source": "src/modules/agenda/validations/agendaValidation.js",
+          "source_ref": "repository://oalangomes/NeuroTrack_MS/src/modules/agenda/validations/agendaValidation.js",
+          "pre_cutoff_rank": 2,
+          "raw_score": 71.375015,
+          "normalized_diagnostic_score": 0.975094753233113,
+          "provider_relevance_score": 0.982566327263179,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "#constants/agendavisualmappings.js"
+            ],
+            "relation_target": [
+              "#constants/agendavisualmappings.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "#constants/agendavisualmappings.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "#constants/agendavisualmappings.js"
+                ],
+                "relation_target": [
+                  "#constants/agendavisualmappings.js"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:#constants/agendavisualmappings.js",
+                "depends_on:#constants/agendavisualmappings.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:#constants/agendavisualmappings.js",
+            "depends_on:#constants/agendavisualmappings.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    }
+  ]
+}
