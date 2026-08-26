@@ -52,11 +52,19 @@ references, workspace/revision, modes and limits instead.
 
 ## Governed query planning
 
-Query planning is deterministic and does not call an LLM, embeddings, or an
-external service. The planner classifies and ranks direct references, exact
-identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
-terms, and scope hints before applying `max_query_terms`. Repository identity
-terms remain hints instead of becoming ubiquitous lexical terms.
+The currently implemented query-planning strategy is deterministic and does
+not call an LLM, embeddings, or an external service. The planner classifies and
+ranks direct references, exact identifiers, paths, architecture/domain
+concepts, semantic phrases, ordinary terms, and scope hints before applying
+`max_query_terms`. Repository identity terms remain hints instead of becoming
+ubiquitous lexical terms.
+
+[ADR 0028](adr/0028-governed-internal-inference-existing-execution-runtime.md)
+accepts optional LLM-assisted Query Planning as future issue #3 behavior. That
+strategy must submit a distinct `InferenceRequest` through the existing
+governed Execution runtime and accept only a bounded, validated proposal. This
+decision does not make LLM-assisted planning part of the currently shipped
+runtime.
 
 The retrieval boundary receives first-class `QuerySignal` values with `value`,
 `type`, `classification`, `priority`, normalized `weight`, `origin`, `source`,
