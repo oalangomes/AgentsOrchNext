@@ -28,6 +28,7 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexTelemetry,
     RepositoryIndexer,
 )
+from agentsorch.knowledge.repository.source_coverage import RepositorySourceCoverage
 from agentsorch.knowledge.backends.solr import SolrIndexStore, SolrIndexSyncResult
 
 
@@ -217,7 +218,6 @@ class GitAwareSolrSynchronizer:
             current_revision=current_revision,
         )
         current_branch = self.indexer.config.branch
-
         if (
             plan.mode == "git-delta"
             and not plan.changed_paths
@@ -297,6 +297,7 @@ class GitAwareSolrSynchronizer:
 
         delta_documents: tuple[KnowledgeDocument, ...] = ()
         delta_telemetry: RepositoryIndexTelemetry | None = None
+        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
         if eligible_changed:
             delta_config = replace(
                 self.indexer.config,
@@ -316,6 +317,7 @@ class GitAwareSolrSynchronizer:
                 return None
             delta_documents = delta.documents
             delta_telemetry = delta.telemetry
+            lexical_identifier_observations = delta.lexical_identifier_observations
 
         retained = tuple(item for item in previous if item.path not in affected_paths)
         documents = tuple(
@@ -339,6 +341,7 @@ class GitAwareSolrSynchronizer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
 
@@ -542,6 +545,25 @@ def _delta_telemetry(
         documents_by_knowledge_type={},
         documents_by_technical_role={},
         documents_per_source={},
+        source_coverage=RepositorySourceCoverage(
+            files_read=0,
+            files_indexed=0,
+            files_without_documents=0,
+            implementation_files_read=0,
+            implementation_files_indexed=0,
+            implementation_files_structural_capability=0,
+            implementation_files_textual_only=0,
+            implementation_files_with_symbol_chunks=0,
+            knowledge_files_read=0,
+            by_language={},
+            discovered_by_source_kind={},
+            eligible_by_source_kind={},
+            read_by_source_kind={},
+            files_without_documents_by_source_kind={},
+            not_included_by_source_kind={},
+            excluded_by_source_kind={},
+            unvisited_by_source_kind={},
+        ),
         truncated_files=0,
         scan_truncated=False,
         scan_traversal_complete=True,

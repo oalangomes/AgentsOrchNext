@@ -1,0 +1,47 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/solr_cli.py", line 530, in <module>
+    main()
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/core.py", line 1569, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/core.py", line 1490, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/core.py", line 1970, in invoke
+    return _process_result(sub_ctx.command.invoke(sub_ctx))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/core.py", line 1353, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/core.py", line 907, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next/.venv/lib/python3.12/site-packages/click/decorators.py", line 46, in new_func
+    return f(get_current_context().obj, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/solr_cli.py", line 175, in rebuild_command
+    _sync(settings, workspace, repository, branch, revision, rebuild=True)
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/solr_cli.py", line 457, in _sync
+    _run(operation)
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/solr_cli.py", line 511, in _run
+    result = operation()
+             ^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/solr_cli.py", line 441, in operation
+    result = SolrKnowledgeIndex(store, runtime.indexer).rebuild(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/knowledge/backends/solr.py", line 1224, in rebuild
+    return self.store.full_rebuild(self.indexer.index(workspace))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/knowledge/repository/indexing.py", line 551, in index
+    indexed_sources = tuple(
+                      ^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/knowledge/repository/indexing.py", line 552, in <genexpr>
+    self._documents_for_source(
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/knowledge/repository/indexing.py", line 624, in _documents_for_source
+    chunks = _chunks(
+             ^^^^^^^^
+  File "/home/alangomes/projetos/GitHub/agentsorch-next-part10/src/agentsorch/knowledge/repository/indexing.py", line 791, in _chunks
+    raise ValueError(
+ValueError: partially overlapping symbol spans are not safe for structural chunking: symbol='NeuroButton', line_start=43, cursor=53

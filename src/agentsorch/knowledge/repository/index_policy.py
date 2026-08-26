@@ -13,6 +13,12 @@ from pathlib import Path
 
 import yaml
 
+from agentsorch.knowledge.repository.corpus_policy import (
+    CORPUS_PURPOSE_VALUES,
+    SOURCE_ORIGIN_VALUES,
+    CorpusPurposeRule,
+    SourceOriginRule,
+)
 from agentsorch.knowledge.repository.indexing import (
     ClassificationRule,
     RepositoryIndexConfig,
@@ -32,6 +38,7 @@ _ALLOWED_TOP_LEVEL_KEYS = frozenset(
         "classification",
         "technical_roles",
         "extractors",
+        "corpus",
     }
 )
 _ALLOWED_SELECTION_KEYS = frozenset(
@@ -41,6 +48,10 @@ _ALLOWED_LIMIT_KEYS = frozenset({"max_files", "max_file_bytes", "max_total_bytes
 _ALLOWED_CHUNKING_KEYS = frozenset({"max_lines", "overlap_lines"})
 _ALLOWED_RULE_SET_KEYS = frozenset({"replace_defaults", "rules"})
 _ALLOWED_EXTRACTOR_KEYS = frozenset({"enabled"})
+_ALLOWED_CORPUS_KEYS = frozenset(
+    {"default_purpose", "default_origin", "purpose", "origin"}
+)
+_CORPUS_RULE_KEYS = frozenset({"pattern", "value"})
 _CLASSIFICATION_RULE_KEYS = frozenset({"pattern", "knowledge_type"})
 _TECHNICAL_ROLE_RULE_KEYS = frozenset({"token", "role"})
 
@@ -117,6 +128,18 @@ class RepositoryIndexPolicy:
             "enabled_extractors": (
                 None if self.enabled_extractors is None else list(self.enabled_extractors)
             ),
+            "corpus": {
+                "default_purpose": self.config.default_corpus_purpose,
+                "default_origin": self.config.default_source_origin,
+                "purpose": [
+                    {"pattern": item.pattern, "value": item.purpose}
+                    for item in self.config.corpus_purpose_rules
+                ],
+                "origin": [
+                    {"pattern": item.pattern, "value": item.origin}
+                    for item in self.config.source_origin_rules
+                ],
+            },
         }
 
 
@@ -152,6 +175,7 @@ def load_repository_index_policy(
     classification = _mapping(payload.get("classification"), "classification")
     technical_roles = _mapping(payload.get("technical_roles"), "technical_roles")
     extractors = _mapping(payload.get("extractors"), "extractors")
+    corpus = _mapping(payload.get("corpus"), "corpus")
 
     _reject_unknown_keys(selection, _ALLOWED_SELECTION_KEYS, context="selection")
     _reject_unknown_keys(limits, _ALLOWED_LIMIT_KEYS, context="limits")
@@ -167,6 +191,7 @@ def load_repository_index_policy(
         context="technical_roles",
     )
     _reject_unknown_keys(extractors, _ALLOWED_EXTRACTOR_KEYS, context="extractors")
+    _reject_unknown_keys(corpus, _ALLOWED_CORPUS_KEYS, context="corpus")
 
     replace_default_includes = _boolean(
         selection.get("replace_default_includes", False),
@@ -203,6 +228,27 @@ def load_repository_index_policy(
         else (*classification_rules, *config.classification_rules)
     )
 
+    default_corpus_purpose = _enum_string(
+        corpus.get("default_purpose"),
+        "corpus.default_purpose",
+        CORPUS_PURPOSE_VALUES,
+        config.default_corpus_purpose,
+    )
+    default_source_origin = _enum_string(
+        corpus.get("default_origin"),
+        "corpus.default_origin",
+        SOURCE_ORIGIN_VALUES,
+        config.default_source_origin,
+    )
+    configured_purpose_rules = _corpus_purpose_rules(
+        corpus.get("purpose"),
+        "corpus.purpose",
+    )
+    configured_origin_rules = _source_origin_rules(
+        corpus.get("origin"),
+        "corpus.origin",
+    )
+
     replace_technical_role_defaults = _boolean(
         technical_roles.get("replace_defaults", False),
         "technical_roles.replace_defaults",
@@ -224,6 +270,16 @@ def load_repository_index_policy(
             exclude_patterns=exclude_patterns,
             classification_rules=resolved_classification_rules,
             technical_role_rules=resolved_technical_role_rules,
+            default_corpus_purpose=default_corpus_purpose,
+            default_source_origin=default_source_origin,
+            corpus_purpose_rules=(
+                *configured_purpose_rules,
+                *config.corpus_purpose_rules,
+            ),
+            source_origin_rules=(
+                *configured_origin_rules,
+                *config.source_origin_rules,
+            ),
             max_files=_positive_integer(
                 limits.get("max_files"),
                 "limits.max_files",
@@ -335,6 +391,38 @@ def _classification_rules(value: object, context: str) -> tuple[ClassificationRu
     )
 
 
+def _corpus_purpose_rules(value: object, context: str) -> tuple[CorpusPurposeRule, ...]:
+    rules = _rule_mappings(value, context, allowed_keys=_CORPUS_RULE_KEYS)
+    return tuple(
+        CorpusPurposeRule(
+            pattern=_required_string(item, "pattern", context),
+            purpose=_required_enum(
+                item,
+                "value",
+                context,
+                CORPUS_PURPOSE_VALUES,
+            ),
+        )
+        for item in rules
+    )
+
+
+def _source_origin_rules(value: object, context: str) -> tuple[SourceOriginRule, ...]:
+    rules = _rule_mappings(value, context, allowed_keys=_CORPUS_RULE_KEYS)
+    return tuple(
+        SourceOriginRule(
+            pattern=_required_string(item, "pattern", context),
+            origin=_required_enum(
+                item,
+                "value",
+                context,
+                SOURCE_ORIGIN_VALUES,
+            ),
+        )
+        for item in rules
+    )
+
+
 def _technical_role_rules(value: object, context: str) -> tuple[TechnicalRoleRule, ...]:
     rules = _rule_mappings(
         value,
@@ -381,6 +469,40 @@ def _required_string(value: Mapping[str, object], key: str, context: str) -> str
             f"{context} entry requires non-empty {key!r}"
         )
     return raw.strip()
+
+
+def _required_enum(
+    value: Mapping[str, object],
+    key: str,
+    context: str,
+    allowed: frozenset[str],
+) -> str:
+    rendered = _required_string(value, key, context)
+    if rendered not in allowed:
+        expected = ", ".join(sorted(allowed))
+        raise RepositoryIndexPolicyError(
+            f"{context} entry has unsupported {key!r} {rendered!r}; expected one of: {expected}"
+        )
+    return rendered
+
+
+def _enum_string(
+    value: object,
+    context: str,
+    allowed: frozenset[str],
+    default: str,
+) -> str:
+    if value is None:
+        return default
+    if not isinstance(value, str) or not value.strip():
+        raise RepositoryIndexPolicyError(f"{context} must be a non-empty string")
+    rendered = value.strip()
+    if rendered not in allowed:
+        expected = ", ".join(sorted(allowed))
+        raise RepositoryIndexPolicyError(
+            f"{context} has unsupported value {rendered!r}; expected one of: {expected}"
+        )
+    return rendered
 
 
 def _positive_integer(value: object, context: str, default: int) -> int:

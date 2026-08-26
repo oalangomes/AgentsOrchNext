@@ -14,8 +14,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from agentsorch.knowledge.search import KnowledgeSearchError
+from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
+from agentsorch.knowledge.repository.document_incremental import (
+    DocumentAwareGitSolrSynchronizer,
+)
+from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
+from agentsorch.knowledge.repository.document_policy import (
+    RepositoryDocumentIndexPolicy,
+    load_repository_document_index_policy,
+)
+from agentsorch.knowledge.repository.html import HtmlStructuralExtractor
 from agentsorch.knowledge.repository.incremental import (
-    GitAwareSolrSynchronizer,
     GitDeltaPlan,
     GitRepositoryChangeDetector,
 )
@@ -30,6 +39,7 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 
@@ -48,10 +58,12 @@ class RepositoryIndexRuntime:
     branch: str | None
     revision: str | None
     policy: RepositoryIndexPolicy
+    document_policy: RepositoryDocumentIndexPolicy
     indexer: RepositoryIndexer
     fingerprint: str
 
     def to_mapping(self) -> dict[str, object]:
+        document_extractors = getattr(self.indexer, "document_extractors", {})
         return {
             "repository": {
                 "id": self.repository,
@@ -62,8 +74,10 @@ class RepositoryIndexRuntime:
             "indexing": {
                 "fingerprint": self.fingerprint,
                 "extractors": sorted(self.indexer.symbol_extractors),
+                "document_extractors": sorted(document_extractors),
             },
             "policy": self.policy.to_mapping(),
+            "document_policy": self.document_policy.to_mapping(),
         }
 
 
@@ -78,14 +92,19 @@ def prepare_repository_index_runtime(
 
     root = workspace.resolve(strict=True)
     policy = load_repository_index_policy(root)
-    extractors = policy.select_extractors(default_structural_symbol_extractors())
-    indexer = RepositoryIndexer(
+    document_policy = load_repository_document_index_policy(root)
+    registry = default_structural_symbol_extractors()
+    registry["shell"] = ShellStructuralExtractor()
+    registry["html"] = HtmlStructuralExtractor()
+    extractors = policy.select_extractors(registry)
+    indexer = DocumentRepositoryIndexer(
         policy.config_for(
             repository=repository,
             branch=branch,
             revision=revision,
         ),
         symbol_extractors=extractors,
+        document_policy=document_policy,
     )
     if policy.enabled_extractors is not None:
         # RepositoryIndexer keeps a legacy Python fallback when callers do not
@@ -98,6 +117,7 @@ def prepare_repository_index_runtime(
         branch=branch,
         revision=revision,
         policy=policy,
+        document_policy=document_policy,
         indexer=indexer,
         fingerprint=indexing_contract_fingerprint(indexer),
     )
@@ -174,7 +194,7 @@ def inspect_repository_index(
     *,
     detector: GitRepositoryChangeDetector | None = None,
 ) -> dict[str, object]:
-    """Return status plus persisted document distributions for diagnosis."""
+    """Return status plus persisted document and corpus diagnostics."""
 
     payload = repository_index_status(store, runtime, detector=detector)
     snapshot_payload = payload.get("snapshot")
@@ -184,6 +204,9 @@ def inspect_repository_index(
             "knowledge_types": {},
             "languages": {},
             "technical_roles": {},
+            "corpus_purposes": {},
+            "source_origins": {},
+            "corpus_diagnostics": analyze_corpus_duplication(()).to_mapping(),
         }
         return payload
 
@@ -199,6 +222,9 @@ def inspect_repository_index(
             item.technical_role if item.technical_role is not None else "unclassified"
             for item in documents
         ),
+        "corpus_purposes": _distribution(item.corpus_purpose for item in documents),
+        "source_origins": _distribution(item.source_origin for item in documents),
+        "corpus_diagnostics": analyze_corpus_duplication(documents).to_mapping(),
     }
     return payload
 
@@ -264,7 +290,7 @@ def dry_run_repository_index(
         return payload
 
     previous = bound.load_documents(snapshot.repository)
-    planner = GitAwareSolrSynchronizer(
+    planner = DocumentAwareGitSolrSynchronizer(
         bound,
         runtime.indexer,
         detector=change_detector,
@@ -316,6 +342,7 @@ def dry_run_repository_index(
                 "replace_repository": False,
             },
             "indexing_telemetry": result.telemetry.to_mapping(),
+            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
         }
     )
     return payload
@@ -357,6 +384,7 @@ def _full_rebuild_preview(
                 ),
             },
             "indexing_telemetry": result.telemetry.to_mapping(),
+            "corpus_diagnostics": analyze_corpus_duplication(result.documents).to_mapping(),
         }
     )
     return payload

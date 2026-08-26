@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "repository_count": 35,
+  "repositories": [
+    {
+      "repository": "oalangomes/Teste-Amaro-",
+      "default_branch": "master",
+      "remote_revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+      "validated_revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/springstudy",
+      "default_branch": "master",
+      "remote_revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
+      "validated_revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/ponto-inteligente-api",
+      "default_branch": "master",
+      "remote_revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+      "validated_revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/raiz-ou-nutella-api",
+      "default_branch": "master",
+      "remote_revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+      "validated_revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/cotacao-frete-internacional",
+      "default_branch": "master",
+      "remote_revision": "b5146036459516ff980a5bf9de61426db0222624",
+      "validated_revision": "b5146036459516ff980a5bf9de61426db0222624",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/cotacao.frete.api",
+      "default_branch": "master",
+      "remote_revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+      "validated_revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/roboapostas",
+      "default_branch": "main",
+      "remote_revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+      "validated_revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/frontroboapostas",
+      "default_branch": "master",
+      "remote_revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+      "validated_revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/outfit-store",
+      "default_branch": "main",
+      "remote_revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+      "validated_revision": "c46b117765706f24eef103dd9a6316d300465fd2",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/alan-portfolio",
+      "default_branch": "master",
+      "remote_revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+      "validated_revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/alangomessilva.github.io",
+      "default_branch": "master",
+      "remote_revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+      "validated_revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/oalangomes",
+      "default_branch": "master",
+      "remote_revision": "1a40289047a078252aa5ed33476a569e9604830c",
+      "validated_revision": "1a40289047a078252aa5ed33476a569e9604830c",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/poc-api-ecomm",
+      "default_branch": "master",
+      "remote_revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+      "validated_revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_MS",
+      "default_branch": "main",
+      "remote_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "validated_revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "materialization_state": "LOCAL_REUSED"
+    },
+    {
+      "repository": "oalangomes/docsNeurotrackAPP",
+      "default_branch": "gh-pages",
+      "remote_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+      "validated_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+      "materialization_state": "LOCAL_REUSED"
+    },
+    {
+      "repository": "oalangomes/bjj-treino-app",
+      "default_branch": "master",
+      "remote_revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+      "validated_revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/cavernaBJJ",
+      "default_branch": "master",
+      "remote_revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+      "validated_revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/me_passa_a_cola",
+      "default_branch": "master",
+      "remote_revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+      "validated_revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/mockerGeneral",
+      "default_branch": "master",
+      "remote_revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+      "validated_revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/c4Gen",
+      "default_branch": "master",
+      "remote_revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+      "validated_revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/agentsorch",
+      "default_branch": "main",
+      "remote_revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+      "validated_revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/Scripts-Sinistros",
+      "default_branch": "main",
+      "remote_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+      "validated_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/neurotrack-app",
+      "default_branch": "main",
+      "remote_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "validated_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/default_node_repo",
+      "default_branch": "master",
+      "remote_revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+      "validated_revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/caverna-cortes",
+      "default_branch": "main",
+      "remote_revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+      "validated_revision": "40d358a2553a9fddf48bac25951847232d1350fc",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/O-Sangue-Prospero",
+      "default_branch": "master",
+      "remote_revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+      "validated_revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/Neurotrackmobile",
+      "default_branch": "master",
+      "remote_revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+      "validated_revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/open-notebook",
+      "default_branch": "main",
+      "remote_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+      "validated_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Web",
+      "default_branch": "master",
+      "remote_revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+      "validated_revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/flowgrammers-skills",
+      "default_branch": "main",
+      "remote_revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
+      "validated_revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/ea-fc-sheffield-hub",
+      "default_branch": "master",
+      "remote_revision": "b47c90cd4495fad45972e0b304f6ec96bfdfcc23",
+      "validated_revision": "b47c90cd4495fad45972e0b304f6ec96bfdfcc23",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/actions-runners",
+      "default_branch": "master",
+      "remote_revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
+      "validated_revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/LStech-actions-runners",
+      "default_branch": "master",
+      "remote_revision": "",
+      "validated_revision": null,
+      "materialization_state": "EMPTY_NO_CORPUS"
+    },
+    {
+      "repository": "oalangomes/NeuroTrack_Integrations",
+      "default_branch": "master",
+      "remote_revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+      "validated_revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/AgentsOrchNext",
+      "default_branch": "main",
+      "remote_revision": "070ea637732684013dca2cf521ef86eba302093d",
+      "validated_revision": "4e097717188766ae8d81e4c8f61d8d0524592d7a",
+      "materialization_state": "CURRENT_WORKTREE"
+    }
+  ]
+}

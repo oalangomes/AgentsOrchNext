@@ -1,0 +1,21 @@
+{
+  "collection": "agentsorch-neurotrack",
+  "health": {
+    "responseHeader": {
+      "QTime": 0,
+      "params": {
+        "distrib": "false",
+        "echoParams": "all",
+        "q": "*:*",
+        "rid": "null-8091",
+        "rows": "10",
+        "wt": "json"
+      },
+      "status": 0,
+      "zkConnected": null
+    },
+    "status": "OK"
+  },
+  "projection_version": "2",
+  "status": "ready"
+}

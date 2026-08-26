@@ -2,8 +2,9 @@
 
 Framework extraction is deliberately conservative. It recognizes only a small set
 of high-signal framework constructs whose semantics can be tied to source syntax
-and supporting imports. Dynamic paths/topics, unknown receivers, arbitrary
-annotations, and organization-specific conventions remain unresolved.
+and supporting imports or explicit file-system conventions. Dynamic paths/topics,
+unknown receivers, arbitrary annotations, and organization-specific conventions
+remain unresolved.
 """
 
 from __future__ import annotations
@@ -13,9 +14,10 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from agentsorch.knowledge.repository.imports import ImportEvidence
-from agentsorch.knowledge.repository.references import _mask_c_like
+from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
 
 
 _HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"})
@@ -25,6 +27,7 @@ _EXPRESS_ROUTE = re.compile(
     r"\(\s*(?P<quote>['\"])(?P<path>[^'\"\r\n]*)(?P=quote)\s*,",
     re.IGNORECASE,
 )
+_NEXT_PAGE_EXTENSIONS = frozenset({".js", ".jsx", ".ts", ".tsx"})
 _JAVA_ANNOTATION_START = re.compile(r"^\s*@(?P<name>[A-Za-z_$][A-Za-z0-9_$.]*)")
 _JAVA_MAPPING_METHODS = {
     "GetMapping": "GET",
@@ -172,7 +175,9 @@ def extract_framework_evidence(
     *,
     source_symbol: str | None,
     line_start: int,
+    source_path: str | None = None,
     scopes: tuple[BehaviorScope, ...] = (),
+    lexical_content: str | None = None,
 ) -> FrameworkEvidence:
     """Extract only framework behavior supported by syntax and typed imports."""
 
@@ -186,31 +191,40 @@ def extract_framework_evidence(
                 source_symbol=source_symbol,
                 line_start=line_start,
                 scopes=scopes,
+                lexical_content=lexical_content,
             )
         )
 
-    if language in {"javascript", "typescript"} and _has_import(imports, "express"):
-        return FrameworkEvidence(
-            routes=_express_routes(
-                content,
-                source_symbol=source_symbol,
-                line_start=line_start,
-                scopes=scopes,
+    if language in {"javascript", "typescript"}:
+        js_routes: list[RouteEvidence] = []
+        next_route = _next_pages_api_route(source_path)
+        if next_route is not None:
+            js_routes.append(next_route)
+        if _has_import(imports, "express"):
+            js_routes.extend(
+                _express_routes(
+                    content,
+                    source_symbol=source_symbol,
+                    line_start=line_start,
+                    scopes=scopes,
+                    lexical_content=lexical_content,
+                )
             )
-        )
+        return FrameworkEvidence(routes=_ordered_routes(js_routes))
 
     if language != "java":
         return FrameworkEvidence()
 
-    routes: tuple[RouteEvidence, ...] = ()
+    java_routes: tuple[RouteEvidence, ...] = ()
     produced: tuple[EventEvidence, ...] = ()
     consumed: tuple[EventEvidence, ...] = ()
     if _has_import(imports, "org.springframework.web.bind.annotation.", prefix=True):
-        routes = _spring_routes(
+        java_routes = _spring_routes(
             content,
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     if _has_import(imports, "org.springframework.kafka.annotation.KafkaListener"):
         consumed = _spring_kafka_consumed(
@@ -218,6 +232,7 @@ def extract_framework_evidence(
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     if _has_import(imports, "org.springframework.kafka.core.KafkaTemplate"):
         produced = _spring_kafka_produced(
@@ -225,9 +240,10 @@ def extract_framework_evidence(
             source_symbol=source_symbol,
             line_start=line_start,
             scopes=scopes,
+            lexical_content=lexical_content,
         )
     return FrameworkEvidence(
-        routes=routes,
+        routes=java_routes,
         events_produced=produced,
         events_consumed=consumed,
     )
@@ -239,6 +255,7 @@ def _fastapi_routes(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
     try:
         tree = ast.parse(content)
@@ -257,6 +274,13 @@ def _fastapi_routes(
                 continue
             receiver = decorator.func.value
             if not isinstance(receiver, ast.Name) or receiver.id not in {"app", "router"}:
+                continue
+            if lexical_content is not None and not _python_name_is_lexical_code(
+                lexical_content,
+                line=receiver.lineno,
+                column=receiver.col_offset,
+                name=receiver.id,
+            ):
                 continue
             path = _python_literal_argument(decorator)
             if path is None:
@@ -285,14 +309,56 @@ def _python_literal_argument(call: ast.Call) -> str | None:
     return value.value
 
 
+def _next_pages_api_route(source_path: str | None) -> RouteEvidence | None:
+    """Resolve one Next.js Pages Router API endpoint from canonical source path."""
+
+    if not source_path:
+        return None
+    source = PurePosixPath(source_path)
+    if source.suffix.lower() not in _NEXT_PAGE_EXTENSIONS:
+        return None
+    parts = source.parts
+    route_start = _pages_api_path_start(parts)
+    if route_start is None:
+        return None
+    route_segments = list(parts[route_start:])
+    if not route_segments:
+        return None
+    route_segments[-1] = PurePosixPath(route_segments[-1]).stem
+    if not route_segments[-1]:
+        return None
+    if route_segments[-1] == "index":
+        route_segments.pop()
+    path = "/api"
+    if route_segments:
+        path += "/" + "/".join(route_segments)
+    return RouteEvidence(
+        source_symbol=None,
+        http_method=None,
+        path=path,
+        framework="nextjs",
+        mechanism="pages-api-filesystem",
+        line=None,
+        resolution="framework_convention",
+    )
+
+
+def _pages_api_path_start(parts: tuple[str, ...]) -> int | None:
+    for index in range(len(parts) - 1):
+        if parts[index] == "pages" and parts[index + 1] == "api":
+            return index + 2
+    return None
+
+
 def _express_routes(
     content: str,
     *,
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
-    masked = _mask_c_like(content)
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     newline_offsets = _newline_offsets(content)
     values: list[RouteEvidence] = []
     for match in _EXPRESS_ROUTE.finditer(content):
@@ -322,11 +388,13 @@ def _spring_routes(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[RouteEvidence, ...]:
     annotations = _java_annotations(
         content,
         line_start=line_start,
         names=_JAVA_ROUTE_ANNOTATIONS,
+        lexical_content=lexical_content,
     )
     class_prefixes: list[str] = []
     for name, args, line in annotations:
@@ -390,12 +458,14 @@ def _spring_kafka_consumed(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[EventEvidence, ...]:
     values: list[EventEvidence] = []
     for name, args, line in _java_annotations(
         content,
         line_start=line_start,
         names=frozenset({"KafkaListener"}),
+        lexical_content=lexical_content,
     ):
         del name
         topic = _named_literal(args, "topics")
@@ -421,8 +491,9 @@ def _spring_kafka_produced(
     source_symbol: str | None,
     line_start: int,
     scopes: tuple[BehaviorScope, ...],
+    lexical_content: str | None,
 ) -> tuple[EventEvidence, ...]:
-    masked = _mask_c_like(content)
+    masked = lexical_content if lexical_content is not None else mask_c_like_non_code(content)
     receivers = {
         match.group("name")
         for match in _KAFKA_TEMPLATE_DECLARATION.finditer(masked)
@@ -461,10 +532,12 @@ def _java_annotations(
     *,
     line_start: int,
     names: frozenset[str],
+    lexical_content: str | None = None,
 ) -> tuple[tuple[str, str | None, int], ...]:
     """Read bounded Java annotations without allowing a malformed one to scan a file."""
 
     lines = content.splitlines()
+    lexical_lines = lexical_content.splitlines() if lexical_content is not None else None
     values: list[tuple[str, str | None, int]] = []
     index = 0
     while index < len(lines):
@@ -473,6 +546,15 @@ def _java_annotations(
         if match is None:
             index += 1
             continue
+        if lexical_lines is not None:
+            lexical_match = (
+                _JAVA_ANNOTATION_START.match(lexical_lines[index])
+                if index < len(lexical_lines)
+                else None
+            )
+            if lexical_match is None or lexical_match.group("name") != match.group("name"):
+                index += 1
+                continue
         name = match.group("name").rsplit(".", 1)[-1]
         if name not in names:
             index += 1
@@ -494,6 +576,19 @@ def _java_annotations(
         values.append((name, args, line_start + index))
         index += consumed
     return tuple(values)
+
+
+def _python_name_is_lexical_code(
+    lexical_content: str,
+    *,
+    line: int,
+    column: int,
+    name: str,
+) -> bool:
+    lines = lexical_content.splitlines()
+    if line < 1 or line > len(lines):
+        return False
+    return lines[line - 1][column : column + len(name)] == name
 
 
 def _paren_balance(value: str) -> int:

@@ -24,7 +24,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "8"
+INDEXING_CONTRACT_VERSION = "21"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
@@ -46,10 +46,17 @@ def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
         }
         for language, extractor in sorted(indexer.symbol_extractors.items())
     }
+    raw_document_contract = getattr(indexer, "document_indexing_contract", None)
+    document_contract = (
+        dict(raw_document_contract)
+        if isinstance(raw_document_contract, Mapping)
+        else None
+    )
     payload = {
         "contract_version": INDEXING_CONTRACT_VERSION,
         "config": config,
         "extractors": extractors,
+        "document_sources": document_contract,
     }
     rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return "sha256:" + hashlib.sha256(rendered.encode("utf-8")).hexdigest()

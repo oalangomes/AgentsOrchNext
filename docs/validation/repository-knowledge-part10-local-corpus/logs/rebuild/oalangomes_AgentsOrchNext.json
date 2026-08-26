@@ -1,0 +1,21 @@
+{
+  "added": 3840,
+  "deleted": 0,
+  "duration_ms": 81157,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "feat/repository-indexing-evolution-10-1-10-2",
+    "corpus_checksum": "219f21da7678f6aa8b732d7c235cf70632e89e92e49af7b0f43a05705664d694",
+    "document_count": 3840,
+    "id": "snapshot:cc493c4ae1bb348e8f8cc350a7bca56d572c2c41e2720927793ebf6118ccc814",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/AgentsOrchNext",
+    "snapshot_indexed_at": "2026-08-21T12:26:29.845952+00:00",
+    "snapshot_revision": "b972545906fe777ccd6fb01271c5c7c1d55567c6",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

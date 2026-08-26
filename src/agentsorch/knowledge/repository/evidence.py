@@ -1,8 +1,9 @@
 """Typed observable evidence carried by canonical repository knowledge documents.
 
 The indexer records only facts directly observed from source structure or from the
-chosen structural chunk. Framework semantics are promoted only when dedicated,
-fail-closed extractors can prove them from syntax and supporting imports.
+chosen structural chunk. Framework and manifest semantics are promoted only when
+dedicated, fail-closed extractors can prove them from syntax, supporting imports,
+or explicit file-system conventions.
 """
 
 from __future__ import annotations
@@ -10,9 +11,15 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import Protocol, cast
 
 from agentsorch.knowledge.repository.calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.knowledge.repository.documentation import (
+    DocumentationEvidence,
+    documentation_evidence_from_mapping,
+    extract_documentation_evidence,
+)
 from agentsorch.knowledge.repository.framework import (
     BehaviorScope,
     EventEvidence,
@@ -21,6 +28,10 @@ from agentsorch.knowledge.repository.framework import (
     extract_framework_evidence,
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence, extract_import_evidence
+from agentsorch.knowledge.repository.manifest import ManifestEvidence, extract_manifest_evidence
+from agentsorch.knowledge.repository.python_documentation import (
+    extract_python_docstring_evidence,
+)
 from agentsorch.knowledge.repository.references import ReferenceEvidence, extract_reference_evidence
 
 
@@ -175,7 +186,7 @@ class BehaviorEvidence:
 
 @dataclass(frozen=True)
 class RelationEvidence:
-    """Relations directly observable from source syntax."""
+    """Relations directly observable from source syntax or declared manifests."""
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
@@ -206,6 +217,8 @@ class KnowledgeEvidence:
     section: SectionEvidence | None = None
     behavior: BehaviorEvidence = field(default_factory=BehaviorEvidence)
     relations: RelationEvidence = field(default_factory=RelationEvidence)
+    manifest: ManifestEvidence | None = None
+    documentation: tuple[DocumentationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -214,6 +227,8 @@ class KnowledgeEvidence:
             "section": None if self.section is None else self.section.to_mapping(),
             "behavior": self.behavior.to_mapping(),
             "relations": self.relations.to_mapping(),
+            "manifest": None if self.manifest is None else self.manifest.to_mapping(),
+            "documentation": [item.to_mapping() for item in self.documentation],
         }
 
     @classmethod
@@ -224,6 +239,7 @@ class KnowledgeEvidence:
         raw_section = data.get("section")
         raw_behavior = data.get("behavior")
         raw_relations = data.get("relations")
+        raw_manifest = data.get("manifest")
         return cls(
             symbol=(
                 SymbolEvidence.from_mapping(raw_symbol)
@@ -250,6 +266,12 @@ class KnowledgeEvidence:
                 if isinstance(raw_relations, Mapping)
                 else RelationEvidence()
             ),
+            manifest=(
+                ManifestEvidence.from_mapping(raw_manifest)
+                if isinstance(raw_manifest, Mapping)
+                else None
+            ),
+            documentation=documentation_evidence_from_mapping(data.get("documentation")),
         )
 
 
@@ -284,6 +306,9 @@ class _StructureObservation(Protocol):
     def language(self) -> str: ...
 
     @property
+    def path(self) -> str: ...
+
+    @property
     def module(self) -> str | None: ...
 
     @property
@@ -307,10 +332,17 @@ class _StructureObservation(Protocol):
     @property
     def chunk_symbols(self) -> tuple[_SymbolObservation, ...]: ...
 
+    @property
+    def documentation(self) -> tuple[DocumentationEvidence, ...]: ...
+
+    @property
+    def manifest(self) -> ManifestEvidence | None: ...
+
 
 @dataclass(frozen=True)
 class _EnrichedStructureObservation:
     language: str
+    path: str
     module: str | None
     package: str | None
     namespace: str | None
@@ -319,6 +351,8 @@ class _EnrichedStructureObservation:
     exports: tuple[str, ...]
     symbols: tuple[_SymbolObservation, ...]
     chunk_symbols: tuple[_SymbolObservation, ...]
+    documentation: tuple[DocumentationEvidence, ...]
+    manifest: ManifestEvidence | None
 
 
 class _ExtractStructure(Protocol):
@@ -336,10 +370,26 @@ def extract_source_structure(
     *,
     path: str,
 ) -> _StructureObservation | None:
-    """Invoke rich structure and enrich observed imports for canonical evidence."""
+    """Invoke rich source extraction and enrich observed source-level evidence."""
 
+    manifest = extract_manifest_evidence(path, content)
     if extractor is None:
-        return None
+        if manifest is None:
+            return None
+        return _EnrichedStructureObservation(
+            language=_manifest_source_language(path),
+            path=path,
+            module=None,
+            package=None,
+            namespace=None,
+            imports=(),
+            typed_imports=(),
+            exports=(),
+            symbols=(),
+            chunk_symbols=(),
+            documentation=(),
+            manifest=manifest,
+        )
     raw = getattr(extractor, "extract_structure", None)
     if not callable(raw):
         return None
@@ -347,8 +397,21 @@ def extract_source_structure(
     structure = method(content, path=path)
     observed = extract_import_evidence(structure.language, content)
     typed_imports = _complete_import_evidence(structure.imports, observed)
+    if structure.language.casefold() == "python":
+        documentation = extract_python_docstring_evidence(
+            content,
+            structure.symbols,
+            module=structure.module,
+        )
+    else:
+        documentation = extract_documentation_evidence(
+            structure.language,
+            content,
+            structure.symbols,
+        )
     return _EnrichedStructureObservation(
         language=structure.language,
+        path=path,
         module=structure.module,
         package=structure.package,
         namespace=structure.namespace,
@@ -357,6 +420,8 @@ def extract_source_structure(
         exports=structure.exports,
         symbols=structure.symbols,
         chunk_symbols=structure.chunk_symbols,
+        documentation=documentation,
+        manifest=manifest,
     )
 
 
@@ -368,6 +433,7 @@ def build_knowledge_evidence(
     strategy: str,
     chunk_content: str = "",
     chunk_line_start: int = 1,
+    lexical_content: str | None = None,
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
@@ -377,6 +443,8 @@ def build_knowledge_evidence(
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
+    documentation: tuple[DocumentationEvidence, ...] = ()
+    manifest: ManifestEvidence | None = None
     framework = FrameworkEvidence()
 
     if structure is not None:
@@ -388,6 +456,11 @@ def build_knowledge_evidence(
             exports=_ordered_unique(structure.exports),
         )
         dependencies = _ordered_unique(structure.imports)
+        manifest = structure.manifest
+        if manifest is not None:
+            dependencies = _ordered_unique(
+                (*dependencies, *(item.name for item in manifest.dependencies))
+            )
         if symbol is not None:
             methods = tuple(
                 observed
@@ -398,6 +471,27 @@ def build_knowledge_evidence(
                     and item.symbol_type in {"method", "constructor"}
                 )
                 if observed is not None
+            )
+            owned_symbols = {
+                symbol.qualified_name or symbol.name,
+                *(method.qualified_name or method.name for method in methods),
+            }
+            documentation = tuple(
+                item
+                for item in structure.documentation
+                if item.source_symbol in owned_symbols
+            )
+        elif chunk_content and structure.language.casefold() == "python":
+            observed_owners = {
+                item.qualified_name or item.name for item in structure.symbols
+            }
+            chunk_line_end = chunk_line_start + len(chunk_content.splitlines()) - 1
+            documentation = tuple(
+                item
+                for item in structure.documentation
+                if item.source_symbol not in observed_owners
+                and item.line_start <= chunk_line_end
+                and item.line_end >= chunk_line_start
             )
 
         if chunk_content:
@@ -426,8 +520,10 @@ def build_knowledge_evidence(
                 chunk_content,
                 structure.typed_imports,
                 source_symbol=source_symbol,
+                source_path=structure.path,
                 line_start=chunk_line_start,
                 scopes=behavior_scopes,
+                lexical_content=lexical_content,
             )
 
             if symbol is not None:
@@ -438,6 +534,7 @@ def build_knowledge_evidence(
                     structure.typed_imports,
                     source_symbol=relation_symbol,
                     line_start=chunk_line_start,
+                    lexical_content=lexical_content,
                 )
                 call_scopes = tuple(
                     CallScope(
@@ -454,6 +551,7 @@ def build_knowledge_evidence(
                     source_symbol=relation_symbol,
                     line_start=chunk_line_start,
                     scopes=call_scopes,
+                    lexical_content=lexical_content,
                 )
 
     section = _section_evidence(strategy, discriminator)
@@ -478,6 +576,8 @@ def build_knowledge_evidence(
             references=references,
             calls=calls,
         ),
+        manifest=manifest,
+        documentation=documentation,
     )
 
 
@@ -533,6 +633,14 @@ def _section_evidence(strategy: str, discriminator: str) -> SectionEvidence | No
     }:
         return SectionEvidence(strategy=strategy, kind=strategy)
     return None
+
+
+def _manifest_source_language(path: str) -> str:
+    suffix = PurePosixPath(path).suffix.casefold()
+    return {
+        ".json": "json",
+        ".xml": "xml",
+    }.get(suffix, "unknown")
 
 
 def _complete_import_evidence(

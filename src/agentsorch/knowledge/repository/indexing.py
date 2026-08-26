@@ -16,6 +16,13 @@ from pathlib import Path
 from typing import Protocol, cast
 from urllib.parse import quote, urlparse
 
+from agentsorch.knowledge.repository.corpus_policy import (
+    CorpusPurposeRule,
+    SourceOriginRule,
+    resolve_corpus_purpose,
+    resolve_source_origin,
+    validate_corpus_policy,
+)
 from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     _StructureObservation,
@@ -23,7 +30,20 @@ from agentsorch.knowledge.repository.evidence import (
     extract_source_structure,
 )
 from agentsorch.knowledge.repository.knowledge_chunking import chunks_for_knowledge
-from agentsorch.knowledge.repository.safe_scan import SafeScanResult, SafeSource, scan_repository_text
+from agentsorch.knowledge.repository.lexical import (
+    LexicalChunkProjection,
+    analyze_lexical_source,
+)
+from agentsorch.knowledge.repository.safe_scan import (
+    SafeScanResult,
+    SafeSource,
+    scan_repository_text,
+    source_kind,
+)
+from agentsorch.knowledge.repository.source_coverage import (
+    RepositorySourceCoverage,
+    SourceLanguageCoverage,
+)
 
 
 _INTENTIONAL_INELIGIBILITY_REASONS = frozenset(
@@ -82,10 +102,18 @@ class KnowledgeDocument:
     metadata: dict[str, object]
     indexed_at: str
     evidence: KnowledgeEvidence = field(default_factory=KnowledgeEvidence)
+    corpus_purpose: str = "unknown"
+    source_origin: str = "unknown"
 
     def __post_init__(self) -> None:
         """Hydrate legacy evidence and normalize metadata to the current contract."""
 
+        validate_corpus_policy(
+            default_purpose=self.corpus_purpose,
+            default_origin=self.source_origin,
+            purpose_rules=(),
+            origin_rules=(),
+        )
         raw_evidence = self.metadata.get("evidence")
         if self.evidence == KnowledgeEvidence() and isinstance(raw_evidence, Mapping):
             object.__setattr__(
@@ -111,6 +139,8 @@ class KnowledgeDocument:
             "filename": self.filename,
             "language": self.language,
             "knowledge_type": self.knowledge_type,
+            "corpus_purpose": self.corpus_purpose,
+            "source_origin": self.source_origin,
             "technical_role": self.technical_role,
             "symbols": list(self.symbols),
             "symbol_types": list(self.symbol_types),
@@ -140,7 +170,7 @@ class SymbolExtractor(Protocol):
 
 
 class PythonSymbolExtractor:
-    """Extract top-level Python functions and classes with the standard AST."""
+    """Extract top-level Python functions and classes with the standard-library AST."""
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
         try:
@@ -182,8 +212,12 @@ DEFAULT_INCLUDE_PATTERNS = (
     "*.pyi",
     "*.js",
     "*.jsx",
+    "*.mjs",
+    "*.cjs",
     "*.ts",
     "*.tsx",
+    "*.mts",
+    "*.cts",
     "*.java",
     "*.kt",
     "*.kts",
@@ -194,7 +228,11 @@ DEFAULT_INCLUDE_PATTERNS = (
     "*.php",
     "*.swift",
     "*.scala",
+    "*.groovy",
+    "*.dart",
     "*.sh",
+    "*.html",
+    "*.htm",
     "*.md",
     "*.rst",
     "*.txt",
@@ -345,6 +383,10 @@ class RepositoryIndexConfig:
     exclude_patterns: tuple[str, ...] = DEFAULT_EXCLUDE_PATTERNS
     classification_rules: tuple[ClassificationRule, ...] = DEFAULT_CLASSIFICATION_RULES
     technical_role_rules: tuple[TechnicalRoleRule, ...] = DEFAULT_TECHNICAL_ROLE_RULES
+    default_corpus_purpose: str = "unknown"
+    default_source_origin: str = "unknown"
+    corpus_purpose_rules: tuple[CorpusPurposeRule, ...] = ()
+    source_origin_rules: tuple[SourceOriginRule, ...] = ()
     max_files: int = 1_000
     max_file_bytes: int = 1_000_000
     max_total_bytes: int = 32_000_000
@@ -362,6 +404,12 @@ class RepositoryIndexConfig:
             raise ValueError("chunk_overlap_lines must be non-negative and smaller than max_chunk_lines")
         if not self.include_patterns:
             raise ValueError("include_patterns must not be empty")
+        validate_corpus_policy(
+            default_purpose=self.default_corpus_purpose,
+            default_origin=self.default_source_origin,
+            purpose_rules=self.corpus_purpose_rules,
+            origin_rules=self.source_origin_rules,
+        )
 
 
 @dataclass(frozen=True)
@@ -434,6 +482,7 @@ class RepositoryIndexTelemetry:
     documents_by_knowledge_type: dict[str, int]
     documents_by_technical_role: dict[str, int]
     documents_per_source: dict[str, int]
+    source_coverage: RepositorySourceCoverage
     truncated_files: int
     scan_truncated: bool
     scan_traversal_complete: bool
@@ -447,7 +496,9 @@ class RepositoryIndexTelemetry:
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["source_coverage"] = self.source_coverage.to_mapping()
+        return payload
 
 
 @dataclass(frozen=True)
@@ -458,6 +509,11 @@ class RepositoryIndexResult:
     documents: tuple[KnowledgeDocument, ...]
     changes: RepositoryIndexChanges
     telemetry: RepositoryIndexTelemetry
+    lexical_identifier_observations: dict[str, tuple[str, ...]] = field(
+        default_factory=dict,
+        repr=False,
+        compare=False,
+    )
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -478,6 +534,12 @@ class _Chunk:
     line_end: int
     symbols: tuple[SymbolSpan, ...]
     strategy: str = "source-lines"
+
+
+@dataclass(frozen=True)
+class _IndexedSource:
+    documents: tuple[KnowledgeDocument, ...]
+    lexical_identifier_observations: dict[str, tuple[str, ...]]
 
 
 class RepositoryIndexer:
@@ -533,17 +595,24 @@ class RepositoryIndexer:
         revision = revision or _working_tree_revision(scan.sources)
         indexed_at = self.clock()
 
-        documents = tuple(
-            document
-            for source in scan.sources
-            for document in self._documents_for_source(
+        indexed_sources = tuple(
+            self._documents_for_source(
                 source,
                 repository=repository,
                 branch=branch or None,
                 revision=revision,
                 indexed_at=indexed_at,
             )
+            for source in scan.sources
         )
+        documents = tuple(
+            document for indexed in indexed_sources for document in indexed.documents
+        )
+        lexical_identifier_observations = {
+            document_id: identifiers
+            for indexed in indexed_sources
+            for document_id, identifiers in indexed.lexical_identifier_observations.items()
+        }
         documents = tuple(sorted(documents, key=_document_order))
         _validate_document_uniqueness(documents, repository=repository, corpus="current")
         previous = tuple(previous_documents)
@@ -564,6 +633,8 @@ class RepositoryIndexer:
             scan=scan,
             documents=documents,
             changes=changes,
+            config=self.config,
+            symbol_extractors=self.symbol_extractors,
             removal_detection_blockers=removal_detection_blockers,
             duration_ms=max(0, round((self.timer() - started) * 1_000)),
         )
@@ -574,6 +645,7 @@ class RepositoryIndexer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
     def _documents_for_source(
@@ -584,7 +656,7 @@ class RepositoryIndexer:
         branch: str | None,
         revision: str,
         indexed_at: str,
-    ) -> tuple[KnowledgeDocument, ...]:
+    ) -> _IndexedSource:
         language = _detect_language(source.relative)
         knowledge_type = _classify(source.relative, self.config.classification_rules)
         extractor = self.symbol_extractors.get(language or "")
@@ -622,9 +694,21 @@ class RepositoryIndexer:
                     overlap=self.config.chunk_overlap_lines,
                 )
             )
+        lexical_source = analyze_lexical_source(language, source.content)
         source_ref = _source_ref(repository, source.relative)
-        return tuple(
-            self._document(
+        documents: list[KnowledgeDocument] = []
+        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
+        for chunk in chunks:
+            lexical = (
+                lexical_source.project(
+                    line_start=chunk.line_start,
+                    line_end=chunk.line_end,
+                    content=chunk.content,
+                )
+                if lexical_source is not None
+                else None
+            )
+            document = self._document(
                 source,
                 chunk,
                 repository=repository,
@@ -636,8 +720,14 @@ class RepositoryIndexer:
                 indexed_at=indexed_at,
                 extractor=extractor,
                 structure=structure,
+                lexical=lexical,
             )
-            for chunk in chunks
+            documents.append(document)
+            if lexical is not None:
+                lexical_identifier_observations[document.id] = lexical.identifiers
+        return _IndexedSource(
+            documents=tuple(documents),
+            lexical_identifier_observations=lexical_identifier_observations,
         )
 
     def _document(
@@ -654,6 +744,7 @@ class RepositoryIndexer:
         indexed_at: str,
         extractor: SymbolExtractor | None,
         structure: _StructureObservation | None,
+        lexical: LexicalChunkProjection | None,
     ) -> KnowledgeDocument:
         chunk_ref = f"{source_ref}#{quote(chunk.discriminator, safe=':=,-')}"
         symbols = tuple(item.name for item in chunk.symbols)
@@ -663,6 +754,16 @@ class RepositoryIndexer:
             source.relative,
             knowledge_type,
             self.config,
+        )
+        corpus_purpose = resolve_corpus_purpose(
+            source.relative,
+            default=self.config.default_corpus_purpose,
+            rules=self.config.corpus_purpose_rules,
+        )
+        source_origin = resolve_source_origin(
+            source.relative,
+            default=self.config.default_source_origin,
+            rules=self.config.source_origin_rules,
         )
         checksum = _checksum(chunk.content.encode("utf-8"))
         provenance = KnowledgeProvenance(
@@ -682,7 +783,15 @@ class RepositoryIndexer:
             strategy=chunk.strategy,
             chunk_content=chunk.content,
             chunk_line_start=chunk.line_start,
+            lexical_content=(lexical.masked_content if lexical is not None else None),
         )
+        metadata: dict[str, object] = {
+            "chunk_discriminator": chunk.discriminator,
+            "chunk_strategy": chunk.strategy,
+            "source_checksum": source.checksum,
+            "source_size_bytes": source.size_bytes,
+            "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
+        }
         return KnowledgeDocument(
             id=_stable_id("kdoc", chunk_ref),
             source_type="repository",
@@ -703,15 +812,11 @@ class RepositoryIndexer:
             line_end=chunk.line_end,
             checksum=checksum,
             provenance=provenance,
-            metadata={
-                "chunk_discriminator": chunk.discriminator,
-                "chunk_strategy": chunk.strategy,
-                "source_checksum": source.checksum,
-                "source_size_bytes": source.size_bytes,
-                "symbol_extractor": type(extractor).__name__ if extractor is not None else None,
-            },
+            metadata=metadata,
             indexed_at=indexed_at,
             evidence=evidence,
+            corpus_purpose=corpus_purpose,
+            source_origin=source_origin,
         )
 
 
@@ -732,43 +837,52 @@ def _chunks(
                 for item in symbols
                 if 1 <= item.line_start <= item.line_end <= len(lines)
             ),
-            key=lambda item: (item.line_start, item.line_end, item.symbol_type, item.name),
+            # Stable sorting preserves source order for simple declarators that
+            # intentionally share one source span.
+            key=lambda item: (item.line_start, item.line_end),
         )
     )
     chunks: list[_Chunk] = []
     cursor = 1
     non_symbol_region = 0
     symbol_occurrences: Counter[tuple[str, str]] = Counter()
-    for symbol in valid_symbols:
-        if cursor < symbol.line_start:
+    for symbol_group in _co_located_symbols(valid_symbols):
+        primary = symbol_group[0]
+        if primary.line_start < cursor:
+            raise ValueError(
+                "partially overlapping symbol spans are not safe for structural "
+                f"chunking: symbol={primary.name!r}, line_start={primary.line_start}, "
+                f"cursor={cursor}"
+            )
+        if cursor < primary.line_start:
             chunks.extend(
                 _line_chunks(
                     lines,
                     cursor,
-                    symbol.line_start - 1,
+                    primary.line_start - 1,
                     max_lines=max_lines,
                     overlap=overlap,
                     discriminator_prefix=f"lines:region:{non_symbol_region}",
                 )
             )
             non_symbol_region += 1
-        symbol_key = (symbol.symbol_type, symbol.name)
+        symbol_key = (primary.symbol_type, primary.name)
         occurrence = symbol_occurrences[symbol_key]
         symbol_occurrences[symbol_key] += 1
         chunks.extend(
             _line_chunks(
                 lines,
-                symbol.line_start,
-                symbol.line_end,
+                primary.line_start,
+                primary.line_end,
                 max_lines=max_lines,
                 overlap=overlap,
-                symbol=symbol,
+                symbols=symbol_group,
                 discriminator_prefix=(
-                    f"symbol:{symbol.symbol_type}:{symbol.name}:occurrence:{occurrence}"
+                    f"symbol:{primary.symbol_type}:{primary.name}:occurrence:{occurrence}"
                 ),
             )
         )
-        cursor = max(cursor, symbol.line_end + 1)
+        cursor = primary.line_end + 1
     if cursor <= len(lines):
         chunks.extend(
             _line_chunks(
@@ -783,6 +897,24 @@ def _chunks(
     return tuple(sorted(chunks, key=lambda item: (item.line_start, item.line_end, item.discriminator)))
 
 
+def _co_located_symbols(
+    symbols: tuple[SymbolSpan, ...],
+) -> tuple[tuple[SymbolSpan, ...], ...]:
+    groups: list[tuple[SymbolSpan, ...]] = []
+    current: list[SymbolSpan] = []
+    current_span: tuple[int, int] | None = None
+    for symbol in symbols:
+        span = (symbol.line_start, symbol.line_end)
+        if current_span is not None and span != current_span:
+            groups.append(tuple(current))
+            current = []
+        current.append(symbol)
+        current_span = span
+    if current:
+        groups.append(tuple(current))
+    return tuple(groups)
+
+
 def _line_chunks(
     lines: list[str],
     first: int,
@@ -790,7 +922,7 @@ def _line_chunks(
     *,
     max_lines: int,
     overlap: int,
-    symbol: SymbolSpan | None = None,
+    symbols: tuple[SymbolSpan, ...] = (),
     discriminator_prefix: str | None = None,
 ) -> tuple[_Chunk, ...]:
     chunks: list[_Chunk] = []
@@ -808,8 +940,8 @@ def _line_chunks(
                     content=rendered,
                     line_start=start,
                     line_end=end,
-                    symbols=(symbol,) if symbol is not None else (),
-                    strategy="source-symbol" if symbol is not None else "source-lines",
+                    symbols=symbols,
+                    strategy="source-symbol" if symbols else "source-lines",
                 )
             )
         if end >= last:
@@ -841,8 +973,12 @@ def _detect_language(relative: str) -> str | None:
         ".pyi": "python",
         ".js": "javascript",
         ".jsx": "javascript",
+        ".mjs": "javascript",
+        ".cjs": "javascript",
         ".ts": "typescript",
         ".tsx": "typescript",
+        ".mts": "typescript",
+        ".cts": "typescript",
         ".java": "java",
         ".kt": "kotlin",
         ".kts": "kotlin",
@@ -853,7 +989,11 @@ def _detect_language(relative: str) -> str | None:
         ".php": "php",
         ".swift": "swift",
         ".scala": "scala",
+        ".groovy": "groovy",
+        ".dart": "dart",
         ".sh": "shell",
+        ".html": "html",
+        ".htm": "html",
         ".md": "markdown",
         ".rst": "rst",
         ".json": "json",
@@ -1021,6 +1161,8 @@ def _telemetry(
     scan: SafeScanResult,
     documents: tuple[KnowledgeDocument, ...],
     changes: RepositoryIndexChanges,
+    config: RepositoryIndexConfig,
+    symbol_extractors: Mapping[str, SymbolExtractor],
     removal_detection_blockers: tuple[str, ...],
     duration_ms: int,
 ) -> RepositoryIndexTelemetry:
@@ -1030,6 +1172,12 @@ def _telemetry(
     truncated_files = sum(
         scan.skipped.get(reason, 0)
         for reason in ("max_file_bytes", "changed_or_oversized")
+    )
+    source_coverage = _source_coverage(
+        scan=scan,
+        documents=documents,
+        config=config,
+        symbol_extractors=symbol_extractors,
     )
     return RepositoryIndexTelemetry(
         repository=repository,
@@ -1046,6 +1194,7 @@ def _telemetry(
         documents_by_knowledge_type=dict(sorted(by_type.items())),
         documents_by_technical_role=dict(sorted(by_role.items())),
         documents_per_source=dict(sorted(per_source.items())),
+        source_coverage=source_coverage,
         truncated_files=truncated_files,
         scan_truncated=scan.truncated,
         scan_traversal_complete=scan.unvisited_files == 0,
@@ -1057,6 +1206,90 @@ def _telemetry(
         removal_detection_complete=changes.removal_detection_complete,
         removal_detection_blockers=removal_detection_blockers,
         duration_ms=duration_ms,
+    )
+
+
+def _source_coverage(
+    *,
+    scan: SafeScanResult,
+    documents: tuple[KnowledgeDocument, ...],
+    config: RepositoryIndexConfig,
+    symbol_extractors: Mapping[str, SymbolExtractor],
+) -> RepositorySourceCoverage:
+    indexed_paths = {item.path for item in documents}
+    symbol_paths = {item.path for item in documents if item.symbols}
+    documents_by_path = Counter(item.path for item in documents)
+    language_counts: dict[str, Counter[str]] = {}
+    without_documents_by_source_kind: Counter[str] = Counter()
+    implementation_files_read = 0
+    implementation_files_indexed = 0
+    structural_capability = 0
+    textual_only = 0
+    implementation_with_symbols = 0
+    knowledge_files_read = 0
+
+    for source in scan.sources:
+        language = _detect_language(source.relative) or "unknown"
+        knowledge_type = _classify(source.relative, config.classification_rules)
+        implementation = knowledge_type not in {"documentation", "configuration"}
+        indexed = source.relative in indexed_paths
+        structural = implementation and language in symbol_extractors
+        has_symbols = implementation and source.relative in symbol_paths
+        counts = language_counts.setdefault(language, Counter())
+        counts["files_read"] += 1
+        counts["documents"] += documents_by_path.get(source.relative, 0)
+        if indexed:
+            counts["files_indexed"] += 1
+        else:
+            without_documents_by_source_kind[source_kind(source.relative)] += 1
+        if implementation:
+            implementation_files_read += 1
+            counts["implementation_files"] += 1
+            if indexed:
+                implementation_files_indexed += 1
+            if structural:
+                structural_capability += 1
+                counts["structural_capability_files"] += 1
+            else:
+                textual_only += 1
+                counts["textual_only_implementation_files"] += 1
+            if has_symbols:
+                implementation_with_symbols += 1
+                counts["files_with_symbol_chunks"] += 1
+        else:
+            knowledge_files_read += 1
+
+    by_language = {
+        language: SourceLanguageCoverage(
+            files_read=counts["files_read"],
+            files_indexed=counts["files_indexed"],
+            implementation_files=counts["implementation_files"],
+            structural_capability_files=counts["structural_capability_files"],
+            textual_only_implementation_files=counts["textual_only_implementation_files"],
+            files_with_symbol_chunks=counts["files_with_symbol_chunks"],
+            documents=counts["documents"],
+        )
+        for language, counts in language_counts.items()
+    }
+    skipped = scan.coverage.skipped_by_reason_and_source_kind
+    return RepositorySourceCoverage(
+        files_read=len(scan.sources),
+        files_indexed=len(indexed_paths),
+        files_without_documents=max(0, len(scan.sources) - len(indexed_paths)),
+        implementation_files_read=implementation_files_read,
+        implementation_files_indexed=implementation_files_indexed,
+        implementation_files_structural_capability=structural_capability,
+        implementation_files_textual_only=textual_only,
+        implementation_files_with_symbol_chunks=implementation_with_symbols,
+        knowledge_files_read=knowledge_files_read,
+        by_language=by_language,
+        discovered_by_source_kind=scan.coverage.discovered_by_source_kind,
+        eligible_by_source_kind=scan.coverage.eligible_by_source_kind,
+        read_by_source_kind=scan.coverage.read_by_source_kind,
+        files_without_documents_by_source_kind=dict(without_documents_by_source_kind),
+        not_included_by_source_kind=skipped.get("not_included", {}),
+        excluded_by_source_kind=skipped.get("excluded", {}),
+        unvisited_by_source_kind=scan.coverage.unvisited_by_source_kind,
     )
 
 

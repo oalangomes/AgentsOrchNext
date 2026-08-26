@@ -1,0 +1,10 @@
+gate	exit_code
+git_diff_check	0
+ruff	0
+scripts_py_compile	0
+bash_syntax	0
+mypy	0
+pytest	0
+pytest_coverage	0
+build	0
+repository_guidance	0

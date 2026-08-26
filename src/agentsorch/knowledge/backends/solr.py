@@ -31,6 +31,10 @@ from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
     RepositoryIndexResult,
 )
+from agentsorch.knowledge.repository.lexical import (
+    extract_lexical_code_identifiers,
+    supports_lexical_analysis,
+)
 
 
 SOLR_PROJECTION_VERSION = "2"
@@ -489,10 +493,18 @@ class UrllibSolrTransport:
 def extract_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract whole programming identifiers without domain-specific vocabulary."""
 
+    content_identifiers = extract_content_identifiers(document)
+    return _aggregate_identifiers(document, content_identifiers)
+
+
+def _aggregate_identifiers(
+    document: KnowledgeDocument,
+    content_identifiers: tuple[str, ...],
+) -> tuple[str, ...]:
     candidates: list[str] = [*document.symbols, document.filename]
     candidates.extend(Path(document.path).parts)
-    candidates.append(document.content)
-    return _identifiers_from_values(candidates)
+    structural_identifiers = _identifiers_from_values(candidates)
+    return tuple(dict.fromkeys((*structural_identifiers, *content_identifiers)))
 
 
 def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
@@ -507,7 +519,21 @@ def _identifiers_from_values(values: Iterable[str]) -> tuple[str, ...]:
 def extract_content_identifiers(document: KnowledgeDocument) -> tuple[str, ...]:
     """Extract identifiers whose provenance is the chunk content itself."""
 
+    if supports_lexical_analysis(document.language):
+        if document.line_start != 1:
+            # A non-initial chunk without the transient full-source observation
+            # cannot prove its opening lexical state.
+            return ()
+        observed = extract_lexical_code_identifiers(
+            document.language,
+            document.content,
+        )
+        return _casefold_identifiers(observed or ())
     return _identifiers_from_values((document.content,))
+
+
+def _casefold_identifiers(values: Iterable[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value.casefold() for value in values if value))
 
 
 class SolrDocumentMapper:
@@ -516,7 +542,18 @@ class SolrDocumentMapper:
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
 
-    def to_solr(self, document: KnowledgeDocument) -> dict[str, object]:
+    def to_solr(
+        self,
+        document: KnowledgeDocument,
+        *,
+        lexical_identifiers: tuple[str, ...] | None = None,
+    ) -> dict[str, object]:
+        content_identifiers = (
+            _casefold_identifiers(lexical_identifiers)
+            if lexical_identifiers is not None
+            else extract_content_identifiers(document)
+        )
+        identifiers = _aggregate_identifiers(document, content_identifiers)
         return {
             "id": document.id,
             "record_kind": "knowledge",
@@ -538,8 +575,8 @@ class SolrDocumentMapper:
             "line_end": document.line_end,
             "checksum": document.checksum,
             "source_checksum": document.provenance.source_checksum,
-            "identifiers_exact": list(extract_identifiers(document)),
-            "content_identifiers_exact": list(extract_content_identifiers(document)),
+            "identifiers_exact": list(identifiers),
+            "content_identifiers_exact": list(content_identifiers),
             "filename_exact": document.filename.casefold(),
             "path_text": document.path,
             "canonical_payload": json.dumps(
@@ -622,6 +659,8 @@ class SolrDocumentMapper:
                 metadata=cast(dict[str, object], metadata),
                 indexed_at=str(data["indexed_at"]),
                 evidence=evidence,
+                corpus_purpose=str(data.get("corpus_purpose", "unknown")),
+                source_origin=str(data.get("source_origin", "unknown")),
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise KnowledgeSearchError(
@@ -867,7 +906,12 @@ class SolrIndexStore:
         previous = self._load_stored_projection(result.repository)
         try:
             self._delete_repository(result.repository)
-            self._upsert_documents(result.documents)
+            self._upsert_documents(
+                result.documents,
+                lexical_identifier_observations=(
+                    result.lexical_identifier_observations
+                ),
+            )
             self._stage_snapshot(snapshot)
             self._commit()
             self._validate_projected_state(result.documents, snapshot)
@@ -896,7 +940,12 @@ class SolrIndexStore:
         snapshot = self._snapshot(result)
         previous = self._load_stored_projection(result.repository)
         try:
-            self._upsert_documents(upserts)
+            self._upsert_documents(
+                upserts,
+                lexical_identifier_observations=(
+                    result.lexical_identifier_observations
+                ),
+            )
             if changes.removed:
                 self.transport.post(
                     "update",
@@ -929,10 +978,24 @@ class SolrIndexStore:
             "update", {"delete": {"query": query}}, {"commit": "true", "wt": "json"}
         )
 
-    def _upsert_documents(self, documents: Iterable[KnowledgeDocument]) -> None:
+    def _upsert_documents(
+        self,
+        documents: Iterable[KnowledgeDocument],
+        *,
+        lexical_identifier_observations: Mapping[
+            str,
+            tuple[str, ...],
+        ] | None = None,
+    ) -> None:
         batch: list[dict[str, object]] = []
+        observations = lexical_identifier_observations or {}
         for document in documents:
-            batch.append(self.mapper.to_solr(document))
+            batch.append(
+                self.mapper.to_solr(
+                    document,
+                    lexical_identifiers=observations.get(document.id),
+                )
+            )
             if len(batch) == self.settings.batch_size:
                 self.transport.post("update", batch, {"commit": "false", "wt": "json"})
                 batch = []

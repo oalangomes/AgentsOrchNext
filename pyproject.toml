@@ -19,11 +19,17 @@ dev = [
   "build>=1.2",
   "coverage[toml]>=7.6",
   "mypy>=1.8",
+  "openpyxl>=3.1",
+  "pypdf>=5.0",
   "pytest>=7.4",
   "pytest-cov>=5.0",
   "ruff>=0.6",
   "types-jsonschema>=4.19",
   "types-PyYAML>=6.0",
+]
+documents = [
+  "openpyxl>=3.1",
+  "pypdf>=5.0",
 ]
 translation = [
   "argostranslate>=1.9",

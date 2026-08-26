@@ -1,0 +1,21 @@
+{
+  "added": 2480,
+  "deleted": 0,
+  "duration_ms": 55083,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": "gh-pages",
+    "corpus_checksum": "aa68ad823ab8577883fdf622b03da68273d4582e61db0ff33de9214fdd19afde",
+    "document_count": 2480,
+    "id": "snapshot:972c989b73c0032859ea174e40685bb99684883b138535054ecfded387fa5f79",
+    "indexing_fingerprint": "sha256:158b170ef09b0ee65a6ba9757eccaba82bba4ef48b8f8d638c1e6f59780d76a2",
+    "projection_version": "2",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/docsNeurotrackAPP",
+    "snapshot_indexed_at": "2026-08-21T12:27:59.986277+00:00",
+    "snapshot_revision": "0c92df7c0b87419e5139828de5fbac66052b73c6",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}
