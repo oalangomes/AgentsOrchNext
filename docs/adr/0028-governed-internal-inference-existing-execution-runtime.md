@@ -20,11 +20,18 @@ That model call is not a lifecycle Stage and must not be represented as a fake
 needs the same governed execution identity, selection, permission, invocation,
 receipt, audit, retry and replay boundaries as other Executions.
 
-The repository already has two relevant architectural foundations:
+The repository already has four relevant architectural foundations:
 
 - ADR 0004 established interchangeable coder/executor adapters with normalized
   invocation, explicit unsupported-option handling, doctor behavior, bounded
   timeout/cancellation and result normalization;
+- ADR 0016 established `ExecutionContextEnvelope` as the immutable
+  pre-execution contract for lifecycle-native work and `ExecutionResult` as the
+  normalized post-execution result that still requires validation and policy
+  before affecting canonical state;
+- ADR 0024 established `Demand` as the persistent lifecycle aggregate, with
+  `Run` as a governed attempt/session and `Execution` as one concrete call to
+  an Executor or CapabilityBinding under the same Demand/Lifecycle audit model;
 - ADR 0026 established the canonical lifecycle execution boundary, preserved
   `CapabilityBinding != Executor != Adapter`, and required configuration
   isolation, fail-closed permission projection, safe prompt transport and
@@ -195,13 +202,15 @@ governed input references or bounded input content
 required output schema identity/version
 maximum output size
 configured binding/executor/model selection inputs
+declared permission requirements and restrictions
 timeout and bounded attempt policy
-effective restricted permission profile
 safe audit metadata
 ```
 
 It does not carry lifecycle transition, StageOutcome, Artifact approval,
-RequirementSatisfaction or caller semantic-decision authority.
+RequirementSatisfaction, caller semantic-decision authority or authority to set
+the effective permission profile. Effective permissions are resolved by the
+runtime's governed policy/binding path before invocation.
 
 Prompts are a transport projection of the request, not an additional source of
 policy or authority. Sensitive prompt content is not persisted merely to make
@@ -307,9 +316,18 @@ it, the scope is explicit and the selected Adapter can enforce that scope. The
 preferred Query Planning path supplies bounded governed inputs in the
 `InferenceRequest` instead of allowing workspace rediscovery.
 
-Permissions are resolved before invocation. Missing, unknown or untranslatable
-permission semantics fail closed. Prompt instructions are not sufficient
-enforcement.
+`InferenceRequest` may declare permission requirements and restrictions needed
+to express the caller's intended safe operating bounds. It does not own or set
+the effective permission profile.
+
+The effective Internal Inference permission profile is produced by governed
+policy/binding resolution in the Execution runtime before invocation. Missing,
+unknown or untranslatable permission semantics fail closed. Prompt instructions
+are not sufficient enforcement.
+
+The resolved effective profile, together with enough policy/binding provenance
+to audit the decision, is recorded through the Execution/Receipt audit
+mechanics before the Adapter invocation can affect downstream behavior.
 
 Model-provider transport is distinct from direct model/tool network authority:
 
@@ -440,6 +458,51 @@ those missing semantics without changing ADR 0004's adapter responsibility.
 
 ADR 0026 already supersedes ADR 0004 only for the canonical lifecycle execution
 boundary. This ADR does not reopen or weaken that relationship.
+
+## Relationship with ADR 0016
+
+ADR 0016 remains accepted and is not superseded by this ADR.
+
+This ADR partially refines ADR 0016 only for non-lifecycle Internal Inference
+pre/post-execution contracts:
+
+```text
+Lifecycle-native:
+ExecutionContextEnvelope
+  -> Execution
+  -> ExecutionResult
+
+Internal inference:
+InferenceRequest
+  -> Execution
+  -> InferenceResult
+```
+
+Both paths reuse the same Execution identity, runtime and Receipt mechanics.
+The refinement is contract ownership, not a second runtime and not a lifecycle
+shortcut.
+
+`InferenceRequest` never replaces `ExecutionContextEnvelope` for
+lifecycle-native work. `InferenceResult` never replaces `ExecutionResult` for
+lifecycle-native work. Lifecycle-native result application, artifact proposals,
+gap handling, validation, gates and transitions continue to require the
+ADR 0016/ADR 0026 boundary.
+
+## Relationship with ADR 0024
+
+ADR 0024 remains accepted and is not superseded by this ADR.
+
+This ADR partially refines ADR 0024 only by clarifying that a non-lifecycle
+Internal Inference call may be represented as an `Execution` under the existing
+Demand/Run/Execution audit model when it occurs on behalf of governed runtime
+work.
+
+Internal Inference does not create a new aggregate, event stream, scheduler,
+lifecycle, Stage or state mutation path. Any Demand, LifecycleInstance, Run,
+StageInstance, causation or correlation references attached to an
+`InferenceRequest` are audit/provenance references only. They do not grant the
+inference call authority to advance lifecycle state or mutate
+`CanonicalDemandState`.
 
 ## Relationship with ADR 0026
 
@@ -582,6 +645,8 @@ This ADR does not:
 - authorize private chain-of-thought persistence;
 - define ContextNeed derivation, RequirementSatisfaction or lifecycle routing;
 - change provider query-compilation ownership;
+- supersede ADR 0016 or ADR 0024 beyond the explicit non-lifecycle Internal
+  Inference pre/post-execution refinement defined here;
 - define automatic model discovery;
 - define cheapest-model routing;
 - define quota-aware or economic routing;

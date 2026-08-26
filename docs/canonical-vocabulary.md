@@ -164,7 +164,10 @@ Motivo estruturado que impede temporariamente a continuação de uma StageInstan
 
 ## ExecutionContextEnvelope
 
-Contrato imutável, executor-independent e auditável de uma `Execution`. Reúne objective, scope, governed input refs, ContextView, effective permissions/constraints, authorized capabilities, expected outputs, completion criteria, gap protocol e provenance.
+Contrato imutável, executor-independent e auditável de uma `Execution`
+lifecycle-native. Reúne objective, scope, governed input refs, ContextView,
+effective permissions/constraints, authorized capabilities, expected outputs,
+completion criteria, gap protocol e provenance.
 
 ```text
 ContextView
@@ -193,7 +196,9 @@ Uma ExecutionPolicy pode expressar:
 
 Exemplos de bindings concretos podem incluir Codex, Copilot CLI, Gemini CLI, custom agent, skill, script, pipeline ou automação, mas esses mecanismos não se tornam semântica do StageDefinition.
 
-`ExecutionPolicy` define restrições/preferências de seleção. `ExecutionContextEnvelope` define o contrato de uma Execution concreta.
+`ExecutionPolicy` define restrições/preferências de seleção.
+`ExecutionContextEnvelope` define o contrato de uma Execution lifecycle-native
+concreta.
 
 ```text
 StageDefinition
@@ -207,6 +212,10 @@ ExecutionContextEnvelope + selected binding
   -> Invocation
 ```
 
+Internal Inference pode usar a mesma resolução governada de binding/policy para
+originar uma `Execution`, mas seu contrato pre-execution é `InferenceRequest` e
+seu resultado normalizado é `InferenceResult`.
+
 ## Executor
 
 Mecanismo que efetivamente realiza uma execução, como Codex CLI, GitHub Copilot CLI, Gemini CLI, OpenCode, script ou outro runtime futuro.
@@ -217,7 +226,35 @@ Componente que traduz contratos do AgentsOrch para a superfície concreta de um 
 
 ## ExecutionResult
 
-Resultado bruto normalizado de uma Execution. Não se torna automaticamente estado canônico ou Artifact aprovado.
+Resultado bruto normalizado de uma `Execution` lifecycle-native. Não se torna
+automaticamente estado canônico ou Artifact aprovado.
+
+## InferenceRequest
+
+Solicitação imutável, bounded e provider/vendor-neutral para Internal Inference
+não-lifecycle. Pode declarar objetivo, caller, referências de
+causation/correlation, inputs governados ou conteúdo bounded, schema/version de
+saída esperado, limites, seleção configurada e requisitos/restrições de
+permissão.
+
+`InferenceRequest` pode originar uma `Execution` pelo runtime de Execution
+existente, mas não é `PlanStep` e nunca substitui `ExecutionContextEnvelope`
+para trabalho lifecycle-native.
+
+O effective permission profile de uma Internal Inference não pertence ao
+`InferenceRequest`. Ele resulta da resolução governada de policy/binding antes
+da invocation e deve ser auditável na Execution/Receipt.
+
+## InferenceResult
+
+Resultado normalizado de uma `Execution` de Internal Inference. É separado de
+raw stdout/stderr, final_message, streams do adapter e do resultado semântico do
+caller.
+
+`InferenceResult` nunca substitui `ExecutionResult` para trabalho
+lifecycle-native. Um `InferenceResult` só pode virar proposal aceita depois de
+bounded output, schema/version parsing, parse validation, schema validation,
+policy validation e provenance validation.
 
 ## Gate
 
@@ -255,6 +292,27 @@ A UXIntegration não possui lifecycle, state ou policy paralelos.
 
 `Execution` é uma chamada concreta a um Executor ou CapabilityBinding. Cada Execution pode possuir seu próprio `ExecutionContextEnvelope`.
 
+Para trabalho lifecycle-native, a fronteira canônica permanece:
+
+```text
+ExecutionContextEnvelope
+  -> Execution
+  -> ExecutionResult
+```
+
+Para Internal Inference não-lifecycle, conforme ADR 0028, a fronteira é:
+
+```text
+InferenceRequest
+  -> Execution
+  -> InferenceResult
+```
+
+Ambas reutilizam a mesma identity/runtime/Receipt mechanics de `Execution`.
+`InferenceRequest` não cria aggregate, scheduler, lifecycle, Stage, gate,
+transition, Artifact approval, mutação direta de `CanonicalDemandState` ou event
+stream paralelo.
+
 ## Event
 
 Registro append-only de algo que aconteceu e que sustenta causalidade, auditoria e replay.
@@ -288,6 +346,9 @@ ContextView != ExecutionContextEnvelope
 ExecutionPolicy != ExecutionContextEnvelope
 ExecutionPolicy != CapabilityBinding
 ExecutionPolicy != Executor
+InferenceRequest != PlanStep
+InferenceRequest != ExecutionContextEnvelope
+InferenceResult != ExecutionResult
 CompletionCriteria != Gate
 Capability != CapabilityBinding
 CapabilityGrant != CapabilityBinding
