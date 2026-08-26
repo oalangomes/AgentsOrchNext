@@ -1,0 +1,14 @@
+{
+  "head": "10bb1ec7c565b1b11110f776de493680e9f082bc",
+  "reproduction_kind": "read_only_harness_classifier",
+  "runtime_projection_version": "3",
+  "successful_rebuild": true,
+  "snapshot_status": "ready",
+  "matching_revision": true,
+  "actual_harness_classification": "CURRENT_RUN_INVALID_SNAPSHOT",
+  "reasons": [
+    "snapshot_projection_version_not_2"
+  ],
+  "is_observed_persisted_corruption": false,
+  "full_corpus_executed": false
+}

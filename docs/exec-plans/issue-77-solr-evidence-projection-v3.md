@@ -1220,6 +1220,115 @@ Do not proceed to Benchmark 006 if real-corpus validation reveals:
 
 - AC-15, AC-17.
 
+## P7 resumed validation — 2026-08-25
+
+Status: `BLOCKED`; resumed exactly at
+`10bb1ec7c565b1b11110f776de493680e9f082bc`. P1–P6 remain closed. P8 and
+Benchmark 006 have not started.
+
+### Post-P6 hardening already committed
+
+The first Tier A rebuild exposed a false negative in staged validation: the
+operational store produces `IndexContractSolrSnapshot`, but validation read the
+staged record as the base `SolrIndexSnapshot` before comparing dataclasses. The
+derived snapshot type and its canonical indexing fingerprint were therefore
+absent from the comparison object. This was a validation-reader mismatch, not
+canonical payload corruption. The operation failed closed, reported
+`activation=not_attempted` and `rollback=succeeded`, and did not publish an
+invalid ready snapshot. The isolated initial rebuild had no predecessor
+snapshot; it does not prove predecessor preservation by itself.
+
+Commit `10bb1ec` already contains the minimal polymorphic read through
+`type(expected_snapshot).from_solr` and
+`test_bound_index_contract_snapshot_survives_staged_rebuild_validation`.
+Neither the fix nor the phase was reimplemented during this resumption. Carried
+forward evidence from the same corrected source is: focused regression PASS,
+affected live Solr suite `2 passed in 132.55s`, and the real AgentsOrchNext rebuild
+completed with `4,644` documents and a ready snapshot. This is post-P6 hardening
+discovered by P7, with **fail-closed behavior and no safety breach**.
+
+The interrupted validation used a disposable container and `/tmp` clones. They
+were absent after the local runtime restart. The preceding successful rebuild
+is retained as historical run evidence, not falsely presented as a currently
+available snapshot or as a completed same-revision no-op proof.
+
+### New blocker: configured corpus classifier still requires Projection v2
+
+`scripts/part10_local_validation/capture_solr.py::validation_state` requires the
+literal projection version `"2"` and emits
+`snapshot_projection_version_not_2` otherwise. Its per-document validation also
+requires `"2"`. The configured `run.sh` invokes this classifier directly. Thus a
+successful ready v3 rebuild with the correct revision is classified as
+`CURRENT_RUN_INVALID_SNAPSHOT` before its documents can contribute to current
+validation evidence. A numeric-only substitution would also fail to prove the
+complete v3 fingerprint contract established by P6.
+
+The read-only reproduction at this exact head calls the existing classifier
+with the runtime `SOLR_PROJECTION_VERSION`, a ready snapshot, matching revision
+and successful rebuild exit code. It returns
+`CURRENT_RUN_INVALID_SNAPSHOT / snapshot_projection_version_not_2`.
+See `docs/validation/issue-77-p7/blocker-reproduction.json`. This is a defect in
+the operational validation contract, **not an observed invalid persisted
+snapshot**. No current/stale totals from the old v2 artifacts are reused as v3
+evidence.
+
+Per the explicit stop instruction for a new structural problem, no harness or
+production correction was made, no full corpus was started, and the remaining
+Tier A sequence was not advanced. The minimum next action requires a separate
+bounded correction of the validation harness: consume runtime projection
+compatibility (including the fingerprint), preserve current/stale/safety/empty
+semantics, and add positive/negative classifier regression proof before
+resuming the remaining Tier A and 35-repository gates. Do not weaken safety or
+Markdown/document policy.
+
+### P7 AC -> tests -> evidence
+
+| AC | Test / operational proof | Evidence | Status |
+|---|---|---|---|
+| AC-15 | bound snapshot regression and corrected AgentsOrchNext rebuild; full Tier A same-revision rebuild → sync still required | `test_bound_index_contract_snapshot_survives_staged_rebuild_validation`; carried-forward 4,644-document rebuild; no completed Tier A zero-mutation matrix | BLOCKED |
+| AC-17 | configured 35-repository v3 current/stale/safety/empty gate | read-only existing-classifier reproduction in `docs/validation/issue-77-p7/blocker-reproduction.json`; harness still rejects runtime v3 as v2-incompatible | BLOCKED |
+
+### P7 normative gates and final Architecture Guardian REVIEW
+
+Gates rerun at `10bb1ec` during this resumption:
+
+| Gate | Result |
+|---|---|
+| `git diff --check` | PASS |
+| `ruff check src tests` | PASS |
+| `mypy src/agentsorch` | PASS; 74 source files |
+| `pytest -q` | 874 passed, 2 skipped; 34.96s |
+| `pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q` | 874 passed, 2 skipped; 85.62%; 140.56s |
+| `python -m build` | PASS; sdist and wheel built |
+| `python scripts/verify_repository_guidance.py` | PASS |
+| CI core-contract selection | 88 passed |
+| CI packaged-defaults check | PASS |
+
+The two skipped tests are the opt-in live Solr suite. The previously recorded
+corrected-source live run remains `2 passed`; no fresh live/corpus sequence was
+continued after the new blocker. Gate evidence is summarized in
+`docs/validation/issue-77-p7/gates.json`; full local logs are under that
+directory's ignored `logs/` folder.
+
+Architecture Guardian REVIEW verdict: `BLOCK` for P7 closure. Invariants
+checked: AG-02, AG-03, AG-04, AG-09, AG-12, AG-16, AG-17, AG-19 and AG-20.
+The literal-v2 classifier is a MAJOR finding and phase blocker: it makes the
+configured v3 validation accounting unusable. No new finding in the already
+committed polymorphic reader fix was identified in this bounded review. Missing
+proof remains the compatible/incompatible v3 classifier regressions, remaining
+Tier A zero-mutation matrix and full 35-repository gate. Scope drift: none.
+The complete review and minimal next action are in
+`docs/validation/issue-77-p7/README.md`.
+
+No source/test/schema change was made relative to `10bb1ec`. The pre-existing
+`run.sh` executable-bit-only diff was left untouched. The original Solr service
+was restored with its original volume and total record counts (`40,990` and
+`16,015`) preserved; these old collection counts are not current-run v3
+evidence. There were no new rebuilds, invalid ready activations or observed
+canonical/safety regressions in this resumption. Unexecuted corpus checks are
+not represented as PASS. P7 remains `BLOCKED`; P8 and Benchmark 006 remain
+`NOT STARTED` / `NOT RUN`.
+
 ---
 
 # Phase 8 — Benchmark 006 v2 × v3 comparison
@@ -1413,7 +1522,8 @@ These are implementation questions, not permission to break the frozen architect
   generic canonical relation normalization; P4 closed with typed channel-aware
   query compilation; P5 closed with generic structural ranking and bounded
   provider diagnostics; P6 closed with precommit persisted-projection validation,
-  atomic v3 activation and predecessor rollback safety; stopped before P7
+  atomic v3 activation and predecessor rollback safety; P7 resumed at `10bb1ec`
+  and blocked by the configured corpus classifier's literal-v2 requirement
 - merged PR: pending
 - projection v2 baseline: preserved
 - projection v3 benchmark: pending
@@ -1431,6 +1541,8 @@ These are implementation questions, not permission to break the frozen architect
 - P5 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
 - P6 Architecture Guardian PRECHECK: PASS WITH CONCERNS
 - P6 Architecture Guardian REVIEW/AUDIT: PASS; residual findings: none
+- P7 Architecture Guardian REVIEW: BLOCK; configured corpus classifier still
+  requires literal-v2 projections; AC-15 and AC-17 remain blocked
 - final issue Architecture Guardian audit: pending after P2-P8
-- residual risks: P7 real-corpus/determinism and P8 benchmark evidence remain
-  pending; they were not started by P6
+- residual risks: P7 real-corpus/determinism remains blocked by the documented
+  harness compatibility defect; P8 benchmark evidence is pending and not started
