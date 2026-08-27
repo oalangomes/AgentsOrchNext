@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/inference-result.schema.json",
+  "title": "InferenceResult v1",
+  "type": "object",
+  "required": [
+    "schema_version", "request_id", "execution_id", "status", "output_schema_id",
+    "output_schema_version", "payload", "payload_ref", "executor_ref", "model",
+    "diagnostics", "usage", "normalization_metadata", "provenance", "result_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 1},
+    "execution_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["succeeded", "failed", "cancelled", "timed_out"]},
+    "output_schema_id": {"type": "string", "minLength": 1},
+    "output_schema_version": {"type": "integer", "minimum": 1},
+    "payload": {"type": ["object", "null"]},
+    "payload_ref": {"type": "string"},
+    "executor_ref": {"type": "string"},
+    "model": {"type": "string"},
+    "diagnostics": {"type": "array", "items": {"type": "string"}},
+    "usage": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "normalization_metadata": {"type": "object"},
+    "provenance": {"type": "object"},
+    "result_digest": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false
+}

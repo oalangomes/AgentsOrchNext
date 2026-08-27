@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import yaml
 
 from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProjector
 from agentsorch.context.resolution import (
+    ContextNeedPlanningInput,
     ContextResolutionInput,
     ContextResolutionReport,
     ContextResolutionRequirement,
@@ -180,26 +181,52 @@ class ContextNeed:
     evidence_refs: tuple[str, ...] = ()
     derivation: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
+    schema_version: int = 2
+    planning_input: ContextNeedPlanningInput | None = None
 
     def __post_init__(self) -> None:
+        if self.schema_version not in {2, 3}:
+            raise ValueError("ContextNeed schema_version must be 2 or 3")
         if self.requirement not in {"required", "optional"}:
             raise ValueError("ContextNeed requirement must be required or optional")
         if self.status not in CONTEXT_NEED_STATUSES:
             raise ValueError("ContextNeed status is not canonical")
+        if self.schema_version == 2 and self.planning_input is not None:
+            raise ValueError("ContextNeed v2 cannot carry typed planning_input")
+        if self.schema_version == 3 and self.planning_input is None:
+            raise ValueError("ContextNeed v3 requires typed planning_input")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
+        explicit = (
+            self.planning_input.satisfaction.evidence_requirement(
+                requirement_id=self.id,
+                knowledge_type=self.kind,
+                required=self.requirement == "required",
+            )
+            if self.planning_input is not None
+            else None
+        )
         return ContextResolutionRequirement(
             id=self.id,
             knowledge_type=self.kind,
             required=self.requirement == "required",
             stage_instance_ref=self.stage_instance_id,
-            scope_ref=scope_ref,
+            scope_ref=(
+                self.planning_input.scope.scope_ref
+                if self.planning_input is not None
+                and self.planning_input.scope.scope_ref
+                else scope_ref
+            ),
             derivation=self.derivation,
             provenance=self.provenance,
+            planning_input=self.planning_input,
+            resolution_requirement=explicit,
         )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ContextNeed:
+        schema_version = int(str(data.get("schema_version", 2)))
+        raw_planning_input = data.get("planning_input")
         return cls(
             id=str(data["id"]),
             demand_id=str(data["demand_id"]),
@@ -211,11 +238,17 @@ class ContextNeed:
             evidence_refs=_strings(data.get("evidence_refs", [])),
             derivation=_mapping(data.get("derivation", {})),
             provenance=_mapping(data.get("provenance", {})),
+            schema_version=schema_version,
+            planning_input=(
+                ContextNeedPlanningInput.from_mapping(raw_planning_input)
+                if raw_planning_input is not None
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
-            "schema_version": 2,
+        mapping: dict[str, object] = {
+            "schema_version": self.schema_version,
             "id": self.id,
             "demand_id": self.demand_id,
             "lifecycle_instance_id": self.lifecycle_instance_id,
@@ -227,6 +260,10 @@ class ContextNeed:
             "derivation": self.derivation,
             "provenance": self.provenance,
         }
+        if self.schema_version == 3:
+            assert self.planning_input is not None
+            mapping["planning_input"] = self.planning_input.to_mapping()
+        return mapping
 
 @dataclass(frozen=True)
 class HumanInput:
@@ -1404,7 +1441,14 @@ class ConfiguredLifecycleRuntime:
         needs: list[ContextNeed] = []
         human_by_need = {str(item.get("context_need_id")): item for item in state.human_input_refs}
         for record in need_records:
-            need = ContextNeed(id=str(record["id"]), demand_id=state.demand_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, kind=str(record["kind"]), requirement=str(record["requirement"]), status=str(record.get("status", "pending")), evidence_refs=_strings(record.get("evidence_refs", [])), derivation=_mapping(record.get("derivation", {})), provenance=_mapping(record.get("provenance", {})))
+            need = ContextNeed.from_mapping(
+                {
+                    **record,
+                    "demand_id": state.demand_id,
+                    "lifecycle_instance_id": state.lifecycle_instance.id,
+                    "stage_instance_id": stage.id,
+                }
+            )
             if need.id in human_by_need:
                 resolved: tuple[EvidenceCandidate, ...] = (
                     self._human_evidence(repository, human_by_need[need.id], need.kind),
@@ -1417,7 +1461,7 @@ class ConfiguredLifecycleRuntime:
                     for pending in state.pending_actions:
                         if pending.get("context_need_id") == need.id and pending.get("status") != "resolved":
                             state = repository.append(event_type="pending.action.resolved", payload={"pending_action_id": pending["id"], "resolved_by": resolved[0].id}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=resolved[0].id)
-                needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
+                needs.append(replace(need, status=new_status, evidence_refs=evidence_refs))
                 evidence.extend(resolved)
                 continue
             if need.status in {"satisfied", "waived"}:
@@ -1457,7 +1501,7 @@ class ConfiguredLifecycleRuntime:
                 raise RuntimeError("satisfied ContextNeed lacks qualifying governed evidence")
             causation = evidence_refs[0] if evidence_refs else stage.id
             state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=causation)
-            needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
+            needs.append(replace(need, status=new_status, evidence_refs=evidence_refs))
             evidence.extend(resolved)
         return state, tuple(needs), tuple(evidence)
 

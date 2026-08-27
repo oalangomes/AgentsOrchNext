@@ -11,13 +11,36 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from agentsorch.models import CoderDefinition, PlanStep
 
 
 class CoderAdapterError(ValueError):
     pass
+
+
+@runtime_checkable
+class MechanicalInvocation(Protocol):
+    """Internal process seam shared without lifecycle or caller authority."""
+
+    @property
+    def argv(self) -> tuple[str, ...]: ...
+
+    @property
+    def stdin(self) -> str: ...
+
+    @property
+    def workspace(self) -> Path: ...
+
+    @property
+    def timeout_seconds(self) -> int: ...
+
+    @property
+    def environment(self) -> dict[str, str]: ...
+
+    @property
+    def cancel_file(self) -> Path | None: ...
 
 
 @dataclass(frozen=True)
@@ -222,7 +245,7 @@ def _doctor(definition: CoderDefinition) -> dict[str, object]:
 
 
 def _run_process(
-    invocation: CoderInvocation,
+    invocation: MechanicalInvocation,
     normalize: Callable[[int | None, str, str], CoderResult],
 ) -> CoderResult:
     executable = shutil.which(invocation.argv[0])

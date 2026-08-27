@@ -269,6 +269,69 @@ resolver/provider execution flow.
 Exit gate: contracts and versioning are reviewable independently; no model,
 provider or E2E execution is needed.
 
+#### P1 completion record — 2026-08-26
+
+Status: `PASS`.
+
+- `ContextNeed` v2 remains the lossless compatibility/read shape used by the
+  current lifecycle derivation path. `ContextNeed` v3 requires a typed
+  `planning_input` containing subject, question/objective, governed scope,
+  satisfaction requirements and provenance-carrying planning signals. A v2
+  mapping is never upcast to v3 by interpreting opaque derivation/provenance.
+- `ContextResolutionRequirement` carries that typed input unchanged and uses
+  its explicit satisfaction requirements. Existing v2 requirements continue
+  through the prior resolver-owned defaults.
+- `ContextQueryPlan` v1 records an accepted provider-independent query,
+  explicit strategy selection and typed acceptance lineage without collapsing
+  requested/observed/inferred signal origin.
+- `InferenceRequest`, `InferenceResult`, `InferenceValidationOutcome` and
+  `InferenceAuditFacts` are distinct v1 contracts. They contain no lifecycle
+  progression authority, execution implementation or persistence path.
+- `MechanicalInvocation` is a structural internal protocol limited to process
+  transport fields. The existing `CoderInvocation` satisfies it without
+  becoming a canonical contract; `_run_process(...)` is the only current
+  execution-code consumer changed in P1.
+- Current lifecycle Need derivation, `ContextResolver` execution, provider
+  compilation/execution, adapter compatibility, Execution/Receipt persistence
+  and replay behavior remain unchanged for P2/P3/P4.
+
+Focused evidence:
+
+```text
+pytest focused P1/contract/resolver/executor/lifecycle suites: 166 passed
+ruff check src tests: PASS
+mypy src/agentsorch: PASS
+python3 scripts/verify_repository_guidance.py: PASS
+git diff --check: PASS
+```
+
+#### Architecture Guardian P1 REVIEW — 2026-08-26
+
+Verdict: `PASS`.
+
+Scope reviewed: the P1 contract/schema/test diff only, including the existing
+PlanStep/CoderInvocation process path and compatibility preservation in the
+lifecycle ContextNeed reader. No model, provider, resolver execution,
+Execution/Receipt persistence or replay implementation was reviewed because
+those remain later phases.
+
+Invariants checked: `AG-01`, `AG-02`, `AG-04`, `AG-05`, `AG-08`, `AG-09`,
+`AG-10`, `AG-11`, `AG-13`, `AG-14`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
+
+Findings: none blocking and no P1 scope drift. The two P0 MAJOR findings are
+closed at the contract/compatibility level: Need semantics have an explicit
+versioned path, and execution process mechanics expose a neutral structural
+seam without PlanStep synthesis or a new runtime/event path.
+
+Missing proof intentionally assigned to later phases: deterministic Need-driven
+planning behavior (P2); governed selection, explicit adapter compatibility and
+effective permission projection through the existing Execution/Receipt runtime
+(P3); persistence-before-consumption and replay zero-effects (P4). These are not
+implemented or claimed by P1.
+
+Minimal next action: P2 only, using the v3 Need input and v1 query-plan contract
+to build the deterministic harness without provider or inference execution.
+
 ### P2 — Need-driven deterministic planning harness
 
 - put the existing deterministic planner behind the replaceable strategy
@@ -416,12 +479,23 @@ Additional cross-cutting proof:
 
 | AC | Proof | Planned test/evidence | Phase | Status |
 |---|---|---|---|---|
-| AC-33 | canonical/public schema evolution is lossless | schema + round-trip/previous-reader tests | P1 | pending |
+| AC-33 | canonical/public schema evolution is lossless | `tests/test_issue03_p1_contracts.py` schema + round-trip/previous-reader tests | P1 | passed |
 | AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | pending |
 | AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | pending |
 | AC-36 | model/executor selection is explicit, no routing invention | config and selection tests | P3 | pending |
 | AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | pending |
 | AC-38 | no benchmark tuning/budget change | diff/config scan + Guardian review | P8 | pending |
+
+P1 contract-gate evidence:
+
+| AC | Proof | Test/evidence | Status |
+|---|---|---|---|
+| P1-01 | ContextNeed semantic planning input is typed and lossless | `test_context_need_v3_semantic_planning_input_round_trips_losslessly` | passed |
+| P1-02 | v2 remains readable and v3 semantics are never invented | `test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented` | passed |
+| P1-03 | requested/observed/inferred provenance stays distinct | `test_context_need_signal_provenance_does_not_collapse`; accepted-plan round-trip | passed |
+| P1-04 | ContextNeed remains distinct from ContextQuery and derivation stays upstream | `test_context_need_planning_input_is_not_context_query_or_demand_derivation` | passed |
+| P1-05 | no synthetic PlanStep and the shared seam has no lifecycle authority | existing-path characterization + `test_mechanical_seam_is_structural_and_has_no_lifecycle_authority` | passed |
+| P1-06 | inference/validation/audit shapes are versioned without a second runtime/event path | inference contract round-trips and negative source/field assertions | passed |
 
 ## Negative assertions
 
@@ -440,16 +514,7 @@ Additional cross-cutting proof:
 
 ## Open questions
 
-1. `ContextNeed` v2 and `ContextResolutionRequirement` currently expose stable
-   identity, knowledge type and derivation/provenance, but no first-class bounded
-   subject/question/reference fields. P1 must choose the smallest explicit,
-   versioned representation that supplies Need semantics without moving
-   derivation into the resolver or hiding the contract in opaque metadata.
-2. Execution identity/audit/Receipt behavior is currently split between the
-   lifecycle runtime/repository and the transitional bootstrap runtime/adapters.
-   P1/P3 must identify the smallest mechanical extraction/reuse point; introducing
-   a second inference runtime or relabeling `CoderInvocation` is forbidden.
-3. Existing Codex/Copilot adapters are PlanStep-oriented and are not proven to
+1. Existing Codex/Copilot adapters are PlanStep-oriented and are not proven to
    enforce the full restricted Internal Inference profile. They remain
    inference-incompatible until tests prove every required compatibility
    property; deterministic fakes are sufficient for initial contract proof.
@@ -480,6 +545,8 @@ python scripts/verify_repository_guidance.py
 - branch: `codex/issue-3-internal-inference`
 - base: `adc1ad7193892fb4c8933a5f96059afcb4f505bd`
 - Architecture Guardian PRECHECK: `PASS WITH FINDINGS`
+- P1 status: `PASS`
+- Architecture Guardian P1 REVIEW: `PASS`
 - final status: pending
 - merged PR: pending
 - residual risks: pending

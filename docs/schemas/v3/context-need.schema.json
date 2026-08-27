@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v3/context-need.schema.json",
+  "title": "ContextNeed v3",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "demand_id",
+    "lifecycle_instance_id",
+    "stage_instance_id",
+    "kind",
+    "requirement",
+    "status",
+    "evidence_refs",
+    "derivation",
+    "provenance",
+    "planning_input"
+  ],
+  "properties": {
+    "schema_version": {"const": 3},
+    "id": {"type": "string", "minLength": 1},
+    "demand_id": {"type": "string", "minLength": 1},
+    "lifecycle_instance_id": {"type": "string", "minLength": 1},
+    "stage_instance_id": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "minLength": 1},
+    "requirement": {"enum": ["required", "optional"]},
+    "status": {
+      "enum": ["pending", "satisfied", "partially_satisfied", "unresolved", "waived"]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "derivation": {"type": "object"},
+    "provenance": {"type": "object"},
+    "planning_input": {"$ref": "#/$defs/planning_input"}
+  },
+  "$defs": {
+    "planning_input": {
+      "type": "object",
+      "required": ["subject", "question", "objective", "scope", "satisfaction", "signals"],
+      "properties": {
+        "subject": {"type": "string", "minLength": 1},
+        "question": {"type": "string"},
+        "objective": {"type": "string"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "satisfaction": {"$ref": "#/$defs/satisfaction"},
+        "signals": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/signal"}
+        }
+      },
+      "anyOf": [
+        {"properties": {"question": {"minLength": 1}}},
+        {"properties": {"objective": {"minLength": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "required": ["scope_ref", "repository_refs", "path_refs"],
+      "properties": {
+        "scope_ref": {"type": "string"},
+        "repository_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
+        "path_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      },
+      "anyOf": [
+        {"properties": {"scope_ref": {"minLength": 1}}},
+        {"properties": {"repository_refs": {"minItems": 1}}},
+        {"properties": {"path_refs": {"minItems": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "satisfaction": {
+      "type": "object",
+      "required": [
+        "minimum_relevant",
+        "target",
+        "priority",
+        "min_alignment_score",
+        "required_capabilities"
+      ],
+      "properties": {
+        "minimum_relevant": {"type": "integer", "minimum": 0},
+        "target": {"type": "integer", "minimum": 0},
+        "priority": {"type": "integer"},
+        "min_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "required_capabilities": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "signal": {
+      "type": "object",
+      "required": ["value", "kind", "origin", "source_ref"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "kind": {
+          "enum": ["subject", "semantic", "identifier", "reference", "scope", "constraint"]
+        },
+        "origin": {"enum": ["requested", "observed", "inferred"]},
+        "source_ref": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

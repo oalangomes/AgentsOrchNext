@@ -81,6 +81,28 @@ class ContextReference:
     identifier: str | None = None
     confidence: float = 1.0
 
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextReference:
+        if not isinstance(data, dict):
+            raise ValueError("ContextReference must be an object")
+        return cls(
+            provider=str(data.get("provider", "")),
+            source_type=str(data.get("source_type", "")),
+            source_ref=str(data.get("source_ref", "")),
+            raw=str(data.get("raw", "")),
+            repository=(
+                str(data["repository"])
+                if data.get("repository") is not None
+                else None
+            ),
+            identifier=(
+                str(data["identifier"])
+                if data.get("identifier") is not None
+                else None
+            ),
+            confidence=float(str(data.get("confidence", 1.0))),
+        )
+
     def to_mapping(self) -> dict[str, object]:
         return {
             key: value for key, value in asdict(self).items() if value not in (None, "", (), {}, [])
@@ -118,12 +140,382 @@ class ContextQuery:
     def terms(self) -> tuple[str, ...]:
         return tuple(_unique([*self.exact_terms, *self.semantic_terms]))
 
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextQuery:
+        if not isinstance(data, dict):
+            raise ValueError("ContextQuery must be an object")
+        raw_references = data.get("references", [])
+        raw_signals = data.get("signals", [])
+        if not isinstance(raw_references, list) or not isinstance(raw_signals, list):
+            raise ValueError("ContextQuery references and signals must be lists")
+        return cls(
+            exact_terms=_need_string_tuple(data.get("exact_terms", [])),
+            semantic_terms=_need_string_tuple(data.get("semantic_terms", [])),
+            references=tuple(
+                ContextReference.from_mapping(item) for item in raw_references
+            ),
+            hints=_need_string_tuple(data.get("hints", [])),
+            signals=tuple(QuerySignal.from_mapping(item) for item in raw_signals),
+        )
+
     def to_mapping(self) -> dict[str, object]:
         return {
             "exact_terms": list(self.exact_terms),
             "semantic_terms": list(self.semantic_terms),
             "references": [item.to_mapping() for item in self.references],
             "hints": list(self.hints),
+            "signals": [item.to_mapping() for item in self.signals],
+        }
+
+
+def _need_string_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("ContextNeed planning refs must be a list")
+    return tuple(str(item) for item in value)
+
+
+QueryPlanningStrategy = Literal["deterministic", "internal_inference", "hybrid"]
+ContextQueryPlanSource = Literal[
+    "deterministic",
+    "internal_inference",
+    "deterministic_fallback",
+]
+
+
+@dataclass(frozen=True)
+class QueryPlanningStrategySelection:
+    """Explicit caller strategy choice; it does not select an executor/model."""
+
+    requested: QueryPlanningStrategy
+    selected: QueryPlanningStrategy
+    reason: str
+    deterministic_fallback_allowed: bool = False
+
+    def __post_init__(self) -> None:
+        allowed = {"deterministic", "internal_inference", "hybrid"}
+        if self.requested not in allowed or self.selected not in allowed:
+            raise ValueError("query planning strategy is invalid")
+        if not self.reason.strip():
+            raise ValueError("query planning strategy reason must not be empty")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> QueryPlanningStrategySelection:
+        if not isinstance(data, dict):
+            raise ValueError("query planning strategy selection must be an object")
+        return cls(
+            requested=str(data.get("requested", "")),  # type: ignore[arg-type]
+            selected=str(data.get("selected", "")),  # type: ignore[arg-type]
+            reason=str(data.get("reason", "")),
+            deterministic_fallback_allowed=bool(
+                data.get("deterministic_fallback_allowed", False)
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ContextQueryPlanProvenance:
+    """Typed acceptance lineage without granting evidence authority."""
+
+    source: ContextQueryPlanSource
+    input_refs: tuple[str, ...]
+    inference_request_ref: str = ""
+    inference_result_ref: str = ""
+    validation_ref: str = ""
+
+    def __post_init__(self) -> None:
+        if self.source not in {
+            "deterministic",
+            "internal_inference",
+            "deterministic_fallback",
+        }:
+            raise ValueError("ContextQueryPlan provenance source is invalid")
+        if not self.input_refs or any(not item.strip() for item in self.input_refs):
+            raise ValueError("ContextQueryPlan provenance requires input refs")
+        if len(self.input_refs) != len(set(self.input_refs)):
+            raise ValueError("ContextQueryPlan provenance input refs must be unique")
+        inference_refs = (
+            self.inference_request_ref,
+            self.inference_result_ref,
+            self.validation_ref,
+        )
+        if self.source == "internal_inference" and any(
+            not item.strip() for item in inference_refs
+        ):
+            raise ValueError("inference ContextQueryPlan requires inference provenance")
+        if self.source == "deterministic" and any(inference_refs):
+            raise ValueError("deterministic ContextQueryPlan cannot claim inference provenance")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextQueryPlanProvenance:
+        if not isinstance(data, dict):
+            raise ValueError("ContextQueryPlan provenance must be an object")
+        return cls(
+            source=str(data.get("source", "")),  # type: ignore[arg-type]
+            input_refs=_need_string_tuple(data.get("input_refs", [])),
+            inference_request_ref=str(data.get("inference_request_ref", "")),
+            inference_result_ref=str(data.get("inference_result_ref", "")),
+            validation_ref=str(data.get("validation_ref", "")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "source": self.source,
+            "input_refs": list(self.input_refs),
+            "inference_request_ref": self.inference_request_ref,
+            "inference_result_ref": self.inference_result_ref,
+            "validation_ref": self.validation_ref,
+        }
+
+
+@dataclass(frozen=True)
+class ContextQueryPlan:
+    """Accepted provider-independent plan for one lifecycle-owned ContextNeed."""
+
+    id: str
+    context_need_ref: str
+    strategy: QueryPlanningStrategySelection
+    query: ContextQuery
+    provenance: ContextQueryPlanProvenance
+    input_digest: str
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if self.schema_version != 1:
+            raise ValueError("unsupported ContextQueryPlan schema_version")
+        if any(
+            not item.strip()
+            for item in (self.id, self.context_need_ref, self.input_digest)
+        ):
+            raise ValueError("ContextQueryPlan identity fields must not be empty")
+        if self.query.planning is not None:
+            raise ValueError(
+                "ContextQueryPlan cannot silently persist a transient planning report"
+            )
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextQueryPlan:
+        if not isinstance(data, dict):
+            raise ValueError("ContextQueryPlan must be an object")
+        if "schema_version" not in data or int(str(data["schema_version"])) != 1:
+            raise ValueError("unsupported ContextQueryPlan schema_version")
+        return cls(
+            id=str(data.get("id", "")),
+            context_need_ref=str(data.get("context_need_ref", "")),
+            strategy=QueryPlanningStrategySelection.from_mapping(data.get("strategy")),
+            query=ContextQuery.from_mapping(data.get("query")),
+            provenance=ContextQueryPlanProvenance.from_mapping(
+                data.get("provenance")
+            ),
+            input_digest=str(data.get("input_digest", "")),
+            schema_version=int(str(data.get("schema_version", 1))),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "id": self.id,
+            "context_need_ref": self.context_need_ref,
+            "strategy": self.strategy.to_mapping(),
+            "query": self.query.to_mapping(),
+            "provenance": self.provenance.to_mapping(),
+            "input_digest": self.input_digest,
+        }
+
+
+ContextNeedSignalKind = Literal[
+    "subject",
+    "semantic",
+    "identifier",
+    "reference",
+    "scope",
+    "constraint",
+]
+ContextNeedSignalOrigin = Literal["requested", "observed", "inferred"]
+
+
+@dataclass(frozen=True)
+class ContextNeedPlanningSignal:
+    """Provider-neutral planning signal with non-collapsible provenance."""
+
+    value: str
+    kind: ContextNeedSignalKind
+    origin: ContextNeedSignalOrigin
+    source_ref: str
+
+    def __post_init__(self) -> None:
+        if not self.value.strip():
+            raise ValueError("ContextNeed planning signal value must not be empty")
+        if self.kind not in {
+            "subject",
+            "semantic",
+            "identifier",
+            "reference",
+            "scope",
+            "constraint",
+        }:
+            raise ValueError("ContextNeed planning signal kind is invalid")
+        if self.origin not in {"requested", "observed", "inferred"}:
+            raise ValueError("ContextNeed planning signal origin is invalid")
+        if not self.source_ref.strip():
+            raise ValueError("ContextNeed planning signal source_ref must not be empty")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextNeedPlanningSignal:
+        if not isinstance(data, dict):
+            raise ValueError("ContextNeed planning signal must be an object")
+        return cls(
+            value=str(data.get("value", "")),
+            kind=str(data.get("kind", "")),  # type: ignore[arg-type]
+            origin=str(data.get("origin", "")),  # type: ignore[arg-type]
+            source_ref=str(data.get("source_ref", "")),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ContextNeedScope:
+    """Governed semantic scope; never provider/backend query syntax."""
+
+    scope_ref: str = ""
+    repository_refs: tuple[str, ...] = ()
+    path_refs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.scope_ref.strip() and not self.repository_refs and not self.path_refs:
+            raise ValueError("ContextNeed planning scope requires a governed scope coordinate")
+        values = (*self.repository_refs, *self.path_refs)
+        if any(not item.strip() for item in values):
+            raise ValueError("ContextNeed planning scope refs must not be empty")
+        if len(values) != len(set(values)):
+            raise ValueError("ContextNeed planning scope refs must be unique")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextNeedScope:
+        if not isinstance(data, dict):
+            raise ValueError("ContextNeed planning scope must be an object")
+        return cls(
+            scope_ref=str(data.get("scope_ref", "")),
+            repository_refs=_need_string_tuple(data.get("repository_refs", [])),
+            path_refs=_need_string_tuple(data.get("path_refs", [])),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "scope_ref": self.scope_ref,
+            "repository_refs": list(self.repository_refs),
+            "path_refs": list(self.path_refs),
+        }
+
+
+@dataclass(frozen=True)
+class ContextNeedSatisfactionRequirements:
+    """Explicit semantic completion criteria supplied by ContextNeed ownership."""
+
+    minimum_relevant: int
+    target: int
+    priority: int
+    min_alignment_score: float
+    required_capabilities: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.minimum_relevant < 0:
+            raise ValueError("ContextNeed minimum_relevant must not be negative")
+        if self.target < self.minimum_relevant:
+            raise ValueError("ContextNeed target cannot be below minimum_relevant")
+        if not 0.0 <= self.min_alignment_score <= 1.0:
+            raise ValueError("ContextNeed min_alignment_score must be between zero and one")
+        if any(not item.strip() for item in self.required_capabilities):
+            raise ValueError("ContextNeed required capabilities must not be empty")
+        if len(self.required_capabilities) != len(set(self.required_capabilities)):
+            raise ValueError("ContextNeed required capabilities must be unique")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextNeedSatisfactionRequirements:
+        if not isinstance(data, dict):
+            raise ValueError("ContextNeed satisfaction requirements must be an object")
+        return cls(
+            minimum_relevant=int(str(data.get("minimum_relevant", -1))),
+            target=int(str(data.get("target", -1))),
+            priority=int(str(data.get("priority", 0))),
+            min_alignment_score=float(str(data.get("min_alignment_score", -1.0))),
+            required_capabilities=_need_string_tuple(
+                data.get("required_capabilities", [])
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "minimum_relevant": self.minimum_relevant,
+            "target": self.target,
+            "priority": self.priority,
+            "min_alignment_score": self.min_alignment_score,
+            "required_capabilities": list(self.required_capabilities),
+        }
+
+    def evidence_requirement(
+        self, *, requirement_id: str, knowledge_type: str, required: bool
+    ) -> EvidenceRequirement:
+        return EvidenceRequirement(
+            id=requirement_id,
+            knowledge_type=knowledge_type,
+            required=required,
+            minimum_relevant=self.minimum_relevant,
+            target=self.target,
+            priority=self.priority,
+            capabilities=self.required_capabilities,
+            min_alignment_score=self.min_alignment_score,
+        )
+
+
+@dataclass(frozen=True)
+class ContextNeedPlanningInput:
+    """Typed semantic input already derived by ContextNeed ownership."""
+
+    subject: str
+    scope: ContextNeedScope
+    satisfaction: ContextNeedSatisfactionRequirements
+    question: str = ""
+    objective: str = ""
+    signals: tuple[ContextNeedPlanningSignal, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.subject.strip():
+            raise ValueError("ContextNeed planning subject must not be empty")
+        if not self.question.strip() and not self.objective.strip():
+            raise ValueError("ContextNeed planning input requires question or objective")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> ContextNeedPlanningInput:
+        if not isinstance(data, dict):
+            raise ValueError("ContextNeed planning_input must be an object")
+        raw_signals = data.get("signals", [])
+        if not isinstance(raw_signals, list):
+            raise ValueError("ContextNeed planning signals must be a list")
+        return cls(
+            subject=str(data.get("subject", "")),
+            question=str(data.get("question", "")),
+            objective=str(data.get("objective", "")),
+            scope=ContextNeedScope.from_mapping(data.get("scope")),
+            satisfaction=ContextNeedSatisfactionRequirements.from_mapping(
+                data.get("satisfaction")
+            ),
+            signals=tuple(
+                ContextNeedPlanningSignal.from_mapping(item) for item in raw_signals
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "subject": self.subject,
+            "question": self.question,
+            "objective": self.objective,
+            "scope": self.scope.to_mapping(),
+            "satisfaction": self.satisfaction.to_mapping(),
             "signals": [item.to_mapping() for item in self.signals],
         }
 
@@ -139,6 +531,7 @@ class ContextResolutionRequirement:
     scope_ref: str = ""
     derivation: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
+    planning_input: ContextNeedPlanningInput | None = None
     resolution_requirement: EvidenceRequirement | None = None
 
 

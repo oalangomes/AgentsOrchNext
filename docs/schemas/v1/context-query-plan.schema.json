@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/context-query-plan.schema.json",
+  "title": "ContextQueryPlan v1",
+  "type": "object",
+  "required": ["schema_version", "id", "context_need_ref", "strategy", "query", "provenance", "input_digest"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "context_need_ref": {"type": "string", "minLength": 1},
+    "strategy": {
+      "type": "object",
+      "required": ["requested", "selected", "reason", "deterministic_fallback_allowed"],
+      "properties": {
+        "requested": {"$ref": "#/$defs/strategy"},
+        "selected": {"$ref": "#/$defs/strategy"},
+        "reason": {"type": "string", "minLength": 1},
+        "deterministic_fallback_allowed": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "required": ["exact_terms", "semantic_terms", "references", "hints", "signals"],
+      "properties": {
+        "exact_terms": {"$ref": "#/$defs/strings"},
+        "semantic_terms": {"$ref": "#/$defs/strings"},
+        "references": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+        "hints": {"$ref": "#/$defs/strings"},
+        "signals": {"type": "array", "items": {"$ref": "#/$defs/signal"}}
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source", "input_refs", "inference_request_ref", "inference_result_ref", "validation_ref"],
+      "properties": {
+        "source": {"enum": ["deterministic", "internal_inference", "deterministic_fallback"]},
+        "input_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "inference_request_ref": {"type": "string"},
+        "inference_result_ref": {"type": "string"},
+        "validation_ref": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "input_digest": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "strategy": {"enum": ["deterministic", "internal_inference", "hybrid"]},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "reference": {
+      "type": "object",
+      "required": ["provider", "source_type", "source_ref", "raw", "confidence"],
+      "properties": {
+        "provider": {"type": "string"},
+        "source_type": {"type": "string"},
+        "source_ref": {"type": "string"},
+        "raw": {"type": "string"},
+        "repository": {"type": "string"},
+        "identifier": {"type": "string"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+      },
+      "additionalProperties": false
+    },
+    "signal": {
+      "type": "object",
+      "required": [
+        "value", "type", "classification", "priority", "weight", "origin", "source",
+        "section", "signals", "derived_from", "protected", "required"
+      ],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "type": {"enum": ["exact", "semantic", "reference", "hint"]},
+        "classification": {"type": "string", "minLength": 1},
+        "priority": {"type": "integer"},
+        "weight": {"type": "number"},
+        "origin": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "section": {"type": "string"},
+        "signals": {"$ref": "#/$defs/strings"},
+        "derived_from": {"type": ["string", "null"]},
+        "protected": {"type": "boolean"},
+        "required": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
