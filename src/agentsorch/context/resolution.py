@@ -970,6 +970,41 @@ class _PersistedContextQueryPlanProof(Protocol):
     def eligible_for_downstream(self) -> bool: ...
 
 
+class _ContextQueryPlanAuditReader(Protocol):
+    """Read-only durability boundary used to verify committed plan facts."""
+
+    def read_context_query_plan_audit(
+        self,
+        *,
+        run_id: str,
+        plan_ref: str,
+    ) -> dict[str, object]: ...
+
+    def read_inference_execution_audit(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+    ) -> dict[str, object]: ...
+
+
+@dataclass(frozen=True)
+class ReusableEvidenceNeedAssociation:
+    """Governed sidecar linking neutral reusable evidence to one ContextNeed."""
+
+    candidate_id: str
+    context_need_ref: str
+    grounding_evidence_refs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.candidate_id.strip() or not self.context_need_ref.strip():
+            raise ValueError("reusable evidence association identity is required")
+        if any(not item.strip() for item in self.grounding_evidence_refs):
+            raise ValueError("grounding evidence refs must be non-empty")
+        if len(set(self.grounding_evidence_refs)) != len(self.grounding_evidence_refs):
+            raise ValueError("grounding evidence refs must be unique")
+
+
 @dataclass(frozen=True)
 class ContextResolutionInput:
     """Lifecycle-neutral resolver input; no planning or runtime object is required."""
@@ -990,7 +1025,10 @@ class ContextResolutionInput:
     symbols: tuple[str, ...] = ()
     query_plans: tuple[ContextQueryPlan, ...] = ()
     persisted_query_plans: tuple[_PersistedContextQueryPlanProof, ...] = ()
+    query_plan_audit_store: _ContextQueryPlanAuditReader | None = None
+    query_plan_run_id: str = ""
     reusable_evidence: tuple[EvidenceCandidate, ...] = ()
+    reusable_evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
     max_input_tokens: int = 24_000
     provenance: dict[str, object] = field(default_factory=dict)
 
@@ -2101,12 +2139,18 @@ class ContextResolver:
         requirement_by_id = {item.id: item for item in requirements}
         if len(requirement_by_id) != len(requirements):
             raise ContextResolutionError("ContextResolutionRequirement ids must be unique")
-        plan_by_need = {item.context_need_ref: item for item in resolution_input.query_plans}
-        if len(plan_by_need) != len(resolution_input.query_plans):
+        diagnostic_plan_by_need = {
+            item.context_need_ref: item for item in resolution_input.query_plans
+        }
+        if len(diagnostic_plan_by_need) != len(resolution_input.query_plans):
             raise ContextResolutionError("ContextQueryPlan context_need_ref values must be unique")
         persisted_plan_by_need: dict[str, _PersistedContextQueryPlanProof] = {}
+        durability_failures: dict[str, str] = {}
         if resolution_input.persisted_query_plans:
-            from agentsorch.context.query.durability import PersistedContextQueryPlan
+            from agentsorch.context.query.durability import (
+                PersistedContextQueryPlan,
+                replay_context_query_plan,
+            )
 
             for persisted in resolution_input.persisted_query_plans:
                 if not isinstance(persisted, PersistedContextQueryPlan):
@@ -2122,18 +2166,36 @@ class ContextResolver:
                         "PersistedContextQueryPlan downstream proof is invalid"
                     )
                 need_id = persisted.plan.context_need_ref
-                if need_id in persisted_plan_by_need:
+                if need_id in persisted_plan_by_need or need_id in durability_failures:
                     raise ContextResolutionError(
                         "PersistedContextQueryPlan context_need_ref values must be unique"
                     )
-                raw_plan = plan_by_need.get(need_id)
+                raw_plan = diagnostic_plan_by_need.get(need_id)
                 if raw_plan is not None and raw_plan != persisted.plan:
                     raise ContextResolutionError(
                         "raw and persisted ContextQueryPlan values must match"
                     )
+                diagnostic_plan_by_need[need_id] = persisted.plan
+                if (
+                    resolution_input.query_plan_audit_store is None
+                    or not resolution_input.query_plan_run_id.strip()
+                ):
+                    durability_failures[need_id] = "durability_verifier_unavailable"
+                    continue
+                try:
+                    replayed = replay_context_query_plan(
+                        audit_store=resolution_input.query_plan_audit_store,
+                        run_id=resolution_input.query_plan_run_id,
+                        plan_ref=persisted.plan_ref,
+                    )
+                except (KeyError, OSError, TypeError, ValueError) as exc:
+                    durability_failures[need_id] = type(exc).__name__
+                    continue
+                if replayed != persisted:
+                    durability_failures[need_id] = "committed_record_mismatch"
+                    continue
                 persisted_plan_by_need[need_id] = persisted
-                plan_by_need[need_id] = persisted.plan
-        unknown_plan_needs = sorted(set(plan_by_need) - set(requirement_by_id))
+        unknown_plan_needs = sorted(set(diagnostic_plan_by_need) - set(requirement_by_id))
         if unknown_plan_needs:
             raise ContextResolutionError(
                 "ContextQueryPlan references unknown requirements: "
@@ -2179,11 +2241,21 @@ class ContextResolver:
                 )
             return repository_hint, knowledge_manifest
 
+        plan_by_need = {
+            need_id: persisted.plan
+            for need_id, persisted in persisted_plan_by_need.items()
+        }
         query = _merge_need_queries(tuple(plan_by_need.values()))
         provider_results: list[ContextProviderResult] = []
         candidates: list[EvidenceCandidate] = []
-        candidate_need_refs: dict[
+        candidate_retrieval_need_refs: dict[
             tuple[str, int | None, int | None, str], set[str]
+        ] = {}
+        candidate_causal_need_refs: dict[
+            tuple[str, int | None, int | None, str], set[str]
+        ] = {}
+        candidate_grounding_refs: dict[
+            tuple[str, int | None, int | None, str], dict[str, tuple[str, ...]]
         ] = {}
         reference_failures: dict[str, dict[str, dict[str, object]]] = {
             item.id: {} for item in requirements
@@ -2193,6 +2265,39 @@ class ContextResolver:
 
         reusable = budget.admit_reusable(resolution_input.reusable_evidence)
         candidates.extend(reusable)
+        all_reusable_by_id = {
+            item.id: item for item in resolution_input.reusable_evidence
+        }
+        if len(all_reusable_by_id) != len(resolution_input.reusable_evidence):
+            raise ContextResolutionError("reusable EvidenceCandidate ids must be unique")
+        reusable_by_id = {item.id: item for item in reusable}
+        association_pairs: set[tuple[str, str]] = set()
+        for association in resolution_input.reusable_evidence_associations:
+            if association.context_need_ref not in requirement_by_id:
+                raise ContextResolutionError(
+                    "reusable evidence association references unknown requirement "
+                    f"{association.context_need_ref!r}"
+                )
+            if association.candidate_id not in all_reusable_by_id:
+                raise ContextResolutionError(
+                    "reusable evidence association references unknown candidate "
+                    f"{association.candidate_id!r}"
+                )
+            pair = (association.candidate_id, association.context_need_ref)
+            if pair in association_pairs:
+                raise ContextResolutionError("reusable evidence associations must be unique")
+            association_pairs.add(pair)
+            candidate = reusable_by_id.get(association.candidate_id)
+            if candidate is None:
+                continue
+            key = _candidate_composition_key(candidate)
+            candidate_causal_need_refs.setdefault(key, set()).add(
+                association.context_need_ref
+            )
+            if association.grounding_evidence_refs:
+                candidate_grounding_refs.setdefault(key, {})[
+                    association.context_need_ref
+                ] = association.grounding_evidence_refs
 
         def snapshot() -> tuple[
             tuple[EvidenceCandidate, ...],
@@ -2209,7 +2314,10 @@ class ContextResolver:
                 evaluations,
                 requirements,
                 query_plans=plan_by_need,
-                candidate_need_refs=candidate_need_refs,
+                candidate_retrieval_need_refs=candidate_retrieval_need_refs,
+                candidate_causal_need_refs=candidate_causal_need_refs,
+                candidate_grounding_refs=candidate_grounding_refs,
+                native_need_evaluation=True,
             )
             selected, selection_discarded, evaluations = self._select(
                 ranked,
@@ -2252,11 +2360,14 @@ class ContextResolver:
             requirement = requirement_by_id[coverage_row.requirement_id]
             plan = plan_by_need.get(requirement.id)
             if plan is None:
-                skipped_need_reasons[requirement.id] = "query_plan_unavailable"
-                continue
-            persisted_plan = persisted_plan_by_need.get(requirement.id)
-            if persisted_plan is None:
-                skipped_need_reasons[requirement.id] = "query_plan_not_persisted"
+                if requirement.id in durability_failures:
+                    skipped_need_reasons[requirement.id] = (
+                        "query_plan_durability_unverified"
+                    )
+                elif requirement.id in diagnostic_plan_by_need:
+                    skipped_need_reasons[requirement.id] = "query_plan_not_persisted"
+                else:
+                    skipped_need_reasons[requirement.id] = "query_plan_unavailable"
                 continue
             repository_hint, active_manifest = retrieval_context()
             sent_to_retrieval.append(requirement.id)
@@ -2379,7 +2490,14 @@ class ContextResolver:
                         provider_results.append(result)
                         candidates.extend(result.candidates)
                         _associate_candidates(
-                            candidate_need_refs, result.candidates, requirement.id
+                            candidate_retrieval_need_refs,
+                            result.candidates,
+                            requirement.id,
+                        )
+                        _associate_candidates(
+                            candidate_causal_need_refs,
+                            result.candidates,
+                            requirement.id,
                         )
                         _record_provider_reference_outcome(
                             need_failures,
@@ -2488,7 +2606,12 @@ class ContextResolver:
                     continue
                 provider_results.append(result)
                 candidates.extend(result.candidates)
-                _associate_candidates(candidate_need_refs, result.candidates, requirement.id)
+                _associate_candidates(
+                    candidate_retrieval_need_refs, result.candidates, requirement.id
+                )
+                _associate_candidates(
+                    candidate_causal_need_refs, result.candidates, requirement.id
+                )
                 (
                     ranked,
                     evaluations,
@@ -2541,7 +2664,14 @@ class ContextResolver:
                         provider_results.append(result)
                         candidates.extend(result.candidates)
                         _associate_candidates(
-                            candidate_need_refs, result.candidates, requirement.id
+                            candidate_retrieval_need_refs,
+                            result.candidates,
+                            requirement.id,
+                        )
+                        _associate_candidates(
+                            candidate_causal_need_refs,
+                            result.candidates,
+                            requirement.id,
                         )
                         before = _coverage_missing(coverage, requirement.id)
                         (
@@ -2584,7 +2714,7 @@ class ContextResolver:
                     knowledge_manifest=active_manifest,
                     compatibility=compatibility,
                     budget=budget,
-                    candidate_need_refs=candidate_need_refs,
+                    candidate_causal_need_refs=candidate_causal_need_refs,
                 )
             )
             provider_results.extend(expansion_results)
@@ -2649,7 +2779,9 @@ class ContextResolver:
                     "knowledge_type": item.knowledge_type,
                     "required": item.required,
                     "query_plan_ref": (
-                        plan_by_need[item.id].id if item.id in plan_by_need else None
+                        diagnostic_plan_by_need[item.id].id
+                        if item.id in diagnostic_plan_by_need
+                        else None
                     ),
                 }
                 for item in sorted(requirements, key=lambda value: (-value.priority, value.id))
@@ -2657,7 +2789,8 @@ class ContextResolver:
             "query_plans": [
                 item.to_mapping()
                 for item in sorted(
-                    plan_by_need.values(), key=lambda value: value.context_need_ref
+                    diagnostic_plan_by_need.values(),
+                    key=lambda value: value.context_need_ref,
                 )
             ],
             "persisted_query_plan_refs": [
@@ -3035,7 +3168,7 @@ class ContextResolver:
         knowledge_manifest: RepositoryKnowledgeManifest,
         compatibility: _ProviderCompatibility,
         budget: _ResolutionBudget | None = None,
-        candidate_need_refs: (
+        candidate_causal_need_refs: (
             dict[tuple[str, int | None, int | None, str], set[str]] | None
         ) = None,
     ) -> tuple[
@@ -3191,10 +3324,10 @@ class ContextResolver:
                         continue
                     enriched_candidates: list[EvidenceCandidate] = []
                     originating_need_refs = (
-                        candidate_need_refs.get(
+                        candidate_causal_need_refs.get(
                             _candidate_composition_key(candidate), set()
                         )
-                        if candidate_need_refs is not None
+                        if candidate_causal_need_refs is not None
                         else set()
                     )
                     for item in source_candidates:
@@ -3224,10 +3357,10 @@ class ContextResolver:
                                 ),
                             )
                         )
-                    if candidate_need_refs is not None:
+                    if candidate_causal_need_refs is not None:
                         for need_id in sorted(originating_need_refs):
                             _associate_candidates(
-                                candidate_need_refs,
+                                candidate_causal_need_refs,
                                 enriched_candidates,
                                 need_id,
                             )
@@ -3969,9 +4102,20 @@ def _build_satisfaction_matrix(
     *,
     query: ContextQuery | None = None,
     query_plans: dict[str, ContextQueryPlan] | None = None,
-    candidate_need_refs: (
+    candidate_retrieval_need_refs: (
         dict[tuple[str, int | None, int | None, str], set[str]] | None
     ) = None,
+    candidate_causal_need_refs: (
+        dict[tuple[str, int | None, int | None, str], set[str]] | None
+    ) = None,
+    candidate_grounding_refs: (
+        dict[
+            tuple[str, int | None, int | None, str],
+            dict[str, tuple[str, ...]],
+        ]
+        | None
+    ) = None,
+    native_need_evaluation: bool = False,
 ) -> RequirementSatisfactionMatrix:
     evaluation_by_id = {item.candidate_id: item for item in evaluations}
     return {
@@ -3989,21 +4133,41 @@ def _build_satisfaction_matrix(
             ),
             retrieved_for_need=(
                 requirement.id
-                in candidate_need_refs.get(_candidate_composition_key(candidate), set())
-                if candidate_need_refs is not None
-                else None
-            ),
-            retrieved_for_other_needs=(
-                bool(
-                    candidate_need_refs.get(_candidate_composition_key(candidate), set())
-                )
-                and requirement.id
-                not in candidate_need_refs.get(
+                in candidate_retrieval_need_refs.get(
                     _candidate_composition_key(candidate), set()
                 )
-                if candidate_need_refs is not None
+                if candidate_retrieval_need_refs is not None
+                else None
+            ),
+            causally_associated=(
+                requirement.id
+                in candidate_causal_need_refs.get(
+                    _candidate_composition_key(candidate), set()
+                )
+                if candidate_causal_need_refs is not None
+                else None
+            ),
+            associated_with_other_needs=(
+                bool(
+                    candidate_causal_need_refs.get(
+                        _candidate_composition_key(candidate), set()
+                    )
+                )
+                and requirement.id
+                not in candidate_causal_need_refs.get(
+                    _candidate_composition_key(candidate), set()
+                )
+                if candidate_causal_need_refs is not None
                 else False
             ),
+            governed_grounding_refs=(
+                candidate_grounding_refs.get(
+                    _candidate_composition_key(candidate), {}
+                ).get(requirement.id, ())
+                if candidate_grounding_refs is not None
+                else ()
+            ),
+            native_need_evaluation=native_need_evaluation,
         )
         for candidate in candidates
         for requirement in requirements
@@ -4029,7 +4193,10 @@ def evaluate_requirement_satisfaction(
     query: ContextQuery | None = None,
     query_plan: ContextQueryPlan | None = None,
     retrieved_for_need: bool | None = None,
-    retrieved_for_other_needs: bool = False,
+    causally_associated: bool | None = None,
+    associated_with_other_needs: bool = False,
+    governed_grounding_refs: tuple[str, ...] = (),
+    native_need_evaluation: bool = False,
 ) -> RequirementSatisfaction:
     """Evaluate one information need without conflating type, alignment and role."""
 
@@ -4044,13 +4211,19 @@ def evaluate_requirement_satisfaction(
         requirement,
         query_plan=query_plan,
         retrieved_for_need=retrieved_for_need,
+        causally_associated=causally_associated,
+        governed_grounding_refs=governed_grounding_refs,
+        native_need_evaluation=native_need_evaluation,
     )
     query_support = _evaluate_query_intent_support(candidate, query)
     need_relevance_eligible = evaluation.relevance_eligible
-    if query_plan is not None:
+    if native_need_evaluation and query_plan is None:
+        need_relevance_eligible = need_relevance_eligible and bool(causally_associated)
+    elif query_plan is not None:
         need_relevance_eligible = need_relevance_eligible and (
             bool(retrieved_for_need)
-            or not retrieved_for_other_needs
+            or bool(causally_associated)
+            or not associated_with_other_needs
             and _query_overlap_score(candidate, query_plan.query) >= requirement.min_alignment_score
             or _candidate_has_compatible_relationship(candidate, requirement)
             or _candidate_resolves_plan_reference(candidate, query_plan)
@@ -4059,7 +4232,9 @@ def evaluate_requirement_satisfaction(
         candidate,
         requirement,
         query_plan=query_plan,
-        retrieved_for_need=retrieved_for_need,
+        causally_associated=causally_associated,
+        governed_grounding_refs=governed_grounding_refs,
+        native_need_evaluation=native_need_evaluation,
     )
     authority_eligible = not evaluation.excluded
     # Trust remains an auditable ordering dimension. Existing policy has no
@@ -4107,6 +4282,7 @@ def evaluate_requirement_satisfaction(
             "grounded_query_signal_observed",
             "compatible_relationship",
             "requested_identifier_observed",
+            "governed_reusable_evidence",
         }
     ):
         rejection_reason = "insufficient_query_support"
@@ -4331,15 +4507,25 @@ def _effective_requirement_alignment(
     *,
     query_plan: ContextQueryPlan | None = None,
     retrieved_for_need: bool | None = None,
+    causally_associated: bool | None = None,
+    governed_grounding_refs: tuple[str, ...] = (),
+    native_need_evaluation: bool = False,
 ) -> tuple[float | None, str | None]:
-    if candidate.exact_reference:
+    if governed_grounding_refs:
+        return 1.0, "governed_grounding_evidence"
+    if candidate.exact_reference and (
+        not native_need_evaluation
+        or bool(causally_associated)
+        or query_plan is not None
+        and _candidate_resolves_plan_reference(candidate, query_plan)
+    ):
         return 1.0, "explicit_reference"
     compatible = tuple(
         relationship
         for relationship in candidate.resolved_via_relationships
         if _relationship_supports_requirement(relationship.type, requirement)
     )
-    if compatible:
+    if compatible and (not native_need_evaluation or bool(causally_associated)):
         relationship = max(
             compatible,
             key=lambda item: (item.confidence, item.type, item.target),
@@ -4414,9 +4600,31 @@ def _evaluate_need_grounding(
     requirement: EvidenceRequirement,
     *,
     query_plan: ContextQueryPlan | None,
-    retrieved_for_need: bool | None,
+    causally_associated: bool | None,
+    governed_grounding_refs: tuple[str, ...],
+    native_need_evaluation: bool,
 ) -> tuple[bool, tuple[str, ...], str]:
+    if governed_grounding_refs:
+        return True, governed_grounding_refs, "governed_reusable_evidence"
+    compatible_relationships = tuple(
+        item
+        for item in candidate.resolved_via_relationships
+        if _relationship_supports_requirement(item.type, requirement)
+    )
+    if compatible_relationships and bool(causally_associated):
+        return (
+            True,
+            tuple(
+                _unique(
+                    item.discovered_from or item.target
+                    for item in compatible_relationships
+                )
+            ),
+            "compatible_relationship",
+        )
     if query_plan is None:
+        if native_need_evaluation:
+            return False, (), "no_need_specific_evidence_support"
         return True, (), "legacy_evaluation"
     if _candidate_resolves_plan_reference(candidate, query_plan):
         return True, (candidate.source_identity,), "explicit_reference_resolution"
@@ -4439,22 +4647,6 @@ def _evaluate_need_grounding(
             grounded_signal_sources,
             "grounded_query_signal_observed",
         )
-    compatible_relationships = tuple(
-        item
-        for item in candidate.resolved_via_relationships
-        if _relationship_supports_requirement(item.type, requirement)
-    )
-    if compatible_relationships and retrieved_for_need is not False:
-        return (
-            True,
-            tuple(
-                _unique(
-                    item.discovered_from or item.target
-                    for item in compatible_relationships
-                )
-            ),
-            "compatible_relationship",
-        )
     requested_identifiers = tuple(
         signal.value
         for signal, provenance in zip(
@@ -4471,8 +4663,6 @@ def _evaluate_need_grounding(
         )
         if observed:
             return True, (candidate.source_identity,), "requested_identifier_observed"
-    if _query_overlap_score(candidate, query_plan.query) >= requirement.min_alignment_score:
-        return True, (candidate.source_identity,), "governed_reuse_query_support"
     return (
         False,
         (),

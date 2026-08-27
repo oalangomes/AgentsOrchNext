@@ -32,9 +32,10 @@ from agentsorch.context.resolution import (
     EvidenceRelationship,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
+    ReusableEvidenceNeedAssociation,
     register_context_provider_adapter,
 )
-from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.contracts import CanonicalContextState, Demand, content_checksum
 from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement, PlanStep
 from agentsorch.schemas import validate
@@ -118,12 +119,21 @@ def _plan(
     reference: str | None = None,
 ) -> ContextQueryPlan:
     assert requirement.need_semantics is not None
+    observed = QueryPlanningObservedSignal(
+        value=f"{requirement.id.replace('-', '_')}_anchor",
+        kind="observed_repository",
+        source_ref=f"evidence:{requirement.id}:anchor",
+        pass_index=0,
+    )
     return DeterministicQueryPlanningStrategy().plan(
         QueryPlanningInput(
             context_need_ref=requirement.id,
             need_semantics=requirement.need_semantics,
             requested_identifiers=(identifier,) if identifier else (),
             explicit_references=(reference,) if reference else (),
+            observed_signals=(observed,),
+            prior_pass_evidence_refs=(observed.source_ref,),
+            pass_index=1,
         )
     )
 
@@ -202,15 +212,18 @@ def _input(
     *,
     plans: tuple[ContextQueryPlan, ...] = (),
     reusable: tuple[EvidenceCandidate, ...] = (),
+    reusable_associations: tuple[ReusableEvidenceNeedAssociation, ...] = (),
     provider_ids: tuple[str, ...] = ("fixture",),
     persist_plans: bool = True,
+    persisted_plans: tuple[PersistedContextQueryPlan, ...] | None = None,
+    audit_store: DemandRepository | None = None,
 ) -> ContextResolutionInput:
-    persisted_plans: tuple[PersistedContextQueryPlan, ...] = ()
-    if plans and persist_plans:
-        audit_store = DemandRepository(tmp_path, "demand-p5")
-        persisted_plans = tuple(
+    active_store = audit_store or DemandRepository(tmp_path, "demand-p5")
+    durable_plans: tuple[PersistedContextQueryPlan, ...] = persisted_plans or ()
+    if plans and persist_plans and persisted_plans is None:
+        durable_plans = tuple(
             persist_context_query_plan(
-                audit_store=audit_store,
+                audit_store=active_store,
                 run_id="run-p5",
                 plan=plan,
             )
@@ -229,8 +242,26 @@ def _input(
         knowledge_types=("code",),
         requirements=requirements,
         query_plans=plans,
-        persisted_query_plans=persisted_plans,
+        persisted_query_plans=durable_plans,
+        query_plan_audit_store=active_store,
+        query_plan_run_id="run-p5",
         reusable_evidence=reusable,
+        reusable_evidence_associations=reusable_associations,
+    )
+
+
+def _reuse_association(
+    candidate_id: str,
+    need_id: str,
+    *,
+    grounded: bool = True,
+) -> ReusableEvidenceNeedAssociation:
+    return ReusableEvidenceNeedAssociation(
+        candidate_id=candidate_id,
+        context_need_ref=need_id,
+        grounding_evidence_refs=(f"evidence:reuse-association:{candidate_id}:{need_id}",)
+        if grounded
+        else (),
     )
 
 
@@ -254,6 +285,10 @@ def test_reuse_satisfies_all_before_any_planning_or_provider_effect(tmp_path: Pa
             reusable=(
                 _candidate("alpha", query_terms=_need_terms(plan_a)),
                 _candidate("beta", query_terms=_need_terms(plan_b)),
+            ),
+            reusable_associations=(
+                _reuse_association("alpha", need_a.id),
+                _reuse_association("beta", need_b.id),
             ),
         )
     )
@@ -292,6 +327,7 @@ def test_partial_reuse_retrieves_only_the_unmet_need(tmp_path: Path) -> None:
             (need_a, need_b),
             plans=(plan_a, plan_b),
             reusable=(_candidate("alpha", query_terms=_need_terms(plan_a)),),
+            reusable_associations=(_reuse_association("alpha", need_a.id),),
         )
     )
 
@@ -490,6 +526,10 @@ def test_global_candidate_output_budget_leaves_remaining_need_unresolved(
             needs,
             plans=plans,
             reusable=reusable,
+            reusable_associations=tuple(
+                _reuse_association(candidate.id, need.id)
+                for candidate, need in zip(reusable, needs, strict=True)
+            ),
             provider_ids=(),
         )
     )
@@ -525,6 +565,7 @@ def test_need_driven_outputs_and_budget_diagnostics_are_deterministic(
                 (need_a, need_b),
                 plans=(plan_a, plan_b),
                 reusable=(_candidate("alpha", query_terms=_need_terms(plan_a)),),
+                reusable_associations=(_reuse_association("alpha", need_a.id),),
             )
         )
 
@@ -630,6 +671,7 @@ def test_native_path_has_no_demand_query_derivation_inference_or_subprocess(
         (need,),
         plans=(plan,),
         reusable=(_candidate("negative", query_terms=_need_terms(plan)),),
+        reusable_associations=(_reuse_association("negative", need.id),),
         provider_ids=(),
     )
     report = _resolver(tmp_path).resolve_input(
@@ -745,6 +787,69 @@ def test_retrieval_membership_alone_does_not_ground_a_broad_candidate(
     assert decision["grounded"] is False
     assert decision["satisfied"] is False
     assert report.coverage.requirements[0].status == "gap"
+
+
+def test_semantic_overlap_is_relevance_and_alignment_but_not_grounding(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-semantic-overlap")
+    assert need.need_semantics is not None
+    observed = QueryPlanningObservedSignal(
+        value="StructuralCheckoutBoundary",
+        kind="observed_repository",
+        source_ref="evidence:structural-checkout-boundary",
+        pass_index=0,
+    )
+    plan = DeterministicQueryPlanningStrategy().plan(
+        QueryPlanningInput(
+            context_need_ref=need.id,
+            need_semantics=need.need_semantics,
+            observed_signals=(observed,),
+            prior_pass_evidence_refs=(observed.source_ref,),
+            pass_index=1,
+        )
+    )
+    semantic_terms = tuple(
+        signal.value
+        for signal, provenance in zip(
+            plan.query.signals, plan.signal_provenance, strict=True
+        )
+        if provenance.grounding != "grounded"
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate(
+                    "semantic-only",
+                    provider="fixture",
+                    query_terms=semantic_terms,
+                ),
+                _candidate(
+                    "structurally-grounded",
+                    provider="fixture",
+                    query_terms=(*semantic_terms, observed.value),
+                ),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+    decisions = {
+        item["candidate_id"]: item
+        for item in report.need_resolution["candidate_need_evaluations"]
+    }
+
+    semantic_only = decisions["semantic-only"]
+    assert semantic_only["relevance_eligible"] is True
+    assert semantic_only["alignment_score"] >= 0.7
+    assert semantic_only["grounded"] is False
+    assert semantic_only["satisfied"] is False
+    grounded = decisions["structurally-grounded"]
+    assert grounded["grounded"] is True
+    assert grounded["grounding_reason"] == "grounded_query_signal_observed"
+    assert grounded["satisfied"] is True
 
 
 def test_grounded_repository_signal_can_support_an_unobserved_requested_identifier(
@@ -863,6 +968,58 @@ def test_relationship_expansion_preserves_originating_need_causality(
     ).status == "gap"
 
 
+def test_governed_reuse_relationship_propagates_only_its_need_association(
+    tmp_path: Path,
+) -> None:
+    need_a = _requirement("need-reusable-origin")
+    need_c = _requirement("need-unrelated")
+    root = _candidate(
+        "reusable-root",
+        provider="governed-state",
+        relationships=(
+            EvidenceRelationship(
+                "implements",
+                "https://github.com/owner/repo/issues/91",
+                0.95,
+            ),
+        ),
+    )
+    related = _candidate(
+        "reusable-related",
+        provider="github-issues",
+        source_ref="github://owner/repo/issues/91",
+    )
+    provider = NeedFixtureProvider({(need_a.id, "reference"): (related,)})
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        provider_id="github-issues",
+    ).resolve_input(
+        _input(
+            tmp_path,
+            (need_a, need_c),
+            reusable=(root,),
+            reusable_associations=(
+                _reuse_association(root.id, need_a.id, grounded=False),
+            ),
+            provider_ids=("github-issues",),
+        )
+    )
+
+    decisions = {
+        item["requirement_id"]: item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == related.id
+    }
+    assert decisions[need_a.id]["grounded"] is True
+    assert decisions[need_a.id]["satisfied"] is True
+    assert decisions[need_c.id]["grounded"] is False
+    assert decisions[need_c.id]["satisfied"] is False
+    assert report.need_resolution["budget"]["relationship_nodes_used"] == 1
+    assert report.need_resolution["budget"]["relationship_node_limit"] == 20
+
+
 def test_reuse_ignores_retrieval_provider_cap_but_keeps_global_budget(
     tmp_path: Path,
 ) -> None:
@@ -894,6 +1051,10 @@ def test_reuse_ignores_retrieval_provider_cap_but_keeps_global_budget(
                     query_terms=_need_terms(plan_b),
                 ),
             ),
+            reusable_associations=(
+                _reuse_association("reuse-alpha", need_a.id),
+                _reuse_association("reuse-beta", need_b.id),
+            ),
         )
     )
 
@@ -921,15 +1082,89 @@ def test_raw_unpersisted_plan_cannot_trigger_provider_consumption(
     )
 
     report = _resolver(tmp_path, provider).resolve_input(
-        _input(tmp_path, (need,), plans=(plan,), persist_plans=False)
+        _input(
+            tmp_path,
+            (need,),
+            plans=(plan,),
+            reusable=(
+                _candidate("transient-only", query_terms=_need_terms(plan)),
+            ),
+            persist_plans=False,
+        )
     )
 
     assert provider.calls == []
+    assert report.query.terms == ()
     assert report.coverage.requirements[0].status == "gap"
     assert report.need_resolution["sent_to_retrieval"] == []
     assert report.need_resolution["skipped_need_reasons"] == {
         need.id: "query_plan_not_persisted"
     }
+    transient = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "transient-only"
+    )
+    assert transient["relevance_eligible"] is False
+    assert transient["grounded"] is False
+    assert transient["satisfied"] is False
+
+
+def test_raw_internal_inference_plan_cannot_influence_reuse_or_provider(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-raw-inference")
+    deterministic = _plan(need)
+    raw_inference = replace(
+        deterministic,
+        provenance=ContextQueryPlanProvenance(
+            source="internal_inference",
+            input_refs=deterministic.provenance.input_refs,
+            inference_request_ref="request-transient",
+            inference_result_ref="execution-transient",
+            validation_ref="validation-transient",
+        ),
+    )
+    provider = NeedFixtureProvider({})
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(
+            tmp_path,
+            (need,),
+            plans=(raw_inference,),
+            reusable=(
+                _candidate("raw-inference-only", query_terms=_need_terms(raw_inference)),
+            ),
+            persist_plans=False,
+        )
+    )
+
+    assert provider.calls == []
+    assert report.query.terms == ()
+    assert report.coverage.requirements[0].status == "gap"
+    assert report.need_resolution["skipped_need_reasons"] == {
+        need.id: "query_plan_not_persisted"
+    }
+
+
+def test_governed_reuse_can_satisfy_without_any_query_plan(tmp_path: Path) -> None:
+    need = _requirement("need-governed-reuse")
+    reusable = _candidate("governed-reuse")
+    provider = NeedFixtureProvider({})
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(
+            tmp_path,
+            (need,),
+            reusable=(reusable,),
+            reusable_associations=(_reuse_association(reusable.id, need.id),),
+        )
+    )
+
+    assert provider.calls == []
+    assert report.coverage.gaps == ()
+    assert report.need_resolution["satisfied_before_retrieval"] == [need.id]
+    assert report.need_resolution["budget"]["provider_calls_used"] == 0
 
 
 def test_persisted_deterministic_plan_allows_provider_consumption(
@@ -958,6 +1193,43 @@ def test_persisted_deterministic_plan_allows_provider_consumption(
     assert len(report.need_resolution["persisted_query_plan_refs"]) == 1
 
 
+def test_manual_persisted_wrapper_without_durable_record_is_rejected(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-manual-wrapper")
+    plan = _plan(need)
+    manual = PersistedContextQueryPlan(
+        plan_ref="context-query-plan-audit:manual",
+        plan_digest=content_checksum(plan.to_mapping()),
+        plan=plan,
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate("must-not-run", query_terms=_need_terms(plan)),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(
+            tmp_path,
+            (need,),
+            plans=(plan,),
+            persisted_plans=(manual,),
+            audit_store=DemandRepository(tmp_path, "demand-p5"),
+        )
+    )
+
+    assert provider.calls == []
+    assert report.query.terms == ()
+    assert report.coverage.requirements[0].status == "gap"
+    assert report.need_resolution["persisted_query_plan_refs"] == []
+    assert report.need_resolution["skipped_need_reasons"] == {
+        need.id: "query_plan_durability_unverified"
+    }
+
+
 def test_fabricated_internal_inference_plan_cannot_trigger_provider_consumption(
     tmp_path: Path,
 ) -> None:
@@ -973,16 +1245,34 @@ def test_fabricated_internal_inference_plan_cannot_trigger_provider_consumption(
             validation_ref="validation-fabricated",
         ),
     )
-    provider = NeedFixtureProvider({})
+    fabricated_wrapper = PersistedContextQueryPlan(
+        plan_ref="context-query-plan-audit:fabricated-inference",
+        plan_digest=content_checksum(fabricated.to_mapping()),
+        plan=fabricated,
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate("must-not-run", query_terms=_need_terms(fabricated)),
+            )
+        }
+    )
 
     report = _resolver(tmp_path, provider).resolve_input(
-        _input(tmp_path, (need,), plans=(fabricated,), persist_plans=False)
+        _input(
+            tmp_path,
+            (need,),
+            plans=(fabricated,),
+            persisted_plans=(fabricated_wrapper,),
+            audit_store=DemandRepository(tmp_path, "demand-p5"),
+        )
     )
 
     assert provider.calls == []
+    assert report.query.terms == ()
     assert report.coverage.requirements[0].status == "gap"
     assert report.need_resolution["skipped_need_reasons"] == {
-        need.id: "query_plan_not_persisted"
+        need.id: "query_plan_durability_unverified"
     }
 
 
@@ -1065,6 +1355,7 @@ def test_empty_legacy_query_plan_requires_native_need_diagnostics(tmp_path: Path
             (need,),
             plans=(plan,),
             reusable=(_candidate("schema", query_terms=_need_terms(plan)),),
+            reusable_associations=(_reuse_association("schema", need.id),),
             provider_ids=(),
         )
     )

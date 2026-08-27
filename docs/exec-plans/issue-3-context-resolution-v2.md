@@ -1101,6 +1101,37 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
+### P5 second independent findings closure — 2026-08-27
+
+The second independent P5 review returned four bounded findings. They are now
+closed without entering P6, targeted observed-vocabulary follow-up, LLM/hybrid,
+Benchmark 006 or Slice 03:
+
+| Finding | Regression/evidence | Closure |
+|---|---|---|
+| semantic overlap is relevance/alignment, not grounding | `test_semantic_overlap_is_relevance_and_alignment_but_not_grounding` | `_query_overlap_score` remains available to relevance/alignment, but no longer returns grounding; only the equivalent candidate carrying an independently grounded observed signal satisfies |
+| persistence precedes semantic consumption | `test_raw_unpersisted_plan_cannot_trigger_provider_consumption`; `test_raw_internal_inference_plan_cannot_influence_reuse_or_provider`; `test_governed_reuse_can_satisfy_without_any_query_plan` | raw plans are diagnostic-only; satisfaction and provider queries consume only durably verified plans; plan-free reuse uses governed Need association and grounding facts |
+| wrapper type is not durability proof | `test_manual_persisted_wrapper_without_durable_record_is_rejected`; `test_persisted_deterministic_plan_allows_provider_consumption`; P4 accepted-inference persistence/replay matrix; `test_fabricated_internal_inference_plan_cannot_trigger_provider_consumption` | Resolver uses a read-only audit-reader seam and `replay_context_query_plan`; persistence ownership remains in the durability/store boundary |
+| governed reuse relationships preserve Need causality | `test_governed_reuse_relationship_propagates_only_its_need_association`; provider-origin relationship regression | neutral `ReusableEvidenceNeedAssociation` sidecar creates no semantic-overlap association; bounded expansion propagates only an originating governed Need association |
+
+Validation evidence:
+
+- P5 focused suite: `31 passed`;
+- P1-P4 + resolver/provider/LocalSemantic/Solr + architecture/package:
+  `229 passed, 2 skipped`;
+- full repository suite: `989 passed, 2 skipped`;
+- coverage suite: `989 passed, 2 skipped`, `85.01%` branch coverage;
+- `ruff check src tests`: passed;
+- `mypy src/agentsorch`: passed (`78` source files);
+- build, repository-guidance verification and diff check: passed.
+
+Architecture Guardian findings-closure REVIEW: `PASS`. The review checked AG-03,
+AG-04, AG-05, AG-09, AG-10, AG-13, AG-17 and AG-20. Resolver persistence
+ownership did not expand, executor/provider output did not gain governance
+authority, no lifecycle side effect was introduced, all global budgets remain
+unchanged and the bootstrap compatibility path remains intact. Residual P5
+findings: none.
+
 ## Completion record
 
 - branch: `codex/issue-3-internal-inference`
@@ -1111,7 +1142,7 @@ python scripts/verify_repository_guidance.py
 - independent P1 findings: resolved
 - P5 status: `PASS`
 - Architecture Guardian P5 REVIEW: `PASS`
-- independent P5 findings: resolved
+- independent P5 findings: resolved, including the second closure on 2026-08-27
 - Architecture Guardian P5 findings-closure REVIEW: `PASS`
 - final status: pending
 - merged PR: pending

@@ -73,14 +73,17 @@ Demand -> ExecutionPlan -> CanonicalContextState
   legados e sao sempre `None` no caminho lifecycle-native;
 - o mesmo `ContextResolver` possui agora um path P5 explicitamente Need-driven
   para `ContextQueryPlan`s precomputados e `EvidenceCandidate`s governados
-  reutilizaveis: reuse e avaliado antes de retrieval, somente Needs ainda
-  insuficientes com `PersistedContextQueryPlan` elegivel consultam providers,
-  candidate x Need separa relevancia, retrieval provenance, grounding,
-  authority/trust eligibility, compatibilidade e satisfaction, e relationships
-  preservam causalidade por Need; reuse mantem a provenance original e consome
-  somente o budget global, enquanto quotas por provider se aplicam apenas a
-  retrieval; a integracao desse path pelo lifecycle e a consequencia sobre
-  Envelope permanecem reservadas para P7;
+  reutilizaveis: reuse e avaliado antes de retrieval, mas planos raw permanecem
+  apenas diagnosticos e somente um `PersistedContextQueryPlan` relido e validado
+  contra fatos duraveis comprometidos pode influenciar satisfaction ou provider;
+  candidate x Need separa relevancia/alinhamento lexical de grounding estrutural,
+  authority/trust eligibility, compatibilidade e satisfaction; um sidecar neutro
+  `ReusableEvidenceNeedAssociation` registra causalidade governada e referencias
+  independentes de grounding para reuse, e essa causalidade e propagada de forma
+  limitada por relationships sem contaminar outras Needs; reuse mantem a
+  provenance original e consome somente o budget global, enquanto quotas por
+  provider se aplicam apenas a retrieval; a integracao desse path pelo lifecycle
+  e a consequencia sobre Envelope permanecem reservadas para P7;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos

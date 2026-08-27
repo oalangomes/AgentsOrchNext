@@ -13,9 +13,9 @@ from agentsorch import context, lifecycle
 
 ROOT = Path(__file__).parents[1]
 PRODUCT_ROOT = ROOT / "src" / "agentsorch"
-PUBLIC_API_SIZE_AFTER_ISSUE03_P4 = 165
-PUBLIC_API_SHA256_AFTER_ISSUE03_P4 = (
-    "18513282f013f0275dc59e443082aaf4271bb907d0a99e771840bc1dd269b574"
+PUBLIC_API_SIZE_AFTER_ISSUE03_P5 = 166
+PUBLIC_API_SHA256_AFTER_ISSUE03_P5 = (
+    "8c4ba4907777a8e2b54f4a09a13e8b20066931722814b2b93fdf273be90c7dac"
 )
 LEGACY_CONTEXT_RESOLUTION_API = (
     "BootstrapContextResolutionAdapter",
@@ -64,8 +64,8 @@ def test_public_api_export_set_and_facade_identity_are_preserved() -> None:
     exports = set(agentsorch.__all__)
     digest = hashlib.sha256("\n".join(sorted(exports)).encode()).hexdigest()
 
-    assert len(agentsorch.__all__) == len(exports) == PUBLIC_API_SIZE_AFTER_ISSUE03_P4
-    assert digest == PUBLIC_API_SHA256_AFTER_ISSUE03_P4
+    assert len(agentsorch.__all__) == len(exports) == PUBLIC_API_SIZE_AFTER_ISSUE03_P5
+    assert digest == PUBLIC_API_SHA256_AFTER_ISSUE03_P5
     assert agentsorch.StageDefinition is lifecycle.StageDefinition
     assert agentsorch.ContextView is context.ContextView
     assert agentsorch.ContextProjectionPolicy is context.ContextProjectionPolicy

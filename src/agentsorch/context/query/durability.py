@@ -11,16 +11,7 @@ from agentsorch.contracts import content_checksum, stable_id
 from agentsorch.execution.inference import InferenceAuditFacts
 
 
-class ContextQueryPlanAuditStore(Protocol):
-    def write_context_query_plan_audit(
-        self,
-        *,
-        run_id: str,
-        plan_ref: str,
-        plan_digest: str,
-        plan: Mapping[str, object],
-    ) -> None: ...
-
+class ContextQueryPlanAuditReader(Protocol):
     def read_context_query_plan_audit(
         self,
         *,
@@ -34,6 +25,17 @@ class ContextQueryPlanAuditStore(Protocol):
         run_id: str,
         execution_id: str,
     ) -> dict[str, object]: ...
+
+
+class ContextQueryPlanAuditStore(ContextQueryPlanAuditReader, Protocol):
+    def write_context_query_plan_audit(
+        self,
+        *,
+        run_id: str,
+        plan_ref: str,
+        plan_digest: str,
+        plan: Mapping[str, object],
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ def persist_context_query_plan(
 
 def replay_context_query_plan(
     *,
-    audit_store: ContextQueryPlanAuditStore,
+    audit_store: ContextQueryPlanAuditReader,
     run_id: str,
     plan_ref: str,
 ) -> PersistedContextQueryPlan:
@@ -123,7 +125,7 @@ def context_query_plan_ref(*, run_id: str, plan: ContextQueryPlan) -> str:
 
 def replay_linked_fallback_plan(
     *,
-    audit_store: ContextQueryPlanAuditStore,
+    audit_store: ContextQueryPlanAuditReader,
     run_id: str,
     execution_id: str,
 ) -> PersistedContextQueryPlan:
@@ -147,7 +149,7 @@ def replay_linked_fallback_plan(
 
 def _validate_inference_backed_plan(
     *,
-    audit_store: ContextQueryPlanAuditStore,
+    audit_store: ContextQueryPlanAuditReader,
     run_id: str,
     plan_ref: str,
     plan: ContextQueryPlan,
