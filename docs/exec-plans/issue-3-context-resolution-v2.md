@@ -911,6 +911,50 @@ explicit instruction.
 Exit gate: invalid/unpersisted inference cannot cause retrieval, and follow-up
 stops deterministically at policy bounds.
 
+#### P6 completion — 2026-08-27
+
+P6 is complete and stops before P7. `ContextResolutionInput` can opt into one
+request-scoped follow-up policy and the existing Resolver targets only Needs
+that remain unmet after reuse/reference/discovery. It admits a bounded set of
+source-native identifiers only from actual Need-causal `EvidenceCandidate`
+facts, retains candidate/provider evidence refs and pass indices, and copies the
+same lifecycle-owned `QueryPlanningInput` without rewriting requested
+identifiers or deriving new Need semantics.
+
+`GovernedQueryPlanningCoordinator` implements deterministic, LLM-assisted and
+hybrid composition behind the existing strategy boundary. Optional inference
+uses the P3 `GovernedExecutionRuntime` with explicit binding/executor/model and
+the P4 ordered validation/audit boundary. Accepted inference plans and
+deterministic fallbacks are durable and replay-verified before targeted
+retrieval. Pre-execution unavailability records an explicit deterministic
+selection/fallback in the durable plan without fabricating execution facts via
+`record_skipped_inference`. A rejected inference with allowed fallback uses the
+atomic P4 fallback commit and linked plan ref. Invalid/unpersisted plans produce
+zero targeted provider effects.
+
+Passes are allocated globally across Needs. Observations per pass, total new
+planning signals and inference attempts are additionally cumulative and bounded;
+the existing provider/candidate/output/relationship ledger is unchanged. The
+native path stops on satisfaction, no new grounded observation, no useful new
+signal, pass/budget exhaustion or typed planning/policy failure. The unchanged
+same-query targeted path remains bootstrap compatibility only when P6 is not
+enabled.
+
+Validation evidence: 23 P6 focused tests passed; 262 P1-P6 plus resolver,
+provider, LocalSemantic, Solr, architecture and package regressions passed;
+the final repository suite passed with `1003 passed, 2 skipped` while
+`tests/test_benchmark_006.py` was explicitly excluded and no Benchmark 006
+runner/preparation/measurement was executed. Branch coverage is `85.05%`.
+Ruff, mypy, build, repository guidance and diff-check passed.
+
+Architecture Guardian P6 REVIEW: `PASS`. Checked `AG-02`, `AG-03`, `AG-04`,
+`AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-13`, `AG-14`, `AG-17` and `AG-20`.
+No lifecycle/Envelope authority moved into the Resolver; provider/inference
+output remains evidence/proposal; provenance and false-coverage boundaries are
+preserved; replay is effect-free; and no P7, Slice 03, ADR 0029, budget increase,
+provider syntax, real-adapter certification or Benchmark 006 work entered the
+diff.
+
 ### P7 — Projection and lifecycle integration
 
 - pass lifecycle-owned Needs and governed reusable evidence into the evolved
@@ -962,9 +1006,9 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-15 | requested identifier is not observed proof | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | P2 | passed |
 | AC-16 | inferred alias remains semantic until grounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | P2/P5 | passed |
 | AC-17 | semantic similarity cannot create false coverage | issue03 satisfaction fixture | P5 | passed |
-| AC-18 | follow-up uses bounded observed vocabulary | issue03 follow-up fixture | P6 | pending |
-| AC-19 | follow-up stops at pass budget | issue03 follow-up fixture | P6 | pending |
-| AC-20 | deterministic fallback follows explicit policy | internal inference strategy test | P6 | pending |
+| AC-18 | follow-up uses bounded observed vocabulary | `tests/test_issue03_p6_evidence_followup.py` observed vocabulary/mismatch/no-observation fixtures | P6 | passed |
+| AC-19 | follow-up stops at pass budget | P6 global pass and multi-Need budget fixtures | P6 | passed |
+| AC-20 | deterministic fallback follows explicit policy | P6 rejected/pre-execution inference fallback fixtures | P6 | passed |
 | AC-21 | recorded result replays identical plan | inference and durable ContextQueryPlan replay tests | P4 | passed |
 | AC-22 | plan contains no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | P2 | passed |
 | AC-23 | inference uses adapter path without PlanStep | `test_inference_uses_shared_execution_identity_without_plan_step_authority` | P3 | passed |
@@ -975,7 +1019,7 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-28 | incompatible adapter fails before model call | P3 incompatible adapter tests | P3 | passed |
 | AC-29 | restricted default-deny capability matrix | P3 permission matrix and workspace/environment isolation | P3 | passed |
 | AC-30 | invalid outputs have no acceptance/retrieval | P4 ordered validation negative matrix | P4 | passed |
-| AC-31 | accepted facts persist before consumption | Receipt-last failure ordering + durable plan wrapper | P4/P6 | P4 boundary passed; P6 provider integration pending |
+| AC-31 | accepted facts persist before consumption | Receipt-last failure ordering + P6 provider integration/persistence-failure fixtures | P4/P6 | passed |
 | AC-32 | replay has zero selection/model/fallback effects | accepted/rejected/failed/skipped/fallback replay matrix | P4 | passed |
 
 Additional cross-cutting proof:

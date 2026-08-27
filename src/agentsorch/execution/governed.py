@@ -514,6 +514,7 @@ class GovernedExecutionRuntime:
         fallback_plan_ref: str = "",
         fallback_plan_digest: str = "",
         fallback_plan: Mapping[str, object] | None = None,
+        fallback_on_rejection: bool = False,
     ) -> GovernedInferenceOutcome:
         """Validate one normalized result and use Receipt persistence as commit."""
 
@@ -527,13 +528,20 @@ class GovernedExecutionRuntime:
             inference_policy=inference_policy,
             compatibility=compatibility,
         )
-        if fallback == "deterministic" and (
-            not fallback_plan_ref.strip()
-            or not fallback_plan_digest.strip()
-            or fallback_plan is None
+        if fallback_on_rejection and fallback != "not_used":
+            raise GovernedExecutionError(
+                "conditional_fallback_cannot_preselect_fallback_status"
+            )
+        fallback_facts_supplied = (
+            bool(fallback_plan_ref.strip())
+            and bool(fallback_plan_digest.strip())
+            and fallback_plan is not None
+        )
+        if (fallback == "deterministic" or fallback_on_rejection) and not (
+            fallback_facts_supplied
         ):
             raise GovernedExecutionError("deterministic_fallback_plan_ref_required")
-        if fallback != "deterministic" and (
+        if fallback != "deterministic" and not fallback_on_rejection and (
             fallback_plan_ref or fallback_plan_digest or fallback_plan is not None
         ):
             raise GovernedExecutionError("unexpected_fallback_plan_ref")
@@ -556,10 +564,24 @@ class GovernedExecutionRuntime:
             if validation.accepted and isinstance(mapped_payload, dict)
             else None
         )
-        if accepted_proposal is not None and fallback == "deterministic":
+        effective_fallback: InferenceFallbackStatus = (
+            "deterministic"
+            if fallback_on_rejection and accepted_proposal is None
+            else fallback
+        )
+        if accepted_proposal is not None and effective_fallback == "deterministic":
             raise GovernedExecutionError(
                 "accepted_inference_cannot_use_deterministic_fallback"
             )
+        effective_fallback_plan_ref = (
+            fallback_plan_ref if effective_fallback == "deterministic" else ""
+        )
+        effective_fallback_plan_digest = (
+            fallback_plan_digest if effective_fallback == "deterministic" else ""
+        )
+        effective_fallback_plan = (
+            fallback_plan if effective_fallback == "deterministic" else None
+        )
         accepted_proposal_ref = (
             stable_id(
                 "inference-proposal",
@@ -587,8 +609,8 @@ class GovernedExecutionRuntime:
                 "execution_id": result.execution_id,
                 "result_digest": result.result_digest,
                 "validation": validation.to_mapping(),
-                "fallback": fallback,
-                "fallback_plan_ref": fallback_plan_ref,
+                "fallback": effective_fallback,
+                "fallback_plan_ref": effective_fallback_plan_ref,
                 "effective_config_digest": effective_config_digest,
             },
         )
@@ -602,7 +624,7 @@ class GovernedExecutionRuntime:
             validation=validation,
             accepted_proposal_ref=accepted_proposal_ref,
             attempt=1,
-            fallback=fallback,
+            fallback=effective_fallback,
             binding_ref=binding.id,
             executor_ref=executor.id,
             model=request.model,
@@ -612,7 +634,7 @@ class GovernedExecutionRuntime:
             acceptance_policy_ref=acceptance_policy.id,
             acceptance_policy_version=acceptance_policy.policy_version,
             acceptance_policy_fingerprint=acceptance_policy.policy_fingerprint,
-            fallback_plan_ref=fallback_plan_ref,
+            fallback_plan_ref=effective_fallback_plan_ref,
             schema_version=2,
         )
         permissions = _resolve_permissions(request, inference_policy)
@@ -636,9 +658,9 @@ class GovernedExecutionRuntime:
             inference_audit=audit.to_mapping(),
             accepted_proposal_ref=accepted_proposal_ref,
             accepted_proposal=accepted_proposal,
-            fallback_plan_ref=fallback_plan_ref,
-            fallback_plan_digest=fallback_plan_digest,
-            fallback_plan=fallback_plan,
+            fallback_plan_ref=effective_fallback_plan_ref,
+            fallback_plan_digest=effective_fallback_plan_digest,
+            fallback_plan=effective_fallback_plan,
         )
         self._issued_inference_facts.pop(result.execution_id, None)
         return GovernedInferenceOutcome(

@@ -1,0 +1,642 @@
+"""Bounded P6 query follow-up through the existing strategy and Execution boundaries."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Protocol
+
+from agentsorch.context.query.durability import (
+    ContextQueryPlanAuditStore,
+    PersistedContextQueryPlan,
+    context_query_plan_ref,
+    persist_context_query_plan,
+    replay_context_query_plan,
+)
+from agentsorch.context.query.planning import QuerySignal
+from agentsorch.context.query.strategies import (
+    DeterministicQueryPlanningConfig,
+    DeterministicQueryPlanningStrategy,
+)
+from agentsorch.context.resolution import (
+    ContextFollowUpPlanningOutcome,
+    ContextQuery,
+    ContextQueryPlan,
+    ContextQueryPlanProvenance,
+    ContextQuerySignalProvenance,
+    QueryPlanningInput,
+    QueryPlanningStrategySelection,
+)
+from agentsorch.contracts import content_checksum, stable_id
+from agentsorch.execution.governed import (
+    ExecutionSelectionPolicy,
+    GovernedExecutionError,
+    GovernedExecutionRuntime,
+    InferenceAcceptancePolicy,
+    InferenceAdapterCompatibility,
+    InferenceExecutionPolicy,
+    InferenceAuditStore,
+)
+from agentsorch.execution.inference import InferenceRequest, InferenceValidationOutcome
+from agentsorch.lifecycle.definitions import CapabilityBinding
+from agentsorch.models import CoderDefinition
+
+
+_OUTPUT_SCHEMA_ID = "context-query-follow-up-proposal"
+_SEMANTIC_ALIAS_TEXT = re.compile(r"^[A-Za-z0-9_./ -]{1,128}$")
+
+
+class GovernedQueryPlanningAuditStore(
+    ContextQueryPlanAuditStore, InferenceAuditStore, Protocol
+):
+    """One Demand-owned store carrying both P4 audit record families."""
+
+
+@dataclass(frozen=True)
+class GovernedInferencePlanningConfiguration:
+    """Explicit P3/P4 resources; no discovery or planner-owned executor runtime."""
+
+    runtime: GovernedExecutionRuntime
+    selection_policy: ExecutionSelectionPolicy
+    binding: CapabilityBinding
+    binding_available: bool
+    executor: CoderDefinition
+    adapter: object
+    execution_policy: InferenceExecutionPolicy
+    model: str
+    enabled: bool = True
+    max_output_bytes: int = 4_096
+    timeout_seconds: int = 15
+
+    def __post_init__(self) -> None:
+        if not self.model.strip():
+            raise ValueError("inference planning model must be explicit")
+        if self.model != self.execution_policy.model:
+            raise ValueError("inference planning model must match execution policy")
+        if not 1 <= self.max_output_bytes <= 65_536:
+            raise ValueError("inference planning output bound is invalid")
+        if not 1 <= self.timeout_seconds <= 300:
+            raise ValueError("inference planning timeout is invalid")
+
+
+@dataclass(frozen=True)
+class GovernedQueryPlanningCoordinator:
+    """Compose deterministic, LLM-assisted, and hybrid plans and commit them first."""
+
+    workspace: Path
+    audit_store: GovernedQueryPlanningAuditStore
+    run_id: str
+    demand_ref: str
+    inference: GovernedInferencePlanningConfiguration | None = None
+    max_query_signals: int = 16
+    deterministic: DeterministicQueryPlanningStrategy = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not self.run_id.strip() or not self.demand_ref.strip():
+            raise ValueError("follow-up coordinator requires demand/run refs")
+        object.__setattr__(
+            self,
+            "deterministic",
+            DeterministicQueryPlanningStrategy(
+                DeterministicQueryPlanningConfig(
+                    max_query_signals=self.max_query_signals
+                )
+            ),
+        )
+
+    def plan_follow_up(
+        self,
+        *,
+        planning_input: QueryPlanningInput,
+        prior_plan: ContextQueryPlan,
+        selection: QueryPlanningStrategySelection,
+        max_new_signals: int,
+        inference_allowed: bool,
+    ) -> ContextFollowUpPlanningOutcome:
+        if planning_input.context_need_ref != prior_plan.context_need_ref:
+            raise ValueError("follow-up planning must retain the same ContextNeed")
+        if planning_input.pass_index < 1:
+            raise ValueError("follow-up planning requires pass_index greater than zero")
+        if max_new_signals < 1:
+            return ContextFollowUpPlanningOutcome(
+                persisted_plan=None,
+                strategy=selection.selected,
+                reason="planning_signal_budget_exhausted",
+            )
+
+        deterministic = self.deterministic.plan(planning_input)
+        deterministic = _bounded_plan(
+            deterministic,
+            prior_plan=prior_plan,
+            max_new_signals=max_new_signals,
+        )
+        if selection.selected == "deterministic":
+            accepted = _with_deterministic_selection(deterministic, selection)
+            return ContextFollowUpPlanningOutcome(
+                persisted_plan=self._persist(accepted),
+                strategy="deterministic",
+                reason="deterministic_follow_up_persisted",
+            )
+
+        unavailable_reason = self._inference_unavailable_reason(inference_allowed)
+        if unavailable_reason:
+            return self._pre_execution_fallback(
+                deterministic=deterministic,
+                selection=selection,
+                reason=unavailable_reason,
+            )
+        assert self.inference is not None
+        request = _inference_request(
+            planning_input=planning_input,
+            prior_plan=prior_plan,
+            selection=selection,
+            configuration=self.inference,
+            run_id=self.run_id,
+            demand_ref=self.demand_ref,
+            max_new_signals=max_new_signals,
+        )
+        acceptance_policy = _acceptance_policy(
+            planning_input=planning_input,
+            max_new_signals=max_new_signals,
+        )
+        adapter = self.inference.adapter
+        compatibility = getattr(adapter, "inference_compatibility", None)
+        if not isinstance(compatibility, InferenceAdapterCompatibility):
+            return self._pre_execution_fallback(
+                deterministic=deterministic,
+                selection=selection,
+                reason="incompatible_adapter",
+            )
+        try:
+            result = self.inference.runtime.execute_inference(
+                request=request,
+                selection_policy=self.inference.selection_policy,
+                binding=self.inference.binding,
+                binding_available=self.inference.binding_available,
+                executor=self.inference.executor,
+                adapter=adapter,
+                inference_policy=self.inference.execution_policy,
+            )
+        except GovernedExecutionError as exc:
+            return self._pre_execution_fallback(
+                deterministic=deterministic,
+                selection=selection,
+                reason=f"inference_unavailable:{exc}",
+            )
+
+        fallback = _inference_fallback_plan(
+            deterministic,
+            selection=selection,
+            request_ref=request.id,
+            execution_ref=result.execution_id,
+        )
+        fallback_ref = context_query_plan_ref(run_id=self.run_id, plan=fallback)
+        outcome = self.inference.runtime.persist_inference_result(
+            request=request,
+            result=result,
+            selection_policy=self.inference.selection_policy,
+            binding=self.inference.binding,
+            executor=self.inference.executor,
+            adapter_id=str(getattr(adapter, "adapter_id", "")),
+            inference_policy=self.inference.execution_policy,
+            compatibility=compatibility,
+            acceptance_policy=acceptance_policy,
+            audit_store=self.audit_store,
+            fallback_plan_ref=(
+                fallback_ref if selection.deterministic_fallback_allowed else ""
+            ),
+            fallback_plan_digest=(
+                content_checksum(fallback.to_mapping())
+                if selection.deterministic_fallback_allowed
+                else ""
+            ),
+            fallback_plan=(
+                fallback.to_mapping()
+                if selection.deterministic_fallback_allowed
+                else None
+            ),
+            fallback_on_rejection=selection.deterministic_fallback_allowed,
+        )
+        if outcome.accepted_proposal is None:
+            if not selection.deterministic_fallback_allowed:
+                return ContextFollowUpPlanningOutcome(
+                    persisted_plan=None,
+                    strategy=selection.selected,
+                    reason=_validation_stop_reason(outcome.validation),
+                    inference_attempted=True,
+                )
+            return ContextFollowUpPlanningOutcome(
+                persisted_plan=replay_context_query_plan(
+                    audit_store=self.audit_store,
+                    run_id=self.run_id,
+                    plan_ref=fallback_ref,
+                ),
+                strategy=selection.selected,
+                fallback_status="deterministic",
+                reason=_validation_stop_reason(outcome.validation),
+                inference_attempted=True,
+            )
+
+        accepted = _inference_plan(
+            deterministic=deterministic,
+            prior_plan=prior_plan,
+            planning_input=planning_input,
+            selection=selection,
+            proposal=outcome.accepted_proposal,
+            proposal_ref=outcome.audit.accepted_proposal_ref,
+            request_ref=request.id,
+            execution_ref=result.execution_id,
+            max_new_signals=max_new_signals,
+        )
+        return ContextFollowUpPlanningOutcome(
+            persisted_plan=self._persist(accepted),
+            strategy=selection.selected,
+            reason="inference_follow_up_persisted",
+            inference_attempted=True,
+        )
+
+    def _inference_unavailable_reason(self, inference_allowed: bool) -> str:
+        if not inference_allowed:
+            return "inference_attempt_budget_exhausted"
+        if self.inference is None or not self.inference.enabled:
+            return "inference_disabled"
+        if not self.inference.binding_available:
+            return "executor_or_model_unavailable"
+        return ""
+
+    def _pre_execution_fallback(
+        self,
+        *,
+        deterministic: ContextQueryPlan,
+        selection: QueryPlanningStrategySelection,
+        reason: str,
+    ) -> ContextFollowUpPlanningOutcome:
+        if not selection.deterministic_fallback_allowed:
+            return ContextFollowUpPlanningOutcome(
+                persisted_plan=None,
+                strategy=selection.selected,
+                reason=reason,
+            )
+        fallback_selection = QueryPlanningStrategySelection(
+            requested=selection.requested,
+            selected="deterministic",
+            reason=f"deterministic pre-execution fallback: {reason}",
+            deterministic_fallback_allowed=True,
+        )
+        fallback = _with_deterministic_selection(
+            deterministic, fallback_selection
+        )
+        return ContextFollowUpPlanningOutcome(
+            persisted_plan=self._persist(fallback),
+            strategy=selection.selected,
+            fallback_status="deterministic_pre_execution",
+            reason=reason,
+        )
+
+    def _persist(self, plan: ContextQueryPlan) -> PersistedContextQueryPlan:
+        return persist_context_query_plan(
+            audit_store=self.audit_store,
+            run_id=self.run_id,
+            plan=plan,
+        )
+
+
+def _inference_request(
+    *,
+    planning_input: QueryPlanningInput,
+    prior_plan: ContextQueryPlan,
+    selection: QueryPlanningStrategySelection,
+    configuration: GovernedInferencePlanningConfiguration,
+    run_id: str,
+    demand_ref: str,
+    max_new_signals: int,
+) -> InferenceRequest:
+    bounded_inputs = {
+        "planning_input": planning_input.to_mapping(),
+        "prior_plan_ref": prior_plan.id,
+        "allowed_observed_terms": [
+            item.value
+            for item in planning_input.observed_signals
+            if item.kind == "observed_repository"
+        ],
+        "max_new_signals": max_new_signals,
+        "response_contract": {
+            "observed_terms": "subset of allowed_observed_terms",
+            "semantic_aliases": "provider-independent semantic phrases only",
+        },
+    }
+    request_id = stable_id(
+        "inference-request",
+        {
+            "purpose": "context_query_follow_up",
+            "run_id": run_id,
+            "need": planning_input.context_need_ref,
+            "pass_index": planning_input.pass_index,
+            "strategy": selection.to_mapping(),
+            "bounded_inputs": bounded_inputs,
+        },
+    )
+    return InferenceRequest(
+        id=request_id,
+        purpose="context_query_follow_up",
+        caller="context-query-planning-strategy",
+        output_schema_id=_OUTPUT_SCHEMA_ID,
+        output_schema_version=1,
+        max_output_bytes=configuration.max_output_bytes,
+        timeout_seconds=configuration.timeout_seconds,
+        max_attempts=1,
+        input_refs=tuple(
+            dict.fromkeys(
+                (
+                    *prior_plan.provenance.input_refs,
+                    *(item.source_ref for item in planning_input.observed_signals),
+                )
+            )
+        ),
+        bounded_inputs=bounded_inputs,
+        demand_ref=demand_ref,
+        run_ref=run_id,
+        context_need_ref=planning_input.context_need_ref,
+        causation_ref=planning_input.context_need_ref,
+        correlation_ref=request_id,
+        binding_ref=configuration.binding.id,
+        executor_ref=configuration.executor.id,
+        model=configuration.model,
+        audit_metadata={
+            "pass_index": planning_input.pass_index,
+            "strategy": selection.selected,
+        },
+    )
+
+
+def _acceptance_policy(
+    *, planning_input: QueryPlanningInput, max_new_signals: int
+) -> InferenceAcceptancePolicy:
+    observed = {
+        item.value.casefold(): item.value
+        for item in planning_input.observed_signals
+        if item.kind == "observed_repository"
+    }
+
+    def validate(payload: Mapping[str, object]) -> tuple[str, ...]:
+        failures: list[str] = []
+        raw_observed = payload.get("observed_terms", [])
+        raw_aliases = payload.get("semantic_aliases", [])
+        if not isinstance(raw_observed, list) or not isinstance(raw_aliases, list):
+            return ("proposal_collections_invalid",)
+        observed_terms = [str(item).strip() for item in raw_observed]
+        aliases = [str(item).strip() for item in raw_aliases]
+        if any(item.casefold() not in observed for item in observed_terms):
+            failures.append("proposal_claims_unobserved_repository_term")
+        if len({item.casefold() for item in observed_terms}) != len(observed_terms):
+            failures.append("proposal_observed_terms_not_unique")
+        if len({item.casefold() for item in aliases}) != len(aliases):
+            failures.append("proposal_semantic_aliases_not_unique")
+        if any(not _SEMANTIC_ALIAS_TEXT.fullmatch(item) for item in aliases):
+            failures.append("proposal_alias_not_provider_independent_semantic_text")
+        if any(item.casefold() in observed for item in aliases):
+            failures.append("observed_term_must_retain_observed_provenance")
+        return tuple(failures)
+
+    fingerprint = content_checksum(
+        {
+            "policy": "context-query-follow-up-v1",
+            "observed_terms": sorted(observed),
+            "max_new_signals": max_new_signals,
+        }
+    )
+    array_schema = {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1, "maxLength": 128},
+        "maxItems": max_new_signals,
+        "uniqueItems": True,
+    }
+    return InferenceAcceptancePolicy(
+        id="context-query-follow-up-acceptance-v1",
+        policy_version=1,
+        policy_fingerprint=fingerprint,
+        output_schema_id=_OUTPUT_SCHEMA_ID,
+        output_schema_version=1,
+        json_schema={
+            "type": "object",
+            "required": ["observed_terms", "semantic_aliases"],
+            "properties": {
+                "observed_terms": array_schema,
+                "semantic_aliases": array_schema,
+            },
+            "additionalProperties": False,
+        },
+        policy_validator=validate,
+    )
+
+
+def _with_deterministic_selection(
+    plan: ContextQueryPlan,
+    selection: QueryPlanningStrategySelection,
+) -> ContextQueryPlan:
+    return replace(
+        plan,
+        strategy=selection,
+        provenance=replace(plan.provenance, source="deterministic"),
+    )
+
+
+def _inference_fallback_plan(
+    deterministic: ContextQueryPlan,
+    *,
+    selection: QueryPlanningStrategySelection,
+    request_ref: str,
+    execution_ref: str,
+) -> ContextQueryPlan:
+    return replace(
+        deterministic,
+        strategy=QueryPlanningStrategySelection(
+            requested=selection.requested,
+            selected="deterministic",
+            reason="deterministic fallback after rejected inference",
+            deterministic_fallback_allowed=True,
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="deterministic_fallback",
+            input_refs=deterministic.provenance.input_refs,
+            inference_request_ref=request_ref,
+            inference_result_ref=execution_ref,
+            validation_ref=execution_ref,
+        ),
+    )
+
+
+def _inference_plan(
+    *,
+    deterministic: ContextQueryPlan,
+    prior_plan: ContextQueryPlan,
+    planning_input: QueryPlanningInput,
+    selection: QueryPlanningStrategySelection,
+    proposal: Mapping[str, object],
+    proposal_ref: str,
+    request_ref: str,
+    execution_ref: str,
+    max_new_signals: int,
+) -> ContextQueryPlan:
+    raw_observed_terms = proposal.get("observed_terms", [])
+    raw_semantic_aliases = proposal.get("semantic_aliases", [])
+    if not isinstance(raw_observed_terms, (list, tuple)) or not isinstance(
+        raw_semantic_aliases, (list, tuple)
+    ):
+        raise ValueError("accepted inference proposal collections are invalid")
+    observed_selected = {
+        str(item).casefold() for item in raw_observed_terms
+    }
+    pairs = list(zip(deterministic.query.signals, deterministic.signal_provenance))
+    if selection.selected == "internal_inference":
+        pairs = [
+            pair
+            for pair in pairs
+            if pair[1].knowledge_kind in {"requested_identifier", "explicit_reference"}
+            or (
+                pair[1].knowledge_kind == "observed_repository"
+                and pair[0].value.casefold() in observed_selected
+            )
+        ]
+    for raw_alias in raw_semantic_aliases:
+        alias = str(raw_alias).strip()
+        pairs.append(
+            (
+                QuerySignal(
+                    value=alias,
+                    type="semantic",
+                    classification=(
+                        "semantic_phrase" if " " in alias else "semantic_term"
+                    ),
+                    priority=78,
+                    weight=0.78,
+                    origin="internal_inference",
+                    source=proposal_ref,
+                    section="inference_proposal",
+                ),
+                ContextQuerySignalProvenance(
+                    signal_index=0,
+                    knowledge_kind="planner_inferred_alias",
+                    grounding="ungrounded",
+                    source_ref=proposal_ref,
+                    pass_index=planning_input.pass_index,
+                ),
+            )
+        )
+    pairs = _bounded_pairs(
+        pairs,
+        prior_plan=prior_plan,
+        max_new_signals=max_new_signals,
+    )
+    query, provenance = _query_from_pairs(deterministic, pairs)
+    input_digest = content_checksum(
+        {
+            "planning_input": planning_input.to_mapping(),
+            "strategy": selection.to_mapping(),
+            "accepted_proposal": dict(proposal),
+        }
+    )
+    plan_id = stable_id(
+        "context-query-plan",
+        {
+            "need": planning_input.context_need_ref,
+            "input_digest": input_digest,
+            "signals": [item.to_mapping() for item in query.signals],
+        },
+    )
+    return ContextQueryPlan(
+        id=plan_id,
+        context_need_ref=planning_input.context_need_ref,
+        strategy=selection,
+        query=query,
+        signal_provenance=provenance,
+        provenance=ContextQueryPlanProvenance(
+            source="internal_inference",
+            input_refs=deterministic.provenance.input_refs,
+            inference_request_ref=request_ref,
+            inference_result_ref=execution_ref,
+            validation_ref=execution_ref,
+        ),
+        input_digest=input_digest,
+    )
+
+
+def _bounded_plan(
+    plan: ContextQueryPlan,
+    *,
+    prior_plan: ContextQueryPlan,
+    max_new_signals: int,
+) -> ContextQueryPlan:
+    pairs = _bounded_pairs(
+        list(zip(plan.query.signals, plan.signal_provenance)),
+        prior_plan=prior_plan,
+        max_new_signals=max_new_signals,
+    )
+    query, provenance = _query_from_pairs(plan, pairs)
+    return replace(plan, query=query, signal_provenance=provenance)
+
+
+def _bounded_pairs(
+    pairs: list[tuple[QuerySignal, ContextQuerySignalProvenance]],
+    *,
+    prior_plan: ContextQueryPlan,
+    max_new_signals: int,
+) -> list[tuple[QuerySignal, ContextQuerySignalProvenance]]:
+    prior = {(item.value.casefold(), item.type) for item in prior_plan.query.signals}
+    accepted: list[tuple[QuerySignal, ContextQuerySignalProvenance]] = []
+    identities: set[tuple[str, str]] = set()
+    new_used = 0
+    for pair in pairs:
+        identity = (pair[0].value.casefold(), pair[0].type)
+        if identity in identities:
+            continue
+        is_new = identity not in prior
+        if is_new and new_used >= max_new_signals:
+            continue
+        accepted.append(pair)
+        identities.add(identity)
+        new_used += int(is_new)
+    return accepted
+
+
+def _query_from_pairs(
+    source_plan: ContextQueryPlan,
+    pairs: list[tuple[QuerySignal, ContextQuerySignalProvenance]],
+) -> tuple[ContextQuery, tuple[ContextQuerySignalProvenance, ...]]:
+    signals = tuple(pair[0] for pair in pairs)
+    provenance = tuple(
+        replace(pair[1], signal_index=index) for index, pair in enumerate(pairs)
+    )
+    reference_values = {
+        item.value for item in signals if item.type == "reference"
+    }
+    query = ContextQuery(
+        exact_terms=tuple(item.value for item in signals if item.type == "exact"),
+        semantic_terms=tuple(
+            item.value for item in signals if item.type == "semantic"
+        ),
+        references=tuple(
+            item
+            for item in source_plan.query.references
+            if item.raw in reference_values or item.source_ref in reference_values
+        ),
+        hints=tuple(item.value for item in signals if item.type == "hint"),
+        signals=signals,
+    )
+    return query, provenance
+
+
+def _validation_stop_reason(validation: InferenceValidationOutcome) -> str:
+    for name in (
+        "bounded_output",
+        "declaration",
+        "parse",
+        "schema",
+        "policy",
+        "provenance",
+    ):
+        if getattr(validation, name) == "failed":
+            return f"inference_{name}_invalid"
+    return "inference_rejected"

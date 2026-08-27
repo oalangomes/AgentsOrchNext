@@ -665,6 +665,7 @@ def test_native_path_has_no_demand_query_derivation_inference_or_subprocess(
         raise AssertionError("forbidden compatibility/effectful path invoked")
 
     monkeypatch.setattr(resolution_module, "_build_context_query_from_inputs", forbidden)
+    monkeypatch.setattr(resolution_module, "_follow_up_planning_input", forbidden)
     monkeypatch.setattr(resolution_module.subprocess, "run", forbidden)
     resolution_input = _input(
         tmp_path,
@@ -692,7 +693,6 @@ def test_native_path_has_no_demand_query_derivation_inference_or_subprocess(
     assert "InferenceRequest" not in source
     assert "subprocess" not in source
     assert "class ContextResolverV2" not in module_source
-    assert "observed_signals" not in source
 
 
 def test_relationship_grounding_obeys_global_nodes_and_other_eligibility(tmp_path: Path) -> None:

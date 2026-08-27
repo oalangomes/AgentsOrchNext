@@ -50,17 +50,18 @@ from lifecycle-neutral `resolve_input(...)` always expose `step=None` and
 `state=None`; current providers use query signals, evidence requirements,
 references, workspace/revision, modes and limits instead.
 
-The P5 native path is selected explicitly when `ContextResolutionInput` carries
-precomputed provider-independent `query_plans` and/or `reusable_evidence`.
+The P5/P6 native path is selected explicitly when `ContextResolutionInput`
+carries precomputed provider-independent `query_plans`, planning inputs and/or
+`reusable_evidence`.
 Lifecycle/context ownership still derives `ContextNeed` semantics and query
 planning remains outside the Resolver. The Resolver first normalizes and
 evaluates reusable `EvidenceCandidate` values with its ordinary ranking and
 requirement-satisfaction semantics. Only requirements still missing coverage
 are sent to their corresponding plan. Provider consumption additionally
 requires the canonical P4 `PersistedContextQueryPlan` downstream-eligibility
-proof; a raw/transient plan may support reuse evaluation but cannot trigger a
-provider call. The Demand-wide query builder remains isolated to bootstrap
-compatibility.
+proof. Raw/transient plans remain diagnostic-only: they influence neither reuse
+satisfaction nor provider calls. The Demand-wide query builder remains
+isolated to bootstrap compatibility.
 
 Reuse, reference, discovery, targeted compatibility retrieval and relationship
 expansion share one request-global budget ledger. All candidate admission is
@@ -75,19 +76,24 @@ unresolved Need with explicit diagnostics; it never becomes satisfaction.
 
 ## Governed query planning
 
-The currently implemented query-planning strategy is deterministic and does
-not call an LLM, embeddings, or an external service. The planner classifies and
+Initial query planning and deterministic follow-up do not call an LLM,
+embeddings, or an external service. The deterministic strategy classifies and
 ranks direct references, exact identifiers, paths, architecture/domain
 concepts, semantic phrases, ordinary terms, and scope hints before applying
 `max_query_terms`. Repository identity terms remain hints instead of becoming
 ubiquitous lexical terms.
 
 [ADR 0028](adr/0028-governed-internal-inference-existing-execution-runtime.md)
-accepts optional LLM-assisted Query Planning as future issue #3 behavior. That
-strategy must submit a distinct `InferenceRequest` through the existing
-governed Execution runtime and accept only a bounded, validated proposal. This
-decision does not make LLM-assisted planning part of the currently shipped
-runtime.
+governs optional LLM-assisted and hybrid follow-up. Both submit a distinct
+`InferenceRequest` through the existing governed Execution runtime with an
+explicit binding, executor, model, permission projection, timeout, single
+attempt and output-byte limit. Schema, caller policy and provenance validation
+must pass and the inference audit must be durable before the proposal can be
+mapped to a `ContextQueryPlan`. The hybrid strategy is a deterministic base plus
+an optional accepted proposal and deterministic merge; it is not an agent loop.
+Model-created aliases remain semantic and ungrounded. Only identifiers selected
+from independently observed repository evidence retain
+`observed_repository`/grounded provenance.
 
 The retrieval boundary receives first-class `QuerySignal` values with `value`,
 `type`, `classification`, `priority`, normalized `weight`, `origin`, `source`,
@@ -303,14 +309,25 @@ evidence role and carry per-capability provenance: `provider_declared`,
 `inferred_compatibility`. Requirement capabilities declare which proven role is
 needed. Provider capabilities are never copied automatically to candidates.
 
-When gaps remain, `max_targeted_passes` bounds focused retrieval. Only providers
-that declare the needed capability are invoked; structured providers run first,
-then raw local retrieval can act as fallback. The final selection remains a
-global Resolver decision.
-Targeted results are evaluated with the same candidate × requirement decision
-used by preliminary coverage, selection, and final coverage. Each attempt
-records the gap before and after, satisfying candidate count, and rejection
-counts; weak or unproven results never close the gap.
+When gaps remain, native P6 follow-up is opt-in and only inspects actual,
+Need-causal evidence already admitted by the Resolver. Bounded source-native
+identifiers carried in typed candidate metadata become pass-indexed
+`observed_repository` signals with an evidence-candidate reference. Demand or
+query text, semantic overlap, planner output, model echoes and generic provider
+capability never become observations. The same lifecycle-owned
+`QueryPlanningInput` is copied for pass N+1; its Need semantics, requested
+identifiers, explicit references and governed scope remain unchanged.
+
+`max_targeted_passes` is allocated globally across all Needs in the request.
+Observed signals per pass, total new planning signals and inference attempts
+have additional request-global bounds. A follow-up plan must add a useful
+bounded signal, pass its strategy validation, be written durably and replay
+with the same digest before any targeted provider call. Invalid, rejected,
+unpersisted or replay-mismatched plans cause zero targeted calls. Results are
+re-evaluated with the same candidate × Need decision and stop on satisfaction,
+pass/budget exhaustion, no new grounded observation, no useful signal or a
+typed policy/planning failure. The old same-query targeted behavior remains
+isolated behind the disabled-P6 bootstrap compatibility path.
 
 ## Resolution modes
 
@@ -586,6 +603,14 @@ pre-retrieval satisfaction, Needs sent to retrieval, the complete candidate ×
 Need matrix, global budget consumption/exhaustion, unresolved required versus
 optional Needs, provider skip/block reasons and whether the unchanged targeted
 compatibility path was used. This report makes no lifecycle decision.
+
+Native P6 reports add the configured strategy, cumulative pass/observation/
+planning/inference budgets and one record per follow-up decision. A provider
+record identifies the pass, Need, prior durable plan, observed evidence refs,
+accepted durable follow-up plan, strategy/fallback, provider, gap before/after,
+budget consumption and stop reason. Replay reads the committed P4 inference and
+query-plan records; it does not rerun planning, selection, model, adapter,
+fallback or provider work.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does

@@ -989,6 +989,67 @@ class _ContextQueryPlanAuditReader(Protocol):
 
 
 @dataclass(frozen=True)
+class ContextFollowUpPolicy:
+    """Explicit request-scoped P6 bounds; disabled preserves bootstrap behavior."""
+
+    enabled: bool = False
+    strategy: QueryPlanningStrategySelection = field(
+        default_factory=lambda: QueryPlanningStrategySelection(
+            requested="deterministic",
+            selected="deterministic",
+            reason="explicit deterministic follow-up",
+        )
+    )
+    max_observed_signals_per_pass: int = 4
+    max_planning_signals: int = 16
+    max_inference_attempts: int = 1
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("max_observed_signals_per_pass", self.max_observed_signals_per_pass),
+            ("max_planning_signals", self.max_planning_signals),
+            ("max_inference_attempts", self.max_inference_attempts),
+        ):
+            if not 1 <= value <= 64:
+                raise ValueError(f"{field_name} must be between 1 and 64")
+
+
+@dataclass(frozen=True)
+class ContextFollowUpPlanningOutcome:
+    """One bounded strategy decision; only a durable plan can be downstream eligible."""
+
+    persisted_plan: _PersistedContextQueryPlanProof | None
+    strategy: QueryPlanningStrategy
+    fallback_status: str = "not_used"
+    reason: str = ""
+    inference_attempted: bool = False
+
+    def __post_init__(self) -> None:
+        if self.fallback_status not in {
+            "not_used",
+            "deterministic",
+            "deterministic_pre_execution",
+        }:
+            raise ValueError("follow-up fallback status is invalid")
+        if not self.reason.strip():
+            raise ValueError("follow-up planning outcome reason is required")
+
+
+class ContextFollowUpPlanner(Protocol):
+    """Provider-independent strategy and P4 durability boundary used by P6."""
+
+    def plan_follow_up(
+        self,
+        *,
+        planning_input: QueryPlanningInput,
+        prior_plan: ContextQueryPlan,
+        selection: QueryPlanningStrategySelection,
+        max_new_signals: int,
+        inference_allowed: bool,
+    ) -> ContextFollowUpPlanningOutcome: ...
+
+
+@dataclass(frozen=True)
 class ReusableEvidenceNeedAssociation:
     """Governed sidecar linking neutral reusable evidence to one ContextNeed."""
 
@@ -1024,11 +1085,14 @@ class ContextResolutionInput:
     relevant_files: tuple[str, ...] = ()
     symbols: tuple[str, ...] = ()
     query_plans: tuple[ContextQueryPlan, ...] = ()
+    query_planning_inputs: tuple[QueryPlanningInput, ...] = ()
     persisted_query_plans: tuple[_PersistedContextQueryPlanProof, ...] = ()
     query_plan_audit_store: _ContextQueryPlanAuditReader | None = None
     query_plan_run_id: str = ""
     reusable_evidence: tuple[EvidenceCandidate, ...] = ()
     reusable_evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
+    follow_up_policy: ContextFollowUpPolicy = field(default_factory=ContextFollowUpPolicy)
+    follow_up_planner: ContextFollowUpPlanner | None = None
     max_input_tokens: int = 24_000
     provenance: dict[str, object] = field(default_factory=dict)
 
@@ -1216,6 +1280,44 @@ class _ResolutionBudget:
         }
 
 
+@dataclass
+class _FollowUpBudget:
+    """P6 allocations shared cumulatively by every Need in one request."""
+
+    max_passes: int
+    max_observed_signals_per_pass: int
+    max_planning_signals: int
+    max_inference_attempts: int
+    passes_used: int = 0
+    observed_signals_used: int = 0
+    planning_signals_used: int = 0
+    inference_attempts_used: int = 0
+
+    @property
+    def remaining_passes(self) -> int:
+        return max(0, self.max_passes - self.passes_used)
+
+    @property
+    def remaining_planning_signals(self) -> int:
+        return max(0, self.max_planning_signals - self.planning_signals_used)
+
+    @property
+    def inference_allowed(self) -> bool:
+        return self.inference_attempts_used < self.max_inference_attempts
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "pass_limit": self.max_passes,
+            "passes_used": self.passes_used,
+            "observed_signal_limit_per_pass": self.max_observed_signals_per_pass,
+            "observed_signals_used": self.observed_signals_used,
+            "planning_signal_limit": self.max_planning_signals,
+            "planning_signals_used": self.planning_signals_used,
+            "inference_attempt_limit": self.max_inference_attempts,
+            "inference_attempts_used": self.inference_attempts_used,
+        }
+
+
 def _provider_request(
     *,
     resolution_input: ContextResolutionInput,
@@ -1308,6 +1410,88 @@ class EvidenceCandidate:
         """Canonical document identity shared by all slices/chunks."""
 
         return self.source_ref or self.source
+
+
+_OBSERVED_REPOSITORY_IDENTIFIER = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_.:/#-]{1,127}$"
+)
+
+
+def _follow_up_planning_input(
+    *,
+    prior_input: QueryPlanningInput,
+    candidates: tuple[EvidenceCandidate, ...],
+    causal_need_refs: dict[tuple[str, int | None, int | None, str], set[str]],
+    need_id: str,
+    evidence_pass_index: int,
+    limit: int,
+) -> tuple[QueryPlanningInput | None, tuple[str, ...]]:
+    """Admit only source-native identifiers carried by actual, causal evidence."""
+
+    already_observed = {
+        item.value.casefold() for item in prior_input.observed_signals
+    }
+    admitted: list[QueryPlanningObservedSignal] = []
+    evidence_refs: list[str] = []
+    for candidate in sorted(candidates, key=lambda item: (item.provider, item.id)):
+        key = _candidate_composition_key(candidate)
+        if need_id not in causal_need_refs.get(key, set()):
+            continue
+        raw_values: list[object] = []
+        for metadata_key in ("symbols", "observed_identifiers"):
+            value = candidate.metadata.get(metadata_key, ())
+            if isinstance(value, (list, tuple)):
+                raw_values.extend(value)
+        source_ref = f"evidence-candidate:{candidate.provider}:{candidate.id}"
+        for raw_value in raw_values:
+            value = str(raw_value).strip()
+            if (
+                not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
+                or value.casefold() in already_observed
+                or any(item.value.casefold() == value.casefold() for item in admitted)
+            ):
+                continue
+            admitted.append(
+                QueryPlanningObservedSignal(
+                    value=value,
+                    kind="observed_repository",
+                    source_ref=source_ref,
+                    pass_index=evidence_pass_index,
+                )
+            )
+            evidence_refs.append(source_ref)
+            if len(admitted) >= limit:
+                break
+        if len(admitted) >= limit:
+            break
+    if not admitted:
+        return None, ()
+    merged_observed = (*prior_input.observed_signals, *admitted)
+    merged_refs = tuple(
+        dict.fromkeys((*prior_input.prior_pass_evidence_refs, *evidence_refs))
+    )
+    return (
+        replace(
+            prior_input,
+            observed_signals=merged_observed,
+            prior_pass_evidence_refs=merged_refs,
+            pass_index=prior_input.pass_index + 1,
+        ),
+        tuple(dict.fromkeys(evidence_refs)),
+    )
+
+
+def _new_query_signal_count(
+    prior_plan: ContextQueryPlan,
+    follow_up_plan: ContextQueryPlan,
+) -> int:
+    prior = {
+        (item.value.casefold(), item.type) for item in prior_plan.query.signals
+    }
+    return sum(
+        (item.value.casefold(), item.type) not in prior
+        for item in follow_up_plan.query.signals
+    )
 
 
 @dataclass(frozen=True)
@@ -1716,6 +1900,7 @@ class ContextResolver:
     ) -> ContextResolutionReport:
         if (
             resolution_input.query_plans
+            or resolution_input.query_planning_inputs
             or resolution_input.persisted_query_plans
             or resolution_input.reusable_evidence
         ):
@@ -2137,8 +2322,37 @@ class ContextResolver:
                 "ContextResolutionRequirement"
             )
         requirement_by_id = {item.id: item for item in requirements}
+        input_requirement_by_id = {
+            item.id: item for item in resolution_input.requirements
+        }
         if len(requirement_by_id) != len(requirements):
             raise ContextResolutionError("ContextResolutionRequirement ids must be unique")
+        planning_input_by_need = {
+            item.context_need_ref: item
+            for item in resolution_input.query_planning_inputs
+        }
+        if len(planning_input_by_need) != len(
+            resolution_input.query_planning_inputs
+        ):
+            raise ContextResolutionError(
+                "QueryPlanningInput context_need_ref values must be unique"
+            )
+        unknown_planning_needs = sorted(
+            set(planning_input_by_need) - set(requirement_by_id)
+        )
+        if unknown_planning_needs:
+            raise ContextResolutionError(
+                "QueryPlanningInput references unknown requirements: "
+                + ", ".join(unknown_planning_needs)
+            )
+        for need_id, planning_input in planning_input_by_need.items():
+            owned_semantics = input_requirement_by_id[need_id].need_semantics
+            if owned_semantics is not None and (
+                planning_input.need_semantics != owned_semantics
+            ):
+                raise ContextResolutionError(
+                    "QueryPlanningInput cannot replace lifecycle-owned Need semantics"
+                )
         diagnostic_plan_by_need = {
             item.context_need_ref: item for item in resolution_input.query_plans
         }
@@ -2217,6 +2431,18 @@ class ContextResolver:
             max_evidence=self.policy.max_evidence,
             max_targeted_passes=self.policy.max_targeted_passes,
             relationship_max_nodes=self.policy.relationship_max_nodes,
+        )
+        follow_up_policy = resolution_input.follow_up_policy
+        follow_up_budget = _FollowUpBudget(
+            max_passes=self.policy.max_targeted_passes,
+            max_observed_signals_per_pass=(
+                follow_up_policy.max_observed_signals_per_pass
+            ),
+            max_planning_signals=min(
+                follow_up_policy.max_planning_signals,
+                self.policy.max_query_terms,
+            ),
+            max_inference_attempts=follow_up_policy.max_inference_attempts,
         )
         configured_repository = resolution_input.demand.repository
         repository_hint = (
@@ -2629,77 +2855,371 @@ class ContextResolver:
                         item,
                     ),
                 )
-                for pass_index in range(1, self.policy.max_targeted_passes + 1):
-                    for provider_id in ordered_targeted:
+                if follow_up_policy.enabled:
+                    current_planning_input = planning_input_by_need.get(requirement.id)
+                    planner = resolution_input.follow_up_planner
+                    if current_planning_input is None:
+                        skipped_need_reasons[requirement.id] = (
+                            "planning_input_unavailable"
+                        )
+                    elif planner is None:
+                        skipped_need_reasons[requirement.id] = "planner_unavailable"
+                    else:
+                        current_persisted = persisted_plan_by_need[requirement.id]
+                        while _coverage_has_gap(coverage, requirement.id):
+                            if follow_up_budget.remaining_passes == 0:
+                                skipped_need_reasons[requirement.id] = (
+                                    "max_targeted_passes_reached"
+                                )
+                                break
+                            if follow_up_budget.remaining_planning_signals == 0:
+                                skipped_need_reasons[requirement.id] = (
+                                    "planning_signal_budget_exhausted"
+                                )
+                                break
+                            observed_limit = min(
+                                follow_up_budget.max_observed_signals_per_pass,
+                                follow_up_budget.remaining_planning_signals,
+                            )
+                            next_input, observed_refs = _follow_up_planning_input(
+                                prior_input=current_planning_input,
+                                candidates=tuple(candidates),
+                                causal_need_refs=candidate_causal_need_refs,
+                                need_id=requirement.id,
+                                evidence_pass_index=current_planning_input.pass_index,
+                                limit=observed_limit,
+                            )
+                            if next_input is None:
+                                skipped_need_reasons[requirement.id] = (
+                                    "no_new_grounded_observations"
+                                )
+                                break
+                            newly_observed = len(next_input.observed_signals) - len(
+                                current_planning_input.observed_signals
+                            )
+                            follow_up_budget.observed_signals_used += newly_observed
+                            follow_up_budget.passes_used += 1
+                            pass_index = next_input.pass_index
+                            try:
+                                planning_outcome = planner.plan_follow_up(
+                                    planning_input=next_input,
+                                    prior_plan=plan,
+                                    selection=follow_up_policy.strategy,
+                                    max_new_signals=(
+                                        follow_up_budget.remaining_planning_signals
+                                    ),
+                                    inference_allowed=follow_up_budget.inference_allowed,
+                                )
+                            except (OSError, TypeError, ValueError) as exc:
+                                skipped_need_reasons[requirement.id] = (
+                                    "plan_persistence_failed"
+                                    if isinstance(exc, OSError)
+                                    else "planning_failed"
+                                )
+                                targeted_audit.append(
+                                    {
+                                        "pass": pass_index,
+                                        "need": requirement.id,
+                                        "input_plan_ref": current_persisted.plan_ref,
+                                        "observed_evidence_refs": list(observed_refs),
+                                        "strategy": follow_up_policy.strategy.selected,
+                                        "fallback_status": "not_used",
+                                        "provider": None,
+                                        "gap_before": _coverage_missing(
+                                            coverage, requirement.id
+                                        ),
+                                        "gap_after": _coverage_missing(
+                                            coverage, requirement.id
+                                        ),
+                                        "stop_reason": skipped_need_reasons[
+                                            requirement.id
+                                        ],
+                                    }
+                                )
+                                break
+                            if planning_outcome.inference_attempted:
+                                follow_up_budget.inference_attempts_used += 1
+                            if planning_outcome.persisted_plan is None:
+                                reason = planning_outcome.reason
+                                if (
+                                    follow_up_policy.strategy.selected
+                                    in {"internal_inference", "hybrid"}
+                                    and not follow_up_budget.inference_allowed
+                                    and not planning_outcome.inference_attempted
+                                ):
+                                    reason = "inference_attempt_budget_exhausted"
+                                skipped_need_reasons[requirement.id] = reason
+                                targeted_audit.append(
+                                    {
+                                        "pass": pass_index,
+                                        "need": requirement.id,
+                                        "input_plan_ref": current_persisted.plan_ref,
+                                        "observed_evidence_refs": list(observed_refs),
+                                        "accepted_follow_up_plan_ref": None,
+                                        "strategy": planning_outcome.strategy,
+                                        "fallback_status": planning_outcome.fallback_status,
+                                        "provider": None,
+                                        "gap_before": _coverage_missing(
+                                            coverage, requirement.id
+                                        ),
+                                        "gap_after": _coverage_missing(
+                                            coverage, requirement.id
+                                        ),
+                                        "stop_reason": reason,
+                                    }
+                                )
+                                break
+                            from agentsorch.context.query.durability import (
+                                replay_context_query_plan,
+                            )
+
+                            audit_reader = resolution_input.query_plan_audit_store
+                            if audit_reader is None:
+                                skipped_need_reasons[requirement.id] = (
+                                    "plan_persistence_failed"
+                                )
+                                break
+                            try:
+                                replayed_follow_up = replay_context_query_plan(
+                                    audit_store=audit_reader,
+                                    run_id=resolution_input.query_plan_run_id,
+                                    plan_ref=planning_outcome.persisted_plan.plan_ref,
+                                )
+                            except (KeyError, OSError, TypeError, ValueError):
+                                skipped_need_reasons[requirement.id] = (
+                                    "plan_persistence_failed"
+                                )
+                                break
+                            if replayed_follow_up != planning_outcome.persisted_plan:
+                                skipped_need_reasons[requirement.id] = (
+                                    "plan_persistence_failed"
+                                )
+                                break
+                            follow_up_plan = replayed_follow_up.plan
+                            new_signal_count = _new_query_signal_count(
+                                plan, follow_up_plan
+                            )
+                            if (
+                                new_signal_count == 0
+                                or new_signal_count
+                                > follow_up_budget.remaining_planning_signals
+                            ):
+                                skipped_need_reasons[requirement.id] = (
+                                    "no_useful_planning_signal"
+                                    if new_signal_count == 0
+                                    else "planning_signal_budget_exhausted"
+                                )
+                                break
+                            follow_up_budget.planning_signals_used += new_signal_count
+                            input_plan_ref = current_persisted.plan_ref
+                            current_persisted = replayed_follow_up
+                            current_planning_input = next_input
+                            planning_input_by_need[requirement.id] = next_input
+                            persisted_plan_by_need[requirement.id] = replayed_follow_up
+                            diagnostic_plan_by_need[requirement.id] = follow_up_plan
+                            plan_by_need[requirement.id] = follow_up_plan
+                            query = _merge_need_queries(
+                                tuple(plan_by_need.values())
+                            )
+                            plan = follow_up_plan
+                            need_query = follow_up_plan.query
+                            calls_this_pass = 0
+                            for provider_id in ordered_targeted:
+                                if not _coverage_has_gap(coverage, requirement.id):
+                                    break
+                                definition = self.providers[provider_id]
+                                if (
+                                    not definition.enabled
+                                    or not definition.supports("targeted")
+                                    or not _provider_supports_requirement(
+                                        definition, requirement
+                                    )
+                                    or (
+                                        definition.requires_network
+                                        and not self.policy.allow_network
+                                    )
+                                ):
+                                    continue
+                                before = _coverage_missing(coverage, requirement.id)
+                                result = self._invoke_need_provider(
+                                    adapter=get_context_provider_adapter(
+                                        definition.adapter
+                                    ),
+                                    definition=definition,
+                                    request=_provider_request(
+                                        resolution_input=resolution_input,
+                                        query=need_query,
+                                        max_candidates=budget.remaining_candidates(
+                                            provider_id
+                                        ),
+                                        mode="targeted",
+                                        required_knowledge_types=(
+                                            requirement.knowledge_type,
+                                        ),
+                                        evidence_requirements=(requirement,),
+                                        knowledge_manifest=active_manifest,
+                                        compatibility=compatibility,
+                                    ),
+                                    need_id=requirement.id,
+                                    budget=budget,
+                                )
+                                if result is None:
+                                    skipped_need_reasons[requirement.id] = (
+                                        "provider_budget_exhausted"
+                                    )
+                                    break
+                                calls_this_pass += 1
+                                provider_results.append(result)
+                                candidates.extend(result.candidates)
+                                _associate_candidates(
+                                    candidate_retrieval_need_refs,
+                                    result.candidates,
+                                    requirement.id,
+                                )
+                                _associate_candidates(
+                                    candidate_causal_need_refs,
+                                    result.candidates,
+                                    requirement.id,
+                                )
+                                (
+                                    ranked,
+                                    evaluations,
+                                    satisfactions,
+                                    selected,
+                                    coverage,
+                                    discarded,
+                                ) = snapshot()
+                                gap_after = _coverage_missing(
+                                    coverage, requirement.id
+                                )
+                                targeted_audit.append(
+                                    {
+                                        "pass": pass_index,
+                                        "need": requirement.id,
+                                        "input_plan_ref": input_plan_ref,
+                                        "observed_evidence_refs": list(observed_refs),
+                                        "accepted_follow_up_plan_ref": (
+                                            replayed_follow_up.plan_ref
+                                        ),
+                                        "strategy": planning_outcome.strategy,
+                                        "fallback_status": (
+                                            planning_outcome.fallback_status
+                                        ),
+                                        "provider": provider_id,
+                                        "status": result.status,
+                                        "candidate_count": len(result.candidates),
+                                        "gap_before": before,
+                                        "gap_after": gap_after,
+                                        "budget_consumption": {
+                                            "provider_calls_used": (
+                                                budget.provider_calls_used
+                                            ),
+                                            "candidates_admitted": (
+                                                budget.candidates_admitted
+                                            ),
+                                            "planning_signals_used": (
+                                                follow_up_budget.planning_signals_used
+                                            ),
+                                            "inference_attempts_used": (
+                                                follow_up_budget.inference_attempts_used
+                                            ),
+                                        },
+                                        "stop_reason": (
+                                            "satisfied" if gap_after == 0 else "continue"
+                                        ),
+                                        "compatibility_path": False,
+                                    }
+                                )
+                            if calls_this_pass == 0:
+                                skipped_need_reasons.setdefault(
+                                    requirement.id, "provider_budget_exhausted"
+                                )
+                                break
+                else:
+                    for pass_index in range(
+                        1, self.policy.max_targeted_passes + 1
+                    ):
+                        for provider_id in ordered_targeted:
+                            if not _coverage_has_gap(coverage, requirement.id):
+                                break
+                            definition = self.providers[provider_id]
+                            if (
+                                not definition.enabled
+                                or not _provider_supports_requirement(
+                                    definition, requirement
+                                )
+                                or (
+                                    definition.requires_network
+                                    and not self.policy.allow_network
+                                )
+                            ):
+                                continue
+                            result = self._invoke_need_provider(
+                                adapter=get_context_provider_adapter(
+                                    definition.adapter
+                                ),
+                                definition=definition,
+                                request=_provider_request(
+                                    resolution_input=resolution_input,
+                                    query=need_query,
+                                    max_candidates=budget.remaining_candidates(
+                                        provider_id
+                                    ),
+                                    mode="targeted",
+                                    required_knowledge_types=(
+                                        requirement.knowledge_type,
+                                    ),
+                                    evidence_requirements=(requirement,),
+                                    knowledge_manifest=active_manifest,
+                                    compatibility=compatibility,
+                                ),
+                                need_id=requirement.id,
+                                budget=budget,
+                            )
+                            if result is None:
+                                skipped_need_reasons[requirement.id] = (
+                                    "global_budget_exhausted"
+                                )
+                                break
+                            provider_results.append(result)
+                            candidates.extend(result.candidates)
+                            _associate_candidates(
+                                candidate_retrieval_need_refs,
+                                result.candidates,
+                                requirement.id,
+                            )
+                            _associate_candidates(
+                                candidate_causal_need_refs,
+                                result.candidates,
+                                requirement.id,
+                            )
+                            before = _coverage_missing(coverage, requirement.id)
+                            (
+                                ranked,
+                                evaluations,
+                                satisfactions,
+                                selected,
+                                coverage,
+                                discarded,
+                            ) = snapshot()
+                            targeted_audit.append(
+                                {
+                                    "pass": pass_index,
+                                    "provider": provider_id,
+                                    "requirements": [requirement.id],
+                                    "status": result.status,
+                                    "candidate_count": len(result.candidates),
+                                    "gap_before": {requirement.id: before},
+                                    "gap_after": {
+                                        requirement.id: _coverage_missing(
+                                            coverage, requirement.id
+                                        )
+                                    },
+                                    "compatibility_path": True,
+                                }
+                            )
                         if not _coverage_has_gap(coverage, requirement.id):
                             break
-                        definition = self.providers[provider_id]
-                        if (
-                            not definition.enabled
-                            or not _provider_supports_requirement(definition, requirement)
-                            or (definition.requires_network and not self.policy.allow_network)
-                        ):
-                            continue
-                        result = self._invoke_need_provider(
-                            adapter=get_context_provider_adapter(definition.adapter),
-                            definition=definition,
-                            request=_provider_request(
-                                resolution_input=resolution_input,
-                                query=need_query,
-                                max_candidates=budget.remaining_candidates(provider_id),
-                                mode="targeted",
-                                required_knowledge_types=(requirement.knowledge_type,),
-                                evidence_requirements=(requirement,),
-                                knowledge_manifest=active_manifest,
-                                compatibility=compatibility,
-                            ),
-                            need_id=requirement.id,
-                            budget=budget,
-                        )
-                        if result is None:
-                            skipped_need_reasons[requirement.id] = (
-                                "global_budget_exhausted"
-                            )
-                            break
-                        provider_results.append(result)
-                        candidates.extend(result.candidates)
-                        _associate_candidates(
-                            candidate_retrieval_need_refs,
-                            result.candidates,
-                            requirement.id,
-                        )
-                        _associate_candidates(
-                            candidate_causal_need_refs,
-                            result.candidates,
-                            requirement.id,
-                        )
-                        before = _coverage_missing(coverage, requirement.id)
-                        (
-                            ranked,
-                            evaluations,
-                            satisfactions,
-                            selected,
-                            coverage,
-                            discarded,
-                        ) = snapshot()
-                        targeted_audit.append(
-                            {
-                                "pass": pass_index,
-                                "provider": provider_id,
-                                "requirements": [requirement.id],
-                                "status": result.status,
-                                "candidate_count": len(result.candidates),
-                                "gap_before": {requirement.id: before},
-                                "gap_after": {
-                                    requirement.id: _coverage_missing(
-                                        coverage, requirement.id
-                                    )
-                                },
-                                "compatibility_path": True,
-                            }
-                        )
-                    if not _coverage_has_gap(coverage, requirement.id):
-                        break
 
         if coverage.gaps and candidates:
             repository_hint, active_manifest = retrieval_context()
@@ -2763,6 +3283,15 @@ class ContextResolver:
             for item in coverage.requirements
             if not item.required and item.missing
         ]
+        for need_id, stop_reason in skipped_need_reasons.items():
+            for record in reversed(targeted_audit):
+                if (
+                    record.get("need") == need_id
+                    and not record.get("compatibility_path", False)
+                    and record.get("stop_reason") == "continue"
+                ):
+                    record["stop_reason"] = stop_reason
+                    break
         matrix = [
             {
                 "requirement_id": requirement.id,
@@ -2805,7 +3334,20 @@ class ContextResolver:
             "unresolved_required": unresolved_required,
             "unresolved_optional": unresolved_optional,
             "skipped_need_reasons": dict(sorted(skipped_need_reasons.items())),
-            "targeted_compatibility_used": bool(targeted_audit),
+            "targeted_compatibility_used": any(
+                bool(item.get("compatibility_path")) for item in targeted_audit
+            ),
+            "follow_up": {
+                "enabled": follow_up_policy.enabled,
+                "strategy": follow_up_policy.strategy.to_mapping(),
+                "budget": follow_up_budget.to_mapping(),
+                "stop_reasons": dict(sorted(skipped_need_reasons.items())),
+                "passes": [
+                    item
+                    for item in targeted_audit
+                    if not item.get("compatibility_path", False)
+                ],
+            },
         }
         return ContextResolutionReport(
             step_id=resolution_input.request_ref,

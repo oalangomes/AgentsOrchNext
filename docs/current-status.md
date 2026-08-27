@@ -84,6 +84,20 @@ Demand -> ExecutionPlan -> CanonicalContextState
   provenance original e consome somente o budget global, enquanto quotas por
   provider se aplicam apenas a retrieval; a integracao desse path pelo lifecycle
   e a consequencia sobre Envelope permanecem reservadas para P7;
+- o P6 conecta follow-up Need-specific ao mesmo path, somente para Needs ainda
+  unmet: vocabulario repository-native e admitido apenas de EvidenceCandidates
+  reais e causalmente associados, com evidence ref e pass index; requested
+  identifiers nao sao reescritos e aliases de planner/model permanecem
+  semanticos e ungrounded; deterministic, LLM-assisted e hybrid usam a mesma
+  boundary `QueryPlanningStrategy`, enquanto inferencia opcional passa pelo
+  `GovernedExecutionRuntime` existente com binding/executor/model explicitos,
+  validacao P4 e fallback deterministico auditado; todo plano inicial,
+  inference-assisted, hybrid ou fallback precisa estar persistido e relido antes
+  de um provider; passes, sinais, tentativas, provider calls, candidates,
+  evidencia e relationships compartilham budgets cumulativos da requisicao;
+  replay usa somente fatos P4/P6 e o targeted repetitivo antigo fica isolado na
+  compatibilidade quando P6 nao esta habilitado; lifecycle/Envelope continuam
+  inalterados e reservados para P7;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos
@@ -212,6 +226,14 @@ zero builtin agents
 ```
 
 O replay dos eventos deve reproduzir o checksum do estado persistido.
+
+O fechamento local de P6 passou com 23 testes focados, 262 regressões P1-P6/
+Resolver/providers/LocalSemantic/Solr/arquitetura/pacotes e `1003 passed,
+2 skipped` na suíte do repositório, excluindo explicitamente apenas
+`tests/test_benchmark_006.py`. Nenhum runner, preparação ou medição do Benchmark
+006 foi executado. Branch coverage ficou em `85.05%`; Ruff, mypy, build,
+repository guidance e diff-check passaram. O Architecture Guardian P6 REVIEW
+foi `PASS` sem finding residual.
 
 ## Proxima validacao
 
