@@ -624,6 +624,78 @@ explicit instruction.
 Exit gate: replay reproduces accepted/skipped/failed/fallback facts with zero
 binding, selection, adapter/CLI/model/provider/fallback work.
 
+#### P4 completion record — 2026-08-27
+
+Status: `PASS`.
+
+- `InferenceValidationOutcome` and `InferenceAuditFacts` retain their frozen v1
+  shapes. Their explicit v2 successors add the ordered bounded-output and
+  declared-schema checks plus safe binding/executor/model and correlation refs;
+  v1 readers do not manufacture facts absent from v1.
+- `GovernedExecutionRuntime.execute_inference_and_persist(...)` exposes a
+  proposal only through `GovernedInferenceOutcome`, after bounded output,
+  declared schema, structured parse, JSON Schema, caller policy and provenance
+  checks all pass and the Demand-owned audit store completes.
+- Rejected, failed and runtime-owned skipped inference facts are committed with
+  no accepted proposal. A valid proposal whose persistence fails is never
+  returned as downstream-eligible.
+- `DemandRepository` extends the existing run `executions/results/receipts`
+  audit layout. Validation and accepted-proposal components are written before
+  the existing Receipt path; the Receipt is written last as the commit marker.
+  No Demand event, aggregate, repository, scheduler or Receipt model was added.
+- Persisted request facts omit bounded input content and prompt/audit metadata;
+  Execution/Receipt facts retain digests, safe selection identities, resolved
+  permission facts and environment variable names, never values or ambient
+  environment.
+- `replay_inference(...)` reconstructs only a committed Receipt and its
+  digest-checked result, validation, audit and proposal components. It receives
+  no binding, executor, adapter, model, fallback, provider or workspace scope.
+- `persist_context_query_plan(...)` returns a `PersistedContextQueryPlan` only
+  after atomic write plus read-back validation. Deterministic,
+  Internal-Inference and deterministic-fallback provenance use the same
+  provider-independent durability boundary; no provider is connected in P4.
+
+Focused evidence:
+
+```text
+pytest tests/test_issue03_p4_inference_persistence.py: 16 passed
+focused P1/P2/P3/P4/lifecycle/executor/audit regressions: 363 passed
+ruff check src tests: PASS
+mypy src/agentsorch: PASS
+python3 scripts/verify_repository_guidance.py: PASS
+git diff --check: PASS
+```
+
+#### Architecture Guardian P4 REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: ordered Internal Inference acceptance, Demand-owned
+Execution/Receipt audit persistence, provider-independent ContextQueryPlan
+durability, effect-free replay, v2 contract successors and the P4 deterministic
+fake harness.
+
+Invariants checked: `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-13`, `AG-14`,
+`AG-17`, `AG-19`, `AG-20`.
+
+Findings: none. Raw adapter success remains only an `InferenceResult`; all six
+acceptance checks are fail-closed and later checks remain `not_run` after an
+earlier failure. The existing Demand run audit owns the facts and writes its
+Receipt commit marker last. Replay accepts no executable selection or provider
+inputs, and deterministic fallback replay loads the persisted plan instead of
+calling the strategy again.
+
+Missing regression proof: none for P4. Provider consumption of the durable plan
+wrapper remains intentionally unconnected until P6; resolver evaluation,
+candidate ranking, grounding and satisfaction remain P5/P6 scope.
+
+Scope drift: none. No provider retrieval, real adapter certification, second
+runtime/repository/event stream/Receipt model, Slice 03, Benchmark 006 tuning or
+ADR 0029 `ValidationTool`/`ValidationEvidence` taxonomy was introduced.
+
+Minimal next action: stop at P4. P5 may begin only under a separate explicit
+instruction.
+
 ### P5 — Incremental resolver pipeline evolution
 
 - make reusable governed evidence an explicit resolver input/evaluation phase;
@@ -692,12 +764,12 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-04 | authority precedence after eligibility/grounding | issue03 evaluation fixture | P5 | pending |
 | AC-05 | bounded relationship type/depth/nodes/cycles | existing V2 tests + regression | P5 | pending |
 | AC-06 | provider fallback preserves unresolved reference | issue03 resolver fixture | P5 | pending |
-| AC-07 | context/executor/inference network policies differ | `tests/test_internal_inference.py` | P3 | pending |
+| AC-07 | context/executor/inference network policies differ | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` | P3 | passed |
 | AC-08 | projection loss invalidates readiness | existing composition/lifecycle tests + E2E | P7 | pending |
 | AC-09 | required unresolved Need cannot reach Envelope | issue03 E2E | P7 | pending |
 | AC-10 | optional unresolved Need remains explicit | issue03 E2E | P7 | pending |
 | AC-11 | provider order/ranking deterministic | issue03 resolver fixture | P5 | pending |
-| AC-12 | replay calls neither providers nor planner inference | `tests/test_internal_inference_replay.py` | P4 | pending |
+| AC-12 | replay calls neither providers nor planner inference | `test_replay_of_accepted_inference_has_zero_external_effects` + fallback replay proof | P4 | passed |
 | AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | pending |
 | AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | pending |
 | AC-15 | requested identifier is not observed proof | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | P2 | passed |
@@ -706,18 +778,18 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-18 | follow-up uses bounded observed vocabulary | issue03 follow-up fixture | P6 | pending |
 | AC-19 | follow-up stops at pass budget | issue03 follow-up fixture | P6 | pending |
 | AC-20 | deterministic fallback follows explicit policy | internal inference strategy test | P6 | pending |
-| AC-21 | recorded result replays identical plan | internal inference replay test | P4 | pending |
+| AC-21 | recorded result replays identical plan | inference and durable ContextQueryPlan replay tests | P4 | passed |
 | AC-22 | plan contains no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | P2 | passed |
-| AC-23 | inference uses adapter path without PlanStep | internal inference boundary test | P3 | pending |
-| AC-24 | compatible adapter swap preserves semantics | internal inference adapter contract test | P3 | pending |
-| AC-25 | planner cannot invoke CLI/subprocess/vendor SDK | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` + P3 inference boundary | P2/P3 | deterministic passed; inference pending |
-| AC-26 | permissions do not inherit lifecycle writes | permission projection test | P3 | pending |
-| AC-27 | existing Execution/Receipt path; no parallel runtime | audit artifact/event assertions | P3/P4 | pending |
-| AC-28 | incompatible adapter fails before model call | adapter compatibility test | P3 | pending |
-| AC-29 | restricted default-deny capability matrix | permission parameter matrix | P3 | pending |
-| AC-30 | invalid outputs have no acceptance/retrieval | validation negative matrix | P4 | pending |
-| AC-31 | accepted facts persist before consumption | ordered persistence/provider spy test | P4/P6 | pending |
-| AC-32 | replay has zero selection/model/fallback effects | replay side-effect matrix | P4 | pending |
+| AC-23 | inference uses adapter path without PlanStep | `test_inference_uses_shared_execution_identity_without_plan_step_authority` | P3 | passed |
+| AC-24 | compatible adapter swap preserves semantics | `test_compatible_adapter_swap_preserves_structured_inference_semantics` | P3 | passed |
+| AC-25 | planner cannot invoke CLI/subprocess/vendor SDK | deterministic strategy + governed inference boundary tests | P2/P3 | passed |
+| AC-26 | permissions do not inherit lifecycle writes | P3 permission projection/isolation tests | P3 | passed |
+| AC-27 | existing Execution/Receipt path; no parallel runtime | P3 shared runtime + P4 Demand Receipt audit proofs | P3/P4 | passed |
+| AC-28 | incompatible adapter fails before model call | P3 incompatible adapter tests | P3 | passed |
+| AC-29 | restricted default-deny capability matrix | P3 permission matrix and workspace/environment isolation | P3 | passed |
+| AC-30 | invalid outputs have no acceptance/retrieval | P4 ordered validation negative matrix | P4 | passed |
+| AC-31 | accepted facts persist before consumption | Receipt-last failure ordering + durable plan wrapper | P4/P6 | P4 boundary passed; P6 provider integration pending |
+| AC-32 | replay has zero selection/model/fallback effects | accepted/rejected/failed/skipped/fallback replay matrix | P4 | passed |
 
 Additional cross-cutting proof:
 
@@ -725,8 +797,8 @@ Additional cross-cutting proof:
 |---|---|---|---|---|
 | AC-33 | canonical/public schema evolution is lossless | `tests/test_issue03_p1_contracts.py` schema + round-trip/previous-reader tests | P1 | passed |
 | AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | pending |
-| AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | pending |
-| AC-36 | model/executor selection is explicit, no routing invention | config and selection tests | P3 | pending |
+| AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | P3 passed; P7 pending |
+| AC-36 | model/executor selection is explicit, no routing invention | P3 config and selection tests | P3 | passed |
 | AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | pending |
 | AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config scan | P2/P8 | P2 passed; P8 pending |
 
@@ -777,6 +849,24 @@ P3 governed-execution evidence:
 | P3-11 | denied workspace read uses an ephemeral non-repository cwd; granted read requires an explicit authorized scope | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` + `test_workspace_read_requires_request_policy_and_adapter_support` | passed |
 | P3-12 | Internal Inference does not inherit ambient host environment and admits only policy-allowed executor entries | `test_internal_inference_process_environment_is_explicit_and_isolated` + lifecycle compatibility regression | passed |
 | P3-13 | runtime-owned optional cancellation reuses bounded mechanical process handling without PlanStep or permission authority | `test_runtime_owned_cancellation_uses_mechanical_seam_without_authority` + `test_missing_cancellation_configuration_remains_valid` | passed |
+
+P4 validation/persistence/replay evidence:
+
+| AC | Proof | Test/evidence | Status |
+|---|---|---|---|
+| P4-01 | valid proposal is returned only after Execution/result/validation/Receipt facts are durable | `test_valid_result_is_returned_only_after_inference_audit_is_durable` | passed |
+| P4-02 | Receipt write failure leaves no downstream-eligible proposal or replay commit marker | `test_valid_result_is_not_returned_when_persistence_fails` | passed |
+| P4-03 | malformed output persists parse failure and no proposal | `test_malformed_output_persists_typed_failure_without_proposal` | passed |
+| P4-04 | oversized output stops before declaration/schema/policy | `test_oversized_output_stops_before_declaration_schema_or_policy` | passed |
+| P4-05 | declared schema/version mismatch fails before parse acceptance | `test_schema_version_mismatch_is_a_typed_declaration_rejection` | passed |
+| P4-06 | JSON Schema failure stops before caller policy | `test_json_schema_invalid_proposal_stops_before_policy` | passed |
+| P4-07 | caller policy can reject a schema-valid proposal | `test_schema_valid_proposal_can_still_fail_caller_owned_policy` | passed |
+| P4-08 | provenance/digest mismatch is rejected and persisted | `test_provenance_mismatch_is_rejected_and_persisted` | passed |
+| P4-09 | accepted replay performs zero adapter/provider/process work | `test_replay_of_accepted_inference_has_zero_external_effects` | passed |
+| P4-10 | rejected/failed facts replay unchanged despite current adapter availability | `test_replay_preserves_rejected_failed_and_skipped_facts_without_reselection` | passed |
+| P4-11 | runtime-owned skip persists/replays with zero adapter invocation | `test_replay_preserves_runtime_owned_skip_without_any_adapter_call` | passed |
+| P4-12 | deterministic, inference and fallback plans share one durable eligibility boundary | `test_durable_context_query_plan_is_the_only_downstream_eligible_shape` | passed |
+| P4-13 | persisted deterministic fallback replays without re-running planning | `test_persisted_deterministic_fallback_replays_without_running_fallback` | passed |
 
 ## Negative assertions
 

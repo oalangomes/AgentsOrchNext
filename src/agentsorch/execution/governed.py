@@ -4,20 +4,27 @@ from __future__ import annotations
 
 import json
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Protocol, cast
+
+from jsonschema import Draft202012Validator
 
 from agentsorch.contracts import ExecutionResult, content_checksum, stable_id
 from agentsorch.execution.adapters import CoderResult, MechanicalInvocation
 from agentsorch.execution.inference import (
     INFERENCE_PERMISSIONS,
+    InferenceAuditFacts,
+    InferenceFallbackStatus,
     InferencePermission,
     InferenceRequest,
     InferenceResult,
     InferenceTerminalStatus,
+    InferenceValidationOutcome,
+    ValidationStatus,
 )
 from agentsorch.lifecycle.definitions import (
     CapabilityBinding,
@@ -46,6 +53,95 @@ class LifecycleExecutionTarget(Protocol):
     """Existing lifecycle executor boundary, kept separate from inference."""
 
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult: ...
+
+
+class InferenceAuditStore(Protocol):
+    """Demand-owned execution/audit persistence used as the commit boundary."""
+
+    def write_inference_execution_audit(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+        request_facts: Mapping[str, object],
+        execution_facts: Mapping[str, object],
+        result: Mapping[str, object],
+        validation: Mapping[str, object],
+        inference_audit: Mapping[str, object],
+        accepted_proposal_ref: str,
+        accepted_proposal: Mapping[str, object] | None,
+    ) -> None: ...
+
+    def read_inference_execution_audit(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+    ) -> dict[str, object]: ...
+
+
+@dataclass(frozen=True)
+class InferenceAcceptancePolicy:
+    """Caller-owned schema and semantic policy; never executor authority."""
+
+    id: str
+    output_schema_id: str
+    output_schema_version: int
+    json_schema: Mapping[str, object]
+    policy_validator: Callable[[Mapping[str, object]], tuple[str, ...]]
+
+    def __post_init__(self) -> None:
+        if any(
+            not value.strip()
+            for value in (self.id, self.output_schema_id)
+        ):
+            raise ValueError("Inference acceptance policy identity is required")
+        if self.output_schema_version < 1:
+            raise ValueError("Inference acceptance schema version must be positive")
+        schema = json.loads(json.dumps(dict(self.json_schema)))
+        if not isinstance(schema, dict):
+            raise ValueError("Inference acceptance JSON schema must be an object")
+        Draft202012Validator.check_schema(schema)
+        object.__setattr__(self, "json_schema", MappingProxyType(schema))
+
+
+@dataclass(frozen=True)
+class GovernedInferenceOutcome:
+    """Persisted validation boundary; only its proposal is downstream-eligible."""
+
+    result: InferenceResult
+    validation: InferenceValidationOutcome
+    audit: InferenceAuditFacts
+    accepted_proposal: Mapping[str, object] | None
+    persisted: bool = True
+
+    def __post_init__(self) -> None:
+        if self.validation.accepted != (self.accepted_proposal is not None):
+            raise ValueError("Inference outcome proposal must match validation acceptance")
+        if not self.persisted:
+            raise ValueError("GovernedInferenceOutcome cannot represent transient acceptance")
+        if self.accepted_proposal is not None:
+            mapped_payload = self.result.to_mapping()["payload"]
+            if (
+                self.result.payload is None
+                or not isinstance(mapped_payload, dict)
+                or content_checksum(mapped_payload)
+                != content_checksum(self.accepted_proposal)
+            ):
+                raise ValueError("Accepted proposal must match immutable InferenceResult payload")
+            object.__setattr__(self, "accepted_proposal", self.result.payload)
+
+    def to_mapping(self) -> dict[str, object]:
+        mapped_result = self.result.to_mapping()
+        return {
+            "result": mapped_result,
+            "validation": self.validation.to_mapping(),
+            "audit": self.audit.to_mapping(),
+            "accepted_proposal": (
+                mapped_result["payload"] if self.accepted_proposal is not None else None
+            ),
+            "persisted": self.persisted,
+        }
 
 
 @dataclass(frozen=True)
@@ -312,6 +408,286 @@ class GovernedExecutionRuntime:
                 compatibility=compatible.inference_compatibility,
                 raw_result=raw_result,
             )
+
+    def execute_inference_and_persist(
+        self,
+        *,
+        request: InferenceRequest,
+        selection_policy: ExecutionSelectionPolicy,
+        binding: CapabilityBinding,
+        binding_available: bool,
+        executor: CoderDefinition,
+        adapter: object,
+        inference_policy: InferenceExecutionPolicy,
+        acceptance_policy: InferenceAcceptancePolicy,
+        audit_store: InferenceAuditStore,
+        fallback: InferenceFallbackStatus = "not_used",
+        workspace_scope: Path | None = None,
+        cancel_file: Path | None = None,
+    ) -> GovernedInferenceOutcome:
+        """Execute, validate and durably commit before exposing a proposal."""
+
+        result = self.execute_inference(
+            request=request,
+            selection_policy=selection_policy,
+            binding=binding,
+            binding_available=binding_available,
+            executor=executor,
+            adapter=adapter,
+            inference_policy=inference_policy,
+            workspace_scope=workspace_scope,
+            cancel_file=cancel_file,
+        )
+        compatibility = getattr(adapter, "inference_compatibility", None)
+        if not isinstance(compatibility, InferenceAdapterCompatibility):
+            raise GovernedExecutionError("inference_compatibility_missing_after_execution")
+        return self.persist_inference_result(
+            request=request,
+            result=result,
+            selection_policy=selection_policy,
+            binding=binding,
+            executor=executor,
+            adapter_id=str(getattr(adapter, "adapter_id", "")),
+            inference_policy=inference_policy,
+            compatibility=compatibility,
+            acceptance_policy=acceptance_policy,
+            audit_store=audit_store,
+            fallback=fallback,
+        )
+
+    def persist_inference_result(
+        self,
+        *,
+        request: InferenceRequest,
+        result: InferenceResult,
+        selection_policy: ExecutionSelectionPolicy,
+        binding: CapabilityBinding,
+        executor: CoderDefinition,
+        adapter_id: str,
+        inference_policy: InferenceExecutionPolicy,
+        compatibility: InferenceAdapterCompatibility,
+        acceptance_policy: InferenceAcceptancePolicy,
+        audit_store: InferenceAuditStore,
+        fallback: InferenceFallbackStatus = "not_used",
+    ) -> GovernedInferenceOutcome:
+        """Validate one normalized result and use Receipt persistence as commit."""
+
+        validation = _validate_inference_result(
+            request=request,
+            result=result,
+            binding=binding,
+            executor=executor,
+            adapter_id=adapter_id,
+            acceptance_policy=acceptance_policy,
+        )
+        mapped_payload = result.to_mapping()["payload"]
+        accepted_proposal = (
+            cast(dict[str, object], mapped_payload)
+            if validation.accepted and isinstance(mapped_payload, dict)
+            else None
+        )
+        accepted_proposal_ref = (
+            stable_id(
+                "inference-proposal",
+                {
+                    "request_id": request.id,
+                    "execution_id": result.execution_id,
+                    "result_digest": result.result_digest,
+                    "payload_digest": content_checksum(accepted_proposal),
+                },
+            )
+            if accepted_proposal is not None
+            else ""
+        )
+        effective_config_digest = _effective_inference_config_digest(
+            selection_policy=selection_policy,
+            binding=binding,
+            executor=executor,
+            inference_policy=inference_policy,
+            compatibility=compatibility,
+            acceptance_policy=acceptance_policy,
+        )
+        receipt_ref = stable_id(
+            "execution-receipt",
+            {
+                "execution_id": result.execution_id,
+                "result_digest": result.result_digest,
+                "validation": validation.to_mapping(),
+                "fallback": fallback,
+            },
+        )
+        audit = InferenceAuditFacts(
+            request_id=request.id,
+            execution_id=result.execution_id,
+            receipt_ref=receipt_ref,
+            request_digest=content_checksum(request.to_mapping()),
+            effective_config_digest=effective_config_digest,
+            result_digest=result.result_digest,
+            validation=validation,
+            accepted_proposal_ref=accepted_proposal_ref,
+            attempt=1,
+            fallback=fallback,
+            binding_ref=binding.id,
+            executor_ref=executor.id,
+            model=request.model,
+            causation_ref=request.causation_ref,
+            correlation_ref=request.correlation_ref,
+            schema_version=2,
+        )
+        permissions = _resolve_permissions(request, inference_policy)
+        audit_store.write_inference_execution_audit(
+            run_id=request.run_ref,
+            execution_id=result.execution_id,
+            request_facts=_safe_inference_request_facts(request),
+            execution_facts=_safe_inference_execution_facts(
+                result=result,
+                binding=binding,
+                executor=executor,
+                adapter_id=adapter_id,
+                inference_policy=inference_policy,
+                permissions=permissions,
+                effective_config_digest=effective_config_digest,
+            ),
+            result=result.to_mapping(),
+            validation=validation.to_mapping(),
+            inference_audit=audit.to_mapping(),
+            accepted_proposal_ref=accepted_proposal_ref,
+            accepted_proposal=accepted_proposal,
+        )
+        return GovernedInferenceOutcome(
+            result=result,
+            validation=validation,
+            audit=audit,
+            accepted_proposal=accepted_proposal,
+        )
+
+    def record_skipped_inference(
+        self,
+        *,
+        request: InferenceRequest,
+        selection_policy: ExecutionSelectionPolicy,
+        binding: CapabilityBinding,
+        executor: CoderDefinition,
+        adapter_id: str,
+        inference_policy: InferenceExecutionPolicy,
+        compatibility: InferenceAdapterCompatibility,
+        acceptance_policy: InferenceAcceptancePolicy,
+        audit_store: InferenceAuditStore,
+    ) -> GovernedInferenceOutcome:
+        """Persist an explicitly decided skip without adapter/model execution."""
+
+        permissions = _resolve_permissions(request, inference_policy)
+        environment = _resolve_inference_environment(executor, inference_policy)
+        execution = self.allocate(
+            scope={
+                **_inference_execution_scope(
+                    request=request,
+                    executor=executor,
+                    adapter_id=adapter_id,
+                    inference_policy=inference_policy,
+                    permissions=permissions,
+                    workspace_scope=None,
+                    environment=environment,
+                    cancellation_configured=False,
+                ),
+                "execution_status": "skipped",
+            },
+            binding=binding,
+        )
+        normalization_metadata = {
+            "raw_contract": "not_invoked",
+            "compatibility_profile": compatibility.profile,
+            "structured_output": compatibility.structured_output,
+            "raw_output_bytes": 0,
+        }
+        provenance = {
+            "request_ref": request.id,
+            "binding_ref": binding.id,
+            "executor_ref": executor.id,
+            "adapter_ref": adapter_id,
+            "run_ref": request.run_ref,
+            "context_need_ref": request.context_need_ref,
+            "causation_ref": request.causation_ref,
+            "correlation_ref": request.correlation_ref,
+        }
+        provisional = InferenceResult(
+            request_id=request.id,
+            execution_id=str(execution["id"]),
+            status="failed",
+            output_schema_id=request.output_schema_id,
+            output_schema_version=request.output_schema_version,
+            executor_ref=executor.id,
+            model=request.model,
+            diagnostics=("inference_skipped",),
+            normalization_metadata=normalization_metadata,
+            provenance=provenance,
+            result_digest="pending",
+        )
+        result = InferenceResult.from_mapping(
+            {
+                **provisional.to_mapping(),
+                "result_digest": _inference_result_digest(provisional),
+            }
+        )
+        return self.persist_inference_result(
+            request=request,
+            result=result,
+            selection_policy=selection_policy,
+            binding=binding,
+            executor=executor,
+            adapter_id=adapter_id,
+            inference_policy=inference_policy,
+            compatibility=compatibility,
+            acceptance_policy=acceptance_policy,
+            audit_store=audit_store,
+            fallback="skipped",
+        )
+
+    def replay_inference(
+        self,
+        *,
+        audit_store: InferenceAuditStore,
+        run_id: str,
+        execution_id: str,
+    ) -> GovernedInferenceOutcome:
+        """Reconstruct only committed facts; never reselect or re-execute."""
+
+        record = audit_store.read_inference_execution_audit(
+            run_id=run_id,
+            execution_id=execution_id,
+        )
+        result = InferenceResult.from_mapping(
+            _object_mapping(record.get("result"), "persisted inference result")
+        )
+        validation = InferenceValidationOutcome.from_mapping(
+            _object_mapping(
+                record.get("validation"),
+                "persisted inference validation",
+            )
+        )
+        audit = InferenceAuditFacts.from_mapping(
+            _object_mapping(record.get("inference_audit"), "persisted inference audit")
+        )
+        proposal_value = record.get("accepted_proposal")
+        accepted_proposal = (
+            _object_mapping(proposal_value, "persisted accepted proposal")
+            if proposal_value is not None
+            else None
+        )
+        _validate_replayed_inference(
+            run_id=run_id,
+            execution_id=execution_id,
+            result=result,
+            validation=validation,
+            audit=audit,
+            accepted_proposal=accepted_proposal,
+        )
+        return GovernedInferenceOutcome(
+            result=result,
+            validation=validation,
+            audit=audit,
+            accepted_proposal=accepted_proposal,
+        )
 
 
 def allocate_execution(
@@ -595,6 +971,350 @@ def _validate_inference_invocation(
         raise GovernedExecutionError("inference_invocation_cancellation_mismatch")
 
 
+def _validation_outcome(
+    *,
+    result: InferenceResult,
+    bounded_output: ValidationStatus,
+    declaration: ValidationStatus,
+    parse: ValidationStatus,
+    schema: ValidationStatus,
+    policy: ValidationStatus,
+    provenance: ValidationStatus,
+    rejection_reasons: tuple[str, ...] = (),
+) -> InferenceValidationOutcome:
+    return InferenceValidationOutcome(
+        request_id=result.request_id,
+        execution_id=result.execution_id,
+        result_digest=result.result_digest,
+        bounded_output=bounded_output,
+        declaration=declaration,
+        parse=parse,
+        schema=schema,
+        policy=policy,
+        provenance=provenance,
+        accepted=not rejection_reasons,
+        rejection_reasons=rejection_reasons,
+        schema_version=2,
+    )
+
+
+def _validate_inference_result(
+    *,
+    request: InferenceRequest,
+    result: InferenceResult,
+    binding: CapabilityBinding,
+    executor: CoderDefinition,
+    adapter_id: str,
+    acceptance_policy: InferenceAcceptancePolicy,
+) -> InferenceValidationOutcome:
+    raw_output_bytes = result.normalization_metadata.get("raw_output_bytes")
+    if type(raw_output_bytes) is not int:
+        return _validation_outcome(
+            result=result,
+            bounded_output="failed",
+            declaration="not_run",
+            parse="not_run",
+            schema="not_run",
+            policy="not_run",
+            provenance="not_run",
+            rejection_reasons=("bounded_output_size_unavailable",),
+        )
+    if raw_output_bytes > request.max_output_bytes:
+        return _validation_outcome(
+            result=result,
+            bounded_output="failed",
+            declaration="not_run",
+            parse="not_run",
+            schema="not_run",
+            policy="not_run",
+            provenance="not_run",
+            rejection_reasons=("bounded_output_exceeded",),
+        )
+    declaration_matches = (
+        request.output_schema_id == acceptance_policy.output_schema_id
+        and request.output_schema_version == acceptance_policy.output_schema_version
+        and result.output_schema_id == request.output_schema_id
+        and result.output_schema_version == request.output_schema_version
+    )
+    if not declaration_matches:
+        return _validation_outcome(
+            result=result,
+            bounded_output="passed",
+            declaration="failed",
+            parse="not_run",
+            schema="not_run",
+            policy="not_run",
+            provenance="not_run",
+            rejection_reasons=("output_schema_unsupported",),
+        )
+    if result.status != "succeeded" or result.payload is None:
+        reason = (
+            "structured_parse_failed"
+            if "structured_payload_parse_failed" in result.diagnostics
+            else "inference_result_not_succeeded"
+        )
+        return _validation_outcome(
+            result=result,
+            bounded_output="passed",
+            declaration="passed",
+            parse="failed",
+            schema="not_run",
+            policy="not_run",
+            provenance="not_run",
+            rejection_reasons=(reason,),
+        )
+    raw_payload = result.to_mapping()["payload"]
+    if not isinstance(raw_payload, dict):
+        raise GovernedExecutionError("normalized inference payload must be an object")
+    payload = raw_payload
+    if any(Draft202012Validator(acceptance_policy.json_schema).iter_errors(payload)):
+        return _validation_outcome(
+            result=result,
+            bounded_output="passed",
+            declaration="passed",
+            parse="passed",
+            schema="failed",
+            policy="not_run",
+            provenance="not_run",
+            rejection_reasons=("json_schema_invalid",),
+        )
+    try:
+        policy_reasons = acceptance_policy.policy_validator(payload)
+    except Exception:  # noqa: BLE001 - caller policy failures are typed and persisted
+        policy_reasons = ("caller_policy_validation_failed",)
+    if policy_reasons:
+        if any(not reason.strip() for reason in policy_reasons):
+            policy_reasons = ("caller_policy_validation_failed",)
+        return _validation_outcome(
+            result=result,
+            bounded_output="passed",
+            declaration="passed",
+            parse="passed",
+            schema="passed",
+            policy="failed",
+            provenance="not_run",
+            rejection_reasons=tuple(policy_reasons),
+        )
+    expected_provenance = {
+        "request_ref": request.id,
+        "binding_ref": binding.id,
+        "executor_ref": executor.id,
+        "adapter_ref": adapter_id,
+        "run_ref": request.run_ref,
+        "context_need_ref": request.context_need_ref,
+        "causation_ref": request.causation_ref,
+        "correlation_ref": request.correlation_ref,
+    }
+    provenance_valid = (
+        result.request_id == request.id
+        and result.executor_ref == executor.id
+        and result.model == request.model
+        and dict(result.provenance) == expected_provenance
+        and result.result_digest == _inference_result_digest(result)
+    )
+    if not provenance_valid:
+        return _validation_outcome(
+            result=result,
+            bounded_output="passed",
+            declaration="passed",
+            parse="passed",
+            schema="passed",
+            policy="passed",
+            provenance="failed",
+            rejection_reasons=("provenance_mismatch",),
+        )
+    return _validation_outcome(
+        result=result,
+        bounded_output="passed",
+        declaration="passed",
+        parse="passed",
+        schema="passed",
+        policy="passed",
+        provenance="passed",
+    )
+
+
+def _effective_inference_config_digest(
+    *,
+    selection_policy: ExecutionSelectionPolicy,
+    binding: CapabilityBinding,
+    executor: CoderDefinition,
+    inference_policy: InferenceExecutionPolicy,
+    compatibility: InferenceAdapterCompatibility,
+    acceptance_policy: InferenceAcceptancePolicy,
+) -> str:
+    return content_checksum(
+        {
+            "selection": {
+                "id": selection_policy.id,
+                "selection": selection_policy.selection,
+                "eligible_binding_refs": list(selection_policy.eligible_binding_refs),
+                "required_capabilities": list(selection_policy.required_capabilities),
+            },
+            "binding": binding.to_mapping(),
+            "executor": {
+                "id": executor.id,
+                "adapter": executor.adapter,
+                "command": executor.command,
+                "allowed_options": {
+                    key: list(values)
+                    for key, values in sorted(executor.allowed_options.items())
+                },
+                "environment_variable_names": sorted(executor.environment),
+            },
+            "inference_policy": {
+                "id": inference_policy.id,
+                "executor_ref": inference_policy.executor_ref,
+                "model": inference_policy.model,
+                "compatibility_profile": inference_policy.compatibility_profile,
+                "allowed_permissions": list(inference_policy.allowed_permissions),
+                "model_provider_transport": (
+                    inference_policy.allow_model_provider_transport
+                ),
+                "allowed_environment_variables": list(
+                    inference_policy.allowed_environment_variables
+                ),
+                "allowed_workspace_scopes": [
+                    str(scope) for scope in inference_policy.allowed_workspace_scopes
+                ],
+            },
+            "adapter_compatibility": {
+                "profile": compatibility.profile,
+                "supported_permission_grants": list(
+                    compatibility.supported_permission_grants
+                ),
+                "enforced_permission_denials": list(
+                    compatibility.enforced_permission_denials
+                ),
+                "requires_model_provider_transport": (
+                    compatibility.requires_model_provider_transport
+                ),
+                "structured_output": compatibility.structured_output,
+            },
+            "acceptance_policy": {
+                "id": acceptance_policy.id,
+                "output_schema_id": acceptance_policy.output_schema_id,
+                "output_schema_version": acceptance_policy.output_schema_version,
+                "json_schema_digest": content_checksum(acceptance_policy.json_schema),
+            },
+        }
+    )
+
+
+def _safe_inference_request_facts(request: InferenceRequest) -> dict[str, object]:
+    return {
+        "schema_version": request.schema_version,
+        "request_id": request.id,
+        "request_digest": content_checksum(request.to_mapping()),
+        "purpose": request.purpose,
+        "caller": request.caller,
+        "input_refs": list(request.input_refs),
+        "output_schema_id": request.output_schema_id,
+        "output_schema_version": request.output_schema_version,
+        "max_output_bytes": request.max_output_bytes,
+        "timeout_seconds": request.timeout_seconds,
+        "max_attempts": request.max_attempts,
+        "demand_ref": request.demand_ref,
+        "run_ref": request.run_ref,
+        "stage_ref": request.stage_ref,
+        "context_need_ref": request.context_need_ref,
+        "causation_ref": request.causation_ref,
+        "correlation_ref": request.correlation_ref,
+        "binding_ref": request.binding_ref,
+        "executor_ref": request.executor_ref,
+        "model": request.model,
+    }
+
+
+def _safe_inference_execution_facts(
+    *,
+    result: InferenceResult,
+    binding: CapabilityBinding,
+    executor: CoderDefinition,
+    adapter_id: str,
+    inference_policy: InferenceExecutionPolicy,
+    permissions: ResolvedInferencePermissions,
+    effective_config_digest: str,
+) -> dict[str, object]:
+    return {
+        "kind": "internal_inference",
+        "execution_id": result.execution_id,
+        "binding": binding.to_mapping(),
+        "executor_ref": executor.id,
+        "adapter_ref": adapter_id,
+        "model": result.model,
+        "inference_policy_ref": inference_policy.id,
+        "effective_config_digest": effective_config_digest,
+        "effective_permissions": {
+            "policy_ref": permissions.policy_ref,
+            "granted": list(permissions.granted),
+            "denied": list(permissions.denied),
+            "model_provider_transport": permissions.model_provider_transport,
+        },
+        "environment_variable_names": list(
+            inference_policy.allowed_environment_variables
+        ),
+    }
+
+
+def _inference_result_digest(result: InferenceResult) -> str:
+    mapping = result.to_mapping()
+    mapping.pop("schema_version", None)
+    mapping.pop("result_digest", None)
+    return content_checksum(mapping)
+
+
+def _object_mapping(value: object, field_name: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise GovernedExecutionError(f"{field_name} must be an object")
+    return {str(key): item for key, item in value.items()}
+
+
+def _validate_replayed_inference(
+    *,
+    run_id: str,
+    execution_id: str,
+    result: InferenceResult,
+    validation: InferenceValidationOutcome,
+    audit: InferenceAuditFacts,
+    accepted_proposal: Mapping[str, object] | None,
+) -> None:
+    if result.execution_id != execution_id or audit.execution_id != execution_id:
+        raise GovernedExecutionError("replayed_inference_execution_mismatch")
+    if (
+        validation.execution_id != execution_id
+        or validation.request_id != result.request_id
+        or audit.request_id != result.request_id
+    ):
+        raise GovernedExecutionError("replayed_inference_correlation_mismatch")
+    if result.result_digest != _inference_result_digest(result):
+        raise GovernedExecutionError("replayed_inference_result_digest_mismatch")
+    if (
+        validation.result_digest != result.result_digest
+        or audit.result_digest != result.result_digest
+        or audit.validation != validation
+    ):
+        raise GovernedExecutionError("replayed_inference_validation_mismatch")
+    if validation.accepted != (accepted_proposal is not None):
+        raise GovernedExecutionError("replayed_inference_acceptance_mismatch")
+    if accepted_proposal is not None:
+        expected_ref = stable_id(
+            "inference-proposal",
+            {
+                "request_id": result.request_id,
+                "execution_id": execution_id,
+                "result_digest": result.result_digest,
+                "payload_digest": content_checksum(accepted_proposal),
+            },
+        )
+        if audit.accepted_proposal_ref != expected_ref:
+            raise GovernedExecutionError("replayed_inference_proposal_digest_mismatch")
+    elif audit.accepted_proposal_ref:
+        raise GovernedExecutionError("replayed_inference_unexpected_proposal_ref")
+    if not run_id.strip():
+        raise GovernedExecutionError("replayed_inference_run_ref_missing")
+
+
 def _normalize_inference_result(
     *,
     request: InferenceRequest,
@@ -608,7 +1328,11 @@ def _normalize_inference_result(
     status = _inference_status(raw_result)
     payload: dict[str, object] | None = None
     diagnostics: tuple[str, ...] = ()
-    if status == "succeeded":
+    raw_output_bytes = len(raw_result.final_message.encode("utf-8"))
+    if raw_output_bytes > request.max_output_bytes:
+        status = "failed"
+        diagnostics = ("bounded_output_exceeded",)
+    elif status == "succeeded":
         try:
             parsed = json.loads(raw_result.final_message)
         except json.JSONDecodeError:
@@ -629,28 +1353,19 @@ def _normalize_inference_result(
         "raw_contract": "CoderResult",
         "compatibility_profile": compatibility.profile,
         "structured_output": compatibility.structured_output,
+        "raw_output_bytes": raw_output_bytes,
     }
     provenance = {
         "request_ref": request.id,
         "binding_ref": binding.id,
         "executor_ref": executor.id,
         "adapter_ref": adapter_id,
+        "run_ref": request.run_ref,
+        "context_need_ref": request.context_need_ref,
+        "causation_ref": request.causation_ref,
+        "correlation_ref": request.correlation_ref,
     }
-    digest_payload = {
-        "request_id": request.id,
-        "execution_id": execution_id,
-        "status": status,
-        "output_schema_id": request.output_schema_id,
-        "output_schema_version": request.output_schema_version,
-        "payload": payload,
-        "executor_ref": executor.id,
-        "model": request.model,
-        "diagnostics": list(diagnostics),
-        "usage": raw_result.usage,
-        "normalization_metadata": normalization_metadata,
-        "provenance": provenance,
-    }
-    return InferenceResult(
+    provisional = InferenceResult(
         request_id=request.id,
         execution_id=execution_id,
         status=status,
@@ -663,7 +1378,13 @@ def _normalize_inference_result(
         usage=raw_result.usage,
         normalization_metadata=normalization_metadata,
         provenance=provenance,
-        result_digest=content_checksum(digest_payload),
+        result_digest="pending",
+    )
+    return InferenceResult.from_mapping(
+        {
+            **provisional.to_mapping(),
+            "result_digest": _inference_result_digest(provisional),
+        }
     )
 
 

@@ -378,26 +378,45 @@ class InferenceValidationOutcome:
     provenance: ValidationStatus
     accepted: bool
     rejection_reasons: tuple[str, ...] = ()
+    bounded_output: ValidationStatus = "not_run"
+    declaration: ValidationStatus = "not_run"
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
+        if self.schema_version not in {1, 2}:
             raise ValueError("unsupported InferenceValidationOutcome schema_version")
         if any(
             not value.strip()
             for value in (self.request_id, self.execution_id, self.result_digest)
         ):
             raise ValueError("InferenceValidationOutcome identity fields must not be empty")
-        statuses = (self.parse, self.schema, self.policy, self.provenance)
+        legacy_statuses = (self.parse, self.schema, self.policy, self.provenance)
+        statuses = (
+            (self.bounded_output, self.declaration, *legacy_statuses)
+            if self.schema_version == 2
+            else legacy_statuses
+        )
         if any(item not in {"passed", "failed", "not_run"} for item in statuses):
             raise ValueError("Inference validation status is invalid")
+        if self.schema_version == 1 and (
+            self.bounded_output != "not_run" or self.declaration != "not_run"
+        ):
+            raise ValueError("v1 InferenceValidationOutcome cannot express P4 checks")
+        if len(self.rejection_reasons) != len(set(self.rejection_reasons)) or any(
+            not reason.strip() for reason in self.rejection_reasons
+        ):
+            raise ValueError("Inference validation rejection reasons must be unique and non-empty")
         all_passed = all(item == "passed" for item in statuses)
         if self.accepted != all_passed:
             raise ValueError("Inference accepted requires every validation to pass")
+        if self.schema_version == 2 and self.accepted == bool(self.rejection_reasons):
+            raise ValueError("v2 Inference validation rejection reasons must match acceptance")
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> InferenceValidationOutcome:
-        _require_version(data, "InferenceValidationOutcome")
+        version = int(str(data.get("schema_version", 0)))
+        if version not in {1, 2}:
+            raise ValueError("unsupported InferenceValidationOutcome schema_version")
         return cls(
             request_id=str(data.get("request_id", "")),
             execution_id=str(data.get("execution_id", "")),
@@ -410,11 +429,13 @@ class InferenceValidationOutcome:
             rejection_reasons=_strings(
                 data.get("rejection_reasons", []), "rejection_reasons"
             ),
-            schema_version=int(str(data.get("schema_version", 1))),
+            bounded_output=str(data.get("bounded_output", "not_run")),  # type: ignore[arg-type]
+            declaration=str(data.get("declaration", "not_run")),  # type: ignore[arg-type]
+            schema_version=version,
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "schema_version": self.schema_version,
             "request_id": self.request_id,
             "execution_id": self.execution_id,
@@ -426,6 +447,14 @@ class InferenceValidationOutcome:
             "accepted": self.accepted,
             "rejection_reasons": list(self.rejection_reasons),
         }
+        if self.schema_version == 2:
+            mapping.update(
+                {
+                    "bounded_output": self.bounded_output,
+                    "declaration": self.declaration,
+                }
+            )
+        return mapping
 
 
 @dataclass(frozen=True)
@@ -442,10 +471,15 @@ class InferenceAuditFacts:
     accepted_proposal_ref: str
     attempt: int
     fallback: InferenceFallbackStatus
+    binding_ref: str = ""
+    executor_ref: str = ""
+    model: str = ""
+    causation_ref: str = ""
+    correlation_ref: str = ""
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
+        if self.schema_version not in {1, 2}:
             raise ValueError("unsupported InferenceAuditFacts schema_version")
         required = (
             self.request_id,
@@ -457,6 +491,29 @@ class InferenceAuditFacts:
         )
         if any(not value.strip() for value in required):
             raise ValueError("InferenceAuditFacts identity and digest fields must not be empty")
+        if self.schema_version == 1 and any(
+            (
+                self.binding_ref,
+                self.executor_ref,
+                self.model,
+                self.causation_ref,
+                self.correlation_ref,
+            )
+        ):
+            raise ValueError("v1 InferenceAuditFacts cannot express P4 safe refs")
+        if self.schema_version == 2 and any(
+            not value.strip()
+            for value in (
+                self.binding_ref,
+                self.executor_ref,
+                self.model,
+                self.causation_ref,
+                self.correlation_ref,
+            )
+        ):
+            raise ValueError("v2 InferenceAuditFacts requires safe selection and correlation refs")
+        if self.schema_version == 2 and self.validation.schema_version != 2:
+            raise ValueError("v2 InferenceAuditFacts requires v2 validation")
         if self.attempt < 1:
             raise ValueError("InferenceAuditFacts attempt must be positive")
         if self.fallback not in {"not_used", "deterministic", "failed", "skipped"}:
@@ -472,7 +529,9 @@ class InferenceAuditFacts:
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> InferenceAuditFacts:
-        _require_version(data, "InferenceAuditFacts")
+        version = int(str(data.get("schema_version", 0)))
+        if version not in {1, 2}:
+            raise ValueError("unsupported InferenceAuditFacts schema_version")
         validation = _mapping(data.get("validation", {}), "validation")
         return cls(
             request_id=str(data.get("request_id", "")),
@@ -485,11 +544,16 @@ class InferenceAuditFacts:
             accepted_proposal_ref=str(data.get("accepted_proposal_ref", "")),
             attempt=int(str(data.get("attempt", 0))),
             fallback=str(data.get("fallback", "")),  # type: ignore[arg-type]
-            schema_version=int(str(data.get("schema_version", 1))),
+            binding_ref=str(data.get("binding_ref", "")),
+            executor_ref=str(data.get("executor_ref", "")),
+            model=str(data.get("model", "")),
+            causation_ref=str(data.get("causation_ref", "")),
+            correlation_ref=str(data.get("correlation_ref", "")),
+            schema_version=version,
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
+        mapping: dict[str, object] = {
             "schema_version": self.schema_version,
             "request_id": self.request_id,
             "execution_id": self.execution_id,
@@ -502,3 +566,14 @@ class InferenceAuditFacts:
             "attempt": self.attempt,
             "fallback": self.fallback,
         }
+        if self.schema_version == 2:
+            mapping.update(
+                {
+                    "binding_ref": self.binding_ref,
+                    "executor_ref": self.executor_ref,
+                    "model": self.model,
+                    "causation_ref": self.causation_ref,
+                    "correlation_ref": self.correlation_ref,
+                }
+            )
+        return mapping

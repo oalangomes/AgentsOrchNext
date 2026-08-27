@@ -14,6 +14,16 @@ Slice 01 adds these v2 contracts:
 - `artifact-contract`: typed traceability rules;
 - `gate-evaluation`: child evaluation and aggregate diagnostic provenance.
 
+Issue #3 P4 adds independent v2 successors for:
+
+- `InferenceValidationOutcome`: ordered bounded-output, declared-schema, parse,
+  JSON Schema, caller-policy and provenance checks;
+- `InferenceAuditFacts`: safe binding/executor/model and causation/correlation
+  references required by durable Execution/Receipt replay.
+
+Their frozen v1 predecessors remain readable and do not manufacture the P4
+checks or safe references that were absent from v1.
+
 `canonical-demand-state.schema.json` remains the historical v2 state
 projection. It is not the native lossless runtime state: Slice 0 uses v3 and
 Slice 01 uses [v4](../v4/README.md). The v2
