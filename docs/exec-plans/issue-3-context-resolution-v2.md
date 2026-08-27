@@ -438,6 +438,34 @@ targeted follow-up. No P2 scope drift was found.
 Minimal next action: P3 only, without connecting provider execution or changing
 the lifecycle-native execution path.
 
+#### P2 independent findings closure — 2026-08-27
+
+Status: `PASS`.
+
+- Accepted-signal deduplication now uses normalized literal plus query modality.
+  Equivalent signals within one modality still collapse, while an exact
+  requested identifier and a structural explicit reference with the same
+  literal both remain accepted with distinct ordered provenance.
+- `plan_many(...)` fails closed before planning when the request-global signal
+  budget cannot allocate at least one signal to every supplied Need. The limit
+  remains global and unchanged; no later Need receives an accepted empty plan
+  as an artifact of tuple order.
+
+Focused evidence:
+
+```text
+pytest tests/test_issue03_p2_deterministic_planning.py: 13 passed
+focused P1/P2/planner/resolver/lifecycle/architecture regressions: 143 passed, 1 deselected
+ruff check src tests: PASS
+mypy src/agentsorch: PASS
+python3 scripts/verify_repository_guidance.py: PASS
+git diff --check: PASS
+```
+
+Architecture Guardian P2 REVIEW: `PASS`. No P3 behavior, provider execution,
+Internal Inference, adapter integration, Slice 03 or Benchmark 006 work is part
+of this correction.
+
 ### P3 — Shared governed Internal Inference boundary
 
 - implement `InferenceRequest`/`InferenceResult` as contracts distinct from
@@ -606,6 +634,8 @@ P2 deterministic-planning evidence:
 | P2-08 | accepted governed context preserves grounded provenance | `test_selected_governed_context_preserves_grounded_provenance` | passed |
 | P2-09 | one batch-global signal budget is not multiplied per Need | `test_batch_planning_uses_one_global_signal_budget` | passed |
 | P2-10 | planning has zero provider/adapter/process/lifecycle/state effects and no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | passed |
+| P2-11 | identical literals retain distinct exact/reference modalities while equivalent signals deduplicate | `test_same_literal_preserves_distinct_signal_modalities_and_dedupes_equivalents` | passed |
+| P2-12 | insufficient request-global budget fails closed before any accepted empty plan | `test_batch_planning_fails_closed_when_global_budget_cannot_cover_each_need` | passed |
 
 ## Negative assertions
 

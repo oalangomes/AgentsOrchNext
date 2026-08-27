@@ -89,6 +89,10 @@ class DeterministicQueryPlanningStrategy:
         need_refs = tuple(item.context_need_ref for item in planning_inputs)
         if len(need_refs) != len(set(need_refs)):
             raise ValueError("planning batch context_need_ref values must be unique")
+        if len(planning_inputs) > self.config.max_query_signals:
+            raise ValueError(
+                "global signal budget cannot allocate at least one signal per ContextNeed"
+            )
         base, extra = divmod(self.config.max_query_signals, len(planning_inputs))
         allocations = tuple(base + (1 if index < extra else 0) for index in range(len(planning_inputs)))
         return tuple(
@@ -166,10 +170,14 @@ class DeterministicQueryPlanningStrategy:
         if signal_budget == 0:
             return ()
         need_source_ref = _need_source_ref(planning_input.context_need_ref)
-        accepted: dict[str, _AcceptedSignal] = {}
+        accepted: dict[tuple[str, str], _AcceptedSignal] = {}
 
         def offer(item: _AcceptedSignal) -> None:
-            accepted.setdefault(item.signal.value.casefold(), item)
+            accepted.setdefault(_accepted_signal_identity(item), item)
+
+        def matching_keys(value: str) -> tuple[tuple[str, str], ...]:
+            normalized = value.casefold()
+            return tuple(key for key in accepted if key[0] == normalized)
 
         for identifier in planning_input.requested_identifiers:
             offer(
@@ -225,21 +233,24 @@ class DeterministicQueryPlanningStrategy:
             )
 
         for observed in planning_input.observed_signals:
-            key = observed.value.casefold()
-            current = accepted.get(key)
-            if current is not None and current.provenance.knowledge_kind in {
-                "requested_identifier",
-                "explicit_reference",
-            }:
-                accepted[key] = replace(
-                    current,
-                    provenance=replace(
-                        current.provenance,
-                        grounding="grounded",
-                        grounding_evidence_ref=observed.source_ref,
-                        pass_index=observed.pass_index,
-                    ),
-                )
+            grounded_keys = tuple(
+                key
+                for key in matching_keys(observed.value)
+                if accepted[key].provenance.knowledge_kind
+                in {"requested_identifier", "explicit_reference"}
+            )
+            if grounded_keys:
+                for key in grounded_keys:
+                    current = accepted[key]
+                    accepted[key] = replace(
+                        current,
+                        provenance=replace(
+                            current.provenance,
+                            grounding="grounded",
+                            grounding_evidence_ref=observed.source_ref,
+                            pass_index=observed.pass_index,
+                        ),
+                    )
                 continue
             offer(_observed_signal(observed))
 
@@ -264,7 +275,7 @@ class DeterministicQueryPlanningStrategy:
             translation=QueryTranslationPolicy(enabled=False),
         )
         for signal in planned.signals:
-            if signal.value.casefold() in accepted:
+            if matching_keys(signal.value):
                 continue
             semantic_signal = (
                 signal
@@ -291,10 +302,13 @@ class DeterministicQueryPlanningStrategy:
             )
 
         for governed_ref in planning_input.allowed_governed_context_refs:
-            current = accepted.get(governed_ref.casefold())
-            if current is not None:
-                if current.provenance.grounding == "ungrounded":
-                    accepted[governed_ref.casefold()] = replace(
+            governed_matches = matching_keys(governed_ref)
+            if governed_matches:
+                for key in governed_matches:
+                    current = accepted[key]
+                    if current.provenance.grounding != "ungrounded":
+                        continue
+                    accepted[key] = replace(
                         current,
                         provenance=replace(
                             current.provenance,
@@ -326,6 +340,10 @@ class DeterministicQueryPlanningStrategy:
             )
 
         return tuple(sorted(accepted.values(), key=_accepted_signal_order)[:signal_budget])
+
+
+def _accepted_signal_identity(item: _AcceptedSignal) -> tuple[str, str]:
+    return item.signal.value.casefold(), item.signal.type
 
 
 def _need_source_ref(context_need_ref: str) -> str:

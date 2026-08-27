@@ -27,13 +27,19 @@ from agentsorch.lifecycle.definitions import LifecycleDefinition
 from agentsorch.lifecycle.state import DemandStateReducer
 
 
-def _semantics(*, subject: str, question: str) -> ContextNeedSemantics:
+def _semantics(
+    *,
+    subject: str,
+    question: str,
+    path_refs: tuple[str, ...] = (),
+) -> ContextNeedSemantics:
     return ContextNeedSemantics(
         subject=subject,
         question=question,
         scope=ContextNeedScope(
             scope_ref="stage:implementation",
             repository_refs=("current",),
+            path_refs=path_refs,
         ),
         satisfaction=ContextNeedSatisfactionRequirements(
             minimum_relevant=1,
@@ -55,11 +61,16 @@ def _input(
     allowed_governed_context_refs: tuple[str, ...] = (),
     observed_signals: tuple[QueryPlanningObservedSignal, ...] = (),
     prior_pass_evidence_refs: tuple[str, ...] = (),
+    scope_path_refs: tuple[str, ...] = (),
     pass_index: int = 0,
 ) -> QueryPlanningInput:
     return QueryPlanningInput(
         context_need_ref=need_id,
-        need_semantics=_semantics(subject=subject, question=question),
+        need_semantics=_semantics(
+            subject=subject,
+            question=question,
+            path_refs=scope_path_refs,
+        ),
         requested_identifiers=requested_identifiers,
         explicit_references=explicit_references,
         allowed_governed_context_refs=allowed_governed_context_refs,
@@ -156,6 +167,40 @@ def test_explicit_reference_remains_structural_and_not_semantic() -> None:
     assert plan.signal_provenance[index].grounding == "ungrounded"
     assert reference not in plan.query.semantic_terms
     assert tuple(item.source_ref for item in plan.query.references) == (reference,)
+
+
+def test_same_literal_preserves_distinct_signal_modalities_and_dedupes_equivalents() -> None:
+    literal = "getUsageHistory"
+    plan = _validated_plan(
+        DeterministicQueryPlanningStrategy(),
+        _input(
+            need_id="need-usage-history-modalities",
+            subject="usage history",
+            question="Locate the requested identifier and structural reference",
+            requested_identifiers=(literal,),
+            explicit_references=(literal,),
+            scope_path_refs=(literal,),
+        ),
+    )
+
+    matching = [
+        (signal, plan.signal_provenance[index])
+        for index, signal in enumerate(plan.query.signals)
+        if signal.value.casefold() == literal.casefold()
+    ]
+
+    assert len(matching) == 2
+    assert {
+        (signal.type, provenance.knowledge_kind)
+        for signal, provenance in matching
+    } == {
+        ("exact", "requested_identifier"),
+        ("reference", "explicit_reference"),
+    }
+    assert plan.query.exact_terms == (literal,)
+    assert tuple(item.source_ref for item in plan.query.references) == (literal,)
+    assert sum(signal.type == "exact" for signal, _ in matching) == 1
+    assert sum(signal.type == "reference" for signal, _ in matching) == 1
 
 
 def test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed() -> None:
@@ -323,6 +368,31 @@ def test_batch_planning_uses_one_global_signal_budget() -> None:
     )
     assert all(
         len(plan.query.signals) == len(plan.signal_provenance) for plan in first
+    )
+
+
+def test_batch_planning_fails_closed_when_global_budget_cannot_cover_each_need() -> None:
+    strategy = DeterministicQueryPlanningStrategy(
+        config=DeterministicQueryPlanningConfig(max_query_signals=2)
+    )
+    inputs = tuple(
+        _input(
+            need_id=f"need-{index}",
+            subject=f"subject {index}",
+            question=f"Find implementation {index}",
+            requested_identifiers=(f"identifier_{index}",),
+        )
+        for index in range(3)
+    )
+
+    with pytest.raises(ValueError) as first:
+        strategy.plan_many(inputs)
+    with pytest.raises(ValueError) as second:
+        strategy.plan_many(inputs)
+
+    assert str(first.value) == str(second.value)
+    assert str(first.value) == (
+        "global signal budget cannot allocate at least one signal per ContextNeed"
     )
 
 
