@@ -42,7 +42,6 @@ from agentsorch.knowledge.repository.knowledge import (
     load_repository_knowledge,
 )
 
-
 class ContextResolutionError(ValueError):
     pass
 
@@ -955,6 +954,22 @@ class ContextResolutionRequest:
         return self.query.terms
 
 
+class _PersistedContextQueryPlanProof(Protocol):
+    """Neutral read-only shape; durability keeps ownership of the canonical wrapper."""
+
+    @property
+    def plan_ref(self) -> str: ...
+
+    @property
+    def plan_digest(self) -> str: ...
+
+    @property
+    def plan(self) -> ContextQueryPlan: ...
+
+    @property
+    def eligible_for_downstream(self) -> bool: ...
+
+
 @dataclass(frozen=True)
 class ContextResolutionInput:
     """Lifecycle-neutral resolver input; no planning or runtime object is required."""
@@ -974,6 +989,7 @@ class ContextResolutionInput:
     relevant_files: tuple[str, ...] = ()
     symbols: tuple[str, ...] = ()
     query_plans: tuple[ContextQueryPlan, ...] = ()
+    persisted_query_plans: tuple[_PersistedContextQueryPlanProof, ...] = ()
     reusable_evidence: tuple[EvidenceCandidate, ...] = ()
     max_input_tokens: int = 24_000
     provenance: dict[str, object] = field(default_factory=dict)
@@ -1044,6 +1060,8 @@ class _ResolutionBudget:
     relationship_calls_used: int = 0
     candidates_returned: int = 0
     candidates_admitted: int = 0
+    reusable_candidates_returned: int = 0
+    reusable_candidates_admitted: int = 0
     relationship_nodes_used: int = 0
     provider_candidate_counts: dict[str, int] = field(default_factory=dict)
     provider_retrieval_calls: dict[str, int] = field(default_factory=dict)
@@ -1117,6 +1135,22 @@ class _ResolutionBudget:
             },
         )
 
+    def admit_reusable(
+        self, candidates: tuple[EvidenceCandidate, ...]
+    ) -> tuple[EvidenceCandidate, ...]:
+        """Apply only request-global admission to governed, non-retrieval evidence."""
+
+        returned = len(candidates)
+        remaining = max(0, self.max_candidates - self.candidates_admitted)
+        admitted = candidates[:remaining]
+        self.candidates_returned += returned
+        self.candidates_admitted += len(admitted)
+        self.reusable_candidates_returned += returned
+        self.reusable_candidates_admitted += len(admitted)
+        if len(admitted) < returned or self.candidates_admitted >= self.max_candidates:
+            self.exhausted_reasons.add("candidate_budget")
+        return admitted
+
     def to_mapping(self, *, selected_count: int) -> dict[str, object]:
         return {
             "provider_call_limit": self.provider_call_limit,
@@ -1128,6 +1162,8 @@ class _ResolutionBudget:
             "candidate_limit": self.max_candidates,
             "candidates_returned": self.candidates_returned,
             "candidates_admitted": self.candidates_admitted,
+            "reusable_candidates_returned": self.reusable_candidates_returned,
+            "reusable_candidates_admitted": self.reusable_candidates_admitted,
             "candidate_output_limit": self.max_evidence,
             "candidate_output_used": selected_count,
             "relationship_node_limit": self.relationship_max_nodes,
@@ -1640,7 +1676,11 @@ class ContextResolver:
         *,
         compatibility: _ProviderCompatibility,
     ) -> ContextResolutionReport:
-        if resolution_input.query_plans or resolution_input.reusable_evidence:
+        if (
+            resolution_input.query_plans
+            or resolution_input.persisted_query_plans
+            or resolution_input.reusable_evidence
+        ):
             return self._resolve_need_input(
                 resolution_input,
                 compatibility=compatibility,
@@ -2064,6 +2104,35 @@ class ContextResolver:
         plan_by_need = {item.context_need_ref: item for item in resolution_input.query_plans}
         if len(plan_by_need) != len(resolution_input.query_plans):
             raise ContextResolutionError("ContextQueryPlan context_need_ref values must be unique")
+        persisted_plan_by_need: dict[str, _PersistedContextQueryPlanProof] = {}
+        if resolution_input.persisted_query_plans:
+            from agentsorch.context.query.durability import PersistedContextQueryPlan
+
+            for persisted in resolution_input.persisted_query_plans:
+                if not isinstance(persisted, PersistedContextQueryPlan):
+                    raise ContextResolutionError(
+                        "persisted_query_plans must contain PersistedContextQueryPlan"
+                    )
+                if (
+                    not persisted.eligible_for_downstream
+                    or content_checksum(persisted.plan.to_mapping())
+                    != persisted.plan_digest
+                ):
+                    raise ContextResolutionError(
+                        "PersistedContextQueryPlan downstream proof is invalid"
+                    )
+                need_id = persisted.plan.context_need_ref
+                if need_id in persisted_plan_by_need:
+                    raise ContextResolutionError(
+                        "PersistedContextQueryPlan context_need_ref values must be unique"
+                    )
+                raw_plan = plan_by_need.get(need_id)
+                if raw_plan is not None and raw_plan != persisted.plan:
+                    raise ContextResolutionError(
+                        "raw and persisted ContextQueryPlan values must match"
+                    )
+                persisted_plan_by_need[need_id] = persisted
+                plan_by_need[need_id] = persisted.plan
         unknown_plan_needs = sorted(set(plan_by_need) - set(requirement_by_id))
         if unknown_plan_needs:
             raise ContextResolutionError(
@@ -2122,15 +2191,7 @@ class ContextResolver:
         targeted_audit: list[dict[str, object]] = []
         skipped_need_reasons: dict[str, str] = {}
 
-        reusable_result = budget.admit_result(
-            ContextProviderResult(
-                provider="governed-reuse",
-                status="success",
-                candidates=resolution_input.reusable_evidence,
-                metadata={"phase": "reuse", "external_call_performed": False},
-            )
-        )
-        reusable = reusable_result.candidates
+        reusable = budget.admit_reusable(resolution_input.reusable_evidence)
         candidates.extend(reusable)
 
         def snapshot() -> tuple[
@@ -2192,6 +2253,10 @@ class ContextResolver:
             plan = plan_by_need.get(requirement.id)
             if plan is None:
                 skipped_need_reasons[requirement.id] = "query_plan_unavailable"
+                continue
+            persisted_plan = persisted_plan_by_need.get(requirement.id)
+            if persisted_plan is None:
+                skipped_need_reasons[requirement.id] = "query_plan_not_persisted"
                 continue
             repository_hint, active_manifest = retrieval_context()
             sent_to_retrieval.append(requirement.id)
@@ -2519,6 +2584,7 @@ class ContextResolver:
                     knowledge_manifest=active_manifest,
                     compatibility=compatibility,
                     budget=budget,
+                    candidate_need_refs=candidate_need_refs,
                 )
             )
             provider_results.extend(expansion_results)
@@ -2593,6 +2659,10 @@ class ContextResolver:
                 for item in sorted(
                     plan_by_need.values(), key=lambda value: value.context_need_ref
                 )
+            ],
+            "persisted_query_plan_refs": [
+                persisted_plan_by_need[need_id].plan_ref
+                for need_id in sorted(persisted_plan_by_need)
             ],
             "reused_evidence": [item.id for item in reusable],
             "satisfied_before_retrieval": satisfied_before,
@@ -2965,6 +3035,9 @@ class ContextResolver:
         knowledge_manifest: RepositoryKnowledgeManifest,
         compatibility: _ProviderCompatibility,
         budget: _ResolutionBudget | None = None,
+        candidate_need_refs: (
+            dict[tuple[str, int | None, int | None, str], set[str]] | None
+        ) = None,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -3117,6 +3190,13 @@ class ContextResolver:
                     if source_identity in visited:
                         continue
                     enriched_candidates: list[EvidenceCandidate] = []
+                    originating_need_refs = (
+                        candidate_need_refs.get(
+                            _candidate_composition_key(candidate), set()
+                        )
+                        if candidate_need_refs is not None
+                        else set()
+                    )
                     for item in source_candidates:
                         inbound_relationship = replace(
                             relationship,
@@ -3144,6 +3224,13 @@ class ContextResolver:
                                 ),
                             )
                         )
+                    if candidate_need_refs is not None:
+                        for need_id in sorted(originating_need_refs):
+                            _associate_candidates(
+                                candidate_need_refs,
+                                enriched_candidates,
+                                need_id,
+                            )
                     visited.add(source_identity)
                     expanded.extend(enriched_candidates)
                     representative = _aggregate_document_candidates(tuple(enriched_candidates))[
@@ -4014,6 +4101,13 @@ def evaluate_requirement_satisfaction(
         _requires_structural_query_support(candidate, requirement)
         and query_support.applicable
         and not query_support.sufficient
+        and grounding_reason
+        not in {
+            "explicit_reference_resolution",
+            "grounded_query_signal_observed",
+            "compatible_relationship",
+            "requested_identifier_observed",
+        }
     ):
         rejection_reason = "insufficient_query_support"
         reasons.append(f"query_support:{query_support.reason}")
@@ -4326,12 +4420,31 @@ def _evaluate_need_grounding(
         return True, (), "legacy_evaluation"
     if _candidate_resolves_plan_reference(candidate, query_plan):
         return True, (candidate.source_identity,), "explicit_reference_resolution"
+    matched_values = _candidate_matched_values(candidate)
+    grounded_signal_sources = tuple(
+        _unique(
+            provenance.grounding_evidence_ref or provenance.source_ref
+            for signal, provenance in zip(
+                query_plan.query.signals,
+                query_plan.signal_provenance,
+                strict=True,
+            )
+            if provenance.grounding == "grounded"
+            and signal.value.casefold() in matched_values
+        )
+    )
+    if grounded_signal_sources:
+        return (
+            True,
+            grounded_signal_sources,
+            "grounded_query_signal_observed",
+        )
     compatible_relationships = tuple(
         item
         for item in candidate.resolved_via_relationships
         if _relationship_supports_requirement(item.type, requirement)
     )
-    if compatible_relationships:
+    if compatible_relationships and retrieved_for_need is not False:
         return (
             True,
             tuple(
@@ -4353,18 +4466,20 @@ def _evaluate_need_grounding(
         and provenance.grounding == "ungrounded"
     )
     if requested_identifiers:
-        matched = _candidate_matched_values(candidate)
         observed = tuple(
-            item for item in requested_identifiers if item.casefold() in matched
+            item for item in requested_identifiers if item.casefold() in matched_values
         )
-        if len(observed) == len(requested_identifiers):
+        if observed:
             return True, (candidate.source_identity,), "requested_identifier_observed"
-        return False, (), "requested_identifier_not_observed"
-    if retrieved_for_need:
-        return True, (candidate.source_identity,), "retrieved_for_requirement"
     if _query_overlap_score(candidate, query_plan.query) >= requirement.min_alignment_score:
         return True, (candidate.source_identity,), "governed_reuse_query_support"
-    return False, (), "no_need_specific_evidence_support"
+    return (
+        False,
+        (),
+        "requested_identifier_not_observed"
+        if requested_identifiers
+        else "no_need_specific_evidence_support",
+    )
 
 
 def _relationship_supports_requirement(

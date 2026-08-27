@@ -56,17 +56,22 @@ Lifecycle/context ownership still derives `ContextNeed` semantics and query
 planning remains outside the Resolver. The Resolver first normalizes and
 evaluates reusable `EvidenceCandidate` values with its ordinary ranking and
 requirement-satisfaction semantics. Only requirements still missing coverage
-are sent to their corresponding `ContextQueryPlan`; the Demand-wide query
-builder remains isolated to bootstrap compatibility.
+are sent to their corresponding plan. Provider consumption additionally
+requires the canonical P4 `PersistedContextQueryPlan` downstream-eligibility
+proof; a raw/transient plan may support reuse evaluation but cannot trigger a
+provider call. The Demand-wide query builder remains isolated to bootstrap
+compatibility.
 
 Reuse, reference, discovery, targeted compatibility retrieval and relationship
-expansion share one request-global budget ledger. Candidate admission is bounded
-both globally and cumulatively per provider, selected output uses the existing
-global evidence limit, relationship nodes retain their global bound, and
-provider calls use a fixed request/provider allowance derived from the existing
-reference/discovery/targeted-pass policy. Processing more Needs therefore does
-not multiply any nominal request budget. Exhaustion remains an unresolved Need
-with explicit diagnostics; it never becomes satisfaction.
+expansion share one request-global budget ledger. All candidate admission is
+bounded globally; only candidates returned by retrieval are additionally
+bounded cumulatively per provider. Governed reusable evidence retains its
+original provenance and is not modeled as a synthetic provider. Selected output
+uses the existing global evidence limit, relationship nodes retain their global
+bound, and provider calls use a fixed request/provider allowance derived from
+the existing reference/discovery/targeted-pass policy. Processing more Needs
+therefore does not multiply any nominal request budget. Exhaustion remains an
+unresolved Need with explicit diagnostics; it never becomes satisfaction.
 
 ## Governed query planning
 
@@ -272,12 +277,14 @@ For the native Need-driven path, every candidate × requirement decision also
 records Need-specific relevance, grounding, authority eligibility, trust
 eligibility, evidence/knowledge compatibility, capability compatibility and the
 final satisfaction decision. A provider alignment score is applicable only to
-the Need whose query produced the candidate. Reusable evidence must demonstrate
-bounded query support, and an ungrounded requested identifier becomes grounded
-only when candidate evidence actually observes it. Compatible relationships may
-provide grounding, but never confer authority, trust or capability by
-themselves. Generic aligned or authoritative evidence for one Need cannot close
-another Need.
+the Need whose query produced the candidate, but retrieval membership is never
+grounding by itself. Reusable evidence must demonstrate bounded query support.
+An ungrounded requested identifier remains ungrounded unless candidate evidence
+actually observes it; its absence does not veto independent grounding from an
+observed governed repository signal. Compatible relationships may provide
+grounding only for the Need causally associated with the expansion, and never
+confer authority, trust or capability by themselves. Generic aligned or
+authoritative evidence for one Need cannot close another Need.
 
 Three scores have deliberately separate contracts. `EvidenceCandidate.score`
 is the provider-native retrieval score used by ranking.

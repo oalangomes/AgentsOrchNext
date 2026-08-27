@@ -837,6 +837,68 @@ ADR 0029 implementation was introduced.
 Minimal next action: stop at P5. P6 may begin only under a separate explicit
 instruction.
 
+An independent review subsequently superseded this initial local verdict with
+`PASS WITH FINDINGS`: retrieval membership was still accepted as grounding, an
+unobserved requested identifier short-circuited independent grounding,
+relationship expansion did not retain Need causality, reuse shared one
+synthetic provider quota, and raw plans could reach providers without the P4
+durability proof.
+
+#### P5 independent findings closure — 2026-08-27
+
+- retrieval membership now affects only Need-scoped retrieval provenance and
+  relevance/alignment; grounding requires observed evidence, explicit reference,
+  Need-causal relationship evidence or bounded coherent query support;
+- all valid grounding sources are evaluated before an unobserved requested
+  identifier is reported, so a separately grounded repository signal can satisfy
+  grounding without changing the requested identifier's provenance;
+- relationship-expanded candidates inherit only the originating candidate's
+  Need causality; relationship type/capability alone cannot cross-satisfy another
+  Need and the existing global depth/node/cycle/call budgets remain unchanged;
+- governed reuse is admitted directly against the request-global candidate/output
+  budgets, retains each candidate's provider/source provenance and is no longer
+  charged to a synthetic per-provider quota;
+- `ContextResolutionInput` accepts the canonical P4 persisted-plan proof through
+  a neutral read-only protocol. Provider consumption requires the actual
+  `PersistedContextQueryPlan` wrapper with an intact digest; a raw plan or
+  fabricated raw internal-inference lineage yields zero provider calls.
+
+Focused findings proof (`tests/test_context_resolution_issue03.py`): 26 passed.
+P1-P4 plus architecture/package contracts: 81 passed. Resolver/provider/
+LocalSemantic/Solr regressions: 183 passed. Full suite: 984 passed, 2 skipped.
+Branch coverage: 85.02%. `ruff`, `mypy`, diff-check, build and repository
+guidance all passed. No Benchmark 006 operational run/tuning was performed.
+
+#### Architecture Guardian P5 findings-closure REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: only the five independent P5 corrections in resolver grounding,
+relationship causality, reuse admission, persisted-plan provider eligibility,
+their generic regressions and descriptive documentation.
+
+Invariants checked: `AG-03`, `AG-04`, `AG-05`, `AG-09`, `AG-10`, `AG-13`,
+`AG-17`, `AG-19`, `AG-20`.
+
+Findings: none after closure. Retrieval provenance, relevance, grounding,
+authority and satisfaction remain distinct. Requested provenance is immutable;
+relationships remain Need-causal; reuse preserves provenance under the global
+ledger; and the existing P4 `PersistedContextQueryPlan` remains the sole
+downstream-eligibility carrier accepted before a provider effect.
+
+Missing regression proof: none for the five P5 findings. Existing P4 replay
+tests continue to prove zero adapter/provider/process work while reconstructing
+the same persisted plan. Lifecycle consumption and Envelope consequences remain
+P7 scope.
+
+Scope drift: none. No LLM/hybrid selection, observed-vocabulary follow-up,
+inference orchestration, lifecycle mutation, Slice 03, real adapter
+certification, Benchmark 006 operational execution/tuning or ADR 0029 work was
+introduced.
+
+Minimal next action: stop after the P5 findings closure. P6 requires a separate
+explicit instruction.
+
 ### P6 — Bounded evidence-grounded follow-up and strategy integration
 
 - build follow-up planning input from the unmet Need and bounded first-pass
@@ -1049,6 +1111,8 @@ python scripts/verify_repository_guidance.py
 - independent P1 findings: resolved
 - P5 status: `PASS`
 - Architecture Guardian P5 REVIEW: `PASS`
+- independent P5 findings: resolved
+- Architecture Guardian P5 findings-closure REVIEW: `PASS`
 - final status: pending
 - merged PR: pending
 - residual risks: pending
