@@ -275,17 +275,24 @@ Status: `PASS`.
 
 - `ContextNeed` v2 remains the lossless compatibility/read shape used by the
   current lifecycle derivation path. `ContextNeed` v3 requires a typed
-  `planning_input` containing subject, question/objective, governed scope,
-  satisfaction requirements and provenance-carrying planning signals. A v2
-  mapping is never upcast to v3 by interpreting opaque derivation/provenance.
-- `ContextResolutionRequirement` carries that typed input unchanged and uses
-  its explicit satisfaction requirements. Existing v2 requirements continue
-  through the prior resolver-owned defaults.
+  `semantics` containing only subject, question/objective, governed scope and
+  satisfaction requirements. A v2 mapping is never upcast to v3 by
+  interpreting opaque derivation/provenance.
+- `QueryPlanningInput` v1 owns pass-specific governed refs, requested
+  identifiers, explicit references, observed signals, prior-pass evidence refs
+  and `pass_index`; no observed or inferred planning state is written into the
+  Need.
+- `ContextResolutionRequirement` carries stable Need semantics unchanged and
+  uses its explicit satisfaction requirements. Existing v2 requirements
+  continue through the prior resolver-owned defaults.
 - `ContextQueryPlan` v1 records an accepted provider-independent query,
-  explicit strategy selection and typed acceptance lineage without collapsing
-  requested/observed/inferred signal origin.
+  explicit strategy selection and one typed `ContextQuerySignalProvenance` per
+  legacy `QuerySignal`. Requested, explicit, governed, observed and inferred
+  knowledge/grounding remain distinct without redefining legacy `origin`.
 - `InferenceRequest`, `InferenceResult`, `InferenceValidationOutcome` and
-  `InferenceAuditFacts` are distinct v1 contracts. They contain no lifecycle
+  `InferenceAuditFacts` are distinct v1 contracts. Request/result JSON-like
+  inputs are recursively snapshotted and each `to_mapping()` returns an
+  independent mutable projection. The contracts contain no lifecycle
   progression authority, execution implementation or persistence path.
 - `MechanicalInvocation` is a structural internal protocol limited to process
   transport fields. The existing `CoderInvocation` satisfies it without
@@ -298,7 +305,7 @@ Status: `PASS`.
 Focused evidence:
 
 ```text
-pytest focused P1/contract/resolver/executor/lifecycle suites: 166 passed
+pytest focused P1/contract/resolver/executor/lifecycle suites: 168 passed
 ruff check src tests: PASS
 mypy src/agentsorch: PASS
 python3 scripts/verify_repository_guidance.py: PASS
@@ -309,19 +316,25 @@ git diff --check: PASS
 
 Verdict: `PASS`.
 
-Scope reviewed: the P1 contract/schema/test diff only, including the existing
-PlanStep/CoderInvocation process path and compatibility preservation in the
-lifecycle ContextNeed reader. No model, provider, resolver execution,
-Execution/Receipt persistence or replay implementation was reviewed because
-those remain later phases.
+Scope reviewed: the complete P1 contract/schema/test diff through approved
+commit `a6a02fb41bfc8c5cf70ed3cddea0543826b53b8f` plus the independent-review
+corrections for schema synchronization, inference snapshot stability and
+schema indexes. No model, provider, planner behavior, resolver execution,
+Execution/Receipt persistence or replay implementation was introduced.
 
 Invariants checked: `AG-01`, `AG-02`, `AG-04`, `AG-05`, `AG-08`, `AG-09`,
 `AG-10`, `AG-11`, `AG-13`, `AG-14`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
 
-Findings: none blocking and no P1 scope drift. The two P0 MAJOR findings are
-closed at the contract/compatibility level: Need semantics have an explicit
-versioned path, and execution process mechanics expose a neutral structural
-seam without PlanStep synthesis or a new runtime/event path.
+Findings: none. The independent-review findings are closed: stable Need
+semantics and pass-specific planning input are separate; accepted signal
+grounding is typed independently of legacy `QuerySignal.origin`; inference
+request/result mappings are stable snapshots; and Python/schema/index
+representations are synchronized. No P1 scope drift was found.
+
+Schema/cardinality note: JSON Schema validates the `signal_provenance` item
+shape and grounding conditions; the Python v1 reader additionally enforces the
+one-to-one ordered cardinality against `query.signals`, which JSON Schema
+2020-12 cannot express across sibling arrays.
 
 Missing proof intentionally assigned to later phases: deterministic Need-driven
 planning behavior (P2); governed selection, explicit adapter compatibility and
@@ -490,12 +503,14 @@ P1 contract-gate evidence:
 
 | AC | Proof | Test/evidence | Status |
 |---|---|---|---|
-| P1-01 | ContextNeed semantic planning input is typed and lossless | `test_context_need_v3_semantic_planning_input_round_trips_losslessly` | passed |
+| P1-01 | ContextNeed v3 semantics are typed, stable and lossless | `test_context_need_v3_semantics_round_trip_without_dynamic_planning_state` | passed |
 | P1-02 | v2 remains readable and v3 semantics are never invented | `test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented` | passed |
-| P1-03 | requested/observed/inferred provenance stays distinct | `test_context_need_signal_provenance_does_not_collapse`; accepted-plan round-trip | passed |
-| P1-04 | ContextNeed remains distinct from ContextQuery and derivation stays upstream | `test_context_need_planning_input_is_not_context_query_or_demand_derivation` | passed |
+| P1-03 | pass-specific evidence/state stays in QueryPlanningInput | `test_query_planning_input_owns_pass_context_without_mutating_context_need` | passed |
+| P1-04 | ContextNeed remains distinct from QueryPlanningInput/ContextQuery and derivation stays upstream | `test_context_need_semantics_are_not_query_or_demand_derivation` | passed |
 | P1-05 | no synthetic PlanStep and the shared seam has no lifecycle authority | existing-path characterization + `test_mechanical_seam_is_structural_and_has_no_lifecycle_authority` | passed |
 | P1-06 | inference/validation/audit shapes are versioned without a second runtime/event path | inference contract round-trips and negative source/field assertions | passed |
+| P1-07 | signal knowledge kind, grounding, source and pass remain typed independently of legacy origin | accepted-plan round-trip + `test_context_query_plan_rejects_inferred_alias_as_exact_or_grounded` | passed |
+| P1-08 | inference request/result digest-relevant data is deeply stable | `test_inference_request_and_result_are_deeply_stable_snapshots` | passed |
 
 ## Negative assertions
 
@@ -547,6 +562,7 @@ python scripts/verify_repository_guidance.py
 - Architecture Guardian PRECHECK: `PASS WITH FINDINGS`
 - P1 status: `PASS`
 - Architecture Guardian P1 REVIEW: `PASS`
+- independent P1 findings: resolved
 - final status: pending
 - merged PR: pending
 - residual risks: pending

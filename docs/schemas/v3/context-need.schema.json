@@ -15,7 +15,7 @@
     "evidence_refs",
     "derivation",
     "provenance",
-    "planning_input"
+    "semantics"
   ],
   "properties": {
     "schema_version": {"const": 3},
@@ -35,22 +35,18 @@
     },
     "derivation": {"type": "object"},
     "provenance": {"type": "object"},
-    "planning_input": {"$ref": "#/$defs/planning_input"}
+    "semantics": {"$ref": "#/$defs/semantics"}
   },
   "$defs": {
-    "planning_input": {
+    "semantics": {
       "type": "object",
-      "required": ["subject", "question", "objective", "scope", "satisfaction", "signals"],
+      "required": ["subject", "question", "objective", "scope", "satisfaction"],
       "properties": {
         "subject": {"type": "string", "minLength": 1},
         "question": {"type": "string"},
         "objective": {"type": "string"},
         "scope": {"$ref": "#/$defs/scope"},
-        "satisfaction": {"$ref": "#/$defs/satisfaction"},
-        "signals": {
-          "type": "array",
-          "items": {"$ref": "#/$defs/signal"}
-        }
+        "satisfaction": {"$ref": "#/$defs/satisfaction"}
       },
       "anyOf": [
         {"properties": {"question": {"minLength": 1}}},
@@ -100,19 +96,6 @@
           "items": {"type": "string", "minLength": 1},
           "uniqueItems": true
         }
-      },
-      "additionalProperties": false
-    },
-    "signal": {
-      "type": "object",
-      "required": ["value", "kind", "origin", "source_ref"],
-      "properties": {
-        "value": {"type": "string", "minLength": 1},
-        "kind": {
-          "enum": ["subject", "semantic", "identifier", "reference", "scope", "constraint"]
-        },
-        "origin": {"enum": ["requested", "observed", "inferred"]},
-        "source_ref": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from copy import deepcopy
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -91,6 +92,14 @@ def test_context_need_v3_semantics_round_trip_without_dynamic_planning_state() -
         "scope",
         "satisfaction",
     }
+    dynamic_need = deepcopy(mapping)
+    dynamic_semantics = dynamic_need["semantics"]
+    assert isinstance(dynamic_semantics, dict)
+    dynamic_semantics["observed_signals"] = []
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-need.schema.json", dynamic_need, version=3
+        )
     requirement = restored.resolution_requirement()
     assert requirement.need_semantics is restored.semantics
     assert requirement.resolution_requirement is not None
@@ -319,6 +328,26 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
     assert restored.signal_provenance[3].pass_index == 0
     assert restored.signal_provenance[4].grounding == "ungrounded"
     assert restored.strategy.selected == "internal_inference"
+
+    without_signal_provenance = deepcopy(mapping)
+    without_signal_provenance.pop("signal_provenance")
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-query-plan.schema.json",
+            without_signal_provenance,
+            version=1,
+        )
+
+    invalid_grounding = deepcopy(mapping)
+    mapped_provenance = invalid_grounding["signal_provenance"]
+    assert isinstance(mapped_provenance, list)
+    inferred = mapped_provenance[4]
+    assert isinstance(inferred, dict)
+    inferred["grounding"] = "grounded"
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-query-plan.schema.json", invalid_grounding, version=1
+        )
 
     with pytest.raises(ValueError, match="transient planning report"):
         ContextQueryPlan(
@@ -566,6 +595,8 @@ def test_inference_request_and_result_are_deeply_stable_snapshots() -> None:
     input_values.append("external-mutation")
     audit_labels.append("external-mutation")
     assert request.to_mapping() == expected_request
+    with pytest.raises(TypeError):
+        request.bounded_inputs["new"] = True  # type: ignore[index]
 
     mutable_request = request.to_mapping()
     mapped_inputs = mutable_request["bounded_inputs"]
@@ -602,6 +633,8 @@ def test_inference_request_and_result_are_deeply_stable_snapshots() -> None:
     payload_items[0]["value"] = "external-mutation"
     usage["input_tokens"] = 999
     assert result.to_mapping() == expected_result
+    with pytest.raises(TypeError):
+        result.usage["input_tokens"] = 999  # type: ignore[index]
 
     mutable_result = result.to_mapping()
     mapped_payload = mutable_result["payload"]
@@ -615,6 +648,17 @@ def test_inference_request_and_result_are_deeply_stable_snapshots() -> None:
     mapped_provenance["input_refs"] = []
     assert result.to_mapping() == expected_result
     assert InferenceResult.from_mapping(expected_result).to_mapping() == expected_result
+
+    with pytest.raises(ValueError, match="usage values must be integers"):
+        InferenceResult(
+            request_id=request.id,
+            execution_id="execution-invalid-usage",
+            status="failed",
+            output_schema_id="proposal",
+            output_schema_version=1,
+            usage={"input_tokens": True},  # type: ignore[dict-item]
+            result_digest="sha256:invalid-usage",
+        )
 
 
 def test_validation_and_audit_fact_contracts_round_trip_without_event_authority() -> None:

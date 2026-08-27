@@ -26,8 +26,8 @@ Read in this order:
 12. [Governed context access and retrieval cache decision](adr/0025-governed-context-access-and-retrieval-cache.md)
 13. [Governed Internal Inference via the existing Execution runtime](adr/0028-governed-internal-inference-existing-execution-runtime.md)
 
-The implementation contracts are frozen by the
-[v1 meta-schemas](schemas/v1/README.md) and the
+The implementation contracts are frozen by the versioned schema indexes,
+including [v1](schemas/v1/README.md) and [v3](schemas/v3/README.md), and the
 [new-project-v1 reference organization pack](reference-packs/new-project-v1/README.md).
 
 The five lifecycle slice documents under `docs/lifecycles/` are implementation

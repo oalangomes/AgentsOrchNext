@@ -7,8 +7,10 @@ semantics.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from types import MappingProxyType
+from typing import Literal, cast
 
 
 InferencePermission = Literal[
@@ -49,6 +51,40 @@ def _mapping(value: object, field_name: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError(f"{field_name} must be an object")
     return {str(key): item for key, item in value.items()}
+
+
+def _freeze_json(value: object, field_name: str) -> object:
+    if isinstance(value, Mapping):
+        return MappingProxyType(
+            {
+                str(key): _freeze_json(item, field_name)
+                for key, item in value.items()
+            }
+        )
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_json(item, field_name) for item in value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise ValueError(f"{field_name} must contain only JSON-compatible values")
+
+
+def _freeze_mapping(value: object, field_name: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{field_name} must be an object")
+    frozen = _freeze_json(value, field_name)
+    return cast(Mapping[str, object], frozen)
+
+
+def _thaw_json(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(key): _thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_json(item) for item in value]
+    return value
+
+
+def _thaw_mapping(value: Mapping[str, object]) -> dict[str, object]:
+    return cast(dict[str, object], _thaw_json(value))
 
 
 def _require_version(data: dict[str, object], contract: str) -> None:
@@ -101,7 +137,7 @@ class InferenceRequest:
     timeout_seconds: int
     max_attempts: int
     input_refs: tuple[str, ...] = ()
-    bounded_inputs: dict[str, object] = field(default_factory=dict)
+    bounded_inputs: Mapping[str, object] = field(default_factory=dict)
     demand_ref: str = ""
     run_ref: str = ""
     stage_ref: str = ""
@@ -114,10 +150,20 @@ class InferenceRequest:
     permissions: InferencePermissionBounds = field(
         default_factory=InferencePermissionBounds
     )
-    audit_metadata: dict[str, object] = field(default_factory=dict)
+    audit_metadata: Mapping[str, object] = field(default_factory=dict)
     schema_version: int = 1
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "bounded_inputs",
+            _freeze_mapping(self.bounded_inputs, "bounded_inputs"),
+        )
+        object.__setattr__(
+            self,
+            "audit_metadata",
+            _freeze_mapping(self.audit_metadata, "audit_metadata"),
+        )
         if self.schema_version != 1:
             raise ValueError("unsupported InferenceRequest schema_version")
         required = (
@@ -183,7 +229,7 @@ class InferenceRequest:
             "timeout_seconds": self.timeout_seconds,
             "max_attempts": self.max_attempts,
             "input_refs": list(self.input_refs),
-            "bounded_inputs": self.bounded_inputs,
+            "bounded_inputs": _thaw_mapping(self.bounded_inputs),
             "demand_ref": self.demand_ref,
             "run_ref": self.run_ref,
             "stage_ref": self.stage_ref,
@@ -194,7 +240,7 @@ class InferenceRequest:
             "executor_ref": self.executor_ref,
             "model": self.model,
             "permissions": self.permissions.to_mapping(),
-            "audit_metadata": self.audit_metadata,
+            "audit_metadata": _thaw_mapping(self.audit_metadata),
         }
 
 
@@ -207,18 +253,44 @@ class InferenceResult:
     status: InferenceTerminalStatus
     output_schema_id: str
     output_schema_version: int
-    payload: dict[str, object] | None = None
+    payload: Mapping[str, object] | None = None
     payload_ref: str = ""
     executor_ref: str = ""
     model: str = ""
     diagnostics: tuple[str, ...] = ()
-    usage: dict[str, int] = field(default_factory=dict)
-    normalization_metadata: dict[str, object] = field(default_factory=dict)
-    provenance: dict[str, object] = field(default_factory=dict)
+    usage: Mapping[str, int] = field(default_factory=dict)
+    normalization_metadata: Mapping[str, object] = field(default_factory=dict)
+    provenance: Mapping[str, object] = field(default_factory=dict)
     result_digest: str = ""
     schema_version: int = 1
 
     def __post_init__(self) -> None:
+        if self.payload is not None:
+            object.__setattr__(
+                self,
+                "payload",
+                _freeze_mapping(self.payload, "payload"),
+            )
+        frozen_usage = _freeze_mapping(self.usage, "usage")
+        if any(type(value) is not int for value in frozen_usage.values()):
+            raise ValueError("InferenceResult usage values must be integers")
+        object.__setattr__(
+            self,
+            "usage",
+            cast(Mapping[str, int], frozen_usage),
+        )
+        object.__setattr__(
+            self,
+            "normalization_metadata",
+            _freeze_mapping(
+                self.normalization_metadata, "normalization_metadata"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "provenance",
+            _freeze_mapping(self.provenance, "provenance"),
+        )
         if self.schema_version != 1:
             raise ValueError("unsupported InferenceResult schema_version")
         if any(
@@ -277,14 +349,18 @@ class InferenceResult:
             "status": self.status,
             "output_schema_id": self.output_schema_id,
             "output_schema_version": self.output_schema_version,
-            "payload": self.payload,
+            "payload": (
+                _thaw_mapping(self.payload) if self.payload is not None else None
+            ),
             "payload_ref": self.payload_ref,
             "executor_ref": self.executor_ref,
             "model": self.model,
             "diagnostics": list(self.diagnostics),
-            "usage": self.usage,
-            "normalization_metadata": self.normalization_metadata,
-            "provenance": self.provenance,
+            "usage": dict(self.usage),
+            "normalization_metadata": _thaw_mapping(
+                self.normalization_metadata
+            ),
+            "provenance": _thaw_mapping(self.provenance),
             "result_digest": self.result_digest,
         }
 

@@ -3,7 +3,7 @@
   "$id": "https://agentsorch.dev/schemas/v1/context-query-plan.schema.json",
   "title": "ContextQueryPlan v1",
   "type": "object",
-  "required": ["schema_version", "id", "context_need_ref", "strategy", "query", "provenance", "input_digest"],
+  "required": ["schema_version", "id", "context_need_ref", "strategy", "query", "signal_provenance", "provenance", "input_digest"],
   "properties": {
     "schema_version": {"const": 1},
     "id": {"type": "string", "minLength": 1},
@@ -30,6 +30,11 @@
         "signals": {"type": "array", "items": {"$ref": "#/$defs/signal"}}
       },
       "additionalProperties": false
+    },
+    "signal_provenance": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/signal_provenance"},
+      "uniqueItems": true
     },
     "provenance": {
       "type": "object",
@@ -82,6 +87,63 @@
         "protected": {"type": "boolean"},
         "required": {"type": "boolean"}
       },
+      "additionalProperties": false
+    },
+    "signal_provenance": {
+      "type": "object",
+      "required": [
+        "signal_index", "knowledge_kind", "grounding", "source_ref", "pass_index"
+      ],
+      "properties": {
+        "signal_index": {"type": "integer", "minimum": 0},
+        "knowledge_kind": {
+          "enum": [
+            "requested_identifier",
+            "explicit_reference",
+            "governed_artifact",
+            "observed_repository",
+            "planner_inferred_alias"
+          ]
+        },
+        "grounding": {"enum": ["grounded", "ungrounded"]},
+        "source_ref": {"type": "string", "minLength": 1},
+        "pass_index": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "knowledge_kind": {
+                "enum": [
+                  "requested_identifier",
+                  "explicit_reference",
+                  "planner_inferred_alias"
+                ]
+              }
+            },
+            "required": ["knowledge_kind"]
+          },
+          "then": {"properties": {"grounding": {"const": "ungrounded"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "knowledge_kind": {
+                "enum": ["governed_artifact", "observed_repository"]
+              }
+            },
+            "required": ["knowledge_kind"]
+          },
+          "then": {"properties": {"grounding": {"const": "grounded"}}}
+        },
+        {
+          "if": {
+            "properties": {"knowledge_kind": {"const": "observed_repository"}},
+            "required": ["knowledge_kind"]
+          },
+          "then": {"properties": {"pass_index": {"type": "integer"}}}
+        }
+      ],
       "additionalProperties": false
     }
   },

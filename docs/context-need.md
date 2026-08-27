@@ -95,29 +95,42 @@ satisfaction:
 status: pending
 ```
 
-## Versioned planning input
+## Versioned semantics and planning input
 
 `ContextNeed` v2 remains a readable, lossless compatibility shape for the
 currently derived id/type/requirement/status fields and its historical
 derivation/provenance maps. Those opaque maps are not treated as a safe source
 from which to invent subject, question, scope or satisfaction semantics.
 
-`ContextNeed` v3 adds required `planning_input` semantics with typed:
+`ContextNeed` v3 adds required `semantics` with typed:
 
 - subject and question/objective;
 - governed scope coordinates;
-- satisfaction requirements;
-- provider-neutral signals whose requested, observed or inferred origin and
-  source reference remain distinct.
+- satisfaction requirements.
 
 The lifecycle/context foundation remains the owner of these values. Query
 Planning and Context Resolver consume the v3 projection; they do not derive it
 from `Demand`, reinterpret v2 metadata or turn it into provider/backend syntax.
 
+Dynamic planning state is separate:
+
+```text
+ContextNeed
++ allowed governed context and explicit references
++ optional prior-pass observed evidence
+-> QueryPlanningInput
+-> QueryPlanningStrategy
+-> ContextQueryPlan
+```
+
+Observed repository signals, prior-pass evidence, `pass_index` and
+planner-inferred aliases never become part of `ContextNeed`. The Need remains a
+stable lifecycle-owned snapshot across resolution passes.
+
 Because a v2 reader cannot consume the added semantics without loss, v3 is an
 explicit schema version rather than an additive field under the old version.
 The v2 reader/round-trip remains supported. Upcasting v2 to v3 fails closed
-when the typed planning input is unavailable instead of manufacturing values.
+when the typed semantics are unavailable instead of manufacturing values.
 
 ## Required vs optional
 
