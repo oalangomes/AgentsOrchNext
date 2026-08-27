@@ -53,6 +53,14 @@ _REQUIREMENT_SATISFACTION_SCHEMA = {
         "query_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
         "alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
         "alignment_source": {"type": "string", "minLength": 1},
+        "relevance_eligible": {"type": "boolean"},
+        "grounded": {"type": "boolean"},
+        "grounding_sources": _STRING_LIST,
+        "grounding_reason": {"type": "string", "minLength": 1},
+        "authority_eligible": {"type": "boolean"},
+        "trust_eligible": {"type": "boolean"},
+        "evidence_compatible": {"type": "boolean"},
+        "capability_compatible": {"type": "boolean"},
         "matched_capabilities": _STRING_LIST,
         "matched_capability_sources": {
             "type": "object",
@@ -290,19 +298,24 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
             "additionalProperties": False,
         },
         "query_plan": {
-            "type": "object",
-            "required": [
-                "schema_version", "limit", "considered", "selected_count", "discarded_count"
+            "oneOf": [
+                {
+                    "type": "object",
+                    "required": [
+                        "schema_version", "limit", "considered", "selected_count", "discarded_count"
+                    ],
+                    "properties": {
+                        "schema_version": {"const": 1},
+                        "limit": {"type": "integer", "minimum": 1},
+                        "considered": {"type": "array", "items": {"type": "object"}},
+                        "selected_count": {"type": "integer", "minimum": 0},
+                        "discarded_count": {"type": "integer", "minimum": 0},
+                        "protection": {"type": "object"},
+                    },
+                    "additionalProperties": False,
+                },
+                {"type": "object", "maxProperties": 0},
             ],
-            "properties": {
-                "schema_version": {"const": 1},
-                "limit": {"type": "integer", "minimum": 1},
-                "considered": {"type": "array", "items": {"type": "object"}},
-                "selected_count": {"type": "integer", "minimum": 0},
-                "discarded_count": {"type": "integer", "minimum": 0},
-                "protection": {"type": "object"},
-            },
-            "additionalProperties": False,
         },
         "references_detected": {"type": "array", "items": {"type": "object"}},
         "queries": _STRING_LIST,
@@ -394,8 +407,18 @@ CONTEXT_RESOLUTION_SCHEMA: dict[str, object] = {
         "metrics": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
         "telemetry": {"type": "object"},
         "conflicts": {"type": "array", "items": {"type": "object"}},
+        "need_resolution": {"type": "object"},
         "generated_at": {"type": "string"},
     },
+    "allOf": [
+        {
+            "if": {
+                "required": ["query_plan"],
+                "properties": {"query_plan": {"maxProperties": 0}},
+            },
+            "then": {"required": ["need_resolution"]},
+        }
+    ],
     "additionalProperties": False,
 }
 

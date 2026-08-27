@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 24 de agosto de 2026.
+Data de referencia: 27 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -71,6 +71,14 @@ Demand -> ExecutionPlan -> CanonicalContextState
   adapter de compatibilidade explicito e o request de providers preserva
   `Demand`; `step`/`state` permanecem opcionais apenas para providers bootstrap
   legados e sao sempre `None` no caminho lifecycle-native;
+- o mesmo `ContextResolver` possui agora um path P5 explicitamente Need-driven
+  para `ContextQueryPlan`s precomputados e `EvidenceCandidate`s governados
+  reutilizaveis: reuse e avaliado antes de retrieval, somente Needs ainda
+  insuficientes consultam providers, candidate x Need separa relevancia,
+  grounding, authority/trust eligibility, compatibilidade e satisfaction, e um
+  ledger global limita calls, admissao/output de candidates e relationship
+  nodes sem multiplicar budgets por Need; a integracao desse path pelo lifecycle
+  e a consequencia sobre Envelope permanecem reservadas para P7;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos

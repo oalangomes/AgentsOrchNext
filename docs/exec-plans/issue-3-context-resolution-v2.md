@@ -755,6 +755,88 @@ Exit gate: the same `ContextResolver` handles reuse through final selection and
 satisfaction; no optional inference/provider call occurs for already-satisfied
 Needs.
 
+#### P5 implementation record — 2026-08-27
+
+- `ContextResolutionInput` now accepts precomputed `ContextQueryPlan`s and
+  reusable governed `EvidenceCandidate`s as explicit additive inputs. Supplying
+  either selects the native Need-driven path in the existing `ContextResolver`;
+  bootstrap and prior lifecycle-neutral calls remain on the isolated legacy
+  adapter/path.
+- Reuse is normalized, ranked, evaluated and selected before repository-hint
+  discovery, manifest loading or any provider effect. Only missing requirements
+  with a matching precomputed plan enter reference/discovery retrieval.
+- Candidate × Need decisions now expose separate relevance, grounding,
+  authority eligibility, trust eligibility, evidence compatibility, capability
+  compatibility and final satisfaction. Provider alignment is scoped to the
+  Need whose request produced it; ungrounded requested identifiers require an
+  actual candidate observation.
+- One request-global ledger bounds provider calls, cumulative per-provider and
+  total candidate admission, selected candidate output and relationship nodes.
+  Exhaustion is diagnostic and leaves remaining Needs unresolved.
+- Direct references remain structural and precede discovery. Their failures are
+  retained per Need even when policy permits discovery fallback. The existing
+  repeated-query targeted behavior remains only as an explicitly reported,
+  bounded compatibility path; no observed-vocabulary follow-up was added.
+- `ContextResolutionReport` v2 gained only additive/optional schema fields under
+  `need_resolution`; lifecycle consequences remain outside the report.
+
+P5 focused Engineering Harness (`tests/test_context_resolution_issue03.py`):
+
+| Scenario | Proof | Status |
+|---|---|---|
+| A reuse satisfies all | zero provider/planner/subprocess effect; reuse provenance | passed |
+| B partial reuse | only unmet Need reaches retrieval | passed |
+| C cross-Need false coverage | A-scoped alignment cannot satisfy B | passed |
+| D requested identifier | generic evidence remains insufficiently grounded | passed |
+| E direct reference | reference first; failure survives discovery | passed |
+| F provider replacement | satisfaction stable; provider provenance changes only | passed |
+| G global budgets | provider calls, admission and output do not multiply by Need | passed |
+| H network/cross-repo denial | zero external call; typed reason preserved | passed |
+| I relationship grounding | grounding contribution plus global node/capability bounds | passed |
+| J bootstrap regression | `resolve(...)` keeps legacy Demand query/provider fields | passed |
+
+P5 focused result: 19 passed. P1-P4 plus architecture/package regression result:
+81 passed. Resolver/provider/LocalSemantic/Solr regression result: 176 passed.
+The package-boundary suite exposed and corrected a pre-existing P1-P4 golden
+that still counted the public API before the 14 already-approved issue #3
+exports; P5 itself adds no public export.
+
+Required repository gates after the final P5 diff: `ruff`, `mypy`, diff-check,
+build and repository guidance passed; the complete suite passed with 977 tests
+and 2 skips; branch coverage passed at 85.02% against the 70% threshold. The
+Benchmark 006 harness was not executed.
+
+#### Architecture Guardian P5 REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: only the existing `ContextResolver` native Need-driven input,
+reuse/evaluation/retrieval sequence, request-global ledger, candidate × Need
+decisions, additive report/schema fields, compatibility regression and P5
+documentation.
+
+Invariants checked: `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-13`, `AG-14`,
+`AG-17`, `AG-19`, `AG-20`.
+
+Findings: none after closure. Review hardened semantic candidate identity across
+provider composition, rejected a native invocation without any Need, and made
+the empty legacy `query_plan` compatibility shape conditional on the additive
+native diagnostics. Reuse and provider output use the same resolver semantics;
+retrieval alignment remains scoped to its originating Need; budget exhaustion
+cannot create satisfaction; and provider output remains proposal/evidence only.
+
+Missing regression proof: none for P5. Lifecycle consumption and Envelope
+consequences remain intentionally absent until P7; evidence-grounded observed-
+vocabulary follow-up and strategy integration remain P6 scope.
+
+Scope drift: none. No parallel resolver, ContextNeed derivation, internal
+inference/LLM call, subprocess, provider-specific candidate, lifecycle mutation,
+real inference-adapter certification, Slice 03, Benchmark 006 harness/tuning or
+ADR 0029 implementation was introduced.
+
+Minimal next action: stop at P5. P6 may begin only under a separate explicit
+instruction.
+
 ### P6 — Bounded evidence-grounded follow-up and strategy integration
 
 - build follow-up planning input from the unmet Need and bounded first-pass
@@ -801,23 +883,23 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 
 | AC | Proof | Planned test/evidence | Phase | Status |
 |---|---|---|---|---|
-| AC-01 | reuse has zero external/planner effects | `tests/test_context_resolution_issue03.py` | P5 | pending |
-| AC-02 | direct reference precedes discovery | existing governance tests + issue03 regression | P5 | pending |
-| AC-03 | below-threshold discovery rejected | existing governance tests | P5 | pending |
-| AC-04 | authority precedence after eligibility/grounding | issue03 evaluation fixture | P5 | pending |
-| AC-05 | bounded relationship type/depth/nodes/cycles | existing V2 tests + regression | P5 | pending |
-| AC-06 | provider fallback preserves unresolved reference | issue03 resolver fixture | P5 | pending |
+| AC-01 | reuse has zero external/planner effects | `tests/test_context_resolution_issue03.py` | P5 | passed |
+| AC-02 | direct reference precedes discovery | existing governance tests + issue03 regression | P5 | passed |
+| AC-03 | below-threshold discovery rejected | existing governance tests | P5 | passed |
+| AC-04 | authority precedence after eligibility/grounding | issue03 evaluation fixture | P5 | passed |
+| AC-05 | bounded relationship type/depth/nodes/cycles | existing V2 tests + regression | P5 | passed |
+| AC-06 | provider fallback preserves unresolved reference | issue03 resolver fixture | P5 | passed |
 | AC-07 | context/executor/inference network policies differ | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` | P3 | passed |
 | AC-08 | projection loss invalidates readiness | existing composition/lifecycle tests + E2E | P7 | pending |
 | AC-09 | required unresolved Need cannot reach Envelope | issue03 E2E | P7 | pending |
 | AC-10 | optional unresolved Need remains explicit | issue03 E2E | P7 | pending |
-| AC-11 | provider order/ranking deterministic | issue03 resolver fixture | P5 | pending |
+| AC-11 | provider order/ranking deterministic | issue03 resolver fixture | P5 | passed |
 | AC-12 | replay calls neither providers nor planner inference | `test_replay_of_accepted_inference_has_zero_external_effects` + fallback replay proof | P4 | passed |
 | AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | pending |
-| AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | pending |
+| AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | passed |
 | AC-15 | requested identifier is not observed proof | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | P2 | passed |
-| AC-16 | inferred alias remains semantic until grounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | P2/P5 | P2 passed; P5 pending |
-| AC-17 | semantic similarity cannot create false coverage | issue03 satisfaction fixture | P5 | pending |
+| AC-16 | inferred alias remains semantic until grounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | P2/P5 | passed |
+| AC-17 | semantic similarity cannot create false coverage | issue03 satisfaction fixture | P5 | passed |
 | AC-18 | follow-up uses bounded observed vocabulary | issue03 follow-up fixture | P6 | pending |
 | AC-19 | follow-up stops at pass budget | issue03 follow-up fixture | P6 | pending |
 | AC-20 | deterministic fallback follows explicit policy | internal inference strategy test | P6 | pending |
@@ -839,10 +921,10 @@ Additional cross-cutting proof:
 | AC | Proof | Planned test/evidence | Phase | Status |
 |---|---|---|---|---|
 | AC-33 | canonical/public schema evolution is lossless | `tests/test_issue03_p1_contracts.py` schema + round-trip/previous-reader tests | P1 | passed |
-| AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | pending |
+| AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
 | AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | P3 passed; P7 pending |
 | AC-36 | model/executor selection is explicit, no routing invention | P3 config and selection tests | P3 | passed |
-| AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | pending |
+| AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
 | AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config scan | P2/P8 | P2 passed; P8 pending |
 
 P1 contract-gate evidence:
@@ -965,6 +1047,8 @@ python scripts/verify_repository_guidance.py
 - P1 status: `PASS`
 - Architecture Guardian P1 REVIEW: `PASS`
 - independent P1 findings: resolved
+- P5 status: `PASS`
+- Architecture Guardian P5 REVIEW: `PASS`
 - final status: pending
 - merged PR: pending
 - residual risks: pending

@@ -50,6 +50,24 @@ from lifecycle-neutral `resolve_input(...)` always expose `step=None` and
 `state=None`; current providers use query signals, evidence requirements,
 references, workspace/revision, modes and limits instead.
 
+The P5 native path is selected explicitly when `ContextResolutionInput` carries
+precomputed provider-independent `query_plans` and/or `reusable_evidence`.
+Lifecycle/context ownership still derives `ContextNeed` semantics and query
+planning remains outside the Resolver. The Resolver first normalizes and
+evaluates reusable `EvidenceCandidate` values with its ordinary ranking and
+requirement-satisfaction semantics. Only requirements still missing coverage
+are sent to their corresponding `ContextQueryPlan`; the Demand-wide query
+builder remains isolated to bootstrap compatibility.
+
+Reuse, reference, discovery, targeted compatibility retrieval and relationship
+expansion share one request-global budget ledger. Candidate admission is bounded
+both globally and cumulatively per provider, selected output uses the existing
+global evidence limit, relationship nodes retain their global bound, and
+provider calls use a fixed request/provider allowance derived from the existing
+reference/discovery/targeted-pass policy. Processing more Needs therefore does
+not multiply any nominal request budget. Exhaustion remains an unresolved Need
+with explicit diagnostics; it never becomes satisfaction.
+
 ## Governed query planning
 
 The currently implemented query-planning strategy is deterministic and does
@@ -249,6 +267,17 @@ and prove one of the requested candidate capabilities when capabilities are
 declared. `knowledge_type: code` therefore never proves `implementation` by
 itself. Every requirement records selected `satisfied_by` decisions and
 aggregate `rejected_by_reason` counts.
+
+For the native Need-driven path, every candidate × requirement decision also
+records Need-specific relevance, grounding, authority eligibility, trust
+eligibility, evidence/knowledge compatibility, capability compatibility and the
+final satisfaction decision. A provider alignment score is applicable only to
+the Need whose query produced the candidate. Reusable evidence must demonstrate
+bounded query support, and an ungrounded requested identifier becomes grounded
+only when candidate evidence actually observes it. Compatible relationships may
+provide grounding, but never confer authority, trust or capability by
+themselves. Generic aligned or authoritative evidence for one Need cannot close
+another Need.
 
 Three scores have deliberately separate contracts. `EvidenceCandidate.score`
 is the provider-native retrieval score used by ranking.
@@ -544,6 +573,12 @@ skips, normalized candidates, separate evaluations, unresolved references,
 discards, relationship decisions, coverage and targeted passes, latency,
 counts, and estimated context tokens by source type. Additive P1 fields preserve
 the V2 compatibility version.
+
+Native P5 reports add `need_resolution` with Needs considered, reusable evidence,
+pre-retrieval satisfaction, Needs sent to retrieval, the complete candidate ×
+Need matrix, global budget consumption/exhaustion, unresolved required versus
+optional Needs, provider skip/block reasons and whether the unchanged targeted
+compatibility path was used. This report makes no lifecycle decision.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does
