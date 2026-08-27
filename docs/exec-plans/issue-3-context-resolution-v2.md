@@ -517,6 +517,19 @@ Status: `PASS`.
   set and default-deny. `workspace_read` requires request, policy and adapter
   support. Model-provider transport is represented separately from direct
   web/tool permission.
+- The default-deny path now executes from an ephemeral scratch directory rather
+  than the repository. A repository workspace or descendant scope is admitted
+  only when `workspace_read` is granted, runtime policy allowlists it and the
+  caller supplies that exact scope; missing, external or unrequested scopes
+  fail before adapter work.
+- Internal Inference opts out of ambient process-environment inheritance. The
+  runtime projects only executor environment entries named by the inference
+  policy, while lifecycle `CoderInvocation` retains its legacy inheritance
+  default. Environment values are not included in Execution identity.
+- Optional cancellation is runtime-owned and projected onto the existing
+  mechanical `cancel_file` seam. Its control file must remain outside the
+  repository, does not grant inference permissions, and remains optional;
+  request timeout continues to bound the same shared process loop.
 - P3 performs only strict JSON-object normalization from raw `CoderResult` into
   immutable `InferenceResult`. Raw stdout/stderr/final_message are not the
   result and do not flow into structured semantics. Full size/schema/policy/
@@ -526,8 +539,8 @@ Status: `PASS`.
 Focused evidence:
 
 ```text
-pytest tests/test_issue03_p3_governed_inference.py: 10 passed
-focused P1/P2/P3/lifecycle/executor/architecture regressions: 352 passed, 1 deselected
+pytest tests/test_issue03_p3_governed_inference.py: 13 passed
+focused P1/P2/P3/lifecycle/executor/architecture regressions: 347 passed
 ruff check src tests: PASS
 mypy src/agentsorch: PASS
 python3 scripts/verify_repository_guidance.py: PASS
@@ -561,6 +574,37 @@ replay zero-effects. No P3 scope drift was found.
 
 Minimal next action: P4 only, extending existing execution/audit persistence
 without connecting provider execution before accepted facts are durable.
+
+#### Architecture Guardian P3 findings-closure REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: only the independent P3 corrections for inference workspace
+isolation, process-environment isolation and runtime-owned cancellation, plus
+their fake/mechanical regression harness and completion evidence.
+
+Invariants checked: `AG-05`, `AG-08`, `AG-14`, `AG-17`, `AG-19`, `AG-20`.
+
+Findings: none. Denied workspace read now selects a cleaned ephemeral cwd;
+granted read requires an exact policy-allowlisted repository scope. Internal
+Inference explicitly disables ambient environment inheritance and receives
+only allowlisted values from the selected executor configuration, while the
+lifecycle invocation compatibility default remains unchanged. Optional
+cancellation is supplied by the governed runtime, stays outside the repository,
+and reuses the existing bounded process loop without adding request, PlanStep
+or lifecycle authority.
+
+Missing regression proof: none for these three P3 findings. P4 still owns only
+the previously recorded persistence-before-consumption, full validation and
+replay zero-effects proofs.
+
+Scope drift: none. No Context Resolver/provider connection, concrete inference
+adapter certification, persistence/replay, second runtime, Benchmark 006 or
+Slice 03 change was introduced. The unrelated pre-existing modification under
+`scripts/part10_local_validation/run.sh` was not touched or reviewed.
+
+Minimal next action: stop at the P3 boundary. P4 may begin only under a separate
+explicit instruction.
 
 ### P4 — Validation, persistence ordering and replay
 
@@ -730,6 +774,9 @@ P3 governed-execution evidence:
 | P3-08 | binding availability, executor and model selection are explicit policy decisions | `test_binding_executor_model_and_adapter_are_explicit_and_distinct` | passed |
 | P3-09 | lifecycle PlanStep adapter behavior remains compatible | `test_lifecycle_plan_step_adapter_and_execution_boundary_remain_intact` + lifecycle/executor regressions | passed |
 | P3-10 | Internal Inference performs no ContextProvider call | `test_compatible_adapter_swap_preserves_structured_inference_semantics` | passed |
+| P3-11 | denied workspace read uses an ephemeral non-repository cwd; granted read requires an explicit authorized scope | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` + `test_workspace_read_requires_request_policy_and_adapter_support` | passed |
+| P3-12 | Internal Inference does not inherit ambient host environment and admits only policy-allowed executor entries | `test_internal_inference_process_environment_is_explicit_and_isolated` + lifecycle compatibility regression | passed |
+| P3-13 | runtime-owned optional cancellation reuses bounded mechanical process handling without PlanStep or permission authority | `test_runtime_owned_cancellation_uses_mechanical_seam_without_authority` + `test_missing_cancellation_configuration_remains_valid` | passed |
 
 ## Negative assertions
 

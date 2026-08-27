@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, cast
@@ -55,6 +58,8 @@ class InferenceExecutionPolicy:
     compatibility_profile: str
     allowed_permissions: tuple[InferencePermission, ...] = ()
     allow_model_provider_transport: bool = False
+    allowed_environment_variables: tuple[str, ...] = ()
+    allowed_workspace_scopes: tuple[Path, ...] = ()
 
     def __post_init__(self) -> None:
         if any(
@@ -71,6 +76,26 @@ class InferenceExecutionPolicy:
             raise ValueError("Inference execution policy permissions must be unique")
         if not set(self.allowed_permissions) <= set(INFERENCE_PERMISSIONS):
             raise ValueError("Inference execution policy permission is unknown")
+        if len(self.allowed_environment_variables) != len(
+            set(self.allowed_environment_variables)
+        ):
+            raise ValueError(
+                "Inference execution policy environment variables must be unique"
+            )
+        if any(not name.strip() for name in self.allowed_environment_variables):
+            raise ValueError(
+                "Inference execution policy environment variable must not be empty"
+            )
+        resolved_scopes = tuple(scope.resolve() for scope in self.allowed_workspace_scopes)
+        if len(resolved_scopes) != len(set(resolved_scopes)):
+            raise ValueError(
+                "Inference execution policy workspace scopes must be unique"
+            )
+        if any(not scope.is_absolute() for scope in self.allowed_workspace_scopes):
+            raise ValueError(
+                "Inference execution policy workspace scopes must be absolute"
+            )
+        object.__setattr__(self, "allowed_workspace_scopes", resolved_scopes)
 
 
 @dataclass(frozen=True)
@@ -134,6 +159,7 @@ class InferenceInvocation:
     effective_permissions: ResolvedInferencePermissions
     environment: dict[str, str] = field(default_factory=dict)
     cancel_file: Path | None = None
+    inherit_ambient_environment: bool = False
 
     def __post_init__(self) -> None:
         required = (self.execution_id, self.executor, self.adapter, self.model)
@@ -145,6 +171,8 @@ class InferenceInvocation:
             raise ValueError("Inference invocation timeout must be positive")
         object.__setattr__(self, "workspace", self.workspace.resolve())
         object.__setattr__(self, "environment", dict(self.environment))
+        if self.cancel_file is not None:
+            object.__setattr__(self, "cancel_file", self.cancel_file.resolve())
 
 
 class InferenceCompatibleAdapter(Protocol):
@@ -164,6 +192,8 @@ class InferenceCompatibleAdapter(Protocol):
         workspace: Path,
         timeout_seconds: int,
         permissions: ResolvedInferencePermissions,
+        environment: dict[str, str],
+        cancel_file: Path | None,
     ) -> InferenceInvocation: ...
 
     def run(self, invocation: InferenceInvocation) -> CoderResult: ...
@@ -204,6 +234,8 @@ class GovernedExecutionRuntime:
         executor: CoderDefinition,
         adapter: object,
         inference_policy: InferenceExecutionPolicy,
+        workspace_scope: Path | None = None,
+        cancel_file: Path | None = None,
     ) -> InferenceResult:
         adapter_id = _resolve_selection(
             request=request,
@@ -221,6 +253,11 @@ class GovernedExecutionRuntime:
             policy=inference_policy,
             permissions=permissions,
         )
+        environment = _resolve_inference_environment(executor, inference_policy)
+        resolved_cancel_file = _resolve_inference_cancel_file(
+            cancel_file,
+            runtime_workspace=self.workspace,
+        )
         execution = self.allocate(
             scope=_inference_execution_scope(
                 request=request,
@@ -228,40 +265,53 @@ class GovernedExecutionRuntime:
                 adapter_id=adapter_id,
                 inference_policy=inference_policy,
                 permissions=permissions,
+                workspace_scope=workspace_scope,
+                environment=environment,
+                cancellation_configured=resolved_cancel_file is not None,
             ),
             binding=binding,
         )
         prompt = _inference_prompt(request)
-        invocation = compatible.build_inference_invocation(
-            execution_id=str(execution["id"]),
-            executor_id=executor.id,
-            command=executor.command,
-            model=request.model,
-            prompt=prompt,
-            workspace=self.workspace,
-            timeout_seconds=request.timeout_seconds,
+        with _inference_workspace(
+            runtime_workspace=self.workspace,
             permissions=permissions,
-        )
-        _validate_inference_invocation(
-            invocation,
-            execution_id=str(execution["id"]),
-            executor=executor,
-            adapter_id=adapter_id,
-            request=request,
-            prompt=prompt,
-            workspace=self.workspace,
-            permissions=permissions,
-        )
-        raw_result = compatible.run(invocation)
-        return _normalize_inference_result(
-            request=request,
-            execution_id=str(execution["id"]),
-            binding=binding,
-            executor=executor,
-            adapter_id=adapter_id,
-            compatibility=compatible.inference_compatibility,
-            raw_result=raw_result,
-        )
+            workspace_scope=workspace_scope,
+            allowed_workspace_scopes=inference_policy.allowed_workspace_scopes,
+        ) as invocation_workspace:
+            invocation = compatible.build_inference_invocation(
+                execution_id=str(execution["id"]),
+                executor_id=executor.id,
+                command=executor.command,
+                model=request.model,
+                prompt=prompt,
+                workspace=invocation_workspace,
+                timeout_seconds=request.timeout_seconds,
+                permissions=permissions,
+                environment=environment,
+                cancel_file=resolved_cancel_file,
+            )
+            _validate_inference_invocation(
+                invocation,
+                execution_id=str(execution["id"]),
+                executor=executor,
+                adapter_id=adapter_id,
+                request=request,
+                prompt=prompt,
+                workspace=invocation_workspace,
+                permissions=permissions,
+                environment=environment,
+                cancel_file=resolved_cancel_file,
+            )
+            raw_result = compatible.run(invocation)
+            return _normalize_inference_result(
+                request=request,
+                execution_id=str(execution["id"]),
+                binding=binding,
+                executor=executor,
+                adapter_id=adapter_id,
+                compatibility=compatible.inference_compatibility,
+                raw_result=raw_result,
+            )
 
 
 def allocate_execution(
@@ -395,6 +445,9 @@ def _inference_execution_scope(
     adapter_id: str,
     inference_policy: InferenceExecutionPolicy,
     permissions: ResolvedInferencePermissions,
+    workspace_scope: Path | None,
+    environment: dict[str, str],
+    cancellation_configured: bool,
 ) -> dict[str, object]:
     return {
         "demand_id": request.demand_ref,
@@ -413,7 +466,77 @@ def _inference_execution_scope(
         "inference_policy_id": inference_policy.id,
         "effective_permissions": list(permissions.granted),
         "model_provider_transport": permissions.model_provider_transport,
+        "workspace_scope": (
+            str(workspace_scope.resolve()) if workspace_scope is not None else None
+        ),
+        "environment_variables": sorted(environment),
+        "cancellation_configured": cancellation_configured,
     }
+
+
+def _resolve_inference_environment(
+    executor: CoderDefinition,
+    policy: InferenceExecutionPolicy,
+) -> dict[str, str]:
+    environment: dict[str, str] = {}
+    for name in policy.allowed_environment_variables:
+        if name not in executor.environment:
+            raise GovernedExecutionError(
+                f"inference_environment_variable_not_configured:{name}"
+            )
+        environment[name] = executor.environment[name]
+    return environment
+
+
+def _resolve_inference_cancel_file(
+    cancel_file: Path | None,
+    *,
+    runtime_workspace: Path,
+) -> Path | None:
+    if cancel_file is None:
+        return None
+    resolved = cancel_file.resolve()
+    if resolved == runtime_workspace or runtime_workspace in resolved.parents:
+        raise GovernedExecutionError(
+            "inference_cancellation_control_must_be_outside_workspace"
+        )
+    if not resolved.parent.is_dir():
+        raise GovernedExecutionError(
+            "inference_cancellation_control_parent_missing"
+        )
+    return resolved
+
+
+@contextmanager
+def _inference_workspace(
+    *,
+    runtime_workspace: Path,
+    permissions: ResolvedInferencePermissions,
+    workspace_scope: Path | None,
+    allowed_workspace_scopes: tuple[Path, ...],
+) -> Iterator[Path]:
+    if "workspace_read" in permissions.granted:
+        if workspace_scope is None:
+            raise GovernedExecutionError("inference_workspace_scope_required")
+        resolved_scope = workspace_scope.resolve()
+        if any(
+            scope != runtime_workspace and runtime_workspace not in scope.parents
+            for scope in allowed_workspace_scopes
+        ):
+            raise GovernedExecutionError("inference_workspace_policy_scope_invalid")
+        if resolved_scope not in allowed_workspace_scopes:
+            raise GovernedExecutionError("inference_workspace_scope_not_authorized")
+        if not resolved_scope.is_dir():
+            raise GovernedExecutionError("inference_workspace_scope_missing")
+        yield resolved_scope
+        return
+    if workspace_scope is not None:
+        raise GovernedExecutionError("inference_workspace_scope_not_allowed")
+    with tempfile.TemporaryDirectory(prefix="agentsorch-inference-") as scratch:
+        resolved_scratch = Path(scratch).resolve()
+        if resolved_scratch == runtime_workspace or runtime_workspace in resolved_scratch.parents:
+            raise GovernedExecutionError("inference_scratch_exposes_workspace")
+        yield resolved_scratch
 
 
 def _inference_prompt(request: InferenceRequest) -> str:
@@ -445,6 +568,8 @@ def _validate_inference_invocation(
     prompt: str,
     workspace: Path,
     permissions: ResolvedInferencePermissions,
+    environment: dict[str, str],
+    cancel_file: Path | None,
 ) -> None:
     if not isinstance(invocation, MechanicalInvocation):
         raise GovernedExecutionError("inference_invocation_not_mechanical")
@@ -462,10 +587,12 @@ def _validate_inference_invocation(
         raise GovernedExecutionError("inference_invocation_bounds_mismatch")
     if invocation.effective_permissions != permissions:
         raise GovernedExecutionError("inference_invocation_permission_mismatch")
-    if invocation.environment:
-        raise GovernedExecutionError("inference_invocation_environment_not_allowed")
-    if invocation.cancel_file is not None:
-        raise GovernedExecutionError("inference_invocation_cancel_file_not_configured")
+    if invocation.environment != environment:
+        raise GovernedExecutionError("inference_invocation_environment_mismatch")
+    if invocation.inherit_ambient_environment:
+        raise GovernedExecutionError("inference_invocation_ambient_environment_enabled")
+    if invocation.cancel_file != cancel_file:
+        raise GovernedExecutionError("inference_invocation_cancellation_mismatch")
 
 
 def _normalize_inference_result(

@@ -9,12 +9,14 @@ from pathlib import Path
 import pytest
 
 from agentsorch.context import resolution as resolution_module
+from agentsorch.execution import adapters as adapter_module
 from agentsorch.execution import governed as governed_execution
 from agentsorch.execution.adapters import (
     CoderInvocation,
     CoderResult,
     CodexCliAdapter,
     MechanicalInvocation,
+    _run_process,
 )
 from agentsorch.execution.governed import (
     GovernedExecutionRuntime,
@@ -93,6 +95,8 @@ def _permission_policy(
     *,
     allowed: tuple[str, ...] = (),
     allow_model_provider_transport: bool = True,
+    allowed_environment_variables: tuple[str, ...] = (),
+    allowed_workspace_scopes: tuple[Path, ...] = (),
 ) -> InferenceExecutionPolicy:
     return InferenceExecutionPolicy(
         id="inference-policy",
@@ -101,6 +105,8 @@ def _permission_policy(
         compatibility_profile="restricted-inference-v1",
         allowed_permissions=allowed,  # type: ignore[arg-type]
         allow_model_provider_transport=allow_model_provider_transport,
+        allowed_environment_variables=allowed_environment_variables,
+        allowed_workspace_scopes=allowed_workspace_scopes,
     )
 
 
@@ -136,6 +142,8 @@ class _CompatibleFakeAdapter:
         workspace: Path,
         timeout_seconds: int,
         permissions: ResolvedInferencePermissions,
+        environment: dict[str, str],
+        cancel_file: Path | None,
     ) -> InferenceInvocation:
         self.build_calls += 1
         invocation = InferenceInvocation(
@@ -147,8 +155,9 @@ class _CompatibleFakeAdapter:
             stdin=prompt,
             workspace=workspace,
             timeout_seconds=timeout_seconds,
-            environment={},
+            environment=environment,
             effective_permissions=permissions,
+            cancel_file=cancel_file,
         )
         self.last_invocation = invocation
         return invocation
@@ -204,6 +213,8 @@ def _execute(
     request: InferenceRequest | None = None,
     permission_policy: InferenceExecutionPolicy | None = None,
     binding_available: bool = True,
+    workspace_scope: Path | None = None,
+    cancel_file: Path | None = None,
 ) -> InferenceResult:
     return GovernedExecutionRuntime(tmp_path).execute_inference(
         request=request or _request(),
@@ -213,6 +224,8 @@ def _execute(
         executor=_executor(adapter.adapter_id),
         adapter=adapter,
         inference_policy=permission_policy or _permission_policy(),
+        workspace_scope=workspace_scope,
+        cancel_file=cancel_file,
     )
 
 
@@ -362,6 +375,9 @@ def test_permissions_are_runtime_resolved_default_deny_and_not_inherited(
     assert invocation.effective_permissions.denied == INFERENCE_PERMISSIONS
     assert invocation.effective_permissions.model_provider_transport is True
     assert invocation.environment == {}
+    assert invocation.inherit_ambient_environment is False
+    assert invocation.workspace != tmp_path.resolve()
+    assert not invocation.workspace.exists()
     assert "workspace-write" not in invocation.argv
     assert "shell" not in invocation.argv
     assert "web" not in invocation.argv
@@ -385,6 +401,37 @@ def test_workspace_read_requires_request_policy_and_adapter_support(
         payload={"signals": []},
         supports_grants=("workspace_read",),
     )
+    authorized_scope = tmp_path / "authorized-scope"
+    authorized_scope.mkdir()
+
+    with pytest.raises(ValueError, match="inference_workspace_scope_required"):
+        _execute(
+            tmp_path,
+            adapter,
+            request=request,
+            permission_policy=_permission_policy(
+                allowed=("workspace_read",),
+                allow_model_provider_transport=False,
+                allowed_workspace_scopes=(authorized_scope,),
+            ),
+        )
+    assert adapter.build_calls == adapter.run_calls == 0
+
+    outside_scope = tmp_path.parent / f"{tmp_path.name}-outside-scope"
+    outside_scope.mkdir()
+    with pytest.raises(ValueError, match="inference_workspace_scope_not_authorized"):
+        _execute(
+            tmp_path,
+            adapter,
+            request=request,
+            permission_policy=_permission_policy(
+                allowed=("workspace_read",),
+                allow_model_provider_transport=False,
+                allowed_workspace_scopes=(authorized_scope,),
+            ),
+            workspace_scope=outside_scope,
+        )
+    assert adapter.build_calls == adapter.run_calls == 0
 
     _execute(
         tmp_path,
@@ -393,7 +440,9 @@ def test_workspace_read_requires_request_policy_and_adapter_support(
         permission_policy=_permission_policy(
             allowed=("workspace_read",),
             allow_model_provider_transport=False,
+            allowed_workspace_scopes=(authorized_scope,),
         ),
+        workspace_scope=authorized_scope,
     )
 
     invocation = adapter.last_invocation
@@ -401,6 +450,167 @@ def test_workspace_read_requires_request_policy_and_adapter_support(
     assert invocation.effective_permissions.granted == ("workspace_read",)
     assert set(invocation.effective_permissions.denied) == set(denied)
     assert invocation.effective_permissions.model_provider_transport is False
+    assert invocation.workspace == authorized_scope.resolve()
+
+
+def test_internal_inference_process_environment_is_explicit_and_isolated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = _CompatibleFakeAdapter(
+        "fake-compatible-a",
+        payload={"signals": []},
+    )
+    _execute(
+        tmp_path,
+        adapter,
+        permission_policy=_permission_policy(
+            allowed_environment_variables=("MUST_NOT_BE_INHERITED",),
+        ),
+    )
+    invocation = adapter.last_invocation
+    assert invocation is not None
+    assert invocation.environment == {"MUST_NOT_BE_INHERITED": "1"}
+    assert invocation.inherit_ambient_environment is False
+
+    captured_environment: dict[str, str] = {}
+
+    class CompletedProcess:
+        pid = 7103
+        returncode = 0
+
+        def communicate(
+            self,
+            input: str | None = None,
+            timeout: float | None = None,
+        ) -> tuple[str, str]:
+            del input, timeout
+            return '{"signals":[]}', ""
+
+    def fake_popen(*args: object, **kwargs: object) -> CompletedProcess:
+        del args
+        captured_environment.update(kwargs["env"])  # type: ignore[arg-type]
+        return CompletedProcess()
+
+    monkeypatch.setenv("AMBIENT_API_TOKEN", "must-not-leak")
+    monkeypatch.setenv("HOME", "/ambient/home")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "/ambient/xdg")
+    monkeypatch.setattr(adapter_module.shutil, "which", lambda command: command)
+    monkeypatch.setattr(adapter_module.subprocess, "Popen", fake_popen)
+
+    result = _run_process(
+        replace(invocation, workspace=tmp_path),
+        lambda returncode, stdout, stderr: CoderResult(
+            status="succeeded",
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+            final_message=stdout,
+        ),
+    )
+
+    assert result.status == "succeeded"
+    assert captured_environment == {"MUST_NOT_BE_INHERITED": "1"}
+    assert "AMBIENT_API_TOKEN" not in captured_environment
+    assert "HOME" not in captured_environment
+    assert "XDG_CONFIG_HOME" not in captured_environment
+
+
+def test_runtime_owned_cancellation_uses_mechanical_seam_without_authority(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    adapter = _CompatibleFakeAdapter(
+        "fake-compatible-a",
+        payload={"signals": []},
+    )
+    runtime_cancel_file = tmp_path.parent / f"{tmp_path.name}-inference.cancel"
+    runtime_cancel_file.unlink(missing_ok=True)
+    request = replace(_request(), timeout_seconds=7)
+
+    with pytest.raises(
+        ValueError,
+        match="inference_cancellation_control_must_be_outside_workspace",
+    ):
+        _execute(
+            tmp_path,
+            adapter,
+            request=request,
+            cancel_file=tmp_path / "inference.cancel",
+        )
+    assert adapter.build_calls == adapter.run_calls == 0
+
+    _execute(
+        tmp_path,
+        adapter,
+        request=request,
+        cancel_file=runtime_cancel_file,
+    )
+    invocation = adapter.last_invocation
+    assert invocation is not None
+    assert invocation.cancel_file == runtime_cancel_file.resolve()
+    assert invocation.timeout_seconds == 7
+    assert invocation.workspace != tmp_path.resolve()
+    assert invocation.effective_permissions.granted == ()
+    assert invocation.effective_permissions.denied == INFERENCE_PERMISSIONS
+    assert "PlanStep" not in inspect.getsource(
+        GovernedExecutionRuntime.execute_inference
+    )
+
+    runtime_cancel_file.touch()
+    signals: list[int] = []
+
+    class WaitingProcess:
+        pid = 7104
+        returncode = -15
+
+        def communicate(
+            self,
+            input: str | None = None,
+            timeout: float | None = None,
+        ) -> tuple[str, str]:
+            del input, timeout
+            return "", ""
+
+    monkeypatch.setattr(adapter_module.shutil, "which", lambda command: command)
+    monkeypatch.setattr(
+        adapter_module.subprocess,
+        "Popen",
+        lambda *args, **kwargs: WaitingProcess(),
+    )
+    monkeypatch.setattr(
+        adapter_module.os,
+        "killpg",
+        lambda pid, sig: signals.append(sig),
+    )
+
+    cancelled = _run_process(
+        replace(invocation, workspace=tmp_path),
+        lambda returncode, stdout, stderr: CoderResult(
+            status="succeeded",
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+            final_message=stdout,
+        ),
+    )
+
+    assert cancelled.status == "cancelled"
+    assert signals == [adapter_module.signal.SIGTERM]
+    runtime_cancel_file.unlink()
+
+
+def test_missing_cancellation_configuration_remains_valid(tmp_path: Path) -> None:
+    adapter = _CompatibleFakeAdapter(
+        "fake-compatible-a",
+        payload={"signals": []},
+    )
+
+    _execute(tmp_path, adapter)
+
+    invocation = adapter.last_invocation
+    assert invocation is not None
+    assert invocation.cancel_file is None
 
 
 def test_permission_or_transport_denial_fails_before_adapter_call(
@@ -535,6 +745,7 @@ def test_lifecycle_plan_step_adapter_and_execution_boundary_remain_intact(
     assert isinstance(invocation, CoderInvocation)
     assert invocation.executor == step.executor
     assert invocation.timeout_seconds == step.timeout_seconds
+    assert invocation.inherit_ambient_environment is True
     assert "execution_runtime.execute_lifecycle" in inspect.getsource(
         GovernedLifecycleRuntime.advance
     )
