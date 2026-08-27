@@ -25,6 +25,7 @@ from agentsorch.context.resolution import (
     EvidenceCandidate,
 )
 from agentsorch.contracts import Decision, Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.execution.governed import GovernedExecutionRuntime, allocate_execution
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ArtifactContract,
@@ -773,6 +774,7 @@ class ConfiguredLifecycleRuntime:
         self.workspace = workspace.resolve()
         self.catalog = catalog
         self.projector = projector or ContextProjector()
+        self.execution_runtime = GovernedExecutionRuntime(self.workspace)
         self.transition_resolver = TransitionResolver()
 
     def admit(self, *, demand: Demand, sources: tuple[SourceArtifact, ...]) -> AdmissionEvaluation:
@@ -1044,7 +1046,11 @@ class ConfiguredLifecycleRuntime:
         )
         execution.update({"envelope_id": envelope.id, "envelope_checksum": envelope.checksum, "role_profile_ref": role.ref, "selection_reason": selection.reason})
         repository.write_execution_envelope_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution)
-        result = executor.execute(envelope)
+        result = self.execution_runtime.execute_lifecycle(
+            execution=execution,
+            envelope=envelope,
+            executor=executor,
+        )
         execution.update({"status": result.status, "result_checksum": content_checksum(result.to_mapping())})
         repository.write_execution_result_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution, result=result.to_mapping())
         state = repository.append_if_semantic_checksum(expected_semantic_checksum=envelope.base_state_checksum, event_type="execution.recorded", payload={"execution": execution}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=context_view.id)
@@ -1641,8 +1647,10 @@ class ConfiguredLifecycleRuntime:
 
     @staticmethod
     def _allocate_execution(*, state: CanonicalDemandState, stage: StageInstance, run_id: str, binding: CapabilityBinding) -> dict[str, object]:
-        canonical = {"demand_id": state.demand_id, "run_id": run_id, "lifecycle_instance_id": state.lifecycle_instance.id, "stage_instance_id": stage.id, "base_state_version": state.state_version, "base_state_checksum": state.semantic_checksum, "binding_id": binding.id, "binding_capabilities": list(binding.capabilities), "binding_implementation_kind": binding.implementation_kind}
-        return {"id": stable_id("execution", canonical), **canonical}
+        return allocate_execution(
+            scope={"demand_id": state.demand_id, "run_id": run_id, "lifecycle_instance_id": state.lifecycle_instance.id, "stage_instance_id": stage.id, "base_state_version": state.state_version, "base_state_checksum": state.semantic_checksum},
+            binding=binding,
+        )
 
     @staticmethod
     def _correction_count(state: CanonicalDemandState, stage_id: str) -> int:

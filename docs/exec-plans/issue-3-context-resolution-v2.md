@@ -483,6 +483,85 @@ Exit gate: two compatible fake adapters preserve equivalent structured
 semantics; an incompatible adapter produces zero model/process calls; lifecycle
 Envelope tests remain unchanged and green.
 
+#### P3 completion record — 2026-08-27
+
+Status: `PASS`.
+
+- `GovernedExecutionRuntime` is the shared execution boundary. Both canonical
+  lifecycle runtime paths now delegate their unchanged
+  `ExecutionContextEnvelope -> ExecutionResult` call through it, and Internal
+  Inference enters separately as `InferenceRequest -> Execution ->
+  InferenceResult`.
+- `allocate_execution(...)` is the single stable Execution identity primitive
+  used by lifecycle and inference. Lifecycle execution mappings and ids remain
+  compatible; inference adds only request/correlation and selected execution
+  facts to its non-lifecycle scope.
+- The runtime consumes the existing `ExecutionPolicy` shape for explicit
+  required `CapabilityBinding` selection. A separate runtime-owned
+  `InferenceExecutionPolicy` pins executor, model, compatibility profile,
+  permission grants and model-provider transport. The request can declare
+  bounds but cannot grant effective permissions.
+- `CapabilityBinding`, `CoderDefinition` executor configuration and the
+  injected Adapter remain separate inputs. There is no registry, discovery,
+  cheapest/quota routing or default-model inheritance.
+- `InferenceAdapterCompatibility` must be present and prove the selected
+  profile, structured output, supported grants and enforceable denials before
+  invocation construction. Existing Codex/Copilot adapters remain uncertified
+  and fail closed before build/run/process work.
+- `InferenceInvocation` implements the P1 `MechanicalInvocation` seam without
+  PlanStep, Stage, Gate, outcome, transition or artifact authority. It receives
+  only the explicitly selected command/model, canonical bounded prompt,
+  workspace process boundary, timeout and runtime-resolved permissions; coder
+  defaults and environment are not inherited.
+- Permissions are partitioned across the complete Internal Inference permission
+  set and default-deny. `workspace_read` requires request, policy and adapter
+  support. Model-provider transport is represented separately from direct
+  web/tool permission.
+- P3 performs only strict JSON-object normalization from raw `CoderResult` into
+  immutable `InferenceResult`. Raw stdout/stderr/final_message are not the
+  result and do not flow into structured semantics. Full size/schema/policy/
+  provenance acceptance, persistence-before-consumption, Receipt persistence
+  and replay remain P4 work.
+
+Focused evidence:
+
+```text
+pytest tests/test_issue03_p3_governed_inference.py: 10 passed
+focused P1/P2/P3/lifecycle/executor/architecture regressions: 352 passed, 1 deselected
+ruff check src tests: PASS
+mypy src/agentsorch: PASS
+python3 scripts/verify_repository_guidance.py: PASS
+git diff --check: PASS
+```
+
+The deselected public-facade digest assertion remains the pre-P2 baseline
+mismatch recorded above. P3 does not modify the top-level facade.
+
+#### Architecture Guardian P3 REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: the shared governed execution extraction, lifecycle delegation,
+Internal Inference selection/permission/compatibility/normalization boundary,
+generic fake-adapter harness and this completion evidence.
+
+Invariants checked: `AG-01`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-13`,
+`AG-14`, `AG-17`, `AG-19`, `AG-20`.
+
+Findings: none. `InferenceRequest` is never converted into a PlanStep or
+Envelope; lifecycle execution retains its Envelope/ExecutionResult semantics;
+the shared mechanical invocation has no lifecycle authority; incompatible or
+under-enforcing adapters fail before invocation/model work; and no provider,
+state mutation, event stream, persistence/replay or resolver integration was
+introduced.
+
+Missing proof intentionally assigned to P4: durable request/result/Receipt and
+validation facts, persistence-before-consumption, full ordered validation and
+replay zero-effects. No P3 scope drift was found.
+
+Minimal next action: P4 only, extending existing execution/audit persistence
+without connecting provider execution before accepted facts are durable.
+
 ### P4 — Validation, persistence ordering and replay
 
 - normalize bounded adapter output into `InferenceResult`;
@@ -636,6 +715,21 @@ P2 deterministic-planning evidence:
 | P2-10 | planning has zero provider/adapter/process/lifecycle/state effects and no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | passed |
 | P2-11 | identical literals retain distinct exact/reference modalities while equivalent signals deduplicate | `test_same_literal_preserves_distinct_signal_modalities_and_dedupes_equivalents` | passed |
 | P2-12 | insufficient request-global budget fails closed before any accepted empty plan | `test_batch_planning_fails_closed_when_global_budget_cannot_cover_each_need` | passed |
+
+P3 governed-execution evidence:
+
+| AC | Proof | Test/evidence | Status |
+|---|---|---|---|
+| P3-01 | lifecycle and inference share Execution allocation/runtime while retaining distinct request/result contracts | `test_inference_uses_shared_execution_identity_without_plan_step_authority` + lifecycle regressions | passed |
+| P3-02 | no synthetic PlanStep or lifecycle authority enters Internal Inference | `test_inference_uses_shared_execution_identity_without_plan_step_authority` | passed |
+| P3-03 | two explicitly compatible adapters preserve structured proposal semantics | `test_compatible_adapter_swap_preserves_structured_inference_semantics` | passed |
+| P3-04 | incompatible and uncertified lifecycle adapters perform zero build/run/process work | `test_incompatible_adapter_fails_before_invocation_or_process_call` + `test_existing_lifecycle_adapter_is_not_implicitly_inference_compatible` | passed |
+| P3-05 | compatibility profile must enforce every effective denial | `test_compatibility_profile_must_enforce_every_effective_denial` | passed |
+| P3-06 | default-deny permissions and explicit provider transport do not inherit lifecycle executor defaults | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` | passed |
+| P3-07 | workspace read requires caller request, runtime policy and adapter support | `test_workspace_read_requires_request_policy_and_adapter_support` + denial matrix | passed |
+| P3-08 | binding availability, executor and model selection are explicit policy decisions | `test_binding_executor_model_and_adapter_are_explicit_and_distinct` | passed |
+| P3-09 | lifecycle PlanStep adapter behavior remains compatible | `test_lifecycle_plan_step_adapter_and_execution_boundary_remain_intact` + lifecycle/executor regressions | passed |
+| P3-10 | Internal Inference performs no ContextProvider call | `test_compatible_adapter_swap_preserves_structured_inference_semantics` | passed |
 
 ## Negative assertions
 
