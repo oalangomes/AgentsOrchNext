@@ -8,13 +8,15 @@ import pytest
 from jsonschema import ValidationError
 
 from agentsorch.context.resolution import (
-    ContextQueryPlan,
-    ContextQueryPlanProvenance,
-    ContextNeedPlanningInput,
-    ContextNeedPlanningSignal,
+    ContextNeedSemantics,
     ContextNeedSatisfactionRequirements,
     ContextNeedScope,
     ContextQuery,
+    ContextQueryPlan,
+    ContextQueryPlanProvenance,
+    ContextQuerySignalProvenance,
+    QueryPlanningInput,
+    QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
 )
 from agentsorch.context.query.planning import QueryPlanningReport, QuerySignal
@@ -38,8 +40,8 @@ from agentsorch.lifecycle.configured import ContextNeed
 from agentsorch.models import CoderDefinition, PlanStep
 
 
-def _planning_input() -> ContextNeedPlanningInput:
-    return ContextNeedPlanningInput(
+def _need_semantics() -> ContextNeedSemantics:
+    return ContextNeedSemantics(
         subject="checkout authorization",
         question="Where is authorization enforced for checkout commands?",
         scope=ContextNeedScope(
@@ -54,26 +56,6 @@ def _planning_input() -> ContextNeedPlanningInput:
             min_alignment_score=0.7,
             required_capabilities=("semantic", "reference"),
         ),
-        signals=(
-            ContextNeedPlanningSignal(
-                value="checkout authorization",
-                kind="subject",
-                origin="requested",
-                source_ref="demand:demand-1",
-            ),
-            ContextNeedPlanningSignal(
-                value="src/checkout/policy.py",
-                kind="reference",
-                origin="observed",
-                source_ref="evidence:evidence-1",
-            ),
-            ContextNeedPlanningSignal(
-                value="authorization policy",
-                kind="semantic",
-                origin="inferred",
-                source_ref="planner:deterministic",
-            ),
-        ),
     )
 
 
@@ -86,13 +68,13 @@ def _v3_need() -> ContextNeed:
         kind="architecture",
         requirement="required",
         schema_version=3,
-        planning_input=_planning_input(),
+        semantics=_need_semantics(),
         derivation={"owner": "lifecycle-context-foundation"},
         provenance={"derived_from": "governed-stage-input"},
     )
 
 
-def test_context_need_v3_semantic_planning_input_round_trips_losslessly() -> None:
+def test_context_need_v3_semantics_round_trip_without_dynamic_planning_state() -> None:
     need = _v3_need()
 
     mapping = need.to_mapping()
@@ -101,9 +83,16 @@ def test_context_need_v3_semantic_planning_input_round_trips_losslessly() -> Non
 
     assert restored == need
     assert restored.to_mapping() == mapping
-    assert restored.planning_input == _planning_input()
+    assert restored.semantics == _need_semantics()
+    assert set(restored.to_mapping()["semantics"]) == {
+        "subject",
+        "question",
+        "objective",
+        "scope",
+        "satisfaction",
+    }
     requirement = restored.resolution_requirement()
-    assert requirement.planning_input is restored.planning_input
+    assert requirement.need_semantics is restored.semantics
     assert requirement.resolution_requirement is not None
     assert requirement.resolution_requirement.minimum_relevant == 2
     assert requirement.resolution_requirement.target == 3
@@ -111,20 +100,47 @@ def test_context_need_v3_semantic_planning_input_round_trips_losslessly() -> Non
     assert requirement.resolution_requirement.min_alignment_score == pytest.approx(0.7)
 
 
-def test_context_need_signal_provenance_does_not_collapse() -> None:
-    restored = ContextNeed.from_mapping(_v3_need().to_mapping())
+def test_query_planning_input_owns_pass_context_without_mutating_context_need() -> None:
+    need = _v3_need()
+    stable_need = need.to_mapping()
+    first_pass = QueryPlanningInput(
+        context_need_ref=need.id,
+        need_semantics=need.semantics,
+        allowed_governed_context_refs=("artifact:design-1",),
+        requested_identifiers=("CHECKOUT-42",),
+        explicit_references=("repo://src/checkout/policy.py",),
+        pass_index=0,
+    )
+    follow_up = QueryPlanningInput(
+        context_need_ref=need.id,
+        need_semantics=need.semantics,
+        allowed_governed_context_refs=("artifact:design-1",),
+        requested_identifiers=("CHECKOUT-42",),
+        explicit_references=("repo://src/checkout/policy.py",),
+        observed_signals=(
+            QueryPlanningObservedSignal(
+                value="authorize_checkout",
+                kind="observed_repository",
+                source_ref="evidence:repository-symbol-1",
+                pass_index=0,
+            ),
+        ),
+        prior_pass_evidence_refs=("evidence:repository-symbol-1",),
+        pass_index=1,
+    )
 
-    assert restored.planning_input is not None
-    assert tuple(signal.origin for signal in restored.planning_input.signals) == (
-        "requested",
-        "observed",
-        "inferred",
+    validate_canonical_contract(
+        "query-planning-input.schema.json", first_pass.to_mapping(), version=1
     )
-    assert tuple(signal.source_ref for signal in restored.planning_input.signals) == (
-        "demand:demand-1",
-        "evidence:evidence-1",
-        "planner:deterministic",
+    validate_canonical_contract(
+        "query-planning-input.schema.json", follow_up.to_mapping(), version=1
     )
+    assert QueryPlanningInput.from_mapping(first_pass.to_mapping()) == first_pass
+    assert QueryPlanningInput.from_mapping(follow_up.to_mapping()) == follow_up
+    assert need.to_mapping() == stable_need
+    assert "observed_signals" not in stable_need["semantics"]
+    assert "prior_pass_evidence_refs" not in stable_need["semantics"]
+    assert "pass_index" not in stable_need["semantics"]
 
 
 def test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented() -> None:
@@ -145,10 +161,10 @@ def test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented() ->
     restored = ContextNeed.from_mapping(previous)
 
     assert restored.schema_version == 2
-    assert restored.planning_input is None
+    assert restored.semantics is None
     assert restored.to_mapping() == previous
     validate_canonical_contract("context-need.schema.json", previous, version=2)
-    with pytest.raises(ValueError, match="v3 requires typed planning_input"):
+    with pytest.raises(ValueError, match="v3 requires typed semantics"):
         ContextNeed.from_mapping({**previous, "schema_version": 3})
     with pytest.raises(ValidationError):
         validate_canonical_contract(
@@ -156,18 +172,19 @@ def test_context_need_v2_remains_lossless_and_v3_semantics_are_not_invented() ->
         )
 
 
-def test_context_need_planning_input_is_not_context_query_or_demand_derivation() -> None:
+def test_context_need_semantics_are_not_query_or_demand_derivation() -> None:
     need = _v3_need()
     requirement = need.resolution_requirement()
 
-    assert isinstance(requirement.planning_input, ContextNeedPlanningInput)
-    assert not isinstance(requirement.planning_input, ContextQuery)
-    assert "exact_terms" not in need.to_mapping()["planning_input"]
+    assert isinstance(requirement.need_semantics, ContextNeedSemantics)
+    assert not isinstance(requirement.need_semantics, ContextQuery)
+    assert not isinstance(requirement.need_semantics, QueryPlanningInput)
+    assert "exact_terms" not in need.to_mapping()["semantics"]
     assert tuple(inspect.signature(ContextNeed.resolution_requirement).parameters) == (
         "self",
         "scope_ref",
     )
-    assert requirement.planning_input == need.planning_input
+    assert requirement.need_semantics == need.semantics
     assert need.derivation == {"owner": "lifecycle-context-foundation"}
 
 
@@ -182,8 +199,8 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
             deterministic_fallback_allowed=True,
         ),
         query=ContextQuery(
-            exact_terms=("CHECKOUT-42",),
-            semantic_terms=("authorization policy",),
+            exact_terms=("CHECKOUT-42", "authorize_checkout"),
+            semantic_terms=("authorization policy", "checkout permission"),
             signals=(
                 QuerySignal(
                     value="CHECKOUT-42",
@@ -191,10 +208,21 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
                     classification="exact_identifier",
                     priority=100,
                     weight=1.0,
-                    origin="requested",
+                    origin="user",
                     source="context-need:need-1",
                     section="subject",
                     protected=True,
+                    required=True,
+                ),
+                QuerySignal(
+                    value="repo://src/checkout/policy.py",
+                    type="reference",
+                    classification="direct_reference",
+                    priority=95,
+                    weight=1.0,
+                    origin="user",
+                    source="context-need:need-1",
+                    section="reference",
                     required=True,
                 ),
                 QuerySignal(
@@ -203,11 +231,65 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
                     classification="semantic_phrase",
                     priority=70,
                     weight=0.7,
-                    origin="inferred",
+                    origin="state",
+                    source="artifact:design-1",
+                    section="governed_context",
+                ),
+                QuerySignal(
+                    value="authorize_checkout",
+                    type="exact",
+                    classification="exact_identifier",
+                    priority=80,
+                    weight=0.8,
+                    origin="state",
+                    source="repository:evidence-1",
+                    section="observed",
+                ),
+                QuerySignal(
+                    value="checkout permission",
+                    type="semantic",
+                    classification="semantic_phrase",
+                    priority=70,
+                    weight=0.7,
+                    origin="user",
                     source="inference-result:result-1",
                     section="proposal",
                     derived_from="CHECKOUT-42",
                 ),
+            ),
+        ),
+        signal_provenance=(
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind="requested_identifier",
+                grounding="ungrounded",
+                source_ref="demand:demand-1",
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=1,
+                knowledge_kind="explicit_reference",
+                grounding="ungrounded",
+                source_ref="demand:demand-1",
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=2,
+                knowledge_kind="governed_artifact",
+                grounding="grounded",
+                source_ref="artifact:design-1",
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=3,
+                knowledge_kind="observed_repository",
+                grounding="grounded",
+                source_ref="evidence:repository-symbol-1",
+                pass_index=0,
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=4,
+                knowledge_kind="planner_inferred_alias",
+                grounding="ungrounded",
+                source_ref="inference-result:result-1",
+                pass_index=1,
             ),
         ),
         provenance=ContextQueryPlanProvenance(
@@ -226,10 +308,16 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
 
     assert restored == plan
     assert restored.to_mapping() == mapping
-    assert tuple(signal.origin for signal in restored.query.signals) == (
-        "requested",
-        "inferred",
+    assert tuple(item.knowledge_kind for item in restored.signal_provenance) == (
+        "requested_identifier",
+        "explicit_reference",
+        "governed_artifact",
+        "observed_repository",
+        "planner_inferred_alias",
     )
+    assert restored.query.signals[0].origin == restored.query.signals[4].origin == "user"
+    assert restored.signal_provenance[3].pass_index == 0
+    assert restored.signal_provenance[4].grounding == "ungrounded"
     assert restored.strategy.selected == "internal_inference"
 
     with pytest.raises(ValueError, match="transient planning report"):
@@ -240,6 +328,7 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
             query=ContextQuery(
                 planning=QueryPlanningReport(schema_version=1, limit=1, considered=())
             ),
+            signal_provenance=(),
             provenance=plan.provenance,
             input_digest="sha256:input",
         )
@@ -247,6 +336,55 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
     without_version = {key: value for key, value in mapping.items() if key != "schema_version"}
     with pytest.raises(ValueError, match="unsupported ContextQueryPlan schema_version"):
         ContextQueryPlan.from_mapping(without_version)
+
+
+def test_context_query_plan_rejects_inferred_alias_as_exact_or_grounded() -> None:
+    with pytest.raises(ValueError, match="inferred alias must remain ungrounded"):
+        ContextQuerySignalProvenance(
+            signal_index=0,
+            knowledge_kind="planner_inferred_alias",
+            grounding="grounded",
+            source_ref="planner:proposal-1",
+        )
+
+    with pytest.raises(ValueError, match="inferred alias must remain semantic"):
+        ContextQueryPlan(
+            id="invalid-plan",
+            context_need_ref="need-1",
+            strategy=QueryPlanningStrategySelection(
+                requested="deterministic",
+                selected="deterministic",
+                reason="explicit policy",
+            ),
+            query=ContextQuery(
+                exact_terms=("checkout permission",),
+                signals=(
+                    QuerySignal(
+                        value="checkout permission",
+                        type="exact",
+                        classification="exact_identifier",
+                        priority=50,
+                        weight=0.5,
+                        origin="user",
+                        source="planner:proposal-1",
+                        section="proposal",
+                    ),
+                ),
+            ),
+            signal_provenance=(
+                ContextQuerySignalProvenance(
+                    signal_index=0,
+                    knowledge_kind="planner_inferred_alias",
+                    grounding="ungrounded",
+                    source_ref="planner:proposal-1",
+                ),
+            ),
+            provenance=ContextQueryPlanProvenance(
+                source="deterministic",
+                input_refs=("context-need:need-1",),
+            ),
+            input_digest="sha256:input",
+        )
 
 
 def test_existing_plan_step_to_coder_invocation_uses_mechanical_seam(
@@ -402,6 +540,81 @@ def test_inference_request_and_result_are_versioned_and_not_lifecycle_contracts(
         "artifact_approval",
         "effective_permissions",
     }.isdisjoint(request.to_mapping())
+
+
+def test_inference_request_and_result_are_deeply_stable_snapshots() -> None:
+    input_values = ["original"]
+    bounded_inputs: dict[str, object] = {
+        "context_need": {"values": input_values}
+    }
+    audit_labels = ["initial"]
+    audit_metadata: dict[str, object] = {"labels": audit_labels}
+    request = InferenceRequest(
+        id="request-snapshot",
+        purpose="contract-test",
+        caller="test",
+        output_schema_id="proposal",
+        output_schema_version=1,
+        max_output_bytes=1_024,
+        timeout_seconds=10,
+        max_attempts=1,
+        bounded_inputs=bounded_inputs,
+        audit_metadata=audit_metadata,
+    )
+    expected_request = request.to_mapping()
+
+    input_values.append("external-mutation")
+    audit_labels.append("external-mutation")
+    assert request.to_mapping() == expected_request
+
+    mutable_request = request.to_mapping()
+    mapped_inputs = mutable_request["bounded_inputs"]
+    assert isinstance(mapped_inputs, dict)
+    mapped_need = mapped_inputs["context_need"]
+    assert isinstance(mapped_need, dict)
+    mapped_values = mapped_need["values"]
+    assert isinstance(mapped_values, list)
+    mapped_values.append("mapping-mutation")
+    mapped_audit = mutable_request["audit_metadata"]
+    assert isinstance(mapped_audit, dict)
+    mapped_audit["new"] = True
+    assert request.to_mapping() == expected_request
+    assert InferenceRequest.from_mapping(expected_request).to_mapping() == expected_request
+
+    payload_items = [{"value": "original"}]
+    usage: dict[str, int] = {"input_tokens": 10}
+    normalization_metadata: dict[str, object] = {"steps": ["bounded"]}
+    provenance: dict[str, object] = {"input_refs": ["need:1"]}
+    result = InferenceResult(
+        request_id=request.id,
+        execution_id="execution-1",
+        status="succeeded",
+        output_schema_id="proposal",
+        output_schema_version=1,
+        payload={"items": payload_items},
+        usage=usage,
+        normalization_metadata=normalization_metadata,
+        provenance=provenance,
+        result_digest="sha256:result",
+    )
+    expected_result = result.to_mapping()
+
+    payload_items[0]["value"] = "external-mutation"
+    usage["input_tokens"] = 999
+    assert result.to_mapping() == expected_result
+
+    mutable_result = result.to_mapping()
+    mapped_payload = mutable_result["payload"]
+    assert isinstance(mapped_payload, dict)
+    mapped_payload["items"] = []
+    mapped_usage = mutable_result["usage"]
+    assert isinstance(mapped_usage, dict)
+    mapped_usage["input_tokens"] = 999
+    mapped_provenance = mutable_result["provenance"]
+    assert isinstance(mapped_provenance, dict)
+    mapped_provenance["input_refs"] = []
+    assert result.to_mapping() == expected_result
+    assert InferenceResult.from_mapping(expected_result).to_mapping() == expected_result
 
 
 def test_validation_and_audit_fact_contracts_round_trip_without_event_authority() -> None:

@@ -17,7 +17,7 @@ import yaml
 
 from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProjector
 from agentsorch.context.resolution import (
-    ContextNeedPlanningInput,
+    ContextNeedSemantics,
     ContextResolutionInput,
     ContextResolutionReport,
     ContextResolutionRequirement,
@@ -182,7 +182,7 @@ class ContextNeed:
     derivation: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
     schema_version: int = 2
-    planning_input: ContextNeedPlanningInput | None = None
+    semantics: ContextNeedSemantics | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version not in {2, 3}:
@@ -191,19 +191,19 @@ class ContextNeed:
             raise ValueError("ContextNeed requirement must be required or optional")
         if self.status not in CONTEXT_NEED_STATUSES:
             raise ValueError("ContextNeed status is not canonical")
-        if self.schema_version == 2 and self.planning_input is not None:
-            raise ValueError("ContextNeed v2 cannot carry typed planning_input")
-        if self.schema_version == 3 and self.planning_input is None:
-            raise ValueError("ContextNeed v3 requires typed planning_input")
+        if self.schema_version == 2 and self.semantics is not None:
+            raise ValueError("ContextNeed v2 cannot carry typed semantics")
+        if self.schema_version == 3 and self.semantics is None:
+            raise ValueError("ContextNeed v3 requires typed semantics")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
         explicit = (
-            self.planning_input.satisfaction.evidence_requirement(
+            self.semantics.satisfaction.evidence_requirement(
                 requirement_id=self.id,
                 knowledge_type=self.kind,
                 required=self.requirement == "required",
             )
-            if self.planning_input is not None
+            if self.semantics is not None
             else None
         )
         return ContextResolutionRequirement(
@@ -212,21 +212,21 @@ class ContextNeed:
             required=self.requirement == "required",
             stage_instance_ref=self.stage_instance_id,
             scope_ref=(
-                self.planning_input.scope.scope_ref
-                if self.planning_input is not None
-                and self.planning_input.scope.scope_ref
+                self.semantics.scope.scope_ref
+                if self.semantics is not None
+                and self.semantics.scope.scope_ref
                 else scope_ref
             ),
             derivation=self.derivation,
             provenance=self.provenance,
-            planning_input=self.planning_input,
+            need_semantics=self.semantics,
             resolution_requirement=explicit,
         )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ContextNeed:
         schema_version = int(str(data.get("schema_version", 2)))
-        raw_planning_input = data.get("planning_input")
+        raw_semantics = data.get("semantics")
         return cls(
             id=str(data["id"]),
             demand_id=str(data["demand_id"]),
@@ -239,9 +239,9 @@ class ContextNeed:
             derivation=_mapping(data.get("derivation", {})),
             provenance=_mapping(data.get("provenance", {})),
             schema_version=schema_version,
-            planning_input=(
-                ContextNeedPlanningInput.from_mapping(raw_planning_input)
-                if raw_planning_input is not None
+            semantics=(
+                ContextNeedSemantics.from_mapping(raw_semantics)
+                if raw_semantics is not None
                 else None
             ),
         )
@@ -261,8 +261,8 @@ class ContextNeed:
             "provenance": self.provenance,
         }
         if self.schema_version == 3:
-            assert self.planning_input is not None
-            mapping["planning_input"] = self.planning_input.to_mapping()
+            assert self.semantics is not None
+            mapping["semantics"] = self.semantics.to_mapping()
         return mapping
 
 @dataclass(frozen=True)
