@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from agentsorch.contracts import Decision, Demand, content_checksum, utc_now
+from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     Gap,
@@ -1685,6 +1685,9 @@ class DemandRepository:
         inference_audit: Mapping[str, object],
         accepted_proposal_ref: str,
         accepted_proposal: Mapping[str, object] | None,
+        fallback_plan_ref: str,
+        fallback_plan_digest: str,
+        fallback_plan: Mapping[str, object] | None,
     ) -> None:
         """Commit Internal Inference audit facts through the existing run Receipt path."""
 
@@ -1703,6 +1706,46 @@ class DemandRepository:
                 raise ValueError("inference accepted proposal correlation mismatch")
             if accepted_proposal_ref:
                 _safe_audit_ref(accepted_proposal_ref, "accepted_proposal_ref")
+            audit_fallback_plan_ref = str(
+                inference_audit.get("fallback_plan_ref", "")
+            )
+            if audit_fallback_plan_ref:
+                _safe_audit_ref(audit_fallback_plan_ref, "fallback_plan_ref")
+                if (
+                    fallback_plan is None
+                    or fallback_plan_ref != audit_fallback_plan_ref
+                    or content_checksum(fallback_plan) != fallback_plan_digest
+                ):
+                    raise ValueError("inference fallback plan facts mismatch")
+                from agentsorch.context.resolution import ContextQueryPlan
+
+                fallback_contract = ContextQueryPlan.from_mapping(dict(fallback_plan))
+                expected_fallback_ref = stable_id(
+                    "context-query-plan-audit",
+                    {
+                        "run_id": run_id,
+                        "plan_id": fallback_contract.id,
+                        "plan_digest": fallback_plan_digest,
+                    },
+                )
+                fallback_provenance = fallback_contract.provenance
+                if (
+                    expected_fallback_ref != fallback_plan_ref
+                    or fallback_provenance.source != "deterministic_fallback"
+                    or fallback_provenance.inference_request_ref
+                    != inference_audit.get("request_id")
+                    or fallback_provenance.inference_result_ref != execution_id
+                    or fallback_provenance.validation_ref != execution_id
+                    or fallback_contract.context_need_ref
+                    != request_facts.get("context_need_ref")
+                ):
+                    raise ValueError("inference fallback plan provenance mismatch")
+            elif (
+                fallback_plan_ref
+                or fallback_plan_digest
+                or fallback_plan is not None
+            ):
+                raise ValueError("unexpected inference fallback plan facts")
 
             run_directory = self.directory / "runs" / run_id
             execution_path = run_directory / "executions" / f"{execution_id}.json"
@@ -1734,6 +1777,9 @@ class DemandRepository:
                         if accepted_proposal is not None
                         else None
                     ),
+                    "fallback_plan": (
+                        dict(fallback_plan) if fallback_plan is not None else None
+                    ),
                 }
                 if content_checksum(committed) != content_checksum(expected):
                     raise ValueError(
@@ -1745,6 +1791,19 @@ class DemandRepository:
             _write_json_atomic(validation_path, dict(validation))
             if proposal_path is not None and accepted_proposal is not None:
                 _write_json_atomic(proposal_path, dict(accepted_proposal))
+            if fallback_plan is not None:
+                _write_json_atomic(
+                    run_directory
+                    / "context-query-plans"
+                    / f"{fallback_plan_ref}.json",
+                    {
+                        "schema_version": 1,
+                        "kind": "context_query_plan",
+                        "plan_ref": fallback_plan_ref,
+                        "plan_digest": fallback_plan_digest,
+                        "plan": dict(fallback_plan),
+                    },
+                )
             receipt = {
                 "schema_version": 1,
                 "kind": "internal_inference",
@@ -1761,6 +1820,11 @@ class DemandRepository:
                         if accepted_proposal_ref
                         else ""
                     ),
+                    "fallback_plan": (
+                        f"context-query-plans/{fallback_plan_ref}.json"
+                        if fallback_plan_ref
+                        else ""
+                    ),
                 },
                 "digests": {
                     "execution": content_checksum(execution_record),
@@ -1771,6 +1835,7 @@ class DemandRepository:
                         if accepted_proposal is not None
                         else ""
                     ),
+                    "fallback_plan": fallback_plan_digest,
                 },
                 "inference_audit": dict(inference_audit),
             }
@@ -1826,11 +1891,31 @@ class DemandRepository:
                 raise ValueError("inference Receipt accepted proposal mismatch")
         elif inference_audit.get("accepted_proposal_ref"):
             raise ValueError("inference Receipt accepted proposal is missing")
+        fallback_plan = None
+        fallback_plan_file_ref = str(refs.get("fallback_plan", ""))
+        fallback_plan_ref = str(inference_audit.get("fallback_plan_ref", ""))
+        if fallback_plan_file_ref:
+            expected_fallback_file_ref = (
+                f"context-query-plans/{fallback_plan_ref}.json"
+            )
+            if (
+                not fallback_plan_ref
+                or fallback_plan_file_ref != expected_fallback_file_ref
+            ):
+                raise ValueError("inference Receipt fallback plan ref is invalid")
+            fallback_record = self.read_context_query_plan_audit(
+                run_id=run_id,
+                plan_ref=fallback_plan_ref,
+            )
+            fallback_plan = _mapping(fallback_record.get("plan", {}))
+        elif fallback_plan_ref:
+            raise ValueError("inference Receipt fallback plan is missing")
         components: tuple[tuple[str, Mapping[str, object] | None], ...] = (
             ("execution", execution),
             ("result", result),
             ("validation", validation),
             ("accepted_proposal", accepted_proposal),
+            ("fallback_plan", fallback_plan),
         )
         for name, component in components:
             expected_digest = str(digests.get(name, ""))
@@ -1845,12 +1930,27 @@ class DemandRepository:
             "effective_config_digest"
         ):
             raise ValueError("inference Receipt config digest mismatch")
+        if execution_facts.get("execution_digest") != inference_audit.get(
+            "execution_digest"
+        ):
+            raise ValueError("inference Receipt Execution proof mismatch")
+        acceptance_policy = _mapping(execution_facts.get("acceptance_policy", {}))
+        if (
+            acceptance_policy.get("id")
+            != inference_audit.get("acceptance_policy_ref")
+            or acceptance_policy.get("version")
+            != inference_audit.get("acceptance_policy_version")
+            or acceptance_policy.get("fingerprint")
+            != inference_audit.get("acceptance_policy_fingerprint")
+        ):
+            raise ValueError("inference Receipt acceptance policy mismatch")
         return {
             "execution": execution,
             "result": result,
             "validation": validation,
             "inference_audit": inference_audit,
             "accepted_proposal": accepted_proposal,
+            "fallback_plan": fallback_plan,
         }
 
     def write_context_query_plan_audit(

@@ -476,6 +476,11 @@ class InferenceAuditFacts:
     model: str = ""
     causation_ref: str = ""
     correlation_ref: str = ""
+    execution_digest: str = ""
+    acceptance_policy_ref: str = ""
+    acceptance_policy_version: int = 0
+    acceptance_policy_fingerprint: str = ""
+    fallback_plan_ref: str = ""
     schema_version: int = 1
 
     def __post_init__(self) -> None:
@@ -491,14 +496,21 @@ class InferenceAuditFacts:
         )
         if any(not value.strip() for value in required):
             raise ValueError("InferenceAuditFacts identity and digest fields must not be empty")
-        if self.schema_version == 1 and any(
-            (
-                self.binding_ref,
-                self.executor_ref,
-                self.model,
-                self.causation_ref,
-                self.correlation_ref,
+        if self.schema_version == 1 and (
+            any(
+                (
+                    self.binding_ref,
+                    self.executor_ref,
+                    self.model,
+                    self.causation_ref,
+                    self.correlation_ref,
+                    self.execution_digest,
+                    self.acceptance_policy_ref,
+                    self.acceptance_policy_fingerprint,
+                    self.fallback_plan_ref,
+                )
             )
+            or self.acceptance_policy_version != 0
         ):
             raise ValueError("v1 InferenceAuditFacts cannot express P4 safe refs")
         if self.schema_version == 2 and any(
@@ -509,15 +521,26 @@ class InferenceAuditFacts:
                 self.model,
                 self.causation_ref,
                 self.correlation_ref,
+                self.execution_digest,
+                self.acceptance_policy_ref,
+                self.acceptance_policy_fingerprint,
             )
         ):
             raise ValueError("v2 InferenceAuditFacts requires safe selection and correlation refs")
+        if self.schema_version == 2 and self.acceptance_policy_version < 1:
+            raise ValueError("v2 InferenceAuditFacts requires acceptance policy version")
         if self.schema_version == 2 and self.validation.schema_version != 2:
             raise ValueError("v2 InferenceAuditFacts requires v2 validation")
         if self.attempt < 1:
             raise ValueError("InferenceAuditFacts attempt must be positive")
         if self.fallback not in {"not_used", "deterministic", "failed", "skipped"}:
             raise ValueError("InferenceAuditFacts fallback status is invalid")
+        if self.validation.accepted and self.fallback == "deterministic":
+            raise ValueError("accepted inference cannot use deterministic fallback")
+        if self.fallback == "deterministic" and not self.fallback_plan_ref.strip():
+            raise ValueError("deterministic fallback requires fallback plan ref")
+        if self.fallback != "deterministic" and self.fallback_plan_ref:
+            raise ValueError("non-deterministic fallback cannot claim fallback plan ref")
         if (
             self.validation.request_id != self.request_id
             or self.validation.execution_id != self.execution_id
@@ -549,6 +572,15 @@ class InferenceAuditFacts:
             model=str(data.get("model", "")),
             causation_ref=str(data.get("causation_ref", "")),
             correlation_ref=str(data.get("correlation_ref", "")),
+            execution_digest=str(data.get("execution_digest", "")),
+            acceptance_policy_ref=str(data.get("acceptance_policy_ref", "")),
+            acceptance_policy_version=int(
+                str(data.get("acceptance_policy_version", 0))
+            ),
+            acceptance_policy_fingerprint=str(
+                data.get("acceptance_policy_fingerprint", "")
+            ),
+            fallback_plan_ref=str(data.get("fallback_plan_ref", "")),
             schema_version=version,
         )
 
@@ -574,6 +606,13 @@ class InferenceAuditFacts:
                     "model": self.model,
                     "causation_ref": self.causation_ref,
                     "correlation_ref": self.correlation_ref,
+                    "execution_digest": self.execution_digest,
+                    "acceptance_policy_ref": self.acceptance_policy_ref,
+                    "acceptance_policy_version": self.acceptance_policy_version,
+                    "acceptance_policy_fingerprint": (
+                        self.acceptance_policy_fingerprint
+                    ),
+                    "fallback_plan_ref": self.fallback_plan_ref,
                 }
             )
         return mapping

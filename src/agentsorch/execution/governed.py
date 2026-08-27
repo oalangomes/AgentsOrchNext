@@ -70,6 +70,9 @@ class InferenceAuditStore(Protocol):
         inference_audit: Mapping[str, object],
         accepted_proposal_ref: str,
         accepted_proposal: Mapping[str, object] | None,
+        fallback_plan_ref: str,
+        fallback_plan_digest: str,
+        fallback_plan: Mapping[str, object] | None,
     ) -> None: ...
 
     def read_inference_execution_audit(
@@ -79,12 +82,13 @@ class InferenceAuditStore(Protocol):
         execution_id: str,
     ) -> dict[str, object]: ...
 
-
 @dataclass(frozen=True)
 class InferenceAcceptancePolicy:
     """Caller-owned schema and semantic policy; never executor authority."""
 
     id: str
+    policy_version: int
+    policy_fingerprint: str
     output_schema_id: str
     output_schema_version: int
     json_schema: Mapping[str, object]
@@ -93,9 +97,15 @@ class InferenceAcceptancePolicy:
     def __post_init__(self) -> None:
         if any(
             not value.strip()
-            for value in (self.id, self.output_schema_id)
+            for value in (
+                self.id,
+                self.policy_fingerprint,
+                self.output_schema_id,
+            )
         ):
             raise ValueError("Inference acceptance policy identity is required")
+        if self.policy_version < 1:
+            raise ValueError("Inference acceptance policy version must be positive")
         if self.output_schema_version < 1:
             raise ValueError("Inference acceptance schema version must be positive")
         schema = json.loads(json.dumps(dict(self.json_schema)))
@@ -142,6 +152,16 @@ class GovernedInferenceOutcome:
             ),
             "persisted": self.persisted,
         }
+
+
+@dataclass(frozen=True)
+class _ExecutedInferenceFacts:
+    """Runtime-owned proof for one allocated and normalized Execution result."""
+
+    request_digest: str
+    execution_digest: str
+    result_digest: str
+    runtime_config_digest: str
 
 
 @dataclass(frozen=True)
@@ -300,6 +320,7 @@ class GovernedExecutionRuntime:
 
     def __init__(self, workspace: Path) -> None:
         self.workspace = workspace.resolve()
+        self._issued_inference_facts: dict[str, _ExecutedInferenceFacts] = {}
 
     def allocate(
         self,
@@ -399,7 +420,7 @@ class GovernedExecutionRuntime:
                 cancel_file=resolved_cancel_file,
             )
             raw_result = compatible.run(invocation)
-            return _normalize_inference_result(
+            result = _normalize_inference_result(
                 request=request,
                 execution_id=str(execution["id"]),
                 binding=binding,
@@ -408,6 +429,21 @@ class GovernedExecutionRuntime:
                 compatibility=compatible.inference_compatibility,
                 raw_result=raw_result,
             )
+        self._issued_inference_facts[result.execution_id] = _ExecutedInferenceFacts(
+            request_digest=content_checksum(request.to_mapping()),
+            execution_digest=content_checksum(execution),
+            result_digest=result.result_digest,
+            runtime_config_digest=_runtime_inference_config_digest(
+                selection_policy=selection_policy,
+                binding=binding,
+                executor=executor,
+                adapter_id=adapter_id,
+                inference_policy=inference_policy,
+                compatibility=compatible.inference_compatibility,
+                permissions=permissions,
+            ),
+        )
+        return result
 
     def execute_inference_and_persist(
         self,
@@ -422,6 +458,9 @@ class GovernedExecutionRuntime:
         acceptance_policy: InferenceAcceptancePolicy,
         audit_store: InferenceAuditStore,
         fallback: InferenceFallbackStatus = "not_used",
+        fallback_plan_ref: str = "",
+        fallback_plan_digest: str = "",
+        fallback_plan: Mapping[str, object] | None = None,
         workspace_scope: Path | None = None,
         cancel_file: Path | None = None,
     ) -> GovernedInferenceOutcome:
@@ -453,6 +492,9 @@ class GovernedExecutionRuntime:
             acceptance_policy=acceptance_policy,
             audit_store=audit_store,
             fallback=fallback,
+            fallback_plan_ref=fallback_plan_ref,
+            fallback_plan_digest=fallback_plan_digest,
+            fallback_plan=fallback_plan,
         )
 
     def persist_inference_result(
@@ -469,8 +511,36 @@ class GovernedExecutionRuntime:
         acceptance_policy: InferenceAcceptancePolicy,
         audit_store: InferenceAuditStore,
         fallback: InferenceFallbackStatus = "not_used",
+        fallback_plan_ref: str = "",
+        fallback_plan_digest: str = "",
+        fallback_plan: Mapping[str, object] | None = None,
     ) -> GovernedInferenceOutcome:
         """Validate one normalized result and use Receipt persistence as commit."""
+
+        issued_facts = self._require_runtime_execution_facts(
+            request=request,
+            result=result,
+            selection_policy=selection_policy,
+            binding=binding,
+            executor=executor,
+            adapter_id=adapter_id,
+            inference_policy=inference_policy,
+            compatibility=compatibility,
+        )
+        if fallback == "deterministic" and (
+            not fallback_plan_ref.strip()
+            or not fallback_plan_digest.strip()
+            or fallback_plan is None
+        ):
+            raise GovernedExecutionError("deterministic_fallback_plan_ref_required")
+        if fallback != "deterministic" and (
+            fallback_plan_ref or fallback_plan_digest or fallback_plan is not None
+        ):
+            raise GovernedExecutionError("unexpected_fallback_plan_ref")
+        if fallback_plan is not None and (
+            content_checksum(fallback_plan) != fallback_plan_digest
+        ):
+            raise GovernedExecutionError("deterministic_fallback_plan_digest_mismatch")
 
         validation = _validate_inference_result(
             request=request,
@@ -486,6 +556,10 @@ class GovernedExecutionRuntime:
             if validation.accepted and isinstance(mapped_payload, dict)
             else None
         )
+        if accepted_proposal is not None and fallback == "deterministic":
+            raise GovernedExecutionError(
+                "accepted_inference_cannot_use_deterministic_fallback"
+            )
         accepted_proposal_ref = (
             stable_id(
                 "inference-proposal",
@@ -514,6 +588,8 @@ class GovernedExecutionRuntime:
                 "result_digest": result.result_digest,
                 "validation": validation.to_mapping(),
                 "fallback": fallback,
+                "fallback_plan_ref": fallback_plan_ref,
+                "effective_config_digest": effective_config_digest,
             },
         )
         audit = InferenceAuditFacts(
@@ -532,6 +608,11 @@ class GovernedExecutionRuntime:
             model=request.model,
             causation_ref=request.causation_ref,
             correlation_ref=request.correlation_ref,
+            execution_digest=issued_facts.execution_digest,
+            acceptance_policy_ref=acceptance_policy.id,
+            acceptance_policy_version=acceptance_policy.policy_version,
+            acceptance_policy_fingerprint=acceptance_policy.policy_fingerprint,
+            fallback_plan_ref=fallback_plan_ref,
             schema_version=2,
         )
         permissions = _resolve_permissions(request, inference_policy)
@@ -547,19 +628,59 @@ class GovernedExecutionRuntime:
                 inference_policy=inference_policy,
                 permissions=permissions,
                 effective_config_digest=effective_config_digest,
+                execution_digest=issued_facts.execution_digest,
+                acceptance_policy=acceptance_policy,
             ),
             result=result.to_mapping(),
             validation=validation.to_mapping(),
             inference_audit=audit.to_mapping(),
             accepted_proposal_ref=accepted_proposal_ref,
             accepted_proposal=accepted_proposal,
+            fallback_plan_ref=fallback_plan_ref,
+            fallback_plan_digest=fallback_plan_digest,
+            fallback_plan=fallback_plan,
         )
+        self._issued_inference_facts.pop(result.execution_id, None)
         return GovernedInferenceOutcome(
             result=result,
             validation=validation,
             audit=audit,
             accepted_proposal=accepted_proposal,
         )
+
+    def _require_runtime_execution_facts(
+        self,
+        *,
+        request: InferenceRequest,
+        result: InferenceResult,
+        selection_policy: ExecutionSelectionPolicy,
+        binding: CapabilityBinding,
+        executor: CoderDefinition,
+        adapter_id: str,
+        inference_policy: InferenceExecutionPolicy,
+        compatibility: InferenceAdapterCompatibility,
+    ) -> _ExecutedInferenceFacts:
+        issued = self._issued_inference_facts.get(result.execution_id)
+        if issued is None:
+            raise GovernedExecutionError("inference_result_not_issued_by_runtime")
+        permissions = _resolve_permissions(request, inference_policy)
+        expected_runtime_config_digest = _runtime_inference_config_digest(
+            selection_policy=selection_policy,
+            binding=binding,
+            executor=executor,
+            adapter_id=adapter_id,
+            inference_policy=inference_policy,
+            compatibility=compatibility,
+            permissions=permissions,
+        )
+        if (
+            issued.request_digest != content_checksum(request.to_mapping())
+            or issued.result_digest != result.result_digest
+            or issued.runtime_config_digest != expected_runtime_config_digest
+            or result.result_digest != _inference_result_digest(result)
+        ):
+            raise GovernedExecutionError("runtime_execution_result_mismatch")
+        return issued
 
     def record_skipped_inference(
         self,
@@ -629,6 +750,20 @@ class GovernedExecutionRuntime:
                 "result_digest": _inference_result_digest(provisional),
             }
         )
+        self._issued_inference_facts[result.execution_id] = _ExecutedInferenceFacts(
+            request_digest=content_checksum(request.to_mapping()),
+            execution_digest=content_checksum(execution),
+            result_digest=result.result_digest,
+            runtime_config_digest=_runtime_inference_config_digest(
+                selection_policy=selection_policy,
+                binding=binding,
+                executor=executor,
+                adapter_id=adapter_id,
+                inference_policy=inference_policy,
+                compatibility=compatibility,
+                permissions=permissions,
+            ),
+        )
         return self.persist_inference_result(
             request=request,
             result=result,
@@ -674,6 +809,12 @@ class GovernedExecutionRuntime:
             if proposal_value is not None
             else None
         )
+        fallback_plan = None
+        if audit.fallback == "deterministic":
+            fallback_plan = _object_mapping(
+                record.get("fallback_plan"),
+                "persisted inference fallback plan",
+            )
         _validate_replayed_inference(
             run_id=run_id,
             execution_id=execution_id,
@@ -681,6 +822,7 @@ class GovernedExecutionRuntime:
             validation=validation,
             audit=audit,
             accepted_proposal=accepted_proposal,
+            fallback_plan=fallback_plan,
         )
         return GovernedInferenceOutcome(
             result=result,
@@ -1193,6 +1335,8 @@ def _effective_inference_config_digest(
             },
             "acceptance_policy": {
                 "id": acceptance_policy.id,
+                "policy_version": acceptance_policy.policy_version,
+                "policy_fingerprint": acceptance_policy.policy_fingerprint,
                 "output_schema_id": acceptance_policy.output_schema_id,
                 "output_schema_version": acceptance_policy.output_schema_version,
                 "json_schema_digest": content_checksum(acceptance_policy.json_schema),
@@ -1235,6 +1379,8 @@ def _safe_inference_execution_facts(
     inference_policy: InferenceExecutionPolicy,
     permissions: ResolvedInferencePermissions,
     effective_config_digest: str,
+    execution_digest: str,
+    acceptance_policy: InferenceAcceptancePolicy,
 ) -> dict[str, object]:
     return {
         "kind": "internal_inference",
@@ -1245,6 +1391,12 @@ def _safe_inference_execution_facts(
         "model": result.model,
         "inference_policy_ref": inference_policy.id,
         "effective_config_digest": effective_config_digest,
+        "execution_digest": execution_digest,
+        "acceptance_policy": {
+            "id": acceptance_policy.id,
+            "version": acceptance_policy.policy_version,
+            "fingerprint": acceptance_policy.policy_fingerprint,
+        },
         "effective_permissions": {
             "policy_ref": permissions.policy_ref,
             "granted": list(permissions.granted),
@@ -1264,6 +1416,77 @@ def _inference_result_digest(result: InferenceResult) -> str:
     return content_checksum(mapping)
 
 
+def _runtime_inference_config_digest(
+    *,
+    selection_policy: ExecutionSelectionPolicy,
+    binding: CapabilityBinding,
+    executor: CoderDefinition,
+    adapter_id: str,
+    inference_policy: InferenceExecutionPolicy,
+    compatibility: InferenceAdapterCompatibility,
+    permissions: ResolvedInferencePermissions,
+) -> str:
+    """Fingerprint runtime-issued selection facts without caller acceptance policy."""
+
+    return content_checksum(
+        {
+            "selection": {
+                "id": selection_policy.id,
+                "selection": selection_policy.selection,
+                "eligible_binding_refs": list(selection_policy.eligible_binding_refs),
+                "required_capabilities": list(selection_policy.required_capabilities),
+            },
+            "binding": binding.to_mapping(),
+            "executor": {
+                "id": executor.id,
+                "adapter": executor.adapter,
+                "command": executor.command,
+                "allowed_options": {
+                    key: list(values)
+                    for key, values in sorted(executor.allowed_options.items())
+                },
+                "environment_variable_names": sorted(executor.environment),
+            },
+            "adapter_id": adapter_id,
+            "inference_policy": {
+                "id": inference_policy.id,
+                "executor_ref": inference_policy.executor_ref,
+                "model": inference_policy.model,
+                "compatibility_profile": inference_policy.compatibility_profile,
+                "allowed_permissions": list(inference_policy.allowed_permissions),
+                "model_provider_transport": (
+                    inference_policy.allow_model_provider_transport
+                ),
+                "allowed_environment_variables": list(
+                    inference_policy.allowed_environment_variables
+                ),
+                "allowed_workspace_scopes": [
+                    str(scope) for scope in inference_policy.allowed_workspace_scopes
+                ],
+            },
+            "adapter_compatibility": {
+                "profile": compatibility.profile,
+                "supported_permission_grants": list(
+                    compatibility.supported_permission_grants
+                ),
+                "enforced_permission_denials": list(
+                    compatibility.enforced_permission_denials
+                ),
+                "requires_model_provider_transport": (
+                    compatibility.requires_model_provider_transport
+                ),
+                "structured_output": compatibility.structured_output,
+            },
+            "effective_permissions": {
+                "policy_ref": permissions.policy_ref,
+                "granted": list(permissions.granted),
+                "denied": list(permissions.denied),
+                "model_provider_transport": permissions.model_provider_transport,
+            },
+        }
+    )
+
+
 def _object_mapping(value: object, field_name: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise GovernedExecutionError(f"{field_name} must be an object")
@@ -1278,6 +1501,7 @@ def _validate_replayed_inference(
     validation: InferenceValidationOutcome,
     audit: InferenceAuditFacts,
     accepted_proposal: Mapping[str, object] | None,
+    fallback_plan: Mapping[str, object] | None,
 ) -> None:
     if result.execution_id != execution_id or audit.execution_id != execution_id:
         raise GovernedExecutionError("replayed_inference_execution_mismatch")
@@ -1311,6 +1535,21 @@ def _validate_replayed_inference(
             raise GovernedExecutionError("replayed_inference_proposal_digest_mismatch")
     elif audit.accepted_proposal_ref:
         raise GovernedExecutionError("replayed_inference_unexpected_proposal_ref")
+    if audit.fallback == "deterministic":
+        if fallback_plan is None:
+            raise GovernedExecutionError("replayed_inference_fallback_plan_missing")
+        provenance = fallback_plan.get("provenance")
+        if not isinstance(provenance, dict) or (
+            provenance.get("source") != "deterministic_fallback"
+            or provenance.get("inference_request_ref") != audit.request_id
+            or provenance.get("inference_result_ref") != audit.execution_id
+            or provenance.get("validation_ref") != audit.execution_id
+        ):
+            raise GovernedExecutionError(
+                "replayed_inference_fallback_provenance_mismatch"
+            )
+    elif fallback_plan is not None or audit.fallback_plan_ref:
+        raise GovernedExecutionError("replayed_inference_unexpected_fallback_plan")
     if not run_id.strip():
         raise GovernedExecutionError("replayed_inference_run_ref_missing")
 

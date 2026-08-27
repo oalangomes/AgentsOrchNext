@@ -654,16 +654,29 @@ Status: `PASS`.
   after atomic write plus read-back validation. Deterministic,
   Internal-Inference and deterministic-fallback provenance use the same
   provider-independent durability boundary; no provider is connected in P4.
+- Persistence accepts a normalized result only while the same runtime instance
+  retains its internal `_ExecutedInferenceFacts` snapshot. The snapshot binds
+  request, allocated Execution, result and selected runtime configuration
+  digests; fabricated or replaced results fail before any Receipt/proposal.
+- Caller-policy version/fingerprint is explicit, safe audit data and is part of
+  `effective_config_digest`; callable implementation and secrets remain absent.
+- Deterministic fallback writes the exact correlated `ContextQueryPlan` before
+  the inference Receipt commit marker. The v2 audit retains its plan ref, and
+  replay discovers that plan without strategy execution. Standalone
+  deterministic plans remain independent; inference-backed plans must resolve
+  committed accepted/fallback facts before downstream eligibility.
 
 Focused evidence:
 
 ```text
-pytest tests/test_issue03_p4_inference_persistence.py: 16 passed
-focused P1/P2/P3/P4/lifecycle/executor/audit regressions: 363 passed
+pytest tests/test_issue03_p4_inference_persistence.py: 21 passed
+focused P1/P2/P3/P4/lifecycle/executor/audit regressions: 351 passed
+architecture/repository contract regressions: 18 passed
 ruff check src tests: PASS
 mypy src/agentsorch: PASS
 python3 scripts/verify_repository_guidance.py: PASS
 git diff --check: PASS
+python -m build: PASS
 ```
 
 #### Architecture Guardian P4 REVIEW — 2026-08-27
@@ -694,6 +707,36 @@ runtime/repository/event stream/Receipt model, Slice 03, Benchmark 006 tuning or
 ADR 0029 `ValidationTool`/`ValidationEvidence` taxonomy was introduced.
 
 Minimal next action: stop at P4. P5 may begin only under a separate explicit
+instruction.
+
+#### Architecture Guardian P4 findings-closure REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: only the independent P4 corrections for governed Execution
+origin proof, durable fallback-plan linkage, inference-backed plan provenance
+and explicit caller-policy semantic fingerprinting, plus their v2 schema and
+negative harness.
+
+Invariants checked: `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-13`, `AG-14`,
+`AG-17`, `AG-19`, `AG-20`.
+
+Findings: none. The runtime-owned execution snapshot is internal mechanical
+proof rather than a new aggregate; direct/fabricated results cannot reach the
+Receipt boundary. Deterministic fallback persists the exact correlated plan
+before the existing Receipt commit marker, and replay reconstructs it from the
+persisted ref with zero strategy/provider/executor work. Internal-Inference and
+fallback plan durability rejects fabricated/unresolvable inference refs.
+Caller-policy version/fingerprint changes the effective configuration digest
+without persisting or introspecting the validator implementation.
+
+Missing regression proof: none for these P4 findings.
+
+Scope drift: none. No provider retrieval, resolver integration, targeted
+follow-up, ranking/satisfaction change, second runtime/event path, Slice 03,
+Benchmark 006 execution/tuning or ADR 0029 implementation was introduced.
+
+Minimal next action: stop at P4. P5 remains blocked until a separate explicit
 instruction.
 
 ### P5 — Incremental resolver pipeline evolution
@@ -867,6 +910,9 @@ P4 validation/persistence/replay evidence:
 | P4-11 | runtime-owned skip persists/replays with zero adapter invocation | `test_replay_preserves_runtime_owned_skip_without_any_adapter_call` | passed |
 | P4-12 | deterministic, inference and fallback plans share one durable eligibility boundary | `test_durable_context_query_plan_is_the_only_downstream_eligible_shape` | passed |
 | P4-13 | persisted deterministic fallback replays without re-running planning | `test_persisted_deterministic_fallback_replays_without_running_fallback` | passed |
+| P4-14 | only a result backed by runtime-issued Execution facts can reach persistence | `test_fabricated_result_without_runtime_execution_proof_is_not_persisted` + replacement negative | passed |
+| P4-15 | inference/fallback plans require exact resolvable audit linkage before eligibility | accepted inference, unlinked/fabricated provenance and fallback-source tests | passed |
+| P4-16 | caller-policy semantic identity is explicit and digest-relevant | `test_acceptance_policy_semantic_fingerprint_changes_effective_config_digest` | passed |
 
 ## Negative assertions
 

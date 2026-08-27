@@ -9,8 +9,10 @@ import pytest
 
 from agentsorch.context import resolution as resolution_module
 from agentsorch.context.query.durability import (
+    context_query_plan_ref,
     persist_context_query_plan,
     replay_context_query_plan,
+    replay_linked_fallback_plan,
 )
 from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
 from agentsorch.context.resolution import (
@@ -21,6 +23,7 @@ from agentsorch.context.resolution import (
 )
 from agentsorch.execution.adapters import CoderResult
 from agentsorch.execution.governed import (
+    GovernedExecutionError,
     GovernedExecutionRuntime,
     InferenceAcceptancePolicy,
     InferenceAdapterCompatibility,
@@ -31,7 +34,9 @@ from agentsorch.execution.governed import (
 from agentsorch.execution.inference import (
     INFERENCE_PERMISSIONS,
     InferenceRequest,
+    InferenceResult,
 )
+from agentsorch.contracts import content_checksum
 from agentsorch.lifecycle.canonical import validate_canonical_contract
 from agentsorch.lifecycle.configured import ExecutionPolicy
 from agentsorch.lifecycle.definitions import CapabilityBinding
@@ -174,9 +179,13 @@ def _executor() -> CoderDefinition:
 def _acceptance_policy(
     *,
     reject: bool = False,
+    policy_version: int = 1,
+    policy_fingerprint: str = "query-planner-acceptance:2026-08-27",
 ) -> InferenceAcceptancePolicy:
     return InferenceAcceptancePolicy(
         id="query-planner-proposal-policy-v1",
+        policy_version=policy_version,
+        policy_fingerprint=policy_fingerprint,
         output_schema_id="context-query-proposal",
         output_schema_version=1,
         json_schema={
@@ -218,7 +227,11 @@ def _execute_and_persist(
     )
 
 
-def _plan(*, source: str = "deterministic") -> ContextQueryPlan:
+def _plan(
+    *,
+    source: str = "deterministic",
+    inference_execution_id: str = "inference-execution-unresolved",
+) -> ContextQueryPlan:
     uses_inference_strategy = source == "internal_inference"
     retains_inference_audit = source in {
         "internal_inference",
@@ -246,10 +259,10 @@ def _plan(*, source: str = "deterministic") -> ContextQueryPlan:
                 "inference-request-p4" if retains_inference_audit else ""
             ),
             inference_result_ref=(
-                "inference-result-p4" if retains_inference_audit else ""
+                inference_execution_id if retains_inference_audit else ""
             ),
             validation_ref=(
-                "inference-validation-p4" if retains_inference_audit else ""
+                inference_execution_id if retains_inference_audit else ""
             ),
         ),
         input_digest="sha256:planning-input",
@@ -440,7 +453,77 @@ def test_schema_valid_proposal_can_still_fail_caller_owned_policy(
     assert outcome.accepted_proposal is None
 
 
-def test_provenance_mismatch_is_rejected_and_persisted(tmp_path: Path) -> None:
+def test_fabricated_result_without_runtime_execution_proof_is_not_persisted(
+    tmp_path: Path,
+) -> None:
+    runtime = GovernedExecutionRuntime(tmp_path)
+    request = _request()
+    provenance = {
+        "request_ref": request.id,
+        "binding_ref": _binding().id,
+        "executor_ref": _executor().id,
+        "adapter_ref": "fake-inference",
+        "run_ref": request.run_ref,
+        "context_need_ref": request.context_need_ref,
+        "causation_ref": request.causation_ref,
+        "correlation_ref": request.correlation_ref,
+    }
+    provisional = InferenceResult(
+        request_id=request.id,
+        execution_id="execution-fabricated",
+        status="succeeded",
+        output_schema_id=request.output_schema_id,
+        output_schema_version=request.output_schema_version,
+        payload={"signals": []},
+        executor_ref=_executor().id,
+        model=request.model,
+        usage={"input_tokens": 1},
+        normalization_metadata={
+            "raw_contract": "CoderResult",
+            "compatibility_profile": "restricted-inference-v1",
+            "structured_output": True,
+            "raw_output_bytes": 14,
+        },
+        provenance=provenance,
+        result_digest="pending",
+    )
+    digest_input = provisional.to_mapping()
+    digest_input.pop("schema_version")
+    digest_input.pop("result_digest")
+    fabricated = InferenceResult.from_mapping(
+        {
+            **provisional.to_mapping(),
+            "result_digest": content_checksum(digest_input),
+        }
+    )
+
+    with pytest.raises(
+        GovernedExecutionError,
+        match="inference_result_not_issued_by_runtime",
+    ):
+        runtime.persist_inference_result(
+            request=request,
+            result=fabricated,
+            selection_policy=_selection_policy(),
+            binding=_binding(),
+            executor=_executor(),
+            adapter_id="fake-inference",
+            inference_policy=_execution_policy(),
+            compatibility=_FakeInferenceAdapter("{}").inference_compatibility,
+            acceptance_policy=_acceptance_policy(),
+            audit_store=DemandRepository(tmp_path, "demand-p4"),
+        )
+
+    run_directory = (
+        tmp_path / ".agentsorch" / "demands" / "demand-p4" / "runs" / "run-p4"
+    )
+    assert not (run_directory / "receipts").exists()
+    assert not (run_directory / "proposals").exists()
+
+
+def test_runtime_issued_result_cannot_be_replaced_before_persistence(
+    tmp_path: Path,
+) -> None:
     runtime = GovernedExecutionRuntime(tmp_path)
     request = _request()
     adapter = _FakeInferenceAdapter(json.dumps({"signals": []}))
@@ -453,25 +536,33 @@ def test_provenance_mismatch_is_rejected_and_persisted(tmp_path: Path) -> None:
         adapter=adapter,
         inference_policy=_execution_policy(),
     )
-    tampered = replace(result, provenance={"request_ref": "other-request"})
 
-    outcome = runtime.persist_inference_result(
-        request=request,
-        result=tampered,
-        selection_policy=_selection_policy(),
-        binding=_binding(),
-        executor=_executor(),
-        adapter_id=adapter.adapter_id,
-        inference_policy=_execution_policy(),
-        compatibility=adapter.inference_compatibility,
-        acceptance_policy=_acceptance_policy(),
-        audit_store=DemandRepository(tmp_path, "demand-p4"),
-    )
+    with pytest.raises(
+        GovernedExecutionError,
+        match="runtime_execution_result_mismatch",
+    ):
+        runtime.persist_inference_result(
+            request=request,
+            result=replace(result, provenance={"request_ref": "other-request"}),
+            selection_policy=_selection_policy(),
+            binding=_binding(),
+            executor=_executor(),
+            adapter_id=adapter.adapter_id,
+            inference_policy=_execution_policy(),
+            compatibility=adapter.inference_compatibility,
+            acceptance_policy=_acceptance_policy(),
+            audit_store=DemandRepository(tmp_path, "demand-p4"),
+        )
 
-    assert outcome.validation.policy == "passed"
-    assert outcome.validation.provenance == "failed"
-    assert "provenance_mismatch" in outcome.validation.rejection_reasons
-    assert outcome.accepted_proposal is None
+    assert not (
+        tmp_path
+        / ".agentsorch"
+        / "demands"
+        / "demand-p4"
+        / "runs"
+        / "run-p4"
+        / "receipts"
+    ).exists()
 
 
 def test_replay_of_accepted_inference_has_zero_external_effects(
@@ -571,16 +662,48 @@ def test_replay_preserves_runtime_owned_skip_without_any_adapter_call(
     assert adapter.build_calls == adapter.run_calls == 0
 
 
-@pytest.mark.parametrize(
-    "source",
-    ["deterministic", "internal_inference", "deterministic_fallback"],
-)
-def test_durable_context_query_plan_is_the_only_downstream_eligible_shape(
+def test_acceptance_policy_semantic_fingerprint_changes_effective_config_digest(
     tmp_path: Path,
-    source: str,
+) -> None:
+    same_a = _execute_and_persist(
+        tmp_path / "same-a",
+        _FakeInferenceAdapter(json.dumps({"signals": []})),
+        acceptance_policy=_acceptance_policy(policy_fingerprint="policy:stable"),
+    )
+    same_b = _execute_and_persist(
+        tmp_path / "same-b",
+        _FakeInferenceAdapter(json.dumps({"signals": []})),
+        acceptance_policy=_acceptance_policy(policy_fingerprint="policy:stable"),
+    )
+    changed = _execute_and_persist(
+        tmp_path / "changed",
+        _FakeInferenceAdapter(json.dumps({"signals": []})),
+        acceptance_policy=_acceptance_policy(policy_fingerprint="policy:changed"),
+    )
+    changed_version = _execute_and_persist(
+        tmp_path / "changed-version",
+        _FakeInferenceAdapter(json.dumps({"signals": []})),
+        acceptance_policy=_acceptance_policy(
+            policy_version=2,
+            policy_fingerprint="policy:stable",
+        ),
+    )
+
+    assert same_a.audit.effective_config_digest == same_b.audit.effective_config_digest
+    assert changed.audit.effective_config_digest != same_a.audit.effective_config_digest
+    assert (
+        changed_version.audit.effective_config_digest
+        != same_a.audit.effective_config_digest
+    )
+    assert same_a.audit.acceptance_policy_fingerprint == "policy:stable"
+    assert changed.audit.acceptance_policy_fingerprint == "policy:changed"
+
+
+def test_deterministic_plan_can_persist_without_inference_facts(
+    tmp_path: Path,
 ) -> None:
     repository = DemandRepository(tmp_path, "demand-p4")
-    plan = _plan(source=source)
+    plan = _plan(source="deterministic")
 
     persisted = persist_context_query_plan(
         audit_store=repository,
@@ -596,27 +719,242 @@ def test_durable_context_query_plan_is_the_only_downstream_eligible_shape(
         plan_ref=persisted.plan_ref,
     ) == persisted
 
+
+def test_internal_inference_plan_requires_resolvable_accepted_audit_refs(
+    tmp_path: Path,
+) -> None:
+    repository = DemandRepository(tmp_path, "demand-p4")
+    inference = _execute_and_persist(
+        tmp_path,
+        _FakeInferenceAdapter(json.dumps({"signals": []})),
+        store=repository,
+    )
+    plan = _plan(
+        source="internal_inference",
+        inference_execution_id=inference.result.execution_id,
+    )
+
+    persisted = persist_context_query_plan(
+        audit_store=repository,
+        run_id="run-p4",
+        plan=plan,
+    )
+
+    assert persisted.plan.provenance.inference_request_ref == inference.audit.request_id
+    assert persisted.plan.provenance.inference_result_ref == inference.audit.execution_id
+    assert persisted.plan.provenance.validation_ref == inference.audit.execution_id
+
+    fabricated = _plan(
+        source="internal_inference",
+        inference_execution_id="execution-fabricated",
+    )
+    fabricated_ref = context_query_plan_ref(run_id="run-p4", plan=fabricated)
+    with pytest.raises((FileNotFoundError, ValueError)):
+        persist_context_query_plan(
+            audit_store=repository,
+            run_id="run-p4",
+            plan=fabricated,
+        )
+    plan_directory = (
+        tmp_path
+        / ".agentsorch"
+        / "demands"
+        / "demand-p4"
+        / "runs"
+        / "run-p4"
+        / "context-query-plans"
+    )
+    assert not (plan_directory / f"{fabricated_ref}.json").exists()
+
+
+def test_unlinked_deterministic_fallback_cannot_be_claimed_or_persisted(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(
+        GovernedExecutionError,
+        match="deterministic_fallback_plan_ref_required",
+    ):
+        _execute_and_persist(
+            tmp_path,
+            _FakeInferenceAdapter("{}", status="failed"),
+            fallback="deterministic",
+        )
+
+    repository = DemandRepository(tmp_path, "demand-p4")
+    fabricated = _plan(source="deterministic_fallback")
+    with pytest.raises((FileNotFoundError, ValueError)):
+        persist_context_query_plan(
+            audit_store=repository,
+            run_id="run-p4",
+            plan=fabricated,
+        )
+
+    receipt_directory = (
+        tmp_path
+        / ".agentsorch"
+        / "demands"
+        / "demand-p4"
+        / "runs"
+        / "run-p4"
+        / "receipts"
+    )
+    assert not receipt_directory.exists() or not tuple(receipt_directory.iterdir())
+
+
+def test_accepted_inference_and_deterministic_fallback_are_mutually_exclusive(
+    tmp_path: Path,
+) -> None:
+    runtime = GovernedExecutionRuntime(tmp_path)
+    request = _request()
+    adapter = _FakeInferenceAdapter(json.dumps({"signals": []}))
+    result = runtime.execute_inference(
+        request=request,
+        selection_policy=_selection_policy(),
+        binding=_binding(),
+        binding_available=True,
+        executor=_executor(),
+        adapter=adapter,
+        inference_policy=_execution_policy(),
+    )
+    fallback_plan = _plan(
+        source="deterministic_fallback",
+        inference_execution_id=result.execution_id,
+    )
+
+    with pytest.raises(
+        GovernedExecutionError,
+        match="accepted_inference_cannot_use_deterministic_fallback",
+    ):
+        runtime.persist_inference_result(
+            request=request,
+            result=result,
+            selection_policy=_selection_policy(),
+            binding=_binding(),
+            executor=_executor(),
+            adapter_id=adapter.adapter_id,
+            inference_policy=_execution_policy(),
+            compatibility=adapter.inference_compatibility,
+            acceptance_policy=_acceptance_policy(),
+            audit_store=DemandRepository(tmp_path, "demand-p4"),
+            fallback="deterministic",
+            fallback_plan_ref=context_query_plan_ref(
+                run_id="run-p4",
+                plan=fallback_plan,
+            ),
+            fallback_plan_digest=content_checksum(fallback_plan.to_mapping()),
+            fallback_plan=fallback_plan.to_mapping(),
+        )
+
+
+def test_plan_store_failure_still_prevents_downstream_eligibility(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(OSError, match="durable store unavailable"):
         persist_context_query_plan(
             audit_store=_FailingPlanStore(),
             run_id="run-p4",
-            plan=_plan(source="deterministic_fallback"),
+            plan=_plan(source="deterministic"),
         )
+
+
+def test_fallback_plan_source_must_be_deterministic_fallback(
+    tmp_path: Path,
+) -> None:
+    runtime = GovernedExecutionRuntime(tmp_path)
+    request = _request()
+    adapter = _FakeInferenceAdapter("{}", status="failed")
+    result = runtime.execute_inference(
+        request=request,
+        selection_policy=_selection_policy(),
+        binding=_binding(),
+        binding_available=True,
+        executor=_executor(),
+        adapter=adapter,
+        inference_policy=_execution_policy(),
+    )
+    wrong_source_plan = _plan(
+        source="internal_inference",
+        inference_execution_id=result.execution_id,
+    )
+    wrong_source_mapping = wrong_source_plan.to_mapping()
+
+    with pytest.raises(ValueError, match="fallback plan provenance mismatch"):
+        runtime.persist_inference_result(
+            request=request,
+            result=result,
+            selection_policy=_selection_policy(),
+            binding=_binding(),
+            executor=_executor(),
+            adapter_id=adapter.adapter_id,
+            inference_policy=_execution_policy(),
+            compatibility=adapter.inference_compatibility,
+            acceptance_policy=_acceptance_policy(),
+            audit_store=DemandRepository(tmp_path, "demand-p4"),
+            fallback="deterministic",
+            fallback_plan_ref=context_query_plan_ref(
+                run_id="run-p4",
+                plan=wrong_source_plan,
+            ),
+            fallback_plan_digest=content_checksum(wrong_source_mapping),
+            fallback_plan=wrong_source_mapping,
+        )
+
+    receipt_directory = (
+        tmp_path
+        / ".agentsorch"
+        / "demands"
+        / "demand-p4"
+        / "runs"
+        / "run-p4"
+        / "receipts"
+    )
+    assert not receipt_directory.exists() or not tuple(receipt_directory.iterdir())
 
 
 def test_persisted_deterministic_fallback_replays_without_running_fallback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    inference = _execute_and_persist(
-        tmp_path,
-        _FakeInferenceAdapter("{}", status="failed"),
-        fallback="deterministic",
+    runtime = GovernedExecutionRuntime(tmp_path)
+    request = _request()
+    adapter = _FakeInferenceAdapter("{}", status="failed")
+    result = runtime.execute_inference(
+        request=request,
+        selection_policy=_selection_policy(),
+        binding=_binding(),
+        binding_available=True,
+        executor=_executor(),
+        adapter=adapter,
+        inference_policy=_execution_policy(),
     )
-    persisted_fallback = persist_context_query_plan(
+    fallback_plan = _plan(
+        source="deterministic_fallback",
+        inference_execution_id=result.execution_id,
+    )
+    fallback_plan_ref = context_query_plan_ref(
+        run_id="run-p4",
+        plan=fallback_plan,
+    )
+    inference = runtime.persist_inference_result(
+        request=request,
+        result=result,
+        selection_policy=_selection_policy(),
+        binding=_binding(),
+        executor=_executor(),
+        adapter_id=adapter.adapter_id,
+        inference_policy=_execution_policy(),
+        compatibility=adapter.inference_compatibility,
+        acceptance_policy=_acceptance_policy(),
+        audit_store=DemandRepository(tmp_path, "demand-p4"),
+        fallback="deterministic",
+        fallback_plan_ref=fallback_plan_ref,
+        fallback_plan_digest=content_checksum(fallback_plan.to_mapping()),
+        fallback_plan=fallback_plan.to_mapping(),
+    )
+    persisted_fallback = replay_context_query_plan(
         audit_store=DemandRepository(tmp_path, "demand-p4"),
         run_id="run-p4",
-        plan=_plan(source="deterministic_fallback"),
+        plan_ref=fallback_plan_ref,
     )
     fallback_calls = 0
 
@@ -636,12 +974,18 @@ def test_persisted_deterministic_fallback_replays_without_running_fallback(
         run_id="run-p4",
         execution_id=inference.result.execution_id,
     )
-    replayed_fallback = replay_context_query_plan(
+    replayed_fallback = replay_linked_fallback_plan(
         audit_store=DemandRepository(tmp_path, "demand-p4"),
         run_id="run-p4",
-        plan_ref=persisted_fallback.plan_ref,
+        execution_id=inference.result.execution_id,
     )
 
     assert replayed_inference.audit.fallback == "deterministic"
+    assert replayed_inference.audit.fallback_plan_ref == persisted_fallback.plan_ref
     assert replayed_fallback == persisted_fallback
     assert fallback_calls == 0
+    validate_canonical_contract(
+        "inference-audit-facts.schema.json",
+        replayed_inference.audit.to_mapping(),
+        version=2,
+    )

@@ -18,8 +18,10 @@ Issue #3 P4 adds independent v2 successors for:
 
 - `InferenceValidationOutcome`: ordered bounded-output, declared-schema, parse,
   JSON Schema, caller-policy and provenance checks;
-- `InferenceAuditFacts`: safe binding/executor/model and causation/correlation
-  references required by durable Execution/Receipt replay.
+- `InferenceAuditFacts`: runtime-issued Execution digest, safe
+  binding/executor/model and causation/correlation references, explicit caller
+  policy semantic fingerprint/version, and an exact deterministic-fallback
+  plan reference required by durable Execution/Receipt replay.
 
 Their frozen v1 predecessors remain readable and do not manufacture the P4
 checks or safe references that were absent from v1.
