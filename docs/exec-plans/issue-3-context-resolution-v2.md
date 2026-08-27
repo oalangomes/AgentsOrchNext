@@ -366,6 +366,78 @@ to build the deterministic harness without provider or inference execution.
 Exit gate: deterministic fixtures cover novel requested identifiers and generic
 Need wording without calling providers, executors or inference.
 
+#### P2 completion record — 2026-08-27
+
+Status: `PASS`.
+
+- `QueryPlanningStrategyProtocol` is the minimal provider-independent strategy
+  seam. `DeterministicQueryPlanningStrategy` is the only implementation in P2
+  and delegates semantic candidate extraction/ranking to the existing
+  `plan_query_terms(...)`; the legacy resolver path remains unchanged.
+- The strategy accepts only `QueryPlanningInput`. Need subject,
+  question/objective and governed scope remain lifecycle-derived inputs;
+  Demand, lifecycle state, providers, executors and adapters are absent from
+  the strategy API.
+- Requested identifiers and explicit references are emitted as exact/reference
+  structural signals. Observed repository identifiers are exact and grounded;
+  deterministic expansions remain semantic and ungrounded. Every accepted
+  `QuerySignal` has one ordered `ContextQuerySignalProvenance` sidecar.
+- Origin and grounding remain independent when an observed signal confirms a
+  requested identifier: the requested origin is retained and the actual
+  evidence ref/pass supplies grounding.
+- `plan_many(...)` divides one `max_query_signals` budget across the complete
+  input batch before invoking the existing planner. Accepted signals across
+  Needs cannot silently receive the full budget per Need.
+- Plan id, input digest, signal/reference ordering and provenance are derived
+  only from canonical input mappings, deterministic strategy configuration,
+  planner policy and explicit batch allocation. No time, randomness or ambient
+  repository state is consulted.
+- Explicit references use an unbound structural `ContextReference`; no backend
+  compiler syntax or ranking policy is generated. Translation is fail-closed
+  for this P2 strategy so planning performs no translator/provider side effect.
+- No resolver/provider execution, Internal Inference, adapter change, lifecycle
+  transition, canonical-state mutation, persistence/replay integration or
+  Slice 03 change is included.
+
+Focused evidence:
+
+```text
+pytest tests/test_issue03_p2_deterministic_planning.py: 11 passed
+focused P2/P1/planner/resolver/lifecycle regressions: 221 passed, 1 deselected
+ruff check src tests: PASS
+mypy src/agentsorch: PASS
+python3 scripts/verify_repository_guidance.py: PASS
+git diff --check: PASS
+python -m build: PASS
+```
+
+The deselected public-facade digest assertion is a pre-P2 baseline mismatch:
+approved P1 HEAD exports 165 names while the unchanged assertion still expects
+151. P2 preserves the facade and does not modify that test or export set.
+
+#### Architecture Guardian P2 REVIEW — 2026-08-27
+
+Verdict: `PASS`.
+
+Scope reviewed: the P2-only deterministic strategy, generic harness and this
+completion/AC evidence. The existing resolver/provider path and all P3+
+boundaries are unchanged.
+
+Invariants checked: `AG-01`, `AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`,
+`AG-09`, `AG-10`, `AG-13`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
+
+Findings: none. The strategy is Need-driven, provider-independent, bounded and
+deterministic; typed provenance remains separate from legacy origin; inferred
+terms gain no structural authority; and the negative harness proves zero
+provider, adapter, subprocess, lifecycle-transition or state-reducer calls.
+
+Missing proof intentionally assigned to later phases: resolver/provider
+integration, Internal Inference execution, accepted-plan persistence/replay and
+targeted follow-up. No P2 scope drift was found.
+
+Minimal next action: P3 only, without connecting provider execution or changing
+the lifecycle-native execution path.
+
 ### P3 — Shared governed Internal Inference boundary
 
 - implement `InferenceRequest`/`InferenceResult` as contracts distinct from
@@ -477,17 +549,17 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-12 | replay calls neither providers nor planner inference | `tests/test_internal_inference_replay.py` | P4 | pending |
 | AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | pending |
 | AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | pending |
-| AC-15 | requested identifier is not observed proof | `tests/test_query_planning_issue03.py` | P2 | pending |
-| AC-16 | inferred alias remains semantic until grounded | planning/evaluation fixture | P2/P5 | pending |
+| AC-15 | requested identifier is not observed proof | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | P2 | passed |
+| AC-16 | inferred alias remains semantic until grounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | P2/P5 | P2 passed; P5 pending |
 | AC-17 | semantic similarity cannot create false coverage | issue03 satisfaction fixture | P5 | pending |
 | AC-18 | follow-up uses bounded observed vocabulary | issue03 follow-up fixture | P6 | pending |
 | AC-19 | follow-up stops at pass budget | issue03 follow-up fixture | P6 | pending |
 | AC-20 | deterministic fallback follows explicit policy | internal inference strategy test | P6 | pending |
 | AC-21 | recorded result replays identical plan | internal inference replay test | P4 | pending |
-| AC-22 | plan contains no backend syntax | query strategy contract test | P2 | pending |
+| AC-22 | plan contains no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | P2 | passed |
 | AC-23 | inference uses adapter path without PlanStep | internal inference boundary test | P3 | pending |
 | AC-24 | compatible adapter swap preserves semantics | internal inference adapter contract test | P3 | pending |
-| AC-25 | planner cannot invoke CLI/subprocess/vendor SDK | dependency-boundary/monkeypatch test | P3 | pending |
+| AC-25 | planner cannot invoke CLI/subprocess/vendor SDK | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` + P3 inference boundary | P2/P3 | deterministic passed; inference pending |
 | AC-26 | permissions do not inherit lifecycle writes | permission projection test | P3 | pending |
 | AC-27 | existing Execution/Receipt path; no parallel runtime | audit artifact/event assertions | P3/P4 | pending |
 | AC-28 | incompatible adapter fails before model call | adapter compatibility test | P3 | pending |
@@ -505,7 +577,7 @@ Additional cross-cutting proof:
 | AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | pending |
 | AC-36 | model/executor selection is explicit, no routing invention | config and selection tests | P3 | pending |
 | AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | pending |
-| AC-38 | no benchmark tuning/budget change | diff/config scan + Guardian review | P8 | pending |
+| AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config scan | P2/P8 | P2 passed; P8 pending |
 
 P1 contract-gate evidence:
 
@@ -519,6 +591,21 @@ P1 contract-gate evidence:
 | P1-06 | inference/validation/audit shapes are versioned without a second runtime/event path | inference contract round-trips and negative source/field assertions | passed |
 | P1-07 | signal knowledge kind, grounding, source and pass remain typed independently of legacy origin | accepted-plan round-trip + `test_context_query_plan_rejects_inferred_alias_as_exact_or_grounded` | passed |
 | P1-08 | inference request/result digest-relevant data is deeply stable | `test_inference_request_and_result_are_deeply_stable_snapshots` | passed |
+
+P2 deterministic-planning evidence:
+
+| AC | Proof | Test/evidence | Status |
+|---|---|---|---|
+| P2-01 | strategy consumes QueryPlanningInput without Demand/Need derivation | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | passed |
+| P2-02 | new requested identifier remains exact, requested and initially ungrounded | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | passed |
+| P2-03 | generic Need yields deterministic semantic terms without invented exact identifiers | `test_generic_semantic_need_does_not_invent_exact_identifiers_and_is_deterministic` | passed |
+| P2-04 | explicit structural reference remains reference-only | `test_explicit_reference_remains_structural_and_not_semantic` | passed |
+| P2-05 | prior-pass repository observation remains exact, grounded and pass-indexed | `test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed` | passed |
+| P2-06 | deterministic expansions remain semantic and ungrounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | passed |
+| P2-07 | broad governed distractor cannot become lexical Need semantics | `test_broad_governed_context_does_not_become_need_semantics` | passed |
+| P2-08 | accepted governed context preserves grounded provenance | `test_selected_governed_context_preserves_grounded_provenance` | passed |
+| P2-09 | one batch-global signal budget is not multiplied per Need | `test_batch_planning_uses_one_global_signal_budget` | passed |
+| P2-10 | planning has zero provider/adapter/process/lifecycle/state effects and no backend syntax | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | passed |
 
 ## Negative assertions
 
