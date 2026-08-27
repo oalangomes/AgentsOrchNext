@@ -289,9 +289,11 @@ Status: `PASS`.
   explicit strategy selection and one typed `ContextQuerySignalProvenance` per
   legacy `QuerySignal`. Requested, explicit, governed, observed and inferred
   knowledge remain distinct without redefining legacy `origin`. Signal origin,
-  grounding status and grounding evidence are separate: a planner-inferred
-  alias begins ungrounded and semantic, but may become grounded (and exact or
-  semantic) only with an explicit evidence reference while retaining its
+  grounding status and grounding evidence are separate. Requested identifiers
+  and explicit references may be grounded only by explicit evidence while
+  retaining their originating knowledge kind. A planner-inferred alias begins
+  ungrounded and semantic, but may become grounded (and exact or semantic) only
+  with an explicit evidence reference while retaining its
   `planner_inferred_alias` provenance.
 - `InferenceRequest`, `InferenceResult`, `InferenceValidationOutcome` and
   `InferenceAuditFacts` are distinct v1 contracts. Request/result JSON-like
@@ -309,7 +311,7 @@ Status: `PASS`.
 Focused evidence:
 
 ```text
-pytest focused P1/contract/resolver/executor/lifecycle suites: 170 passed
+pytest focused P1/contract/resolver/executor/lifecycle suites: 173 passed
 ruff check src tests: PASS
 mypy src/agentsorch: PASS
 python3 scripts/verify_repository_guidance.py: PASS
@@ -321,10 +323,10 @@ git diff --check: PASS
 Verdict: `PASS`.
 
 Scope reviewed: the complete P1 contract/schema/test diff through commit
-`cadc281ec393f4df99ea7eef6587259d8b081f7a` plus the final independent-review
-correction for grounded inferred-alias semantics. No model, provider, planner
-behavior, resolver execution, Execution/Receipt persistence or replay
-implementation was introduced.
+`03228bea4b26246f3d6e0c990c0744df4e0de1a9` plus the final independent-review
+correction for requested/reference origin-grounding independence. No model,
+provider, planner behavior, resolver execution, Execution/Receipt persistence
+or replay implementation was introduced.
 
 Invariants checked: `AG-01`, `AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`,
 `AG-10`, `AG-11`, `AG-13`, `AG-14`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
@@ -332,10 +334,10 @@ Invariants checked: `AG-01`, `AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09
 Findings: none. The independent-review findings are closed: stable Need
 semantics and pass-specific planning input are separate; accepted signal origin,
 grounding and grounding evidence are typed independently of legacy
-`QuerySignal.origin`; grounding an inferred alias preserves its inferred
-provenance; inference request/result mappings are stable snapshots; and
-Python/schema/index representations are synchronized. No P1 scope drift was
-found.
+`QuerySignal.origin`; grounding requested identifiers, explicit references or
+inferred aliases preserves their originating knowledge kind; inference
+request/result mappings are stable snapshots; and Python/schema/index
+representations are synchronized. No P1 scope drift was found.
 
 Schema/cardinality note: JSON Schema validates the `signal_provenance` item
 shape and grounding conditions; the Python v1 reader additionally enforces the

@@ -323,8 +323,6 @@ class ContextQuerySignalProvenance:
             raise ValueError("grounded signal requires grounding evidence")
         if self.grounding == "ungrounded" and self.grounding_evidence_ref is not None:
             raise ValueError("ungrounded signal cannot claim grounding evidence")
-        if self.knowledge_kind in {"requested_identifier", "explicit_reference"} and self.grounding != "ungrounded":
-            raise ValueError("requested identifiers and explicit references are not observed proof")
         if self.knowledge_kind in {"governed_artifact", "observed_repository"} and self.grounding != "grounded":
             raise ValueError("governed or observed signals must be grounded")
         if self.knowledge_kind == "observed_repository" and self.pass_index is None:

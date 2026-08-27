@@ -119,20 +119,6 @@
           "if": {
             "properties": {
               "knowledge_kind": {
-                "enum": [
-                  "requested_identifier",
-                  "explicit_reference"
-                ]
-              }
-            },
-            "required": ["knowledge_kind"]
-          },
-          "then": {"properties": {"grounding": {"const": "ungrounded"}}}
-        },
-        {
-          "if": {
-            "properties": {
-              "knowledge_kind": {
                 "enum": ["governed_artifact", "observed_repository"]
               }
             },

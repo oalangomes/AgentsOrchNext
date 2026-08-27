@@ -490,16 +490,220 @@ def test_grounded_inferred_alias_requires_evidence_and_preserves_origin() -> Non
     )
 
 
-def test_signal_grounding_does_not_promote_requested_identifier_or_erase_observation() -> None:
-    with pytest.raises(
-        ValueError, match="requested identifiers and explicit references are not observed proof"
-    ):
+def test_requested_and_explicit_origins_can_be_grounded_without_provenance_collapse() -> None:
+    plan = ContextQueryPlan(
+        id="grounded-declared-inputs",
+        context_need_ref="need-1",
+        strategy=QueryPlanningStrategySelection(
+            requested="deterministic",
+            selected="deterministic",
+            reason="explicit policy",
+        ),
+        query=ContextQuery(
+            exact_terms=("CHECKOUT-42",),
+            signals=(
+                QuerySignal(
+                    value="CHECKOUT-42",
+                    type="exact",
+                    classification="exact_identifier",
+                    priority=100,
+                    weight=1.0,
+                    origin="user",
+                    source="context-need:need-1",
+                    section="subject",
+                ),
+                QuerySignal(
+                    value="repo://src/checkout/policy.py",
+                    type="reference",
+                    classification="direct_reference",
+                    priority=95,
+                    weight=1.0,
+                    origin="user",
+                    source="context-need:need-1",
+                    section="reference",
+                ),
+            ),
+        ),
+        signal_provenance=(
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind="requested_identifier",
+                grounding="grounded",
+                source_ref="context-need:need-1",
+                grounding_evidence_ref="evidence:repository-symbol-1",
+                pass_index=1,
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=1,
+                knowledge_kind="explicit_reference",
+                grounding="grounded",
+                source_ref="context-need:need-1",
+                grounding_evidence_ref="evidence:resolved-reference-1",
+                pass_index=1,
+            ),
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="deterministic",
+            input_refs=("context-need:need-1",),
+        ),
+        input_digest="sha256:input",
+    )
+
+    mapping = plan.to_mapping()
+    validate_canonical_contract("context-query-plan.schema.json", mapping, version=1)
+    restored = ContextQueryPlan.from_mapping(mapping)
+
+    assert restored == plan
+    assert tuple(item.knowledge_kind for item in restored.signal_provenance) == (
+        "requested_identifier",
+        "explicit_reference",
+    )
+    assert tuple(item.grounding for item in restored.signal_provenance) == (
+        "grounded",
+        "grounded",
+    )
+    assert tuple(item.source_ref for item in restored.signal_provenance) == (
+        "context-need:need-1",
+        "context-need:need-1",
+    )
+    assert tuple(
+        item.grounding_evidence_ref for item in restored.signal_provenance
+    ) == (
+        "evidence:repository-symbol-1",
+        "evidence:resolved-reference-1",
+    )
+
+    grounded_without_evidence = deepcopy(mapping)
+    grounded_provenance = grounded_without_evidence["signal_provenance"]
+    assert isinstance(grounded_provenance, list)
+    assert isinstance(grounded_provenance[0], dict)
+    grounded_provenance[0]["grounding_evidence_ref"] = None
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-query-plan.schema.json", grounded_without_evidence, version=1
+        )
+
+    ungrounded_with_evidence = deepcopy(mapping)
+    ungrounded_provenance = ungrounded_with_evidence["signal_provenance"]
+    assert isinstance(ungrounded_provenance, list)
+    assert isinstance(ungrounded_provenance[1], dict)
+    ungrounded_provenance[1]["grounding"] = "ungrounded"
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-query-plan.schema.json", ungrounded_with_evidence, version=1
+        )
+
+
+def test_declared_origins_require_evidence_to_gain_grounding() -> None:
+    for knowledge_kind in ("requested_identifier", "explicit_reference"):
+        with pytest.raises(
+            ValueError, match="grounded signal requires grounding evidence"
+        ):
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind=knowledge_kind,
+                grounding="grounded",
+                source_ref="context-need:need-1",
+            )
+
+        with pytest.raises(
+            ValueError, match="ungrounded signal cannot claim grounding evidence"
+        ):
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind=knowledge_kind,
+                grounding="ungrounded",
+                source_ref="context-need:need-1",
+                grounding_evidence_ref="evidence:candidate-17",
+            )
+
+
+def test_declared_origins_keep_their_query_signal_types_after_grounding() -> None:
+    base_strategy = QueryPlanningStrategySelection(
+        requested="deterministic",
+        selected="deterministic",
+        reason="explicit policy",
+    )
+    base_plan_provenance = ContextQueryPlanProvenance(
+        source="deterministic",
+        input_refs=("context-need:need-1",),
+    )
+
+    with pytest.raises(ValueError, match="requested identifier must remain an exact signal"):
+        ContextQueryPlan(
+            id="invalid-requested-type",
+            context_need_ref="need-1",
+            strategy=base_strategy,
+            query=ContextQuery(
+                semantic_terms=("CHECKOUT-42",),
+                signals=(
+                    QuerySignal(
+                        value="CHECKOUT-42",
+                        type="semantic",
+                        classification="semantic_phrase",
+                        priority=100,
+                        weight=1.0,
+                        origin="user",
+                        source="context-need:need-1",
+                        section="subject",
+                    ),
+                ),
+            ),
+            signal_provenance=(
+                ContextQuerySignalProvenance(
+                    signal_index=0,
+                    knowledge_kind="requested_identifier",
+                    grounding="grounded",
+                    source_ref="context-need:need-1",
+                    grounding_evidence_ref="evidence:repository-symbol-1",
+                ),
+            ),
+            provenance=base_plan_provenance,
+            input_digest="sha256:input",
+        )
+
+    with pytest.raises(ValueError, match="explicit reference must remain a reference signal"):
+        ContextQueryPlan(
+            id="invalid-reference-type",
+            context_need_ref="need-1",
+            strategy=base_strategy,
+            query=ContextQuery(
+                exact_terms=("repo://src/checkout/policy.py",),
+                signals=(
+                    QuerySignal(
+                        value="repo://src/checkout/policy.py",
+                        type="exact",
+                        classification="exact_identifier",
+                        priority=95,
+                        weight=1.0,
+                        origin="user",
+                        source="context-need:need-1",
+                        section="reference",
+                    ),
+                ),
+            ),
+            signal_provenance=(
+                ContextQuerySignalProvenance(
+                    signal_index=0,
+                    knowledge_kind="explicit_reference",
+                    grounding="grounded",
+                    source_ref="context-need:need-1",
+                    grounding_evidence_ref="evidence:resolved-reference-1",
+                ),
+            ),
+            provenance=base_plan_provenance,
+            input_digest="sha256:input",
+        )
+
+
+def test_observed_repository_origin_remains_grounded_and_pass_indexed() -> None:
+    with pytest.raises(ValueError, match="observed repository signal requires pass_index"):
         ContextQuerySignalProvenance(
             signal_index=0,
-            knowledge_kind="requested_identifier",
+            knowledge_kind="observed_repository",
             grounding="grounded",
-            source_ref="context-need:need-1",
-            grounding_evidence_ref="evidence:candidate-17",
+            source_ref="repository:scan-1",
+            grounding_evidence_ref="evidence:repository-symbol-1",
         )
 
     observed = ContextQuerySignalProvenance(
