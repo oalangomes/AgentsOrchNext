@@ -288,7 +288,11 @@ Status: `PASS`.
 - `ContextQueryPlan` v1 records an accepted provider-independent query,
   explicit strategy selection and one typed `ContextQuerySignalProvenance` per
   legacy `QuerySignal`. Requested, explicit, governed, observed and inferred
-  knowledge/grounding remain distinct without redefining legacy `origin`.
+  knowledge remain distinct without redefining legacy `origin`. Signal origin,
+  grounding status and grounding evidence are separate: a planner-inferred
+  alias begins ungrounded and semantic, but may become grounded (and exact or
+  semantic) only with an explicit evidence reference while retaining its
+  `planner_inferred_alias` provenance.
 - `InferenceRequest`, `InferenceResult`, `InferenceValidationOutcome` and
   `InferenceAuditFacts` are distinct v1 contracts. Request/result JSON-like
   inputs are recursively snapshotted and each `to_mapping()` returns an
@@ -305,31 +309,33 @@ Status: `PASS`.
 Focused evidence:
 
 ```text
-pytest focused P1/contract/resolver/executor/lifecycle suites: 168 passed
+pytest focused P1/contract/resolver/executor/lifecycle suites: 170 passed
 ruff check src tests: PASS
 mypy src/agentsorch: PASS
 python3 scripts/verify_repository_guidance.py: PASS
 git diff --check: PASS
 ```
 
-#### Architecture Guardian P1 REVIEW — 2026-08-26
+#### Architecture Guardian P1 REVIEW — 2026-08-27
 
 Verdict: `PASS`.
 
-Scope reviewed: the complete P1 contract/schema/test diff through approved
-commit `a6a02fb41bfc8c5cf70ed3cddea0543826b53b8f` plus the independent-review
-corrections for schema synchronization, inference snapshot stability and
-schema indexes. No model, provider, planner behavior, resolver execution,
-Execution/Receipt persistence or replay implementation was introduced.
+Scope reviewed: the complete P1 contract/schema/test diff through commit
+`cadc281ec393f4df99ea7eef6587259d8b081f7a` plus the final independent-review
+correction for grounded inferred-alias semantics. No model, provider, planner
+behavior, resolver execution, Execution/Receipt persistence or replay
+implementation was introduced.
 
-Invariants checked: `AG-01`, `AG-02`, `AG-04`, `AG-05`, `AG-08`, `AG-09`,
+Invariants checked: `AG-01`, `AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`,
 `AG-10`, `AG-11`, `AG-13`, `AG-14`, `AG-16`, `AG-17`, `AG-19`, `AG-20`.
 
 Findings: none. The independent-review findings are closed: stable Need
-semantics and pass-specific planning input are separate; accepted signal
-grounding is typed independently of legacy `QuerySignal.origin`; inference
-request/result mappings are stable snapshots; and Python/schema/index
-representations are synchronized. No P1 scope drift was found.
+semantics and pass-specific planning input are separate; accepted signal origin,
+grounding and grounding evidence are typed independently of legacy
+`QuerySignal.origin`; grounding an inferred alias preserves its inferred
+provenance; inference request/result mappings are stable snapshots; and
+Python/schema/index representations are synchronized. No P1 scope drift was
+found.
 
 Schema/cardinality note: JSON Schema validates the `signal_provenance` item
 shape and grounding conditions; the Python v1 reader additionally enforces the

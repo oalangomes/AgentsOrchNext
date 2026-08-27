@@ -296,6 +296,7 @@ class ContextQuerySignalProvenance:
     knowledge_kind: QuerySignalKnowledgeKind
     grounding: QuerySignalGrounding
     source_ref: str
+    grounding_evidence_ref: str | None = None
     pass_index: int | None = None
 
     def __post_init__(self) -> None:
@@ -315,8 +316,13 @@ class ContextQuerySignalProvenance:
             raise ValueError("ContextQuery signal source_ref must not be empty")
         if self.pass_index is not None and self.pass_index < 0:
             raise ValueError("ContextQuery signal pass_index must not be negative")
-        if self.knowledge_kind == "planner_inferred_alias" and self.grounding != "ungrounded":
-            raise ValueError("planner-inferred alias must remain ungrounded")
+        if self.grounding == "grounded" and (
+            self.grounding_evidence_ref is None
+            or not self.grounding_evidence_ref.strip()
+        ):
+            raise ValueError("grounded signal requires grounding evidence")
+        if self.grounding == "ungrounded" and self.grounding_evidence_ref is not None:
+            raise ValueError("ungrounded signal cannot claim grounding evidence")
         if self.knowledge_kind in {"requested_identifier", "explicit_reference"} and self.grounding != "ungrounded":
             raise ValueError("requested identifiers and explicit references are not observed proof")
         if self.knowledge_kind in {"governed_artifact", "observed_repository"} and self.grounding != "grounded":
@@ -334,6 +340,11 @@ class ContextQuerySignalProvenance:
             knowledge_kind=str(data.get("knowledge_kind", "")),  # type: ignore[arg-type]
             grounding=str(data.get("grounding", "")),  # type: ignore[arg-type]
             source_ref=str(data.get("source_ref", "")),
+            grounding_evidence_ref=(
+                str(data["grounding_evidence_ref"])
+                if data.get("grounding_evidence_ref") is not None
+                else None
+            ),
             pass_index=(
                 int(str(raw_pass_index)) if raw_pass_index is not None else None
             ),
@@ -345,6 +356,7 @@ class ContextQuerySignalProvenance:
             "knowledge_kind": self.knowledge_kind,
             "grounding": self.grounding,
             "source_ref": self.source_ref,
+            "grounding_evidence_ref": self.grounding_evidence_ref,
             "pass_index": self.pass_index,
         }
 
@@ -400,9 +412,20 @@ class ContextQueryPlan:
                 raise ValueError("observed repository identifier must remain exact")
             if (
                 signal_provenance.knowledge_kind == "planner_inferred_alias"
+                and signal_provenance.grounding == "ungrounded"
                 and signal.type != "semantic"
             ):
-                raise ValueError("planner-inferred alias must remain semantic")
+                raise ValueError(
+                    "ungrounded planner-inferred alias must remain semantic"
+                )
+            if (
+                signal_provenance.knowledge_kind == "planner_inferred_alias"
+                and signal_provenance.grounding == "grounded"
+                and signal.type not in {"exact", "semantic"}
+            ):
+                raise ValueError(
+                    "grounded planner-inferred alias must be exact or semantic"
+                )
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQueryPlan:

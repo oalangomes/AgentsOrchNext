@@ -92,7 +92,8 @@
     "signal_provenance": {
       "type": "object",
       "required": [
-        "signal_index", "knowledge_kind", "grounding", "source_ref", "pass_index"
+        "signal_index", "knowledge_kind", "grounding", "source_ref",
+        "grounding_evidence_ref", "pass_index"
       ],
       "properties": {
         "signal_index": {"type": "integer", "minimum": 0},
@@ -107,6 +108,10 @@
         },
         "grounding": {"enum": ["grounded", "ungrounded"]},
         "source_ref": {"type": "string", "minLength": 1},
+        "grounding_evidence_ref": {
+          "type": ["string", "null"],
+          "minLength": 1
+        },
         "pass_index": {"type": ["integer", "null"], "minimum": 0}
       },
       "allOf": [
@@ -116,8 +121,7 @@
               "knowledge_kind": {
                 "enum": [
                   "requested_identifier",
-                  "explicit_reference",
-                  "planner_inferred_alias"
+                  "explicit_reference"
                 ]
               }
             },
@@ -135,6 +139,26 @@
             "required": ["knowledge_kind"]
           },
           "then": {"properties": {"grounding": {"const": "grounded"}}}
+        },
+        {
+          "if": {
+            "properties": {"grounding": {"const": "grounded"}},
+            "required": ["grounding"]
+          },
+          "then": {
+            "properties": {
+              "grounding_evidence_ref": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"grounding": {"const": "ungrounded"}},
+            "required": ["grounding"]
+          },
+          "then": {
+            "properties": {"grounding_evidence_ref": {"type": "null"}}
+          }
         },
         {
           "if": {

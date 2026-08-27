@@ -285,12 +285,14 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
                 knowledge_kind="governed_artifact",
                 grounding="grounded",
                 source_ref="artifact:design-1",
+                grounding_evidence_ref="artifact:design-1",
             ),
             ContextQuerySignalProvenance(
                 signal_index=3,
                 knowledge_kind="observed_repository",
                 grounding="grounded",
                 source_ref="evidence:repository-symbol-1",
+                grounding_evidence_ref="evidence:repository-symbol-1",
                 pass_index=0,
             ),
             ContextQuerySignalProvenance(
@@ -325,8 +327,14 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
         "planner_inferred_alias",
     )
     assert restored.query.signals[0].origin == restored.query.signals[4].origin == "user"
+    assert restored.signal_provenance[0].grounding_evidence_ref is None
     assert restored.signal_provenance[3].pass_index == 0
+    assert (
+        restored.signal_provenance[3].grounding_evidence_ref
+        == "evidence:repository-symbol-1"
+    )
     assert restored.signal_provenance[4].grounding == "ungrounded"
+    assert restored.signal_provenance[4].grounding_evidence_ref is None
     assert restored.strategy.selected == "internal_inference"
 
     without_signal_provenance = deepcopy(mapping)
@@ -367,16 +375,21 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
         ContextQueryPlan.from_mapping(without_version)
 
 
-def test_context_query_plan_rejects_inferred_alias_as_exact_or_grounded() -> None:
-    with pytest.raises(ValueError, match="inferred alias must remain ungrounded"):
-        ContextQuerySignalProvenance(
-            signal_index=0,
-            knowledge_kind="planner_inferred_alias",
-            grounding="grounded",
-            source_ref="planner:proposal-1",
-        )
+def test_context_query_plan_rejects_ungrounded_inferred_alias_as_exact() -> None:
+    provenance = ContextQuerySignalProvenance(
+        signal_index=0,
+        knowledge_kind="planner_inferred_alias",
+        grounding="ungrounded",
+        source_ref="inference-result:result-1",
+    )
 
-    with pytest.raises(ValueError, match="inferred alias must remain semantic"):
+    assert provenance.knowledge_kind == "planner_inferred_alias"
+    assert provenance.grounding == "ungrounded"
+    assert provenance.grounding_evidence_ref is None
+
+    with pytest.raises(
+        ValueError, match="ungrounded planner-inferred alias must remain semantic"
+    ):
         ContextQueryPlan(
             id="invalid-plan",
             context_need_ref="need-1",
@@ -400,20 +413,107 @@ def test_context_query_plan_rejects_inferred_alias_as_exact_or_grounded() -> Non
                     ),
                 ),
             ),
-            signal_provenance=(
-                ContextQuerySignalProvenance(
-                    signal_index=0,
-                    knowledge_kind="planner_inferred_alias",
-                    grounding="ungrounded",
-                    source_ref="planner:proposal-1",
-                ),
-            ),
+            signal_provenance=(provenance,),
             provenance=ContextQueryPlanProvenance(
                 source="deterministic",
                 input_refs=("context-need:need-1",),
             ),
             input_digest="sha256:input",
         )
+
+
+def test_grounded_inferred_alias_requires_evidence_and_preserves_origin() -> None:
+    with pytest.raises(ValueError, match="grounded signal requires grounding evidence"):
+        ContextQuerySignalProvenance(
+            signal_index=0,
+            knowledge_kind="planner_inferred_alias",
+            grounding="grounded",
+            source_ref="inference-result:result-1",
+        )
+
+    plan = ContextQueryPlan(
+        id="grounded-alias-plan",
+        context_need_ref="need-1",
+        strategy=QueryPlanningStrategySelection(
+            requested="hybrid",
+            selected="internal_inference",
+            reason="explicit caller policy",
+        ),
+        query=ContextQuery(
+            exact_terms=("authorize_checkout",),
+            signals=(
+                QuerySignal(
+                    value="authorize_checkout",
+                    type="exact",
+                    classification="exact_identifier",
+                    priority=80,
+                    weight=0.8,
+                    origin="user",
+                    source="inference-result:result-1",
+                    section="proposal",
+                    derived_from="checkout permission",
+                ),
+            ),
+        ),
+        signal_provenance=(
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind="planner_inferred_alias",
+                grounding="grounded",
+                source_ref="inference-result:result-1",
+                grounding_evidence_ref="evidence:candidate-17",
+                pass_index=1,
+            ),
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="internal_inference",
+            input_refs=("context-need:need-1",),
+            inference_request_ref="inference-request:request-1",
+            inference_result_ref="inference-result:result-1",
+            validation_ref="inference-validation:validation-1",
+        ),
+        input_digest="sha256:input",
+    )
+
+    mapping = plan.to_mapping()
+    validate_canonical_contract("context-query-plan.schema.json", mapping, version=1)
+    restored = ContextQueryPlan.from_mapping(mapping)
+
+    assert restored == plan
+    assert restored.query.signals[0].type == "exact"
+    assert restored.signal_provenance[0].knowledge_kind == "planner_inferred_alias"
+    assert restored.signal_provenance[0].source_ref == "inference-result:result-1"
+    assert restored.signal_provenance[0].grounding == "grounded"
+    assert (
+        restored.signal_provenance[0].grounding_evidence_ref
+        == "evidence:candidate-17"
+    )
+
+
+def test_signal_grounding_does_not_promote_requested_identifier_or_erase_observation() -> None:
+    with pytest.raises(
+        ValueError, match="requested identifiers and explicit references are not observed proof"
+    ):
+        ContextQuerySignalProvenance(
+            signal_index=0,
+            knowledge_kind="requested_identifier",
+            grounding="grounded",
+            source_ref="context-need:need-1",
+            grounding_evidence_ref="evidence:candidate-17",
+        )
+
+    observed = ContextQuerySignalProvenance(
+        signal_index=0,
+        knowledge_kind="observed_repository",
+        grounding="grounded",
+        source_ref="repository:scan-1",
+        grounding_evidence_ref="evidence:repository-symbol-1",
+        pass_index=0,
+    )
+
+    assert observed.knowledge_kind == "observed_repository"
+    assert observed.grounding == "grounded"
+    assert observed.grounding_evidence_ref == "evidence:repository-symbol-1"
 
 
 def test_existing_plan_step_to_coder_invocation_uses_mechanical_seam(
