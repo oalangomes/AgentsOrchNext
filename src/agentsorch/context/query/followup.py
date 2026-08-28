@@ -269,7 +269,7 @@ class GovernedQueryPlanningCoordinator:
 
     def _inference_unavailable_reason(self, inference_allowed: bool) -> str:
         if not inference_allowed:
-            return "inference_unavailable"
+            return "inference_attempt_budget_exhausted"
         if self.inference is None or not self.inference.enabled:
             return "inference_disabled"
         return ""

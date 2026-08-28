@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 from copy import deepcopy
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,7 @@ from agentsorch.context.resolution import (
     QueryPlanningStrategySelection,
 )
 from agentsorch.context.query.planning import QueryPlanningReport, QuerySignal
+from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
 from agentsorch.contracts import ExecutionResult
 from agentsorch.execution import inference as inference_contracts
 from agentsorch.execution.adapters import (
@@ -408,6 +409,46 @@ def test_previous_query_strategy_reader_does_not_invent_reason_policy() -> None:
     assert restored.inference_fallback_on == ()
     assert restored.fallback_cause is None
     assert restored.allows_inference_fallback("timed_out") is False
+
+
+def test_fallback_cause_schema_matches_python_membership_contract() -> None:
+    strategy = QueryPlanningStrategySelection(
+        requested="internal_inference",
+        selected="deterministic",
+        reason="reason-specific deterministic fallback",
+        deterministic_fallback_allowed=True,
+        inference_fallback_on=("timed_out", "schema_invalid"),
+        fallback_cause="timed_out",
+    )
+    plan = replace(
+        DeterministicQueryPlanningStrategy().plan(
+            QueryPlanningInput(
+                context_need_ref="need-fallback-schema-membership",
+                need_semantics=_need_semantics(),
+            )
+        ),
+        strategy=strategy,
+    )
+    matching = plan.to_mapping()
+
+    validate_canonical_contract(
+        "context-query-plan.schema.json", matching, version=1
+    )
+    restored = ContextQueryPlan.from_mapping(matching)
+    assert restored.strategy == strategy
+    assert restored.to_mapping() == matching
+
+    mismatching = deepcopy(matching)
+    mapped_strategy = mismatching["strategy"]
+    assert isinstance(mapped_strategy, dict)
+    mapped_strategy["inference_fallback_on"] = ["schema_invalid"]
+
+    with pytest.raises(ValidationError):
+        validate_canonical_contract(
+            "context-query-plan.schema.json", mismatching, version=1
+        )
+    with pytest.raises(ValueError, match="fallback cause must be allowed"):
+        QueryPlanningStrategySelection.from_mapping(mapped_strategy)
 
 
 def test_context_query_plan_rejects_ungrounded_inferred_alias_as_exact() -> None:

@@ -96,7 +96,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   validacao P4 e fallback deterministico auditado somente para causas
   explicitamente listadas em `inference_fallback_on`; timeout/cancel preservam
   o status terminal, invariantes de security/configuration falham fechados e o
-  `fallback_cause` normalizado fica no plano duravel; a policy de aceitacao v2
+  `fallback_cause` normalizado fica no plano duravel e precisa pertencer a essa
+  allowlist tanto no contrato Python quanto no JSON Schema; exhaustion do budget
+  global de tentativas usa `inference_attempt_budget_exhausted`, nunca
+  `inference_unavailable`, nao inicia N+1 model call e segue a mesma policy
+  reason-specific; mappings legados boolean-only continuam legiveis sem
+  inventar policy; a policy de aceitacao v2
   aplica `max_new_signals` ao agregado de termos observados e aliases antes da
   aceitacao; todo plano inicial,
   inference-assisted, hybrid ou fallback precisa estar persistido e relido antes

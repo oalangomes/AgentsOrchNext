@@ -49,6 +49,58 @@
               "deterministic_fallback_allowed": {"const": true}
             }
           }
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "inference_disabled"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "inference_disabled"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "inference_unavailable"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "inference_unavailable"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "inference_attempt_budget_exhausted"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "inference_attempt_budget_exhausted"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "incompatible_adapter"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "incompatible_adapter"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "timed_out"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "timed_out"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "cancelled"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "cancelled"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "execution_failed"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "execution_failed"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "bounded_output_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "bounded_output_invalid"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "declaration_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "declaration_invalid"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "parse_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "parse_invalid"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "schema_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "schema_invalid"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "policy_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "policy_invalid"}}}}
+        },
+        {
+          "if": {"required": ["fallback_cause"], "properties": {"fallback_cause": {"const": "provenance_invalid"}}},
+          "then": {"required": ["inference_fallback_on"], "properties": {"inference_fallback_on": {"contains": {"const": "provenance_invalid"}}}}
         }
       ],
       "additionalProperties": false
@@ -90,6 +142,7 @@
       "enum": [
         "inference_disabled",
         "inference_unavailable",
+        "inference_attempt_budget_exhausted",
         "incompatible_adapter",
         "timed_out",
         "cancelled",

@@ -185,6 +185,7 @@ QueryPlanningStrategy = Literal["deterministic", "internal_inference", "hybrid"]
 InferenceFallbackCause = Literal[
     "inference_disabled",
     "inference_unavailable",
+    "inference_attempt_budget_exhausted",
     "incompatible_adapter",
     "timed_out",
     "cancelled",
@@ -200,6 +201,7 @@ _INFERENCE_FALLBACK_CAUSES = frozenset(
     {
         "inference_disabled",
         "inference_unavailable",
+        "inference_attempt_budget_exhausted",
         "incompatible_adapter",
         "timed_out",
         "cancelled",

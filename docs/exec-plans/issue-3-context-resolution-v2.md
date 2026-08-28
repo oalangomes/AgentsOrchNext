@@ -1003,6 +1003,39 @@ remain replay-safe, all existing budgets are unchanged and no scope drift into
 P7, lifecycle/Envelope, Slice 03, real-adapter certification or Benchmark 006
 entered the diff.
 
+#### P6 final residual findings closure — 2026-08-28
+
+The two final residual findings are closed without changing the approved P6
+design. Caller-owned inference-attempt budget exhaustion is now the typed,
+schema-backed cause `inference_attempt_budget_exhausted`; it is distinct from
+runtime/model/binding availability, never starts an N+1 inference attempt and
+uses deterministic fallback only when the exact cause appears in
+`inference_fallback_on`. A two-Need regression fixes the global attempt limit at
+one, proves that Need A consumes it, and proves both the allowed durable fallback
+and denied normalized stop paths for Need B with exactly one adapter/model call.
+
+The Draft 2020-12 query-plan schema now enforces the same membership invariant
+as Python: every non-null `fallback_cause` must be contained in
+`inference_fallback_on`. The required `timed_out` mismatch is rejected by both
+contracts; the matching allowlist passes both contracts and round-trips without
+loss. The prior boolean-only mapping still reads as an empty reason policy and
+does not invent fallback authority.
+
+Validation evidence: 42 P6 focused tests passed; 346 P1-P6 plus Resolver,
+providers, LocalSemantic, Solr, inference/durability, architecture and package
+regressions passed with 2 skips; the repository suite and branch-coverage suite
+each passed with `1024 passed, 2 skipped`, excluding exactly
+`tests/test_benchmark_006.py`. Branch coverage is `85.08%`. Ruff, mypy, build,
+repository guidance and diff-check passed. No Benchmark 006 runner,
+preparation or measurement was executed.
+
+Architecture Guardian P6 final-residual REVIEW: `PASS`. The review checked
+`AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-13`,
+`AG-14`, `AG-17` and `AG-20`. The diff changes no lifecycle/Envelope code,
+provider authority, persistence/replay ordering, timeout/cancel classification,
+source-native observation proof, aggregate proposal acceptance, production
+budget or Slice 03/P7 behavior. No residual P6 finding remains.
+
 ### P7 — Projection and lifecycle integration
 
 - pass lifecycle-owned Needs and governed reusable evidence into the evolved

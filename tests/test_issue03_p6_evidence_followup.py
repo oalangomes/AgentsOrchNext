@@ -272,6 +272,7 @@ def _selection(
         (
             "inference_disabled",
             "inference_unavailable",
+            "inference_attempt_budget_exhausted",
             "incompatible_adapter",
             "timed_out",
             "cancelled",
@@ -383,6 +384,7 @@ def _resolution_input(
     strategy: QueryPlanningStrategySelection | None = None,
     max_targeted_passes: int = 1,
     max_planning_signals: int = 8,
+    max_inference_attempts: int = 1,
     coordinator: object | None = None,
     reusable: tuple[EvidenceCandidate, ...] = (),
     associations: tuple[ReusableEvidenceNeedAssociation, ...] = (),
@@ -430,7 +432,7 @@ def _resolution_input(
                 strategy=strategy or _selection(),
                 max_observed_signals_per_pass=2,
                 max_planning_signals=max_planning_signals,
-                max_inference_attempts=1,
+                max_inference_attempts=max_inference_attempts,
             ),
             follow_up_planner=active_coordinator,  # type: ignore[arg-type]
         ),
@@ -1092,9 +1094,120 @@ def test_inference_attempt_budget_exhaustion_is_explicit_and_does_not_invoke_ada
     )
 
     assert outcome.persisted_plan is None
-    assert outcome.reason == "inference_unavailable"
+    assert outcome.reason == "inference_attempt_budget_exhausted"
     assert outcome.inference_attempted is False
     assert adapter.build_calls == adapter.run_calls == 0
+
+
+@pytest.mark.parametrize(
+    ("fallback_on", "expected_second_targeted"),
+    [
+        (("inference_attempt_budget_exhausted",), True),
+        (("schema_invalid",), False),
+    ],
+)
+def test_global_inference_attempt_budget_is_reason_specific_across_needs(
+    tmp_path: Path,
+    fallback_on: tuple[str, ...],
+    expected_second_targeted: bool,
+) -> None:
+    first = _planning_input("need-inference-budget-alpha")
+    second = _planning_input("need-inference-budget-beta")
+    observed_symbol = "SharedRepositorySignal"
+    provider = _EvidenceProvider(
+        {
+            (first.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "inference-budget-alpha-lead",
+                    symbol=observed_symbol,
+                    capability="tests",
+                ),
+            ),
+            (second.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "inference-budget-beta-lead",
+                    symbol=observed_symbol,
+                    capability="tests",
+                ),
+            ),
+            (first.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "inference-budget-alpha-hit",
+                    symbol=observed_symbol,
+                    query_terms=(observed_symbol,),
+                ),
+            ),
+            (second.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "inference-budget-beta-hit",
+                    symbol=observed_symbol,
+                    query_terms=(observed_symbol,),
+                ),
+            ),
+        }
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    adapter = _FakeInferenceAdapter(
+        "fake-inference-budget-global",
+        json.dumps(
+            {"observed_terms": [observed_symbol], "semantic_aliases": []}
+        ),
+    )
+    coordinator = _coordinator(
+        tmp_path,
+        store,
+        inference=_inference_configuration(tmp_path, adapter),
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (first, second),
+        provider,
+        strategy=_selection("internal_inference", fallback_on=fallback_on),
+        max_targeted_passes=2,
+        max_inference_attempts=1,
+        coordinator=coordinator,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert adapter.build_calls == adapter.run_calls == 1
+    budget = report.need_resolution["follow_up"]["budget"]
+    assert budget["inference_attempt_limit"] == 1
+    assert budget["inference_attempts_used"] == 1
+    targeted_needs = [
+        item.evidence_requirements[0].id
+        for item in provider.calls
+        if item.mode == "targeted"
+    ]
+    assert targeted_needs == (
+        [first.context_need_ref, second.context_need_ref]
+        if expected_second_targeted
+        else [first.context_need_ref]
+    )
+    passes = {
+        item["need"]: item
+        for item in report.need_resolution["follow_up"]["passes"]
+    }
+    second_pass = passes[second.context_need_ref]
+    if expected_second_targeted:
+        assert second_pass["stop_reason"] == "satisfied"
+        persisted = replay_context_query_plan(
+            audit_store=store,
+            run_id="run-p6",
+            plan_ref=second_pass["accepted_follow_up_plan_ref"],
+        )
+        assert persisted.plan.strategy.fallback_cause == (
+            "inference_attempt_budget_exhausted"
+        )
+        assert second_pass["fallback_status"] == "deterministic_pre_execution"
+    else:
+        assert second_pass["accepted_follow_up_plan_ref"] is None
+        assert second_pass["stop_reason"] == (
+            "inference_attempt_budget_exhausted"
+        )
+        assert report.need_resolution["skipped_need_reasons"][
+            second.context_need_ref
+        ] == "inference_attempt_budget_exhausted"
 
 
 def test_pre_execution_inference_unavailability_uses_explicit_durable_fallback(

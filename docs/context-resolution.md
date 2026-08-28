@@ -333,8 +333,12 @@ isolated behind the disabled-P6 bootstrap compatibility path.
 
 Inference fallback is caller-policy-owned through the reason-specific
 `inference_fallback_on` allowlist. Stable operational/validation causes include
-disabled or unavailable inference, incompatible adapters, timeout,
-cancellation, execution failure and each ordered validation family. Selection,
+disabled or unavailable inference, caller-owned inference-attempt budget
+exhaustion, incompatible adapters, timeout, cancellation, execution failure and
+each ordered validation family. Attempt-budget exhaustion is reported as
+`inference_attempt_budget_exhausted`, never as runtime/model/binding
+unavailability; it cannot start another inference and reaches deterministic
+fallback only when that exact cause is allowed. Selection,
 permission, invocation, workspace/environment isolation and other security or
 configuration invariant failures stay fail-closed and retain their original
 error. Timeout/cancellation classification reads the normalized
@@ -622,7 +626,10 @@ planning/inference budgets and one record per follow-up decision. A provider
 record identifies the pass, Need, prior durable plan, observed evidence refs,
 accepted durable follow-up plan, strategy/fallback, provider, gap before/after,
 budget consumption and normalized stop reason. Durable fallback plans retain
-the allowed reason policy and the actual `fallback_cause`. Replay reads the
+the allowed reason policy and the actual `fallback_cause`; both the Python
+contract and JSON Schema require that cause to be a member of the policy.
+Legacy boolean-only mappings remain readable with an empty reason policy.
+Replay reads the
 committed P4 inference and query-plan records; it does not rerun planning,
 selection, model, adapter, fallback or provider work.
 
