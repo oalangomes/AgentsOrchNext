@@ -121,7 +121,13 @@ Demand -> ExecutionPlan -> CanonicalContextState
   limpa refs satisfatorias, bloqueia antes de ContextView/Envelope/executor;
   perda optional permanece limitacao explicita e pode prosseguir. O reader do
   audit e effect-free, falha de write/read fecha o Stage, e o caminho v2
-  permanece isolado sem upcast semantico;
+  permanece isolado sem upcast semantico. O construtor normal seleciona o
+  caminho automaticamente pelo `schema_version` persistido: Needs v3 entram no
+  boundary nativo, Needs v2 e configuracoes frescas que possuem somente
+  `context_need_kinds` permanecem na compatibilidade v2, e estado misto v2/v3
+  falha fechado. Defaults de policy do Context Resolver nao sao persistidos nem
+  usados para fabricar semantica lifecycle-owned; um Need v3 explicito e
+  consumido com sua satisfacao tipada inalterada;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos

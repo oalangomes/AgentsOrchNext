@@ -19,8 +19,6 @@ from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProj
 from agentsorch.context.resolution import (
     ContextFollowUpPlanner,
     ContextFollowUpPolicy,
-    ContextNeedScope,
-    ContextNeedSatisfactionRequirements,
     ContextNeedSemantics,
     ContextQueryPlan,
     ContextResolutionInput,
@@ -819,7 +817,6 @@ class ConfiguredLifecycleRuntime:
         query_planning_strategy: QueryPlanningStrategyProtocol | None = None,
         follow_up_policy: ContextFollowUpPolicy | None = None,
         follow_up_planner: ContextFollowUpPlanner | None = None,
-        native_context_resolution: bool = False,
     ) -> None:
         self.workspace = workspace.resolve()
         self.catalog = catalog
@@ -829,7 +826,6 @@ class ConfiguredLifecycleRuntime:
         )
         self.follow_up_policy = follow_up_policy or ContextFollowUpPolicy()
         self.follow_up_planner = follow_up_planner
-        self.native_context_resolution = native_context_resolution
         self.execution_runtime = GovernedExecutionRuntime(self.workspace)
         self.transition_resolver = TransitionResolver()
 
@@ -1542,18 +1538,6 @@ class ConfiguredLifecycleRuntime:
         run_id: str,
         context_resolver: ContextResolver,
     ) -> _ResolvedLifecycleContext:
-        if not self.native_context_resolution:
-            return self._resolve_context_v2_compatibility(
-                repository=repository,
-                state=state,
-                demand=demand,
-                stage=stage,
-                definition=definition,
-                role=role,
-                sources=sources,
-                run_id=run_id,
-                context_resolver=context_resolver,
-            )
         need_records = [
             item
             for item in state.context_need_refs
@@ -1562,7 +1546,7 @@ class ConfiguredLifecycleRuntime:
         need_schema_versions = {
             int(str(item.get("schema_version", 2))) for item in need_records
         }
-        if need_schema_versions == {2}:
+        if not need_records or need_schema_versions == {2}:
             return self._resolve_context_v2_compatibility(
                 repository=repository,
                 state=state,
@@ -1578,6 +1562,9 @@ class ConfiguredLifecycleRuntime:
             raise _ContextResolutionBoundaryFailure(
                 "mixed ContextNeed v2/v3 state cannot enter either resolution path"
             )
+        native_need_kinds = tuple(
+            dict.fromkeys(str(item["kind"]) for item in need_records)
+        )
         source_evidence_by_kind = {
             kind: tuple(
                 EvidenceCandidate(
@@ -1603,48 +1590,8 @@ class ConfiguredLifecycleRuntime:
                 for source in sources
                 if kind in _strings(source.provenance.get("knowledge_types", []))
             )
-            for kind in definition.context_need_kinds
+            for kind in native_need_kinds
         }
-        defaults = context_resolver.policy.requirement_defaults
-        for kind in definition.context_need_kinds:
-            if any(item.get("kind") == kind for item in need_records):
-                continue
-            semantics = ContextNeedSemantics(
-                subject=kind,
-                objective=f"Resolve configured context requirement {kind}",
-                scope=ContextNeedScope(scope_ref=stage.scope_ref or stage.id),
-                satisfaction=ContextNeedSatisfactionRequirements(
-                    minimum_relevant=defaults.minimum_relevant,
-                    target=defaults.target,
-                    priority=defaults.required_priority,
-                    min_alignment_score=defaults.min_alignment_score,
-                ),
-            )
-            need = ContextNeed(
-                id=stable_id("context-need", {"stage": stage.id, "kind": kind}),
-                demand_id=state.demand_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                stage_instance_id=stage.id,
-                kind=kind,
-                requirement="required",
-                derivation={
-                    "stage_definition": definition.id,
-                    "role_profile_ref": role.ref,
-                    "configured_context_requirement": kind,
-                },
-                provenance={"derived_from": "configured-stage-knowledge-delta"},
-                schema_version=3,
-                semantics=semantics,
-            )
-            state = repository.append(
-                event_type="context.need.recorded",
-                payload={"context_need": need.to_mapping()},
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                stage_instance_id=stage.id,
-                causation_id=stage.id,
-            )
-            need_records.append(need.to_mapping())
 
         needs = tuple(
             ContextNeed.from_mapping(
@@ -2278,7 +2225,10 @@ class ConfiguredLifecycleRuntime:
         projection = self.projector.compose(
             items=items, profile=policy, max_tokens=role.default_budget
         )
-        if not self.native_context_resolution:
+        native_context = bool(needs) and all(
+            need.schema_version == 3 for need in needs
+        )
+        if not native_context:
             legacy_lost = _strings(
                 projection.telemetry.get("coverage_requirements_lost", [])
             )

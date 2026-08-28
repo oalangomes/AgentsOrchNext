@@ -18,6 +18,7 @@ from agentsorch.context.resolution import (
     ContextNeedSemantics,
     ContextProviderDefinition,
     ContextProviderResult,
+    ContextRequirementDefaults,
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
@@ -186,14 +187,19 @@ def _resolver(
     kinds: tuple[str, ...],
     answers: dict[str, EvidenceCandidate] | None = None,
     max_candidates: int = 100,
+    requirement_defaults: ContextRequirementDefaults | None = None,
 ) -> tuple[ContextResolver, RecordingProvider]:
     provider = RecordingProvider(answers or {})
     register_context_provider_adapter(provider, replace=True)
+    configured_policy = load_config(tmp_path, include_global=False).context_resolution
     policy = replace(
-        load_config(tmp_path, include_global=False).context_resolution,
+        configured_policy,
         providers=("p7",),
         max_candidates=max_candidates,
         max_evidence=max_candidates,
+        requirement_defaults=(
+            requirement_defaults or configured_policy.requirement_defaults
+        ),
     )
     resolver = ContextResolver(
         providers={
@@ -292,21 +298,24 @@ def _seed_legacy_need(
         run_id="p7-legacy-seed",
         state_schema_version=4,
     )
-    stage = StageInstance.create(
-        state.lifecycle_instance,
-        catalog.lifecycle.entry_stage,
-        visit=1,
-        scope_ref="",
-    )
-    state = repository.append(
-        event_type="stage.created",
-        payload={"stage_instance": stage.to_mapping()},
-        run_id="p7-legacy-seed",
-        lifecycle_instance_id=state.lifecycle_instance.id,
-        stage_instance_id=stage.id,
-        expected_state_version=state.state_version,
-        expected_event_sequence=state.event_sequence,
-    )
+    if state.stage_instances:
+        stage = state.stage_instances[0]
+    else:
+        stage = StageInstance.create(
+            state.lifecycle_instance,
+            catalog.lifecycle.entry_stage,
+            visit=1,
+            scope_ref="",
+        )
+        state = repository.append(
+            event_type="stage.created",
+            payload={"stage_instance": stage.to_mapping()},
+            run_id="p7-legacy-seed",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+        )
     need = ContextNeed(
         id=f"p7-legacy-{kind}",
         demand_id=state.demand_id,
@@ -329,7 +338,7 @@ def _seed_legacy_need(
     return need
 
 
-def _native_runtime(
+def _runtime(
     tmp_path: Path,
     catalog: LifecycleConfigurationCatalog,
     *,
@@ -341,7 +350,6 @@ def _native_runtime(
         catalog,
         projector=projector,
         query_planning_strategy=planning,
-        native_context_resolution=True,
     )
 
 
@@ -405,7 +413,7 @@ def test_all_required_needs_use_one_native_reuse_first_resolution(
         (("architecture", "required", None), ("tests", "required", None)),
     )
     planning = CountingPlanningStrategy()
-    runtime = _native_runtime(tmp_path, catalog, planning=planning)
+    runtime = _runtime(tmp_path, catalog, planning=planning)
     runtime.record_human_input(
         demand_id=_demand().id,
         run_id="p7-human-before-resolution",
@@ -437,6 +445,13 @@ def test_all_required_needs_use_one_native_reuse_first_resolution(
     assert executor.calls == 1
     assert len(_execution_audits(tmp_path, "p7-reuse")) == 1
     assert planning.batches == [2]
+    plan_directory = (
+        DemandRepository(tmp_path, _demand().id).directory
+        / "runs"
+        / "p7-reuse"
+        / "context-query-plans"
+    )
+    assert len(tuple(plan_directory.glob("*.json"))) == 2
     assert all(item["schema_version"] == 3 for item in advanced.state.context_need_refs)
     assert all(item["status"] == "satisfied" for item in advanced.state.context_need_refs)
     resolution_ref, audit = _resolution_audit(tmp_path, "p7-reuse")
@@ -500,7 +515,7 @@ def test_partial_reuse_retrieves_only_the_remaining_need_with_global_budget(
         answers={"tests": provider_candidate},
     )
     planning = CountingPlanningStrategy()
-    runtime = _native_runtime(tmp_path, catalog, planning=planning)
+    runtime = _runtime(tmp_path, catalog, planning=planning)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -538,7 +553,7 @@ def test_required_unresolved_is_durable_and_never_reaches_envelope(
         (("architecture", "required", "fixture://missing-architecture"),),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -573,7 +588,7 @@ def test_optional_unresolved_remains_an_explicit_view_limitation(
         (("architecture", "required", None), ("tests", "optional", None)),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture", "tests"))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -622,7 +637,7 @@ def test_governed_required_waiver_is_preserved_without_claiming_satisfaction(
         causation_id="governed-waiver-ref",
     )
     resolver, provider = _resolver(tmp_path, kinds=("architecture", "tests"))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -660,6 +675,11 @@ def test_projection_loss_of_required_evidence_blocks_before_view_and_executor(
     tmp_path: Path,
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     role = catalog.role(catalog.lifecycle.stage(catalog.lifecycle.entry_stage).role_profile_ref)
     catalog = replace(
         catalog,
@@ -669,7 +689,7 @@ def test_projection_loss_of_required_evidence_blocks_before_view_and_executor(
         ),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -727,7 +747,7 @@ def test_projection_loss_of_only_optional_evidence_can_execute(
         ),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture", "tests"))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -771,8 +791,13 @@ def test_resolution_write_failure_prevents_projection_view_and_execution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     projector = CountingProjector()
-    runtime = _native_runtime(tmp_path, catalog, projector=projector)
+    runtime = _runtime(tmp_path, catalog, projector=projector)
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
     executor = DeterministicFakeExecutor(_valid_result())
 
@@ -801,8 +826,13 @@ def test_unverifiable_resolution_prevents_projection_view_and_execution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     projector = CountingProjector()
-    runtime = _native_runtime(tmp_path, catalog, projector=projector)
+    runtime = _runtime(tmp_path, catalog, projector=projector)
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
     executor = DeterministicFakeExecutor(_valid_result())
 
@@ -831,8 +861,13 @@ def test_human_input_recovery_is_reuse_first_and_resolves_pending_action(
     tmp_path: Path,
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     resolver, provider = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
     sources = (_source_for("requirements", "requirements"),)
 
@@ -914,7 +949,7 @@ def test_multiple_native_needs_share_planning_and_candidate_budgets(
         max_candidates=2,
     )
     planning = CountingPlanningStrategy()
-    runtime = _native_runtime(tmp_path, catalog, planning=planning)
+    runtime = _runtime(tmp_path, catalog, planning=planning)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -954,7 +989,7 @@ def test_global_reuse_budget_is_deterministic_and_required_first(
         kinds=("documentation", "architecture"),
         max_candidates=1,
     )
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
 
     advanced = _advance(
@@ -992,10 +1027,15 @@ def test_resolution_replay_verification_has_zero_runtime_effects(
     tmp_path: Path,
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     planning = CountingPlanningStrategy()
     projector = CountingProjector()
     resolver, provider = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(
+    runtime = _runtime(
         tmp_path, catalog, projector=projector, planning=planning
     )
     executor = DeterministicFakeExecutor(_valid_result())
@@ -1025,7 +1065,7 @@ def test_legacy_lifecycle_keeps_v2_compatibility_without_silent_upcast(
 ) -> None:
     catalog = _catalog()
     _seed_legacy_need(tmp_path, catalog, kind="architecture")
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     resolver, _ = _resolver(
         tmp_path,
         kinds=("architecture",),
@@ -1066,6 +1106,157 @@ def test_legacy_lifecycle_keeps_v2_compatibility_without_silent_upcast(
     assert not list(receipt_directory.glob("context-resolution-audit_*.json"))
 
 
+def test_fresh_legacy_kinds_do_not_fabricate_v3_or_absorb_resolver_defaults(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("architecture",))
+    defaults = (
+        ContextRequirementDefaults(),
+        ContextRequirementDefaults(
+            minimum_relevant=1,
+            target=7,
+            required_priority=777,
+            optional_priority=333,
+            min_alignment_score=0.95,
+        ),
+    )
+    semantic_contracts: list[dict[str, object]] = []
+
+    for index, requirement_defaults in enumerate(defaults):
+        workspace = tmp_path / f"resolver-defaults-{index}"
+        resolver, _ = _resolver(
+            workspace,
+            kinds=("architecture",),
+            answers={
+                "architecture": EvidenceCandidate(
+                    id=f"legacy-architecture-{index}",
+                    provider="p7",
+                    source="fixture://legacy-architecture",
+                    source_ref="fixture://legacy-architecture",
+                    knowledge_type="architecture",
+                    content="legacy governed architecture",
+                    score=1.0,
+                    query_alignment_score=1.0,
+                    trust_level="trusted",
+                )
+            },
+            requirement_defaults=requirement_defaults,
+        )
+        advanced = _advance(
+            _runtime(workspace, catalog),
+            resolver,
+            DeterministicFakeExecutor(_valid_result()),
+            (_source(),),
+            run_id=f"p7-fresh-v2-{index}",
+        )
+
+        assert advanced.state is not None
+        assert len(advanced.state.context_need_refs) == 1
+        record = advanced.state.context_need_refs[0]
+        assert record["schema_version"] == 2
+        assert "semantics" not in record
+        semantic_contracts.append(
+            {
+                key: record[key]
+                for key in (
+                    "schema_version",
+                    "kind",
+                    "requirement",
+                    "derivation",
+                    "provenance",
+                )
+            }
+        )
+
+    assert semantic_contracts[0] == semantic_contracts[1]
+
+
+def test_explicit_v3_semantics_are_consumed_without_resolver_default_rewrite(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("architecture",))
+    original = _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )[0]
+    assert original.semantics is not None
+    expected_semantics = original.semantics.to_mapping()
+    resolver, _ = _resolver(
+        tmp_path,
+        kinds=("architecture",),
+        requirement_defaults=ContextRequirementDefaults(
+            minimum_relevant=9,
+            target=11,
+            required_priority=1,
+            optional_priority=999,
+            min_alignment_score=1.0,
+        ),
+    )
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        DeterministicFakeExecutor(_valid_result()),
+        (_source_for("architecture", "requirements", "architecture"),),
+        run_id="p7-v3-owned-semantics",
+    )
+
+    assert advanced.state is not None
+    stored = ContextNeed.from_mapping(advanced.state.context_need_refs[0])
+    assert stored.schema_version == 3
+    assert stored.status == "satisfied"
+    assert stored.semantics is not None
+    assert stored.semantics.to_mapping() == expected_semantics
+    _resolution_audit(tmp_path, "p7-v3-owned-semantics")
+
+
+def test_mixed_stored_v2_v3_state_remains_fail_closed(tmp_path: Path) -> None:
+    catalog = _catalog_with_kinds(("architecture", "tests"))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
+    _seed_legacy_need(tmp_path, catalog, kind="tests")
+    projector = CountingProjector()
+    executor = DeterministicFakeExecutor(_valid_result())
+    resolver, provider = _resolver(
+        tmp_path,
+        kinds=("architecture", "tests"),
+    )
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog, projector=projector),
+        resolver,
+        executor,
+        (_source_for("requirements", "requirements"),),
+        run_id="p7-mixed-fail-closed",
+    )
+
+    assert advanced.state is not None
+    assert advanced.state.stage_instances[0].status == "blocked"
+    assert {item["schema_version"] for item in advanced.state.context_need_refs} == {
+        2,
+        3,
+    }
+    assert projector.calls == 0
+    assert provider.calls == 0
+    assert executor.calls == 0
+    assert advanced.state.context_view_refs == ()
+    assert advanced.state.execution_refs == ()
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    event_types = [item.type for item in events]
+    assert "stage.outcome.recorded" not in event_types
+    assert "transition.applied" not in event_types
+    blocked = next(
+        item
+        for item in reversed(events)
+        if item.type == "stage.blocked"
+    )
+    assert blocked.payload["reason"] == "context_resolution_boundary_failed"
+
+
 def test_evidence_candidate_round_trip_preserves_projection_relevant_facts() -> None:
     candidate = EvidenceCandidate(
         id="round-trip",
@@ -1093,8 +1284,13 @@ def test_evidence_candidate_round_trip_preserves_projection_relevant_facts() -> 
 
 def test_resolution_receipt_tampering_fails_verification(tmp_path: Path) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
     advanced = _advance(
         runtime,
@@ -1127,8 +1323,13 @@ def test_resolution_write_rejects_initial_plan_facts_that_do_not_replay(
     tmp_path: Path,
 ) -> None:
     catalog = _catalog_with_kinds(("architecture",))
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("architecture", "required", None),),
+    )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
-    runtime = _native_runtime(tmp_path, catalog)
+    runtime = _runtime(tmp_path, catalog)
     executor = DeterministicFakeExecutor(_valid_result())
     advanced = _advance(
         runtime,

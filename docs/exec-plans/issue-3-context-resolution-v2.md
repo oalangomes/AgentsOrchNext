@@ -1057,25 +1057,35 @@ boundary, persists and verifies P4 plans and the Demand-owned resolution audit
 before projection, and re-evaluates retained original evidence with Resolver
 satisfaction semantics before recording a ContextView or creating an Envelope.
 Required loss fails closed; optional loss remains explicit; HumanInput recovery
-is reuse-first. Stored v2 Needs remain on the isolated compatibility path with no
-invented v3 semantics. P8 work remains pending and no Benchmark 006 run was
-performed.
+is reuse-first. The findings-closure removed the ephemeral constructor switch:
+the normal runtime now selects the native path for persisted v3 Needs and the
+isolated compatibility path for persisted v2 Needs or a fresh lifecycle with
+only legacy `context_need_kinds`. Mixed v2/v3 state fails closed. Resolver
+policy defaults no longer manufacture or rewrite lifecycle-owned Need
+semantics; an explicit v3 Need is consumed exactly as persisted, while legacy
+configuration continues to produce v2 without semantic upcast. P8 work remains
+pending and no Benchmark 006 run was performed.
 
 P7 validation evidence:
 
-- P7 lifecycle harness: `17 passed`;
-- P1-P7 plus Slice01/Slice02 lifecycle regression: `364 passed`;
+- P7 lifecycle harness: `20 passed`;
+- P1-P7 plus Slice01/Slice02 lifecycle regression: `367 passed`;
+- Resolver/provider/LocalSemantic/Solr/projection/Envelope/HumanInput and
+  architecture/package contract regression: `248 passed, 2 skipped`;
 - full repository suite with only `tests/test_benchmark_006.py` excluded:
-  `1041 passed, 2 skipped`;
-- the same excluded suite under branch coverage: `1041 passed, 2 skipped`,
-  `84.91%`;
+  `1044 passed, 2 skipped`;
+- the same excluded suite under branch coverage: `1044 passed, 2 skipped`,
+  `84.90%`;
 - `ruff`, `mypy` (`79` source files), build, repository guidance and
   `git diff --check`: passed.
 
-Architecture Guardian P7 REVIEW: `PASS`. The review checked `AG-01`, `AG-02`,
+Architecture Guardian P7 findings-closure REVIEW: `PASS`. The review checked
+`AG-01`, `AG-02`,
 `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-11`, `AG-13`,
-`AG-17`, `AG-19` and `AG-20`. No finding remains: lifecycle owns Need/status/
-blocking/Envelope authority; Resolver owns candidate x Need evaluation;
+`AG-17`, `AG-19` and `AG-20`. No finding remains: persisted Need schema, not
+runtime construction, selects the path; lifecycle owns Need/status/blocking/
+Envelope authority; Resolver owns candidate x Need evaluation and does not
+persist policy defaults into lifecycle-owned semantics;
 Projector remains bounded selection; plans and resolution evidence are durable
 and verified before consumption; replay is effect-free; required loss is
 diagnosable and fail-closed; and no provider, benchmark, budget-tuning, ADR 0029
@@ -1301,6 +1311,8 @@ findings: none.
 - Architecture Guardian P5 findings-closure REVIEW: `PASS`
 - P7 status: `PASS`
 - Architecture Guardian P7 REVIEW: `PASS`
+- P7 architectural findings: resolved
+- Architecture Guardian P7 findings-closure REVIEW: `PASS`
 - final status: pending
 - merged PR: pending
 - residual risks: pending
