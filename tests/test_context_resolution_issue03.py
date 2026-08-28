@@ -910,10 +910,10 @@ def test_semantic_overlap_is_relevance_and_alignment_but_not_grounding(
 def test_grounded_repository_signal_can_support_an_unobserved_requested_identifier(
     tmp_path: Path,
 ) -> None:
-    need = _requirement("need-medication-history")
+    need = _requirement("need-shipment-audit")
     assert need.need_semantics is not None
     observed = QueryPlanningObservedSignal(
-        value="getUsageHistory",
+        value="loadShipmentLedger",
         kind="observed_repository",
         source_ref="evidence:repository-symbol-7",
         pass_index=0,
@@ -922,7 +922,7 @@ def test_grounded_repository_signal_can_support_an_unobserved_requested_identifi
         QueryPlanningInput(
             context_need_ref=need.id,
             need_semantics=need.need_semantics,
-            requested_identifiers=("get_medication_history",),
+            requested_identifiers=("fetch_shipment_audit",),
             observed_signals=(observed,),
             prior_pass_evidence_refs=(observed.source_ref,),
             pass_index=1,
@@ -934,7 +934,7 @@ def test_grounded_repository_signal_can_support_an_unobserved_requested_identifi
                 _candidate(
                     "observed-implementation",
                     provider="fixture",
-                    query_terms=("getUsageHistory",),
+                    query_terms=("loadShipmentLedger",),
                 ),
             )
         }
@@ -952,13 +952,13 @@ def test_grounded_repository_signal_can_support_an_unobserved_requested_identifi
     requested_index = next(
         index
         for index, signal in enumerate(plan.query.signals)
-        if signal.value == "get_medication_history"
+        if signal.value == "fetch_shipment_audit"
     )
     requested_provenance = plan.signal_provenance[requested_index]
     returned_candidate = provider.candidates[(need.id, "discovery")][0]
     assert requested_provenance.knowledge_kind == "requested_identifier"
     assert requested_provenance.grounding == "ungrounded"
-    assert "get_medication_history" not in returned_candidate.query_terms
+    assert "fetch_shipment_audit" not in returned_candidate.query_terms
     assert decision["grounded"] is True
     assert decision["grounding_reason"] == "grounded_query_signal_observed"
     assert decision["satisfied"] is True

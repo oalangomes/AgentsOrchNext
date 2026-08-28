@@ -286,7 +286,35 @@ passaram. Nenhum runner, preparação ou medição do Benchmark 006 foi executad
 O Architecture Guardian P6 findings-closure REVIEW foi `PASS`, sem finding
 residual e sem avanço para P7.
 
+O P8 da issue #3 reconciliou os contratos/documentos e encerrou a validação de
+P1-P7 sem nova feature runtime. O fluxo implementado usa `ContextNeed` v3
+persistido automaticamente no caminho nativo, mantém v2/configuração legada no
+caminho de compatibilidade sem upcast, falha fechado para estado v2/v3 misto,
+persiste e relê planos antes de providers e o relatório antes da projeção,
+reavalia satisfaction após a projeção e só então permite ContextView/Envelope.
+Slice 03/#43 continua responsável por derivação lifecycle mais rica de Needs;
+Projection v3/#77 continua infraestrutura de provider.
+
+A matriz final registrou `38/38` itens de Definition of Done e todos os 38 ACs
+como PASS. O conjunto focado P1-P7 + Slice01/Slice02 passou com `375 passed`; a
+suíte integral, excluindo explicitamente apenas `tests/test_benchmark_006.py`,
+passou com `1052 passed, 2 skipped`; branch coverage ficou em `84.91%`. Ruff,
+mypy (`79` source files), build, repository guidance e `git diff --check`
+passaram. O AUDIT final do Architecture Guardian foi `PASS`, com zero BLOCKER e
+zero MAJOR pendentes. O scan final não encontrou vocabulário/regra de Benchmark
+006 em produção/config/defaults ou nos fixtures genéricos de #3, nem alteração
+de budgets, pesos Solr, LocalSemantic ou Projection v3. Benchmark 006 não foi
+executado em P8; o próximo passo autorizado é apenas a rerun controlada com os
+controles congelados.
+
 ## Proxima validacao
+
+Para a issue #3, a próxima ação separada é a rerun controlada do Benchmark 006,
+mantendo corpus/revisão, ground truth, candidate K, budgets e Projection v3
+congelados. Resultado vermelho deve primeiro ser classificado como gap de
+retrieval/projeção, derivação lifecycle de Need (#43), benchmark/ground truth ou
+defeito genuíno de Context Resolution; ele não reabre arquitetura
+automaticamente.
 
 Depois da estabilidade tecnica, comparar a mesma demanda executada diretamente
 pelo coder e via ContextView governada, medindo ao menos:

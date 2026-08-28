@@ -1139,8 +1139,11 @@ Exit gate: all AC evidence is concrete and final AUDIT has no unresolved blocker
 
 The numbered rows map one-to-one to the issue's deterministic Engineering
 Harness scenarios; short labels below avoid duplicating the normative text.
+P8 re-verified every row against the implementation and named tests. The
+residual observation is `none` for every `passed` row unless the proof cell says
+otherwise; no criterion is marked passed merely because related code exists.
 
-| AC | Proof | Planned test/evidence | Phase | Status |
+| AC | Proof | Test/evidence | Phase owner | Status |
 |---|---|---|---|---|
 | AC-01 | reuse has zero external/planner effects | `tests/test_context_resolution_issue03.py` | P5 | passed |
 | AC-02 | direct reference precedes discovery | existing governance tests + issue03 regression | P5 | passed |
@@ -1180,11 +1183,11 @@ Additional cross-cutting proof:
 | AC | Proof | Planned test/evidence | Phase | Status |
 |---|---|---|---|---|
 | AC-33 | canonical/public schema evolution is lossless | `tests/test_issue03_p1_contracts.py` schema + round-trip/previous-reader tests | P1 | passed |
-| AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
+| AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian final AUDIT | P5/P8 | passed |
 | AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | passed |
 | AC-36 | model/executor selection is explicit, no routing invention | P3 config and selection tests | P3 | passed |
-| AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
-| AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config scan | P2/P8 | P2 passed; P8 pending |
+| AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + unchanged backend checksums + Guardian final AUDIT | P5/P8 | passed |
+| AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config/checksum scan | P2/P8 | passed |
 
 P1 contract-gate evidence:
 
@@ -1254,6 +1257,52 @@ P4 validation/persistence/replay evidence:
 | P4-14 | only a result backed by runtime-issued Execution facts can reach persistence | `test_fabricated_result_without_runtime_execution_proof_is_not_persisted` + replacement negative | passed |
 | P4-15 | inference/fallback plans require exact resolvable audit linkage before eligibility | accepted inference, unlinked/fabricated provenance and fallback-source tests | passed |
 | P4-16 | caller-policy semantic identity is explicit and digest-relevant | `test_acceptance_policy_semantic_fingerprint_changes_effective_config_digest` | passed |
+
+## P8 Definition of Done matrix
+
+Every issue #3 Definition-of-Done item was re-checked against concrete code and
+tests. `Residual` is explicit even when empty.
+
+| DoD | Status | Implementation/proof | Test/evidence | Phase owner | Residual |
+|---|---|---|---|---|---|
+| DoD-01 | PASS | `ContextResolutionInput` and the configured lifecycle native path consume typed, provider-independent v3 Need semantics | `test_all_required_needs_use_one_native_reuse_first_resolution` | P5/P7 | none |
+| DoD-02 | PASS | Existing `EvidenceRequirement`, `RequirementSatisfaction` and `ContextResolver` are the evolved satisfaction path | `test_native_need_path_rejects_an_input_without_needs`; package-boundary regression | P5 | none |
+| DoD-03 | PASS | `QueryPlanningStrategyProtocol` accepts only `QueryPlanningInput` and produces `ContextQueryPlan` per Need | `test_strategy_boundary_is_need_driven_and_has_no_external_or_lifecycle_effects` | P2 | none |
+| DoD-04 | PASS | Deterministic, internal-inference and hybrid selection are composed by `GovernedQueryPlanningCoordinator`; fallback is reason-policy-owned | P6 strategy/fallback matrix | P2/P6 | none |
+| DoD-05 | PASS | Inference output remains a bounded proposal until ordered validation and caller acceptance | P4 malformed/oversized/schema/policy/provenance matrix | P4 | none |
+| DoD-06 | PASS | `InferenceRequest` enters the existing `GovernedExecutionRuntime` without becoming `PlanStep` | `test_inference_uses_shared_execution_identity_without_plan_step_authority` | P3 | none |
+| DoD-07 | PASS | Internal inference adds no aggregate, scheduler, lifecycle event stream or lifecycle mutation authority | inference contract/source assertions and P3/P4 Guardian audit | P3/P4 | none |
+| DoD-08 | PASS | `CapabilityBinding`, configured executor and Adapter remain distinct explicit selection inputs; no registry/taxonomy was added | `test_binding_executor_model_and_adapter_are_explicit_and_distinct` | P3 | none |
+| DoD-09 | PASS | Adapter compatibility profile is mandatory before build/run; allowed fallback occurs without a model call | incompatible/uncertified adapter tests in P3/P6 | P3/P6 | none |
+| DoD-10 | PASS | Ordered provenance sidecars distinguish requested, explicit, governed, observed and inferred signals independently of grounding | P1 round-trip/negative tests and P2 provenance tests | P1/P2 | none |
+| DoD-11 | PASS | Planner inference reuses executor/adapter mechanics with `InferenceInvocation`, never a synthetic lifecycle step | `test_inference_uses_shared_execution_identity_without_plan_step_authority` | P3 | none |
+| DoD-12 | PASS | Only structural `MechanicalInvocation` process mechanics were shared below lifecycle and inference requests | `test_mechanical_seam_is_structural_and_has_no_lifecycle_authority` | P1/P3 | none |
+| DoD-13 | PASS | Query strategy/coordinator contain no direct CLI or subprocess execution; model work is delegated to governed Execution | `test_native_path_has_no_demand_query_derivation_inference_or_subprocess`; source scan | P2/P3/P8 | none |
+| DoD-14 | PASS | No vendor-specific inference Adapter class was introduced; existing adapters remain uncertified unless explicitly compatible | adapter source/diff scan and `test_existing_lifecycle_adapter_is_not_implicitly_inference_compatible` | P3/P8 | none |
+| DoD-15 | PASS | Effective inference permissions are runtime-resolved, default-deny and isolated from lifecycle defaults/environment | P3 permission, workspace and environment matrix | P3 | none |
+| DoD-16 | PASS | `InferenceResult` is structured and distinct from raw stdout/stderr/final message; v2 validation orders size, declaration, parse, schema, policy and provenance | P1 contract tests and P4 validation matrix | P1/P4 | none |
+| DoD-17 | PASS | Request/config/binding, Execution/result/validation/proposal/fallback and Receipt facts commit before proposal/plan/report consumption | P4 persistence-failure tests; P6/P7 ordering tests | P4/P6/P7 | none |
+| DoD-18 | PASS | Replay accepts only committed audit identifiers and reconstructs facts without executable dependencies | P4 accepted/rejected/skipped/fallback replay matrix | P4 | none |
+| DoD-19 | PASS | Candidate × Need evaluation separately records relevance, grounding, authority and satisfaction | `test_semantic_overlap_is_relevance_and_alignment_but_not_grounding` | P5 | none |
+| DoD-20 | PASS | Semantic overlap, same kind, retrieval membership and relationship type alone cannot create required coverage | P5 cross-Need/grounding tests and P7 lifecycle reuse tests | P5/P7 | none |
+| DoD-21 | PASS | Governed reusable evidence is evaluated before planning/provider/inference work | `test_reuse_satisfies_all_before_any_planning_or_provider_effect`; P7 reuse-first tests | P5/P7 | none |
+| DoD-22 | PASS | `ContextReference` and reference mode remain structural and precede discovery | direct-reference regressions in P2/P5 and existing resolver governance suite | P2/P5 | none |
+| DoD-23 | PASS | Follow-up uses bounded, source-native, Need-causal observations only for still-unmet Needs | P6 observed-vocabulary, no-observation and global-budget matrix | P6 | none |
+| DoD-24 | PASS | Providers and governed reuse normalize to the single `EvidenceCandidate` contract | provider replacement and candidate round-trip tests | P5/P7 | none |
+| DoD-25 | PASS | Authority participates only after relevance/grounding eligibility and remains separately auditable | AC-04 fixture plus candidate × Need matrix tests | P5 | none |
+| DoD-26 | PASS | Relationship type, depth, node, cycle and Need-causality rules are bounded and reported | P5 relationship grounding/causality tests plus V2 regressions | P5 | none |
+| DoD-27 | PASS | Provider eligibility derives from policy, modes and capabilities, not RoleProfile infrastructure identities | network/cross-repository/capability/provider-replacement tests | P5 | none |
+| DoD-28 | PASS | Resolver satisfaction precedes projection and lifecycle re-evaluates retained original candidates after projection | P7 post-projection association/loss tests | P7 | none |
+| DoD-29 | PASS | An unresolved required Need blocks before ContextView, Envelope and executor; waiver remains explicit | P7 unresolved, waiver and projection-loss tests | P7 | none |
+| DoD-30 | PASS | Reports/plans are deterministic and replay reads committed facts without providers or planner inference | P4/P6 replay tests and P7 resolution verification test | P4/P6/P7 | none |
+| DoD-31 | PASS | LocalSemantic remains on the provider contract and its backend/source is unchanged from `origin/main` | LocalSemantic suites in the full repository run; backend checksum comparison | P5/P8 | none |
+| DoD-32 | PASS | Projection v3/Solr files are unchanged and remain backend infrastructure; Resolver owns satisfaction | Solr/projection suites, package-boundary test and checksum comparison | P5/P8 | none |
+| DoD-33 | PASS | All 32 deterministic Engineering Harness scenarios and phase-specific regressions are green | focused P1-P7 + Slice01/02: `375 passed`; full suite excluding Benchmark 006: `1052 passed, 2 skipped` | P1-P8 | none |
+| DoD-34 | PASS | Resolver core has no Solr compiler/query syntax and no new concrete provider dependency | package-boundary tests plus source/import diff scan | P5/P8 | none |
+| DoD-35 | PASS | Production/config/defaults and generic issue #3 fixtures contain no Benchmark 006/NeuroTrack implementation vocabulary | P8 case-insensitive static scan after generic fixture neutralization | P8 | generated `src/agentsorch.egg-info/SOURCES.txt` names the excluded benchmark test file only; it is file inventory, not runtime policy |
+| DoD-36 | PASS | Binding/executor/model are explicit; no cheapest/quota/model-discovery router exists | P3 selection tests and source scan | P3/P8 | none; automatic routing remains out of scope |
+| DoD-37 | PASS | Canonical docs now state the lifecycle-owned Need flow, v2/v3 compatibility, #43 ownership, #77 infrastructure boundary and benchmark role | `docs/context-need.md`, `docs/context-resolution.md`, `docs/execution-context-envelope.md`, schema indexes and current status | P8 | none |
+| DoD-38 | PASS | Final Guardian AUDIT found no unresolved boundary leakage after re-checking the full `origin/main...HEAD` diff plus P8 worktree | P8 final AUDIT record below | P8 | none |
 
 ## Negative assertions
 
@@ -1329,24 +1378,291 @@ authority, no lifecycle side effect was introduced, all global budgets remain
 unchanged and the bootstrap compatibility path remains intact. Residual P5
 findings: none.
 
+## P8 final Architecture Guardian AUDIT — 2026-08-28
+
+### Verdict
+
+`PASS`.
+
+### Scope reviewed
+
+Fresh review of the complete `origin/main...HEAD` issue #3 implementation diff
+(P1-P7), the P8 documentation/fixture worktree, canonical contracts, schema
+indexes and regression harness. The audit traced lifecycle Need ownership
+through query planning, plan durability, provider retrieval, Resolver candidate
+evaluation, bounded follow-up, resolution durability, projection,
+post-projection satisfaction, ContextView, Envelope and the existing Execution
+runtime.
+
+Audited code HEAD: `4c90fca316c1bd46add9f94f76b46b3684f64af2`.
+The P8 record itself is a documentation/test-fixture worktree update on that
+HEAD; it contains no production-runtime change.
+
+### Invariants checked
+
+`AG-01` through `AG-20`, with direct emphasis on `AG-02`, `AG-03`, `AG-04`,
+`AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-11`, `AG-13`, `AG-14`, `AG-16`,
+`AG-17`, `AG-19` and `AG-20`.
+
+### Findings
+
+One P8 pre-audit finding was discovered and closed before the final re-audit:
+
+| Severity | Evidence | Invariant | Correction | Final state |
+|---|---|---|---|---|
+| MINOR | generic fixtures in `tests/test_issue03_p2_deterministic_planning.py` and `tests/test_context_resolution_issue03.py` reused Benchmark 006 medication vocabulary | `AG-16` | replaced only fixture identities/terms with neutral shipment-audit vocabulary; behavior and assertions stayed unchanged | resolved; focused `46 passed`, focused phase suite `375 passed`, full and coverage suites green; repeat scan clean |
+
+Final re-audit findings: none. No `BLOCKER`, `MAJOR`, `MINOR` or unresolved
+scope drift remains. An unchanged generated file inventory,
+`src/agentsorch.egg-info/SOURCES.txt`, names
+`tests/test_benchmark_006.py`; this is not executable production policy and was
+classified `INFO`, not leakage.
+
+### Ownership and boundary result
+
+| Boundary | Audited result |
+|---|---|
+| ContextNeed derivation | lifecycle/context foundation only; Resolver consumes persisted semantics and never derives or rewrites v3 Needs |
+| Query planning | `QueryPlanningInput -> ContextQueryPlan`, provider-independent and free of backend syntax/direct CLI |
+| Provider | retrieval and normalization only; unchanged Solr/LocalSemantic backends and no lifecycle semantics |
+| Resolver | candidate × Need relevance, grounding, authority, trust, satisfaction, selection, coverage and bounded relationships |
+| Projection | bounded representation only; retained original candidates are re-evaluated by Resolver semantics |
+| Lifecycle | Need status/waiver/PendingAction/blocking, ContextView and Envelope eligibility remain lifecycle-owned |
+| Execution | lifecycle and Internal Inference reuse `GovernedExecutionRuntime`; request/result semantics remain distinct |
+| Internal inference | bounded consumer of Execution, with explicit compatibility, default-deny permissions, validated proposal and no aggregate/scheduler/lifecycle/event stream |
+
+No reverse dependency was found in which a provider owns lifecycle semantics,
+projection grants satisfaction, planner/model grants grounding, Resolver
+derives Needs, inference mutates `CanonicalDemandState`, or an Adapter grants
+Stage/Gate authority. The existing neutral use of `CapabilityBinding` by the
+shared Execution boundary does not collapse binding, executor and Adapter.
+
+### No parallel engines
+
+Static class/name/import inspection found no `ContextResolverV2`,
+`QueryPlannerV2`, separate `InferenceRuntime`, lifecycle context scheduler,
+alternate ContextNeed aggregate, second provider taxonomy/registry or parallel
+event stream. Legitimate versioned contract names and audit-store protocols
+were retained.
+
+### Compatibility, identity and false coverage
+
+- persisted v3 Needs select the native P7 path automatically;
+- persisted v2 Needs and fresh legacy `context_need_kinds` select v2
+  compatibility without fabricated v3 semantics;
+- mixed v2/v3 state fails closed and Resolver defaults do not upcast;
+- same physical source/checksum with different `knowledge_type` remains two
+  typed candidates; equivalent same-source/checksum/type candidates dedupe;
+- Need-specific associations stay attached to the exact typed candidate through
+  projection;
+- same kind, requested identifier, semantic overlap, provider membership,
+  relationship type and reusable identity are each insufficient alone to grant
+  grounding or satisfaction.
+
+### Durability ordering
+
+Verified effectful ordering:
+
+```text
+initial ContextQueryPlan -> persist -> read/verify -> Resolver/provider
+follow-up plan -> persist -> read/verify -> targeted provider
+Internal Inference -> Execution/validation/audit -> accepted proposal
+                   -> plan persist/read -> provider
+deterministic fallback -> linked durable plan/Receipt -> read -> provider
+ContextResolutionReport -> persist components/Receipt-last -> read/verify
+                        -> projection
+projection -> retained original EvidenceCandidate[]
+           -> post-projection satisfaction -> ContextView -> Envelope
+```
+
+Persistence/read-back failure tests prove the next effect does not occur.
+
+### Replay zero-effects
+
+Inference, fallback-plan and resolution replay accept only committed refs and
+facts. Their APIs have no provider, planner, binding, adapter or projection
+input. Regression spies prove zero provider/relationship retrieval, strategy,
+inference, binding selection, adapter/process/CLI, fallback, projection,
+executor and lifecycle-event mutation effects while returning identical facts.
+
+### Provider independence and frozen controls
+
+Provider replacement tests preserve canonical satisfaction for equivalent
+normalized candidates. Full LocalSemantic, Solr and Projection suites are
+green. Resolver core gained no Solr query syntax and query compilation remains
+backend-owned.
+
+`origin/main` comparison found no changes to default configuration,
+LocalSemantic, Solr, Solr Projection or projection composition. Resolver
+defaults remain `max_candidates_per_provider=80`, `max_candidates=100`,
+`max_evidence=24` (code fallback; configured default remains `30`) and
+`max_targeted_passes=1`. Default-config, Solr and LocalSemantic checksums match
+`origin/main`; no ranking weight, projection token budget or Benchmark candidate
+K changed.
+
+### Benchmark-specific leakage scan
+
+Method: case-insensitive recursive scan of production source/config/defaults
+and all generic issue #3 fixtures for Benchmark 006, NeuroTrack and the known
+medication identifiers; added-line diff scan for provider/vendor syntax; class
+scan for parallel engines; exact diff/checksum comparison of defaults and
+provider/projection backends.
+
+Result: `NONE`. The generic fixture finding above was corrected and re-scanned.
+Historical/descriptive Benchmark 006 references remain only where they explain
+the #77 evidence or controlled next measurement. Benchmark 006 was not
+collected or executed in P8.
+
+### Python/JSON Schema parity
+
+Representative round-trips and negative invariants are green for ContextNeed
+v3, QueryPlanningInput v1, ContextQueryPlan v1, InferenceRequest v1,
+InferenceResult v1, InferenceValidationOutcome v1/v2 and InferenceAuditFacts
+v1/v2. The schemas and Python reject the closed grounding/fallback/acceptance
+invariants tested by P1/P4/P6. The documented cross-array cardinality limitation
+for ContextQueryPlan remains enforced by the Python reader because Draft
+2020-12 cannot express that sibling-array relation.
+
+### Validation evidence
+
+- focused P1-P7 + Slice01/Slice02: `375 passed`;
+- full suite excluding exactly `tests/test_benchmark_006.py`:
+  `1052 passed, 2 skipped`;
+- branch coverage with the same exclusion: `1052 passed, 2 skipped`, `84.91%`;
+- Ruff: PASS;
+- mypy: PASS (`79` source files);
+- build: PASS (sdist and wheel);
+- repository guidance: PASS;
+- `git diff --check`: PASS;
+- Benchmark 006: **NOT RUN**.
+
+### Missing regression proof
+
+None for issue #3. A real compatible CLI certification, richer Slice 03/#43
+Need derivation and the separately controlled Benchmark 006 rerun remain
+outside this issue's completion boundary.
+
+### Scope drift
+
+None. No Slice 03/#43, ADR 0029, budget, Solr tuning, new planner strategy,
+provider certification, lifecycle/context engine or Benchmark execution entered
+P8.
+
+### Minimal next action
+
+Run Benchmark 006 only as a separate controlled measurement with the frozen
+corpus/revision, ground truth, candidate K, budgets and Projection v3. A red
+measurement must be classified before any architecture is reopened.
+
+## P8 final report
+
+```text
+P8:
+PASS
+
+Definition of Done:
+38/38
+
+Provider independence:
+PASS
+
+False coverage safety:
+PASS
+
+Need ownership:
+PASS
+
+Inference authority:
+PASS
+
+Execution-runtime reuse:
+PASS
+
+Durability ordering:
+PASS
+
+Replay zero-effects:
+PASS
+
+Projection authority:
+PASS
+
+Lifecycle/Envelope boundary:
+PASS
+
+v2 compatibility:
+PASS
+
+v3 canonical path:
+PASS
+
+Python/schema parity:
+PASS
+
+Benchmark-specific leakage:
+NONE
+
+Budget/weight tuning leakage:
+NONE
+
+Full suite excluding Benchmark 006:
+1052 passed, 2 skipped
+
+Coverage:
+84.91% branch coverage; required 70% reached
+
+Static gates:
+ruff PASS; mypy PASS; build PASS; repository guidance PASS; git diff --check PASS
+
+Architecture Guardian final AUDIT:
+PASS
+
+Unresolved BLOCKER:
+0
+
+Unresolved MAJOR:
+0
+
+Ready for controlled Benchmark 006 rerun:
+YES
+
+Ready for merge:
+YES
+```
+
 ## Completion record
 
 - branch: `codex/issue-3-internal-inference`
 - base: `adc1ad7193892fb4c8933a5f96059afcb4f505bd`
+- synchronized `origin/main` at P8: `41050922c2035638cf9299519c56e3991769b4a0`
+- audited code HEAD: `4c90fca316c1bd46add9f94f76b46b3684f64af2`
 - Architecture Guardian PRECHECK: `PASS WITH FINDINGS`
 - P1 status: `PASS`
 - Architecture Guardian P1 REVIEW: `PASS`
 - independent P1 findings: resolved
+- P2 status: `PASS`
+- P3 status: `PASS`
+- P4 status: `PASS`
 - P5 status: `PASS`
 - Architecture Guardian P5 REVIEW: `PASS`
 - independent P5 findings: resolved, including the second closure on 2026-08-27
 - Architecture Guardian P5 findings-closure REVIEW: `PASS`
+- P6 status: `PASS`
 - P7 status: `PASS`
 - Architecture Guardian P7 REVIEW: `PASS`
 - P7 architectural findings: resolved
 - Architecture Guardian P7 findings-closure REVIEW: `PASS`
 - P7 lifecycle-reuse false-coverage finding: resolved
 - P7 multi-kind candidate-composition finding: resolved
-- final status: pending
+- P8 status: `PASS`
+- Definition of Done: `38/38`
+- Architecture Guardian final AUDIT: `PASS`
+- unresolved BLOCKER/MAJOR: `0/0`
+- Benchmark 006 executed in P8: `NO`
+- ready for controlled Benchmark 006 rerun: `YES`
+- ready for merge: `YES`
+- final status: issue #3 implementation complete
 - merged PR: pending
-- residual risks: pending
+- residual risks: real inference-compatible CLI certification, richer Slice
+  03/#43 Need derivation and the controlled Benchmark 006 measurement remain
+  separate work; none blocks issue #3

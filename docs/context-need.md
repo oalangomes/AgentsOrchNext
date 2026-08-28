@@ -42,7 +42,7 @@ ContextNeed
   -> Provider resolution
 ```
 
-A need such as "identify components that depend on the MedicationUsage contract" may produce exact terms, semantic terms, references and query signals, but those query details do not belong to the semantic need itself.
+A need such as "identify components that depend on the CheckoutPolicy contract" may produce exact terms, semantic terms, references and query signals, but those query details do not belong to the semantic need itself.
 
 `ContextNeed != ContextQuery`.
 
@@ -82,10 +82,10 @@ id: need-technical-dependencies
 scope:
   demand: DEM-123
   stage_instance: technical-design/backend
-  implementation_unit: medication-api
-subject: medication-usage-dependencies
+  implementation_unit: checkout-api
+subject: checkout-policy-dependencies
 knowledge_type: relationships
-question: Which components depend on the MedicationUsage contract?
+question: Which components depend on the CheckoutPolicy contract?
 required: true
 priority: high
 satisfaction:
@@ -131,6 +131,18 @@ Because a v2 reader cannot consume the added semantics without loss, v3 is an
 explicit schema version rather than an additive field under the old version.
 The v2 reader/round-trip remains supported. Upcasting v2 to v3 fails closed
 when the typed semantics are unavailable instead of manufacturing values.
+
+The configured lifecycle therefore uses persisted v3 Needs on the native
+Context Resolution path automatically. Persisted v2 Needs and fresh lifecycle
+configuration that supplies only legacy `context_need_kinds` remain v2
+compatibility inputs, and mixed v2/v3 state fails closed. Resolver defaults may
+help evaluate a legacy requirement but never become persisted lifecycle-owned
+v3 semantics.
+
+Slice 03/#43 owns future richer lifecycle derivation of v3 Needs from Stage,
+scope, state and contract semantics. Context Resolution V2 is designed to
+consume those Needs without Resolver redesign; it does not claim that #43's
+richer derivation is implemented by issue #3.
 
 ## Required vs optional
 

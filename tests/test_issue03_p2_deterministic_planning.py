@@ -96,17 +96,17 @@ def test_new_requested_identifier_stays_exact_requested_and_ungrounded() -> None
     plan = _validated_plan(
         strategy,
         _input(
-            need_id="need-medication-history",
-            subject="medication history",
-            question="Find existing implementation suitable for adding medication history",
-            requested_identifiers=("get_medication_history",),
+            need_id="need-shipment-audit",
+            subject="shipment audit",
+            question="Find existing implementation suitable for adding shipment audit history",
+            requested_identifiers=("fetch_shipment_audit",),
         ),
     )
 
     index = next(
         index
         for index, signal in enumerate(plan.query.signals)
-        if signal.value == "get_medication_history"
+        if signal.value == "fetch_shipment_audit"
     )
     signal = plan.query.signals[index]
     provenance = plan.signal_provenance[index]
@@ -170,12 +170,12 @@ def test_explicit_reference_remains_structural_and_not_semantic() -> None:
 
 
 def test_same_literal_preserves_distinct_signal_modalities_and_dedupes_equivalents() -> None:
-    literal = "getUsageHistory"
+    literal = "loadShipmentLedger"
     plan = _validated_plan(
         DeterministicQueryPlanningStrategy(),
         _input(
-            need_id="need-usage-history-modalities",
-            subject="usage history",
+            need_id="need-shipment-ledger-modalities",
+            subject="shipment ledger",
             question="Locate the requested identifier and structural reference",
             requested_identifiers=(literal,),
             explicit_references=(literal,),
@@ -205,7 +205,7 @@ def test_same_literal_preserves_distinct_signal_modalities_and_dedupes_equivalen
 
 def test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed() -> None:
     observed = QueryPlanningObservedSignal(
-        value="getUsageHistory",
+        value="loadShipmentLedger",
         kind="observed_repository",
         source_ref="evidence:repository-symbol-7",
         pass_index=0,
@@ -213,8 +213,8 @@ def test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed() -> N
     plan = _validated_plan(
         DeterministicQueryPlanningStrategy(),
         _input(
-            need_id="need-usage-history",
-            subject="usage history",
+            need_id="need-shipment-ledger",
+            subject="shipment ledger",
             question="Find the existing implementation vocabulary",
             observed_signals=(observed,),
             prior_pass_evidence_refs=(observed.source_ref,),
@@ -225,7 +225,7 @@ def test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed() -> N
     index = next(
         index
         for index, signal in enumerate(plan.query.signals)
-        if signal.value == "getUsageHistory"
+        if signal.value == "loadShipmentLedger"
     )
     provenance = plan.signal_provenance[index]
     assert plan.query.signals[index].type == "exact"
@@ -238,7 +238,7 @@ def test_observed_follow_up_identifier_is_exact_grounded_and_pass_indexed() -> N
 
 def test_observation_grounds_requested_identifier_without_erasing_its_origin() -> None:
     observed = QueryPlanningObservedSignal(
-        value="getUsageHistory",
+        value="loadShipmentLedger",
         kind="observed_repository",
         source_ref="evidence:repository-symbol-7",
         pass_index=0,
@@ -246,10 +246,10 @@ def test_observation_grounds_requested_identifier_without_erasing_its_origin() -
     plan = _validated_plan(
         DeterministicQueryPlanningStrategy(),
         _input(
-            need_id="need-requested-usage-history",
-            subject="usage history",
+            need_id="need-requested-shipment-ledger",
+            subject="shipment ledger",
             question="Find the existing implementation vocabulary",
-            requested_identifiers=("getUsageHistory",),
+            requested_identifiers=("loadShipmentLedger",),
             observed_signals=(observed,),
             prior_pass_evidence_refs=(observed.source_ref,),
             pass_index=1,
@@ -259,7 +259,7 @@ def test_observation_grounds_requested_identifier_without_erasing_its_origin() -
     index = next(
         index
         for index, signal in enumerate(plan.query.signals)
-        if signal.value == "getUsageHistory"
+        if signal.value == "loadShipmentLedger"
     )
     provenance = plan.signal_provenance[index]
     assert provenance.knowledge_kind == "requested_identifier"

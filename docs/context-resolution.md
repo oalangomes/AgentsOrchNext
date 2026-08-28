@@ -1,4 +1,4 @@
-# Context Resolution V2 + P1 governance
+# Context Resolution V2
 
 ## Purpose
 
@@ -6,25 +6,33 @@ Context Resolution compiles evidence from repository and organizational sources
 before the bounded `ContextView` is projected to an executor.
 
 ```text
-Demand + CanonicalContextState
+governed lifecycle work
         ↓
-Reference Detector + Governed Query Planner
+lifecycle-owned ContextNeed[]
         ↓
-Repository Knowledge Manifest + Provider Router (reference / discovery / targeted)
+QueryPlanningInput
         ↓
-EvidenceCandidate[]
+ContextQueryPlan
         ↓
-bounded relationship expansion
+durable write + read-back verification
         ↓
-relevance eligibility
+ContextResolver
         ↓
-structural authority / trust / penalties + deduplication
+EvidenceCandidate × Need evaluation
         ↓
-Evidence Requirements + Coverage
+bounded evidence-grounded follow-up when still unmet
         ↓
-CanonicalContextState
+durable ContextResolutionReport
         ↓
-ContextComposer / Projector → ContextView → Executor
+bounded projection
+        ↓
+post-projection satisfaction
+        ↓
+ContextView
+        ↓
+ExecutionContextEnvelope
+        ↓
+existing governed Execution runtime
 ```
 
 Providers retrieve and normalize evidence. They do not decide final authority,
@@ -49,6 +57,19 @@ caller's real `step` and `state` as compatibility-only fields. Requests emitted
 from lifecycle-neutral `resolve_input(...)` always expose `step=None` and
 `state=None`; current providers use query signals, evidence requirements,
 references, workspace/revision, modes and limits instead.
+
+The configured lifecycle selects the native path automatically for persisted
+`ContextNeed` v3 records and consumes their typed semantics exactly as stored.
+Persisted v2 Needs and fresh legacy lifecycle configuration that provides only
+`context_need_kinds` remain on the isolated v2 compatibility path; neither the
+lifecycle adapter nor Resolver policy defaults fabricate v3 subject, objective,
+scope, association or satisfaction semantics. Mixed persisted v2/v3 Need state
+fails closed instead of silently migrating either version.
+
+Issue #43/Slice 03 may later derive richer lifecycle-owned v3 Needs from Stage,
+scope, state and contract semantics. Context Resolution consumes those richer
+Needs through the same native boundary and does not require a new Resolver.
+Issue #3 does not claim that the richer #43 derivation is already implemented.
 
 The P5/P6 native path is selected explicitly when `ContextResolutionInput`
 carries precomputed provider-independent `query_plans`, planning inputs and/or
@@ -125,8 +146,8 @@ lexical budget, while exact identifiers and explicit paths receive at most
 eight protected structural slots by default. Remaining slots may protect at
 most six useful derived concepts globally and two per protected identifier.
 The planner fills all other slots by priority and considers translations last.
-This guarantees survival for common forms such as `get_medication_history` →
-`medication` + `history` without allowing derived concepts to evict an explicit
+This guarantees survival for common forms such as `load_invoice_archive` →
+`invoice` + `archive` without allowing derived concepts to evict an explicit
 path or marking every possible fragment as required. The policy is configurable:
 
 ```yaml
@@ -355,7 +376,7 @@ capability may receive a compatible reference.
 
 `discovery` receives a weighted query with first-class `signals` plus separate
 legacy `exact_terms`, `semantic_terms`, `references`, and `hints`. Identifiers such as
-`get_medication_history` remain intact; generic verbs and stopwords are not
+`load_invoice_archive` remain intact; generic verbs and stopwords are not
 allowed to dominate retrieval.
 
 Providers declare either or both modes in their `capabilities`. Definitions
@@ -632,6 +653,14 @@ Legacy boolean-only mappings remain readable with an empty reason policy.
 Replay reads the
 committed P4 inference and query-plan records; it does not rerun planning,
 selection, model, adapter, fallback or provider work.
+
+Projection v3 from issue #77 remains provider/backend infrastructure. It may
+retrieve and normalize candidates, but it does not derive Needs, determine
+grounding, grant authority or decide satisfaction. The frozen red Benchmark 006
+result from #77 motivated generic regressions for query grounding and false
+coverage; the benchmark remains a separately controlled measurement and is not
+architecture authority, a production rule source or a completion gate for
+Context Resolution V2.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does

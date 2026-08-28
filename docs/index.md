@@ -39,9 +39,12 @@ parallel normative definitions.
 [Current status](current-status.md) is the authoritative capability inventory.
 The implemented context-first vertical currently provides Demand,
 ExecutionPlan, CanonicalContextState, evidence resolution, bounded ContextView,
-executor adapters, events, reducer/replay and receipts. Lifecycle execution,
-Artifact stores and GateEvaluation are not implemented merely because their v1
-contracts are documented.
+executor adapters, events, reducer/replay and receipts. The configured
+lifecycle runtime implements Slices 0-2 and now consumes persisted ContextNeed
+v3 through the native Context Resolution V2 path while preserving v2
+compatibility. This does not imply that richer Slice 03/#43 Need derivation or
+later lifecycle slices are complete merely because their target contracts are
+documented.
 
 Implementation detail and extension references:
 
