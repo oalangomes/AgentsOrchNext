@@ -155,6 +155,22 @@ class GovernedInferenceOutcome:
 
 
 @dataclass(frozen=True)
+class ConditionalInferenceFallback:
+    """Caller-owned durable fallback facts selected by normalized failure cause."""
+
+    cause: str
+    plan_ref: str
+    plan_digest: str
+    plan: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        if any(not value.strip() for value in (self.cause, self.plan_ref, self.plan_digest)):
+            raise ValueError("conditional inference fallback facts are incomplete")
+        if content_checksum(self.plan) != self.plan_digest:
+            raise ValueError("conditional inference fallback plan digest mismatch")
+
+
+@dataclass(frozen=True)
 class _ExecutedInferenceFacts:
     """Runtime-owned proof for one allocated and normalized Execution result."""
 
@@ -514,7 +530,7 @@ class GovernedExecutionRuntime:
         fallback_plan_ref: str = "",
         fallback_plan_digest: str = "",
         fallback_plan: Mapping[str, object] | None = None,
-        fallback_on_rejection: bool = False,
+        conditional_fallbacks: tuple[ConditionalInferenceFallback, ...] = (),
     ) -> GovernedInferenceOutcome:
         """Validate one normalized result and use Receipt persistence as commit."""
 
@@ -528,20 +544,24 @@ class GovernedExecutionRuntime:
             inference_policy=inference_policy,
             compatibility=compatibility,
         )
-        if fallback_on_rejection and fallback != "not_used":
-            raise GovernedExecutionError(
-                "conditional_fallback_cannot_preselect_fallback_status"
-            )
+        if conditional_fallbacks and (
+            fallback != "not_used"
+            or fallback_plan_ref
+            or fallback_plan_digest
+            or fallback_plan is not None
+        ):
+            raise GovernedExecutionError("conditional_fallback_modes_conflict")
+        conditional_causes = tuple(item.cause for item in conditional_fallbacks)
+        if len(conditional_causes) != len(set(conditional_causes)):
+            raise GovernedExecutionError("conditional_fallback_causes_must_be_unique")
         fallback_facts_supplied = (
             bool(fallback_plan_ref.strip())
             and bool(fallback_plan_digest.strip())
             and fallback_plan is not None
         )
-        if (fallback == "deterministic" or fallback_on_rejection) and not (
-            fallback_facts_supplied
-        ):
+        if fallback == "deterministic" and not fallback_facts_supplied:
             raise GovernedExecutionError("deterministic_fallback_plan_ref_required")
-        if fallback != "deterministic" and not fallback_on_rejection and (
+        if fallback != "deterministic" and (
             fallback_plan_ref or fallback_plan_digest or fallback_plan is not None
         ):
             raise GovernedExecutionError("unexpected_fallback_plan_ref")
@@ -564,9 +584,21 @@ class GovernedExecutionRuntime:
             if validation.accepted and isinstance(mapped_payload, dict)
             else None
         )
+        rejection_cause = inference_failure_cause(result, validation)
+        selected_conditional_fallback = next(
+            (
+                item
+                for item in conditional_fallbacks
+                if item.cause == rejection_cause
+            ),
+            None,
+        )
         effective_fallback: InferenceFallbackStatus = (
             "deterministic"
-            if fallback_on_rejection and accepted_proposal is None
+            if (
+                accepted_proposal is None
+                and selected_conditional_fallback is not None
+            )
             else fallback
         )
         if accepted_proposal is not None and effective_fallback == "deterministic":
@@ -574,13 +606,31 @@ class GovernedExecutionRuntime:
                 "accepted_inference_cannot_use_deterministic_fallback"
             )
         effective_fallback_plan_ref = (
-            fallback_plan_ref if effective_fallback == "deterministic" else ""
+            (
+                selected_conditional_fallback.plan_ref
+                if selected_conditional_fallback is not None
+                else fallback_plan_ref
+            )
+            if effective_fallback == "deterministic"
+            else ""
         )
         effective_fallback_plan_digest = (
-            fallback_plan_digest if effective_fallback == "deterministic" else ""
+            (
+                selected_conditional_fallback.plan_digest
+                if selected_conditional_fallback is not None
+                else fallback_plan_digest
+            )
+            if effective_fallback == "deterministic"
+            else ""
         )
         effective_fallback_plan = (
-            fallback_plan if effective_fallback == "deterministic" else None
+            (
+                selected_conditional_fallback.plan
+                if selected_conditional_fallback is not None
+                else fallback_plan
+            )
+            if effective_fallback == "deterministic"
+            else None
         )
         accepted_proposal_ref = (
             stable_id(
@@ -1296,6 +1346,33 @@ def _validate_inference_result(
         policy="passed",
         provenance="passed",
     )
+
+
+def inference_failure_cause(
+    result: InferenceResult,
+    validation: InferenceValidationOutcome,
+) -> str | None:
+    """Normalize an executed inference failure without losing terminal status."""
+
+    if validation.accepted:
+        return None
+    if result.status == "timed_out":
+        return "timed_out"
+    if result.status == "cancelled":
+        return "cancelled"
+    if (
+        "bounded_output_exceeded" in result.diagnostics
+        or validation.bounded_output == "failed"
+    ):
+        return "bounded_output_invalid"
+    if "structured_payload_parse_failed" in result.diagnostics:
+        return "parse_invalid"
+    if result.status == "failed" and "adapter_execution_unsuccessful" in result.diagnostics:
+        return "execution_failed"
+    for name in ("declaration", "parse", "schema", "policy", "provenance"):
+        if getattr(validation, name) == "failed":
+            return f"{name}_invalid"
+    return "execution_failed"
 
 
 def _effective_inference_config_digest(

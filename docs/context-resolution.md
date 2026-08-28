@@ -311,10 +311,12 @@ needed. Provider capabilities are never copied automatically to candidates.
 
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
 Need-causal evidence already admitted by the Resolver. Bounded source-native
-identifiers carried in typed candidate metadata become pass-indexed
-`observed_repository` signals with an evidence-candidate reference. Demand or
-query text, semantic overlap, planner output, model echoes and generic provider
-capability never become observations. The same lifecycle-owned
+identifiers nominated by the supported `symbols` metadata become pass-indexed
+`observed_repository` signals only when the identifier is also present in the
+bounded candidate source content. Their candidate `source_ref` is preserved.
+Uncontracted `observed_identifiers` metadata is ignored; Demand or query text,
+semantic overlap, planner output, model echoes and generic provider capability
+never become observations. The same lifecycle-owned
 `QueryPlanningInput` is copied for pass N+1; its Need semantics, requested
 identifiers, explicit references and governed scope remain unchanged.
 
@@ -328,6 +330,17 @@ re-evaluated with the same candidate × Need decision and stop on satisfaction,
 pass/budget exhaustion, no new grounded observation, no useful signal or a
 typed policy/planning failure. The old same-query targeted behavior remains
 isolated behind the disabled-P6 bootstrap compatibility path.
+
+Inference fallback is caller-policy-owned through the reason-specific
+`inference_fallback_on` allowlist. Stable operational/validation causes include
+disabled or unavailable inference, incompatible adapters, timeout,
+cancellation, execution failure and each ordered validation family. Selection,
+permission, invocation, workspace/environment isolation and other security or
+configuration invariant failures stay fail-closed and retain their original
+error. Timeout/cancellation classification reads the normalized
+`InferenceResult` status before validation stages. Accepted inference proposals
+also obey one aggregate `max_new_signals` bound across observed terms and
+semantic aliases; post-acceptance truncation is not the acceptance policy.
 
 ## Resolution modes
 
@@ -608,9 +621,10 @@ Native P6 reports add the configured strategy, cumulative pass/observation/
 planning/inference budgets and one record per follow-up decision. A provider
 record identifies the pass, Need, prior durable plan, observed evidence refs,
 accepted durable follow-up plan, strategy/fallback, provider, gap before/after,
-budget consumption and stop reason. Replay reads the committed P4 inference and
-query-plan records; it does not rerun planning, selection, model, adapter,
-fallback or provider work.
+budget consumption and normalized stop reason. Durable fallback plans retain
+the allowed reason policy and the actual `fallback_cause`. Replay reads the
+committed P4 inference and query-plan records; it does not rerun planning,
+selection, model, adapter, fallback or provider work.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does

@@ -206,6 +206,7 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
             selected="internal_inference",
             reason="explicit caller policy",
             deterministic_fallback_allowed=True,
+            inference_fallback_on=("timed_out", "schema_invalid"),
         ),
         query=ContextQuery(
             exact_terms=("CHECKOUT-42", "authorize_checkout"),
@@ -329,6 +330,10 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
     assert restored.query.signals[0].origin == restored.query.signals[4].origin == "user"
     assert restored.signal_provenance[0].grounding_evidence_ref is None
     assert restored.signal_provenance[3].pass_index == 0
+    assert restored.strategy.inference_fallback_on == (
+        "timed_out",
+        "schema_invalid",
+    )
     assert (
         restored.signal_provenance[3].grounding_evidence_ref
         == "evidence:repository-symbol-1"
@@ -373,6 +378,36 @@ def test_accepted_context_query_plan_and_strategy_round_trip_without_origin_coll
     without_version = {key: value for key, value in mapping.items() if key != "schema_version"}
     with pytest.raises(ValueError, match="unsupported ContextQueryPlan schema_version"):
         ContextQueryPlan.from_mapping(without_version)
+
+    previous_mapping = deepcopy(mapping)
+    previous_strategy = previous_mapping["strategy"]
+    assert isinstance(previous_strategy, dict)
+    previous_strategy.pop("inference_fallback_on")
+    previous_strategy.pop("fallback_cause")
+    validate_canonical_contract(
+        "context-query-plan.schema.json", previous_mapping, version=1
+    )
+    previous_plan = ContextQueryPlan.from_mapping(previous_mapping)
+    assert previous_plan.strategy.deterministic_fallback_allowed is True
+    assert previous_plan.strategy.inference_fallback_on == ()
+    assert previous_plan.strategy.fallback_cause is None
+    assert previous_plan.strategy.allows_inference_fallback("timed_out") is False
+
+
+def test_previous_query_strategy_reader_does_not_invent_reason_policy() -> None:
+    restored = QueryPlanningStrategySelection.from_mapping(
+        {
+            "requested": "internal_inference",
+            "selected": "internal_inference",
+            "reason": "legacy boolean-only policy",
+            "deterministic_fallback_allowed": True,
+        }
+    )
+
+    assert restored.deterministic_fallback_allowed is True
+    assert restored.inference_fallback_on == ()
+    assert restored.fallback_cause is None
+    assert restored.allows_inference_fallback("timed_out") is False
 
 
 def test_context_query_plan_rejects_ungrounded_inferred_alias_as_exact() -> None:

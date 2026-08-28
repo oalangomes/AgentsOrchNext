@@ -182,6 +182,36 @@ def _need_mapping_list(value: object) -> tuple[dict[str, object], ...]:
 
 
 QueryPlanningStrategy = Literal["deterministic", "internal_inference", "hybrid"]
+InferenceFallbackCause = Literal[
+    "inference_disabled",
+    "inference_unavailable",
+    "incompatible_adapter",
+    "timed_out",
+    "cancelled",
+    "execution_failed",
+    "bounded_output_invalid",
+    "declaration_invalid",
+    "parse_invalid",
+    "schema_invalid",
+    "policy_invalid",
+    "provenance_invalid",
+]
+_INFERENCE_FALLBACK_CAUSES = frozenset(
+    {
+        "inference_disabled",
+        "inference_unavailable",
+        "incompatible_adapter",
+        "timed_out",
+        "cancelled",
+        "execution_failed",
+        "bounded_output_invalid",
+        "declaration_invalid",
+        "parse_invalid",
+        "schema_invalid",
+        "policy_invalid",
+        "provenance_invalid",
+    }
+)
 ContextQueryPlanSource = Literal[
     "deterministic",
     "internal_inference",
@@ -197,6 +227,8 @@ class QueryPlanningStrategySelection:
     selected: QueryPlanningStrategy
     reason: str
     deterministic_fallback_allowed: bool = False
+    inference_fallback_on: tuple[InferenceFallbackCause, ...] = ()
+    fallback_cause: InferenceFallbackCause | None = None
 
     def __post_init__(self) -> None:
         allowed = {"deterministic", "internal_inference", "hybrid"}
@@ -204,6 +236,24 @@ class QueryPlanningStrategySelection:
             raise ValueError("query planning strategy is invalid")
         if not self.reason.strip():
             raise ValueError("query planning strategy reason must not be empty")
+        if len(self.inference_fallback_on) != len(set(self.inference_fallback_on)):
+            raise ValueError("inference fallback causes must be unique")
+        if not set(self.inference_fallback_on).issubset(_INFERENCE_FALLBACK_CAUSES):
+            raise ValueError("inference fallback cause is invalid")
+        if self.inference_fallback_on and not self.deterministic_fallback_allowed:
+            raise ValueError("reason-specific fallback policy requires fallback enabled")
+        if self.fallback_cause is not None:
+            if self.fallback_cause not in _INFERENCE_FALLBACK_CAUSES:
+                raise ValueError("query planning fallback cause is invalid")
+            if self.selected != "deterministic":
+                raise ValueError("fallback cause requires deterministic selection")
+            if self.fallback_cause not in self.inference_fallback_on:
+                raise ValueError("fallback cause must be allowed by inference policy")
+
+    def allows_inference_fallback(self, cause: str) -> bool:
+        """Return the caller-owned decision for one normalized cause."""
+
+        return cause in self.inference_fallback_on
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryPlanningStrategySelection:
@@ -216,10 +266,20 @@ class QueryPlanningStrategySelection:
             deterministic_fallback_allowed=bool(
                 data.get("deterministic_fallback_allowed", False)
             ),
+            inference_fallback_on=_need_string_tuple(
+                data.get("inference_fallback_on", [])
+            ),  # type: ignore[arg-type]
+            fallback_cause=(
+                str(data["fallback_cause"])  # type: ignore[arg-type]
+                if data.get("fallback_cause") is not None
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return asdict(self)
+        data = asdict(self)
+        data["inference_fallback_on"] = list(self.inference_fallback_on)
+        return data
 
 
 @dataclass(frozen=True)
@@ -1417,6 +1477,20 @@ _OBSERVED_REPOSITORY_IDENTIFIER = re.compile(
 )
 
 
+def _candidate_source_contains_identifier(
+    candidate: EvidenceCandidate,
+    identifier: str,
+) -> bool:
+    """Require the nominated symbol to occur in bounded source evidence."""
+
+    return bool(
+        re.search(
+            rf"(?<![A-Za-z0-9_]){re.escape(identifier)}(?![A-Za-z0-9_])",
+            candidate.content,
+        )
+    )
+
+
 def _follow_up_planning_input(
     *,
     prior_input: QueryPlanningInput,
@@ -1438,15 +1512,17 @@ def _follow_up_planning_input(
         if need_id not in causal_need_refs.get(key, set()):
             continue
         raw_values: list[object] = []
-        for metadata_key in ("symbols", "observed_identifiers"):
-            value = candidate.metadata.get(metadata_key, ())
-            if isinstance(value, (list, tuple)):
-                raw_values.extend(value)
-        source_ref = f"evidence-candidate:{candidate.provider}:{candidate.id}"
+        symbols = candidate.metadata.get("symbols", ())
+        if isinstance(symbols, (list, tuple)):
+            raw_values.extend(symbols)
+        source_ref = candidate.source_ref or (
+            f"evidence-candidate:{candidate.provider}:{candidate.id}"
+        )
         for raw_value in raw_values:
             value = str(raw_value).strip()
             if (
                 not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
+                or not _candidate_source_contains_identifier(candidate, value)
                 or value.casefold() in already_observed
                 or any(item.value.casefold() == value.casefold() for item in admitted)
             ):
@@ -2941,13 +3017,6 @@ class ContextResolver:
                                 follow_up_budget.inference_attempts_used += 1
                             if planning_outcome.persisted_plan is None:
                                 reason = planning_outcome.reason
-                                if (
-                                    follow_up_policy.strategy.selected
-                                    in {"internal_inference", "hybrid"}
-                                    and not follow_up_budget.inference_allowed
-                                    and not planning_outcome.inference_attempted
-                                ):
-                                    reason = "inference_attempt_budget_exhausted"
                                 skipped_need_reasons[requirement.id] = reason
                                 targeted_audit.append(
                                     {

@@ -31,6 +31,7 @@ from agentsorch.context.resolution import (
 )
 from agentsorch.contracts import content_checksum, stable_id
 from agentsorch.execution.governed import (
+    ConditionalInferenceFallback,
     ExecutionSelectionPolicy,
     GovernedExecutionError,
     GovernedExecutionRuntime,
@@ -38,14 +39,28 @@ from agentsorch.execution.governed import (
     InferenceAdapterCompatibility,
     InferenceExecutionPolicy,
     InferenceAuditStore,
+    inference_failure_cause,
 )
-from agentsorch.execution.inference import InferenceRequest, InferenceValidationOutcome
+from agentsorch.execution.inference import InferenceRequest
 from agentsorch.lifecycle.definitions import CapabilityBinding
 from agentsorch.models import CoderDefinition
 
 
 _OUTPUT_SCHEMA_ID = "context-query-follow-up-proposal"
 _SEMANTIC_ALIAS_TEXT = re.compile(r"^[A-Za-z0-9_./ -]{1,128}$")
+_EXECUTED_INFERENCE_FALLBACK_CAUSES = frozenset(
+    {
+        "timed_out",
+        "cancelled",
+        "execution_failed",
+        "bounded_output_invalid",
+        "declaration_invalid",
+        "parse_invalid",
+        "schema_invalid",
+        "policy_invalid",
+        "provenance_invalid",
+    }
+)
 
 
 class GovernedQueryPlanningAuditStore(
@@ -162,13 +177,6 @@ class GovernedQueryPlanningCoordinator:
             max_new_signals=max_new_signals,
         )
         adapter = self.inference.adapter
-        compatibility = getattr(adapter, "inference_compatibility", None)
-        if not isinstance(compatibility, InferenceAdapterCompatibility):
-            return self._pre_execution_fallback(
-                deterministic=deterministic,
-                selection=selection,
-                reason="incompatible_adapter",
-            )
         try:
             result = self.inference.runtime.execute_inference(
                 request=request,
@@ -180,19 +188,32 @@ class GovernedQueryPlanningCoordinator:
                 inference_policy=self.inference.execution_policy,
             )
         except GovernedExecutionError as exc:
+            cause = _governed_execution_fallback_cause(exc)
+            if cause is None:
+                raise
             return self._pre_execution_fallback(
                 deterministic=deterministic,
                 selection=selection,
-                reason=f"inference_unavailable:{exc}",
+                reason=cause,
+            )
+        compatibility = getattr(adapter, "inference_compatibility", None)
+        if not isinstance(compatibility, InferenceAdapterCompatibility):
+            raise GovernedExecutionError(
+                "inference_compatibility_missing_after_execution"
             )
 
-        fallback = _inference_fallback_plan(
-            deterministic,
-            selection=selection,
-            request_ref=request.id,
-            execution_ref=result.execution_id,
+        conditional_fallbacks = tuple(
+            _conditional_fallback(
+                deterministic=deterministic,
+                selection=selection,
+                cause=cause,
+                request_ref=request.id,
+                execution_ref=result.execution_id,
+                run_id=self.run_id,
+            )
+            for cause in selection.inference_fallback_on
+            if cause in _EXECUTED_INFERENCE_FALLBACK_CAUSES
         )
-        fallback_ref = context_query_plan_ref(run_id=self.run_id, plan=fallback)
         outcome = self.inference.runtime.persist_inference_result(
             request=request,
             result=result,
@@ -204,38 +225,27 @@ class GovernedQueryPlanningCoordinator:
             compatibility=compatibility,
             acceptance_policy=acceptance_policy,
             audit_store=self.audit_store,
-            fallback_plan_ref=(
-                fallback_ref if selection.deterministic_fallback_allowed else ""
-            ),
-            fallback_plan_digest=(
-                content_checksum(fallback.to_mapping())
-                if selection.deterministic_fallback_allowed
-                else ""
-            ),
-            fallback_plan=(
-                fallback.to_mapping()
-                if selection.deterministic_fallback_allowed
-                else None
-            ),
-            fallback_on_rejection=selection.deterministic_fallback_allowed,
+            conditional_fallbacks=conditional_fallbacks,
         )
         if outcome.accepted_proposal is None:
-            if not selection.deterministic_fallback_allowed:
+            cause = inference_failure_cause(outcome.result, outcome.validation)
+            assert cause is not None
+            if outcome.audit.fallback != "deterministic":
                 return ContextFollowUpPlanningOutcome(
                     persisted_plan=None,
                     strategy=selection.selected,
-                    reason=_validation_stop_reason(outcome.validation),
+                    reason=cause,
                     inference_attempted=True,
                 )
             return ContextFollowUpPlanningOutcome(
                 persisted_plan=replay_context_query_plan(
                     audit_store=self.audit_store,
                     run_id=self.run_id,
-                    plan_ref=fallback_ref,
+                    plan_ref=outcome.audit.fallback_plan_ref,
                 ),
                 strategy=selection.selected,
                 fallback_status="deterministic",
-                reason=_validation_stop_reason(outcome.validation),
+                reason=cause,
                 inference_attempted=True,
             )
 
@@ -259,11 +269,9 @@ class GovernedQueryPlanningCoordinator:
 
     def _inference_unavailable_reason(self, inference_allowed: bool) -> str:
         if not inference_allowed:
-            return "inference_attempt_budget_exhausted"
+            return "inference_unavailable"
         if self.inference is None or not self.inference.enabled:
             return "inference_disabled"
-        if not self.inference.binding_available:
-            return "executor_or_model_unavailable"
         return ""
 
     def _pre_execution_fallback(
@@ -273,7 +281,7 @@ class GovernedQueryPlanningCoordinator:
         selection: QueryPlanningStrategySelection,
         reason: str,
     ) -> ContextFollowUpPlanningOutcome:
-        if not selection.deterministic_fallback_allowed:
+        if not selection.allows_inference_fallback(reason):
             return ContextFollowUpPlanningOutcome(
                 persisted_plan=None,
                 strategy=selection.selected,
@@ -284,6 +292,8 @@ class GovernedQueryPlanningCoordinator:
             selected="deterministic",
             reason=f"deterministic pre-execution fallback: {reason}",
             deterministic_fallback_allowed=True,
+            inference_fallback_on=selection.inference_fallback_on,
+            fallback_cause=reason,  # type: ignore[arg-type]
         )
         fallback = _with_deterministic_selection(
             deterministic, fallback_selection
@@ -394,6 +404,8 @@ def _acceptance_policy(
             failures.append("proposal_observed_terms_not_unique")
         if len({item.casefold() for item in aliases}) != len(aliases):
             failures.append("proposal_semantic_aliases_not_unique")
+        if len(observed_terms) + len(aliases) > max_new_signals:
+            failures.append("proposal_new_signal_budget_exceeded")
         if any(not _SEMANTIC_ALIAS_TEXT.fullmatch(item) for item in aliases):
             failures.append("proposal_alias_not_provider_independent_semantic_text")
         if any(item.casefold() in observed for item in aliases):
@@ -402,7 +414,7 @@ def _acceptance_policy(
 
     fingerprint = content_checksum(
         {
-            "policy": "context-query-follow-up-v1",
+            "policy": "context-query-follow-up-v2",
             "observed_terms": sorted(observed),
             "max_new_signals": max_new_signals,
         }
@@ -414,8 +426,8 @@ def _acceptance_policy(
         "uniqueItems": True,
     }
     return InferenceAcceptancePolicy(
-        id="context-query-follow-up-acceptance-v1",
-        policy_version=1,
+        id="context-query-follow-up-acceptance-v2",
+        policy_version=2,
         policy_fingerprint=fingerprint,
         output_schema_id=_OUTPUT_SCHEMA_ID,
         output_schema_version=1,
@@ -447,6 +459,7 @@ def _inference_fallback_plan(
     deterministic: ContextQueryPlan,
     *,
     selection: QueryPlanningStrategySelection,
+    cause: str,
     request_ref: str,
     execution_ref: str,
 ) -> ContextQueryPlan:
@@ -457,6 +470,8 @@ def _inference_fallback_plan(
             selected="deterministic",
             reason="deterministic fallback after rejected inference",
             deterministic_fallback_allowed=True,
+            inference_fallback_on=selection.inference_fallback_on,
+            fallback_cause=cause,  # type: ignore[arg-type]
         ),
         provenance=ContextQueryPlanProvenance(
             source="deterministic_fallback",
@@ -465,6 +480,31 @@ def _inference_fallback_plan(
             inference_result_ref=execution_ref,
             validation_ref=execution_ref,
         ),
+    )
+
+
+def _conditional_fallback(
+    *,
+    deterministic: ContextQueryPlan,
+    selection: QueryPlanningStrategySelection,
+    cause: str,
+    request_ref: str,
+    execution_ref: str,
+    run_id: str,
+) -> ConditionalInferenceFallback:
+    plan = _inference_fallback_plan(
+        deterministic,
+        selection=selection,
+        cause=cause,
+        request_ref=request_ref,
+        execution_ref=execution_ref,
+    )
+    mapping = plan.to_mapping()
+    return ConditionalInferenceFallback(
+        cause=cause,
+        plan_ref=context_query_plan_ref(run_id=run_id, plan=plan),
+        plan_digest=content_checksum(mapping),
+        plan=mapping,
     )
 
 
@@ -628,15 +668,17 @@ def _query_from_pairs(
     return query, provenance
 
 
-def _validation_stop_reason(validation: InferenceValidationOutcome) -> str:
-    for name in (
-        "bounded_output",
-        "declaration",
-        "parse",
-        "schema",
-        "policy",
-        "provenance",
-    ):
-        if getattr(validation, name) == "failed":
-            return f"inference_{name}_invalid"
-    return "inference_rejected"
+def _governed_execution_fallback_cause(
+    error: GovernedExecutionError,
+) -> str | None:
+    code = str(error)
+    if code == "inference_binding_unavailable":
+        return "inference_unavailable"
+    if code.startswith("adapter_not_inference_compatible:"):
+        return "incompatible_adapter"
+    if code in {
+        "inference_compatibility_profile_mismatch",
+        "inference_structured_output_not_supported",
+    }:
+        return "incompatible_adapter"
+    return None

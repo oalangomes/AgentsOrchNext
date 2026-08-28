@@ -82,10 +82,18 @@ class _EvidenceProvider:
 
 
 class _FakeInferenceAdapter:
-    def __init__(self, adapter_id: str, payload: str, *, status: str = "succeeded") -> None:
+    def __init__(
+        self,
+        adapter_id: str,
+        payload: str,
+        *,
+        status: str = "succeeded",
+        timed_out: bool = False,
+    ) -> None:
         self.adapter_id = adapter_id
         self.payload = payload
         self.status = status
+        self.timed_out = timed_out
         self.build_calls = 0
         self.run_calls = 0
         self.inference_compatibility = InferenceAdapterCompatibility(
@@ -131,7 +139,13 @@ class _FakeInferenceAdapter:
             stdout="raw output is not accepted semantics",
             stderr="",
             final_message=self.payload,
+            timed_out=self.timed_out,
         )
+
+
+class _IncompatibleInferenceAdapter:
+    def __init__(self, adapter_id: str) -> None:
+        self.adapter_id = adapter_id
 
 
 class _CountingCoordinator:
@@ -217,33 +231,67 @@ def _candidate(
     candidate_id: str,
     *,
     symbol: str | None = None,
+    content: str | None = None,
+    metadata: dict[str, object] | None = None,
     capability: str = "implementation",
     query_terms: tuple[str, ...] = (),
     provider: str = "fixture",
 ) -> EvidenceCandidate:
+    bounded_content = content or (
+        f"bounded repository evidence defines {symbol} for {candidate_id}"
+        if symbol
+        else f"bounded repository evidence for {candidate_id}"
+    )
     return EvidenceCandidate(
         id=candidate_id,
         provider=provider,
         source=f"src/{candidate_id}.py",
         knowledge_type="code",
-        content=f"bounded repository evidence for {candidate_id}",
+        content=bounded_content,
         score=0.95,
         query_alignment_score=0.95,
         capabilities=(capability,),
         capability_sources={capability: "provider_classification"},
         query_terms=query_terms,
-        metadata={"symbols": [symbol]} if symbol else {},
+        source_ref=f"repository-source:{candidate_id}",
+        metadata=(
+            metadata
+            if metadata is not None
+            else ({"symbols": [symbol]} if symbol else {})
+        ),
     )
 
 
 def _selection(
-    strategy: str = "deterministic", *, fallback: bool = False
+    strategy: str = "deterministic",
+    *,
+    fallback: bool = False,
+    fallback_on: tuple[str, ...] = (),
 ) -> QueryPlanningStrategySelection:
+    allowed = fallback_on or (
+        (
+            "inference_disabled",
+            "inference_unavailable",
+            "incompatible_adapter",
+            "timed_out",
+            "cancelled",
+            "execution_failed",
+            "bounded_output_invalid",
+            "declaration_invalid",
+            "parse_invalid",
+            "schema_invalid",
+            "policy_invalid",
+            "provenance_invalid",
+        )
+        if fallback
+        else ()
+    )
     return QueryPlanningStrategySelection(
         requested=strategy,  # type: ignore[arg-type]
         selected=strategy,  # type: ignore[arg-type]
         reason=f"configured {strategy} P6 fixture",
-        deterministic_fallback_allowed=fallback,
+        deterministic_fallback_allowed=bool(allowed),
+        inference_fallback_on=allowed,  # type: ignore[arg-type]
     )
 
 
@@ -334,6 +382,7 @@ def _resolution_input(
     *,
     strategy: QueryPlanningStrategySelection | None = None,
     max_targeted_passes: int = 1,
+    max_planning_signals: int = 8,
     coordinator: object | None = None,
     reusable: tuple[EvidenceCandidate, ...] = (),
     associations: tuple[ReusableEvidenceNeedAssociation, ...] = (),
@@ -380,7 +429,7 @@ def _resolution_input(
                 enabled=True,
                 strategy=strategy or _selection(),
                 max_observed_signals_per_pass=2,
-                max_planning_signals=8,
+                max_planning_signals=max_planning_signals,
                 max_inference_attempts=1,
             ),
             follow_up_planner=active_coordinator,  # type: ignore[arg-type]
@@ -426,7 +475,7 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     assert audit["pass"] == 1
     assert audit["need"] == planning_input.context_need_ref
     assert audit["observed_evidence_refs"] == [
-        "evidence-candidate:fixture:structural-lead"
+        "repository-source:structural-lead"
     ]
     assert audit["stop_reason"] == "satisfied"
     persisted = replay_context_query_plan(
@@ -442,6 +491,7 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     provenance = persisted.plan.signal_provenance[index]
     assert provenance.knowledge_kind == "observed_repository"
     assert provenance.grounding == "grounded"
+    assert provenance.source_ref == "repository-source:structural-lead"
     assert provenance.pass_index == 0
     validate_canonical_contract(
         "context-query-plan.schema.json",
@@ -449,6 +499,90 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
         version=1,
     )
     validate("context-resolution.schema.json", report.to_mapping())
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"symbols": ["InventedHandler"]},
+        {"observed_identifiers": ["EchoedRequestHandler"]},
+    ],
+)
+def test_metadata_identifier_without_source_native_proof_is_not_observed(
+    tmp_path: Path,
+    metadata: dict[str, object],
+) -> None:
+    planning_input = _planning_input("need-no-metadata-authority")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "metadata-echo",
+                    content="bounded source evidence with no matching declaration",
+                    metadata=metadata,
+                    capability="tests",
+                ),
+            )
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert report.need_resolution["skipped_need_reasons"] == {
+        planning_input.context_need_ref: "no_new_grounded_observations"
+    }
+    assert report.need_resolution["follow_up"]["passes"] == []
+
+
+def test_source_native_symbol_proof_preserves_evidence_source_and_pass(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-real-handler")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "real-handler-source",
+                    symbol="RealHandler",
+                    content="class RealHandler:\n    pass",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "real-handler-implementation",
+                    symbol="RealHandler",
+                    query_terms=("RealHandler",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, store = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+    pass_facts = report.need_resolution["follow_up"]["passes"][0]
+    persisted = replay_context_query_plan(
+        audit_store=store,
+        run_id="run-p6",
+        plan_ref=pass_facts["accepted_follow_up_plan_ref"],
+    )
+    index = next(
+        index
+        for index, signal in enumerate(persisted.plan.query.signals)
+        if signal.value == "RealHandler"
+    )
+    provenance = persisted.plan.signal_provenance[index]
+
+    assert provenance.knowledge_kind == "observed_repository"
+    assert provenance.grounding == "grounded"
+    assert provenance.source_ref == "repository-source:real-handler-source"
+    assert provenance.pass_index == 0
 
 
 def test_requested_identifier_and_observed_repository_identifier_do_not_rewrite(
@@ -778,6 +912,152 @@ def test_inference_acceptance_or_fallback_is_durable_before_targeted_retrieval(
         assert report.coverage.gaps == ()
 
 
+@pytest.mark.parametrize(
+    ("fallback_on", "expected_targeted"),
+    [(("policy_invalid",), True), (("schema_invalid",), False)],
+)
+def test_aggregate_budget_rejection_reaches_provider_only_via_durable_fallback(
+    tmp_path: Path,
+    fallback_on: tuple[str, ...],
+    expected_targeted: bool,
+) -> None:
+    planning_input = _planning_input("need-aggregate-budget-integration")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "aggregate-budget-lead",
+                    symbol="authorizeCheckoutCommand",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "aggregate-budget-hit",
+                    symbol="authorizeCheckoutCommand",
+                    query_terms=("authorizeCheckoutCommand",),
+                ),
+            ),
+        }
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    adapter = _FakeInferenceAdapter(
+        "fake-aggregate-budget",
+        json.dumps(
+            {
+                "observed_terms": ["authorizeCheckoutCommand"],
+                "semantic_aliases": ["checkout authorization", "payment guard"],
+            }
+        ),
+    )
+    coordinator = _coordinator(
+        tmp_path,
+        store,
+        inference=_inference_configuration(tmp_path, adapter),
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        strategy=_selection(
+            "internal_inference",
+            fallback_on=fallback_on,
+        ),
+        max_planning_signals=2,
+        coordinator=coordinator,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert adapter.run_calls == 1
+    targeted = [item for item in provider.calls if item.mode == "targeted"]
+    assert bool(targeted) is expected_targeted
+    plan_ref = report.need_resolution["follow_up"]["passes"][0].get(
+        "accepted_follow_up_plan_ref"
+    )
+    if expected_targeted:
+        assert isinstance(plan_ref, str)
+        persisted = replay_context_query_plan(
+            audit_store=store,
+            run_id="run-p6",
+            plan_ref=plan_ref,
+        )
+        assert persisted.plan.provenance.source == "deterministic_fallback"
+        assert persisted.plan.strategy.fallback_cause == "policy_invalid"
+    else:
+        assert plan_ref is None
+
+
+@pytest.mark.parametrize(
+    ("fallback_on", "expected_targeted"),
+    [(("timed_out",), True), (("schema_invalid",), False)],
+)
+def test_timeout_reaches_targeted_provider_only_when_reason_policy_allows_fallback(
+    tmp_path: Path,
+    fallback_on: tuple[str, ...],
+    expected_targeted: bool,
+) -> None:
+    planning_input = _planning_input("need-timeout-integration")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "timeout-lead",
+                    symbol="authorizeCheckoutCommand",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "timeout-hit",
+                    symbol="authorizeCheckoutCommand",
+                    query_terms=("authorizeCheckoutCommand",),
+                ),
+            ),
+        }
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    adapter = _FakeInferenceAdapter(
+        "fake-timeout-integration",
+        "",
+        status="failed",
+        timed_out=True,
+    )
+    coordinator = _coordinator(
+        tmp_path,
+        store,
+        inference=_inference_configuration(tmp_path, adapter),
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        strategy=_selection(
+            "internal_inference",
+            fallback_on=fallback_on,
+        ),
+        coordinator=coordinator,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    targeted = [item for item in provider.calls if item.mode == "targeted"]
+    assert bool(targeted) is expected_targeted
+    pass_facts = report.need_resolution["follow_up"]["passes"][0]
+    assert pass_facts["stop_reason"] == (
+        "satisfied" if expected_targeted else "timed_out"
+    )
+    if expected_targeted:
+        persisted = replay_context_query_plan(
+            audit_store=store,
+            run_id="run-p6",
+            plan_ref=pass_facts["accepted_follow_up_plan_ref"],
+        )
+        assert persisted.plan.strategy.fallback_cause == "timed_out"
+    else:
+        assert pass_facts["accepted_follow_up_plan_ref"] is None
+
+
 def test_inference_attempt_budget_exhaustion_is_explicit_and_does_not_invoke_adapter(
     tmp_path: Path,
 ) -> None:
@@ -812,7 +1092,7 @@ def test_inference_attempt_budget_exhaustion_is_explicit_and_does_not_invoke_ada
     )
 
     assert outcome.persisted_plan is None
-    assert outcome.reason == "inference_attempt_budget_exhausted"
+    assert outcome.reason == "inference_unavailable"
     assert outcome.inference_attempted is False
     assert adapter.build_calls == adapter.run_calls == 0
 
@@ -870,7 +1150,7 @@ def test_incompatible_adapter_fails_before_model_and_can_use_explicit_fallback(
     )
     configuration = replace(
         _inference_configuration(tmp_path, adapter),
-        adapter=object(),
+        adapter=_IncompatibleInferenceAdapter(adapter.adapter_id),
     )
     coordinator = _coordinator(
         tmp_path,
@@ -892,6 +1172,93 @@ def test_incompatible_adapter_fails_before_model_and_can_use_explicit_fallback(
     assert adapter.build_calls == adapter.run_calls == 0
 
 
+def test_incompatible_adapter_denied_by_reason_policy_fails_closed_before_model(
+    tmp_path: Path,
+) -> None:
+    observed = QueryPlanningObservedSignal(
+        value="authorizeCheckoutCommand",
+        kind="observed_repository",
+        source_ref="repository-source:lead",
+        pass_index=0,
+    )
+    initial = _planning_input("need-incompatible-adapter-denied")
+    follow_up = _planning_input(
+        "need-incompatible-adapter-denied", observed=(observed,), pass_index=1
+    )
+    adapter = _FakeInferenceAdapter(
+        "fake-incompatible-denied",
+        json.dumps({"observed_terms": [], "semantic_aliases": []}),
+    )
+    configuration = replace(
+        _inference_configuration(tmp_path, adapter),
+        adapter=_IncompatibleInferenceAdapter(adapter.adapter_id),
+    )
+    coordinator = _coordinator(
+        tmp_path,
+        DemandRepository(tmp_path, "demand-p6"),
+        inference=configuration,
+    )
+
+    outcome = coordinator.plan_follow_up(
+        planning_input=follow_up,
+        prior_plan=DeterministicQueryPlanningStrategy().plan(initial),
+        selection=_selection(
+            "internal_inference",
+            fallback_on=("inference_unavailable",),
+        ),
+        max_new_signals=2,
+        inference_allowed=True,
+    )
+
+    assert outcome.persisted_plan is None
+    assert outcome.reason == "incompatible_adapter"
+    assert adapter.build_calls == adapter.run_calls == 0
+
+
+def test_security_invariant_error_is_not_reclassified_as_inference_unavailable(
+    tmp_path: Path,
+) -> None:
+    observed = QueryPlanningObservedSignal(
+        value="authorizeCheckoutCommand",
+        kind="observed_repository",
+        source_ref="repository-source:lead",
+        pass_index=0,
+    )
+    initial = _planning_input("need-security-fail-closed")
+    follow_up = _planning_input(
+        "need-security-fail-closed", observed=(observed,), pass_index=1
+    )
+    adapter = _FakeInferenceAdapter(
+        "fake-security-fail-closed",
+        json.dumps({"observed_terms": [], "semantic_aliases": []}),
+    )
+    configuration = _inference_configuration(tmp_path, adapter)
+    configuration = replace(
+        configuration,
+        binding=replace(configuration.binding, id="binding-not-eligible"),
+        binding_available=False,
+    )
+    coordinator = _coordinator(
+        tmp_path,
+        DemandRepository(tmp_path, "demand-p6"),
+        inference=configuration,
+    )
+
+    with pytest.raises(ValueError, match="inference_binding_not_eligible"):
+        coordinator.plan_follow_up(
+            planning_input=follow_up,
+            prior_plan=DeterministicQueryPlanningStrategy().plan(initial),
+            selection=_selection(
+                "internal_inference",
+                fallback_on=("inference_unavailable", "incompatible_adapter"),
+            ),
+            max_new_signals=2,
+            inference_allowed=True,
+        )
+
+    assert adapter.build_calls == adapter.run_calls == 0
+
+
 def test_backend_specific_model_alias_is_policy_invalid_and_falls_back(
     tmp_path: Path,
 ) -> None:
@@ -909,7 +1276,7 @@ def test_backend_specific_model_alias_is_policy_invalid_and_falls_back(
 
     assert outcome.persisted_plan is not None
     assert outcome.fallback_status == "deterministic"
-    assert outcome.reason == "inference_policy_invalid"
+    assert outcome.reason == "policy_invalid"
 
 
 def test_follow_up_contract_guards_reject_identity_and_unbounded_configuration(
@@ -975,6 +1342,10 @@ def _standalone_follow_up(
     strategy: str,
     fallback: bool,
     adapter_id: str = "fake-inference-p6",
+    status: str = "succeeded",
+    timed_out: bool = False,
+    max_new_signals: int = 4,
+    fallback_on: tuple[str, ...] = (),
 ) -> tuple[
     object,
     _FakeInferenceAdapter,
@@ -993,7 +1364,12 @@ def _standalone_follow_up(
     )
     prior = DeterministicQueryPlanningStrategy().plan(initial_input)
     store = DemandRepository(tmp_path, "demand-p6")
-    adapter = _FakeInferenceAdapter(adapter_id, payload)
+    adapter = _FakeInferenceAdapter(
+        adapter_id,
+        payload,
+        status=status,
+        timed_out=timed_out,
+    )
     coordinator = _coordinator(
         tmp_path,
         store,
@@ -1002,8 +1378,12 @@ def _standalone_follow_up(
     outcome = coordinator.plan_follow_up(
         planning_input=follow_up_input,
         prior_plan=prior,
-        selection=_selection(strategy, fallback=fallback),
-        max_new_signals=4,
+        selection=_selection(
+            strategy,
+            fallback=fallback,
+            fallback_on=fallback_on,
+        ),
+        max_new_signals=max_new_signals,
         inference_allowed=True,
     )
     return outcome, adapter, coordinator, store
@@ -1080,6 +1460,141 @@ def test_invalid_inference_persists_linked_deterministic_fallback(
     assert inference_record["inference_audit"]["fallback_plan_ref"] == (
         outcome.persisted_plan.plan_ref
     )
+    assert plan.strategy.fallback_cause == "policy_invalid"
+
+
+@pytest.mark.parametrize(
+    ("allowed", "expect_fallback"),
+    [(True, True), (False, False)],
+)
+def test_timeout_fallback_is_reason_specific_and_preserves_terminal_status(
+    tmp_path: Path,
+    allowed: bool,
+    expect_fallback: bool,
+) -> None:
+    outcome, adapter, _, store = _standalone_follow_up(
+        tmp_path,
+        payload="",
+        strategy="internal_inference",
+        fallback=False,
+        fallback_on=(("timed_out",) if allowed else ("schema_invalid",)),
+        status="failed",
+        timed_out=True,
+    )
+
+    assert adapter.run_calls == 1
+    assert (outcome.persisted_plan is not None) is expect_fallback
+    assert outcome.reason == "timed_out"
+    if expect_fallback:
+        assert outcome.persisted_plan is not None
+        assert outcome.persisted_plan.plan.strategy.fallback_cause == "timed_out"
+        inference_record = store.read_inference_execution_audit(
+            run_id="run-p6",
+            execution_id=(
+                outcome.persisted_plan.plan.provenance.inference_result_ref
+            ),
+        )
+        assert inference_record["result"]["status"] == "timed_out"
+
+
+def test_cancelled_result_is_not_misclassified_as_parse_invalid(tmp_path: Path) -> None:
+    outcome, adapter, _, _ = _standalone_follow_up(
+        tmp_path,
+        payload="",
+        strategy="internal_inference",
+        fallback=False,
+        fallback_on=("cancelled",),
+        status="cancelled",
+    )
+
+    assert adapter.run_calls == 1
+    assert outcome.persisted_plan is not None
+    assert outcome.reason == "cancelled"
+    assert outcome.persisted_plan.plan.strategy.fallback_cause == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("allowed", "expect_fallback"),
+    [(True, True), (False, False)],
+)
+def test_schema_invalid_fallback_is_reason_specific(
+    tmp_path: Path,
+    allowed: bool,
+    expect_fallback: bool,
+) -> None:
+    outcome, adapter, _, _ = _standalone_follow_up(
+        tmp_path,
+        payload=json.dumps(
+            {"observed_terms": ["authorizeCheckoutCommand"]}
+        ),
+        strategy="internal_inference",
+        fallback=False,
+        fallback_on=(("schema_invalid",) if allowed else ("policy_invalid",)),
+    )
+
+    assert adapter.run_calls == 1
+    assert (outcome.persisted_plan is not None) is expect_fallback
+    assert outcome.reason == "schema_invalid"
+    if expect_fallback:
+        assert outcome.persisted_plan is not None
+        assert outcome.persisted_plan.plan.strategy.fallback_cause == "schema_invalid"
+
+
+def test_inference_proposal_within_aggregate_new_signal_budget_is_accepted(
+    tmp_path: Path,
+) -> None:
+    outcome, adapter, _, _ = _standalone_follow_up(
+        tmp_path,
+        payload=json.dumps(
+            {
+                "observed_terms": ["authorizeCheckoutCommand"],
+                "semantic_aliases": ["checkout authorization"],
+            }
+        ),
+        strategy="internal_inference",
+        fallback=False,
+        max_new_signals=2,
+    )
+
+    assert adapter.run_calls == 1
+    assert outcome.persisted_plan is not None
+    assert outcome.persisted_plan.plan.provenance.source == "internal_inference"
+
+
+@pytest.mark.parametrize(
+    ("fallback_on", "expect_fallback"),
+    [(('policy_invalid',), True), (('schema_invalid',), False)],
+)
+def test_inference_proposal_over_aggregate_new_signal_budget_is_rejected(
+    tmp_path: Path,
+    fallback_on: tuple[str, ...],
+    expect_fallback: bool,
+) -> None:
+    outcome, adapter, _, _ = _standalone_follow_up(
+        tmp_path,
+        payload=json.dumps(
+            {
+                "observed_terms": ["authorizeCheckoutCommand"],
+                "semantic_aliases": ["checkout authorization", "payment guard"],
+            }
+        ),
+        strategy="internal_inference",
+        fallback=False,
+        fallback_on=fallback_on,
+        max_new_signals=2,
+    )
+
+    assert adapter.run_calls == 1
+    assert (outcome.persisted_plan is not None) is expect_fallback
+    assert outcome.reason == "policy_invalid"
+    if expect_fallback:
+        assert outcome.persisted_plan is not None
+        assert outcome.persisted_plan.plan.provenance.source == (
+            "deterministic_fallback"
+        )
+        assert outcome.persisted_plan.plan.strategy.fallback_cause == (
+            "policy_invalid"
+        )
 
 
 def test_invalid_inference_without_fallback_has_no_plan(tmp_path: Path) -> None:
@@ -1092,7 +1607,7 @@ def test_invalid_inference_without_fallback_has_no_plan(tmp_path: Path) -> None:
 
     assert adapter.run_calls == 1
     assert outcome.persisted_plan is None
-    assert outcome.reason == "inference_parse_invalid"
+    assert outcome.reason == "parse_invalid"
 
 
 def test_invented_model_identifier_can_only_remain_semantic_ungrounded(

@@ -15,8 +15,42 @@
         "requested": {"$ref": "#/$defs/strategy"},
         "selected": {"$ref": "#/$defs/strategy"},
         "reason": {"type": "string", "minLength": 1},
-        "deterministic_fallback_allowed": {"type": "boolean"}
+        "deterministic_fallback_allowed": {"type": "boolean"},
+        "inference_fallback_on": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/inference_fallback_cause"},
+          "uniqueItems": true
+        },
+        "fallback_cause": {
+          "oneOf": [
+            {"$ref": "#/$defs/inference_fallback_cause"},
+            {"type": "null"}
+          ]
+        }
       },
+      "allOf": [
+        {
+          "if": {
+            "required": ["inference_fallback_on"],
+            "properties": {"inference_fallback_on": {"minItems": 1}}
+          },
+          "then": {
+            "properties": {"deterministic_fallback_allowed": {"const": true}}
+          }
+        },
+        {
+          "if": {
+            "required": ["fallback_cause"],
+            "properties": {"fallback_cause": {"not": {"type": "null"}}}
+          },
+          "then": {
+            "properties": {
+              "selected": {"const": "deterministic"},
+              "deterministic_fallback_allowed": {"const": true}
+            }
+          }
+        }
+      ],
       "additionalProperties": false
     },
     "query": {
@@ -52,6 +86,22 @@
   },
   "$defs": {
     "strategy": {"enum": ["deterministic", "internal_inference", "hybrid"]},
+    "inference_fallback_cause": {
+      "enum": [
+        "inference_disabled",
+        "inference_unavailable",
+        "incompatible_adapter",
+        "timed_out",
+        "cancelled",
+        "execution_failed",
+        "bounded_output_invalid",
+        "declaration_invalid",
+        "parse_invalid",
+        "schema_invalid",
+        "policy_invalid",
+        "provenance_invalid"
+      ]
+    },
     "strings": {"type": "array", "items": {"type": "string"}},
     "reference": {
       "type": "object",

@@ -86,12 +86,19 @@ Demand -> ExecutionPlan -> CanonicalContextState
   e a consequencia sobre Envelope permanecem reservadas para P7;
 - o P6 conecta follow-up Need-specific ao mesmo path, somente para Needs ainda
   unmet: vocabulario repository-native e admitido apenas de EvidenceCandidates
-  reais e causalmente associados, com evidence ref e pass index; requested
+  reais e causalmente associados quando o simbolo tambem ocorre no conteudo
+  source bounded, com source ref e pass index; metadata nao contratada de
+  `observed_identifiers` e ignorada; requested
   identifiers nao sao reescritos e aliases de planner/model permanecem
   semanticos e ungrounded; deterministic, LLM-assisted e hybrid usam a mesma
   boundary `QueryPlanningStrategy`, enquanto inferencia opcional passa pelo
   `GovernedExecutionRuntime` existente com binding/executor/model explicitos,
-  validacao P4 e fallback deterministico auditado; todo plano inicial,
+  validacao P4 e fallback deterministico auditado somente para causas
+  explicitamente listadas em `inference_fallback_on`; timeout/cancel preservam
+  o status terminal, invariantes de security/configuration falham fechados e o
+  `fallback_cause` normalizado fica no plano duravel; a policy de aceitacao v2
+  aplica `max_new_signals` ao agregado de termos observados e aliases antes da
+  aceitacao; todo plano inicial,
   inference-assisted, hybrid ou fallback precisa estar persistido e relido antes
   de um provider; passes, sinais, tentativas, provider calls, candidates,
   evidencia e relationships compartilham budgets cumulativos da requisicao;
@@ -234,6 +241,15 @@ Resolver/providers/LocalSemantic/Solr/arquitetura/pacotes e `1003 passed,
 006 foi executado. Branch coverage ficou em `85.05%`; Ruff, mypy, build,
 repository guidance e diff-check passaram. O Architecture Guardian P6 REVIEW
 foi `PASS` sem finding residual.
+
+O fechamento dos findings independentes de P6 passou com 40 testes focados,
+311 regressões P1-P6/Resolver/providers/LocalSemantic/Solr/inferencia/
+durabilidade/arquitetura/pacotes (`2 skipped`) e `1021 passed, 2 skipped` na
+suíte integral, excluindo exatamente `tests/test_benchmark_006.py`. Branch
+coverage ficou em `85.07%`; Ruff, mypy, build, repository guidance e diff-check
+passaram. Nenhum runner, preparação ou medição do Benchmark 006 foi executado.
+O Architecture Guardian P6 findings-closure REVIEW foi `PASS`, sem finding
+residual e sem avanço para P7.
 
 ## Proxima validacao
 

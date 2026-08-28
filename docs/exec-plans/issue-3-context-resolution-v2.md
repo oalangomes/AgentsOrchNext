@@ -955,6 +955,54 @@ preserved; replay is effect-free; and no P7, Slice 03, ADR 0029, budget increase
 provider syntax, real-adapter certification or Benchmark 006 work entered the
 diff.
 
+#### P6 independent findings closure — 2026-08-28
+
+The approved P6 design remains unchanged and the three independent findings are
+closed without entering P7. Follow-up strategy selection now owns a stable
+reason-specific `inference_fallback_on` policy. The actual normalized
+`fallback_cause` is committed in the durable fallback plan, while denied skips
+retain the normalized stop cause in P6 resolution facts. Timeout/cancellation
+are classified from `InferenceResult.status`; binding, executor/model,
+permission, invocation and isolation invariant failures remain fail-closed and
+are not relabeled as availability. Conditional fallback no longer has a generic
+boolean runtime path.
+
+Repository observation now requires a supported symbol nomination plus the
+same identifier in bounded candidate source content, and preserves the
+candidate `source_ref` and evidence pass. Uncontracted `observed_identifiers`
+metadata is ignored. The inference acceptance policy was explicitly advanced
+to v2 and rejects proposals whose combined observed terms and semantic aliases
+exceed the single `max_new_signals` bound before acceptance.
+
+Regression evidence is in `tests/test_issue03_p6_evidence_followup.py`:
+
+- timeout allowed/denied, cancellation and schema-invalid allowed/denied;
+- incompatible adapter allowed/denied with zero model work;
+- selection/security invariant preservation without availability fallback;
+- metadata-only invented/model-echoed identifiers versus source-native proof;
+- aggregate proposal budget acceptance/rejection and provider-call ordering.
+
+Compatibility proof in `tests/test_issue03_p1_contracts.py` keeps the prior
+boolean-only reader lossless without inventing a reason allowlist. The existing
+P4 linked fallback commit, persistence-before-provider boundary, replay
+zero-effects, global budgets and false-coverage protections remain unchanged.
+
+Validation evidence: 40 P6 focused tests passed; 311 P1-P6 plus Resolver,
+providers, LocalSemantic, Solr, inference/durability, architecture and package
+regressions passed with 2 skips; the repository suite passed with `1021 passed,
+2 skipped`, excluding exactly `tests/test_benchmark_006.py`. Branch coverage is
+`85.07%`. Ruff, mypy, build, repository guidance and diff-check passed. No
+Benchmark 006 runner/preparation/measurement was executed.
+
+Architecture Guardian P6 findings-closure REVIEW: `PASS`. The review checked
+`AG-02`, `AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-13`,
+`AG-14`, `AG-17` and `AG-20`. There are no residual findings or missing
+regression proofs for the stated closure. Provider metadata gained no authority,
+security/configuration failures retained fail-closed behavior, persisted facts
+remain replay-safe, all existing budgets are unchanged and no scope drift into
+P7, lifecycle/Envelope, Slice 03, real-adapter certification or Benchmark 006
+entered the diff.
+
 ### P7 — Projection and lifecycle integration
 
 - pass lifecycle-owned Needs and governed reusable evidence into the evolved
