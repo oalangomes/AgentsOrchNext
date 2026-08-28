@@ -80,6 +80,21 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(str(item) for item in value) if isinstance(value, (list, tuple)) else ()
 
 
+def _explicit_context_need_refs(provenance: Mapping[str, object]) -> tuple[str, ...]:
+    """Read only explicit governed Need refs; never infer them from evidence facts."""
+
+    refs: list[str] = []
+    singular = provenance.get("context_need_ref")
+    if isinstance(singular, str) and singular.strip():
+        refs.append(singular)
+    plural = provenance.get("context_need_refs")
+    if isinstance(plural, (list, tuple)):
+        refs.extend(
+            item for item in plural if isinstance(item, str) and item.strip()
+        )
+    return tuple(dict.fromkeys(refs))
+
+
 def _mappings(value: object) -> tuple[dict[str, object], ...]:
     return tuple(_mapping(item) for item in value) if isinstance(value, (list, tuple)) else ()
 
@@ -1565,9 +1580,19 @@ class ConfiguredLifecycleRuntime:
         native_need_kinds = tuple(
             dict.fromkeys(str(item["kind"]) for item in need_records)
         )
-        source_evidence_by_kind = {
-            kind: tuple(
-                EvidenceCandidate(
+        source_evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]] = {}
+        source_need_refs_by_candidate: dict[str, tuple[str, ...]] = {}
+        for kind in native_need_kinds:
+            candidates: list[EvidenceCandidate] = []
+            for source in sources:
+                if kind not in _strings(
+                    source.provenance.get("knowledge_types", [])
+                ):
+                    continue
+                explicit_need_refs = _explicit_context_need_refs(
+                    source.provenance
+                )
+                candidate = EvidenceCandidate(
                     id=stable_id(
                         "source-evidence", {"source_id": source.id, "kind": kind}
                     ),
@@ -1582,16 +1607,20 @@ class ConfiguredLifecycleRuntime:
                     checksum=source.checksum,
                     trust_level="trusted",
                     source_type="source_artifact",
+                    exact_reference=True,
                     metadata={
                         "source_artifact_ref": source.id,
                         "reused_governed_evidence": True,
+                        **(
+                            {"context_need_refs": list(explicit_need_refs)}
+                            if explicit_need_refs
+                            else {}
+                        ),
                     },
                 )
-                for source in sources
-                if kind in _strings(source.provenance.get("knowledge_types", []))
-            )
-            for kind in native_need_kinds
-        }
+                candidates.append(candidate)
+                source_need_refs_by_candidate[candidate.id] = explicit_need_refs
+            source_evidence_by_kind[kind] = tuple(candidates)
 
         needs = tuple(
             ContextNeed.from_mapping(
@@ -1634,37 +1663,43 @@ class ConfiguredLifecycleRuntime:
         if native_needs:
             reusable_by_id: dict[str, EvidenceCandidate] = {}
             native_associations: list[ReusableEvidenceNeedAssociation] = []
+            candidate_priorities: dict[str, int] = {}
             for need in native_needs:
-                candidates = list(source_evidence_by_kind.get(need.kind, ()))
+                source_candidates = source_evidence_by_kind.get(need.kind, ())
+                candidates = list(source_candidates)
                 human = human_by_need.get(need.id)
+                human_candidate: EvidenceCandidate | None = None
                 if human is not None:
-                    candidates.append(self._human_evidence(repository, human, need.kind))
+                    human_candidate = self._human_evidence(
+                        repository, human, need.kind
+                    )
+                    candidates.append(human_candidate)
                 for candidate in candidates:
                     prior = reusable_by_id.setdefault(candidate.id, candidate)
                     if prior != candidate:
                         raise ValueError(
                             "governed reusable evidence id refers to different candidates"
                         )
-                    native_associations.append(
-                        ReusableEvidenceNeedAssociation(
-                            candidate_id=candidate.id,
-                            context_need_ref=need.id,
-                            grounding_evidence_refs=(candidate.source_identity,),
-                        )
+                    candidate_priorities[candidate.id] = max(
+                        candidate_priorities.get(candidate.id, 0),
+                        need.semantics.satisfaction.priority
+                        if need.semantics is not None
+                        else 0,
                     )
-            priority_by_need = {
-                need.id: need.semantics.satisfaction.priority
-                for need in native_needs
-                if need.semantics is not None
-            }
-            candidate_priorities = {
-                candidate_id: max(
-                    priority_by_need[association.context_need_ref]
-                    for association in native_associations
-                    if association.candidate_id == candidate_id
-                )
-                for candidate_id in reusable_by_id
-            }
+                    explicitly_associated = (
+                        human_candidate is not None
+                        and candidate.id == human_candidate.id
+                        or need.id
+                        in source_need_refs_by_candidate.get(candidate.id, ())
+                    )
+                    if explicitly_associated:
+                        native_associations.append(
+                            ReusableEvidenceNeedAssociation(
+                                candidate_id=candidate.id,
+                                context_need_ref=need.id,
+                                grounding_evidence_refs=(candidate.source_identity,),
+                            )
+                        )
             reusable = tuple(
                 sorted(
                     reusable_by_id.values(),

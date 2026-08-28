@@ -1066,15 +1066,23 @@ semantics; an explicit v3 Need is consumed exactly as persisted, while legacy
 configuration continues to produce v2 without semantic upcast. P8 work remains
 pending and no Benchmark 006 run was performed.
 
+The independent lifecycle-reuse findings-closure keeps coarse
+`knowledge_type` compatibility separate from Need-specific causality and
+grounding. A compatible SourceArtifact remains globally reusable, but only an
+explicit governed `context_need_ref(s)` or `HumanInput.context_need_id` creates
+`ReusableEvidenceNeedAssociation`; otherwise the existing Resolver candidate x
+Need rules decide independent grounding. The persisted association sidecars are
+filtered, not broadened, during post-projection re-evaluation.
+
 P7 validation evidence:
 
-- P7 lifecycle harness: `20 passed`;
-- P1-P7 plus Slice01/Slice02 lifecycle regression: `367 passed`;
+- P7 lifecycle harness: `24 passed`;
+- P1-P7 plus Slice01/Slice02 lifecycle regression: `371 passed`;
 - Resolver/provider/LocalSemantic/Solr/projection/Envelope/HumanInput and
   architecture/package contract regression: `248 passed, 2 skipped`;
 - full repository suite with only `tests/test_benchmark_006.py` excluded:
-  `1044 passed, 2 skipped`;
-- the same excluded suite under branch coverage: `1044 passed, 2 skipped`,
+  `1048 passed, 2 skipped`;
+- the same excluded suite under branch coverage: `1048 passed, 2 skipped`,
   `84.90%`;
 - `ruff`, `mypy` (`79` source files), build, repository guidance and
   `git diff --check`: passed.
@@ -1085,7 +1093,10 @@ Architecture Guardian P7 findings-closure REVIEW: `PASS`. The review checked
 `AG-17`, `AG-19` and `AG-20`. No finding remains: persisted Need schema, not
 runtime construction, selects the path; lifecycle owns Need/status/blocking/
 Envelope authority; Resolver owns candidate x Need evaluation and does not
-persist policy defaults into lifecycle-owned semantics;
+persist policy defaults into lifecycle-owned semantics; coarse evidence type
+compatibility never manufactures a causal association or grounding, while
+explicit SourceArtifact/HumanInput bindings remain Need-specific through
+projection;
 Projector remains bounded selection; plans and resolution evidence are durable
 and verified before consumption; replay is effect-free; required loss is
 diagnosable and fail-closed; and no provider, benchmark, budget-tuning, ADR 0029
@@ -1313,6 +1324,7 @@ findings: none.
 - Architecture Guardian P7 REVIEW: `PASS`
 - P7 architectural findings: resolved
 - Architecture Guardian P7 findings-closure REVIEW: `PASS`
+- P7 lifecycle-reuse false-coverage finding: resolved
 - final status: pending
 - merged PR: pending
 - residual risks: pending

@@ -22,6 +22,7 @@ from agentsorch.context.resolution import (
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    ReusableEvidenceNeedAssociation,
     register_context_provider_adapter,
 )
 from agentsorch.lifecycle import SourceArtifact, StageInstance
@@ -167,6 +168,7 @@ def _source_for(
     identifier: str,
     *kinds: str,
     content: object | None = None,
+    context_need_refs: tuple[str, ...] = (),
 ) -> SourceArtifact:
     return SourceArtifact(
         id=identifier,
@@ -175,7 +177,15 @@ def _source_for(
         content=content if content is not None else {"fact": identifier},
         source=f"fixture://{identifier}",
         revision="r1",
-        provenance={"origin": "p7-harness", "knowledge_types": list(kinds)},
+        provenance={
+            "origin": "p7-harness",
+            "knowledge_types": list(kinds),
+            **(
+                {"context_need_refs": list(context_need_refs)}
+                if context_need_refs
+                else {}
+            ),
+        },
         media_type="text/plain",
         content_ref=f"source-store://{identifier}",
     ).with_checksum()
@@ -218,6 +228,8 @@ def _seed_needs(
     tmp_path: Path,
     catalog: LifecycleConfigurationCatalog,
     specifications: tuple[tuple[str, str, str | None], ...],
+    *,
+    subjects: tuple[str, ...] = (),
 ) -> tuple[ContextNeed, ...]:
     repository = DemandRepository(tmp_path, _demand().id)
     state = repository.ensure(
@@ -259,8 +271,12 @@ def _seed_needs(
             provenance={"derived_from": "p7-lifecycle-harness"},
             schema_version=3,
             semantics=ContextNeedSemantics(
-                subject=f"governed-{kind}",
-                objective=f"Resolve governed {kind} context",
+                subject=subjects[index] if subjects else f"governed-{kind}",
+                objective=(
+                    f"Resolve {subjects[index]}"
+                    if subjects
+                    else f"Resolve governed {kind} context"
+                ),
                 scope=ContextNeedScope(
                     scope_ref=stage.id,
                     path_refs=(direct_ref,) if direct_ref else (),
@@ -410,7 +426,10 @@ def test_all_required_needs_use_one_native_reuse_first_resolution(
     needs = _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None), ("tests", "required", None)),
+        (
+            ("architecture", "required", "source-store://requirements"),
+            ("tests", "required", None),
+        ),
     )
     planning = CountingPlanningStrategy()
     runtime = _runtime(tmp_path, catalog, planning=planning)
@@ -493,7 +512,7 @@ def test_partial_reuse_retrieves_only_the_remaining_need_with_global_budget(
         tmp_path,
         catalog,
         (
-            ("architecture", "required", None),
+            ("architecture", "required", "source-store://architecture"),
             ("tests", "required", "fixture://test-contract"),
         ),
     )
@@ -543,6 +562,227 @@ def test_partial_reuse_retrieves_only_the_remaining_need_with_global_budget(
     assert need_resolution["budget"]["candidate_limit"] == resolver.policy.max_candidates
 
 
+def test_same_kind_reuse_does_not_manufacture_causal_association_or_coverage(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (
+            ("code", "required", "source-store://checkout-code"),
+            ("code", "required", None),
+        ),
+        subjects=("checkout authorization", "invoice calculation"),
+    )
+    resolver, _ = _resolver(tmp_path, kinds=("code",))
+    executor = DeterministicFakeExecutor(_valid_result())
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        executor,
+        (
+            _source_for(
+                "checkout-code",
+                "requirements",
+                "code",
+                content={"code": "checkout authorization policy"},
+            ),
+        ),
+        run_id="p7-same-kind-no-false-coverage",
+    )
+
+    assert advanced.state is not None
+    by_id = {item["id"]: item for item in advanced.state.context_need_refs}
+    assert by_id[needs[0].id]["status"] == "satisfied"
+    assert by_id[needs[1].id]["status"] == "unresolved"
+    assert executor.calls == 0
+    assert advanced.state.context_view_refs == ()
+    assert advanced.state.execution_refs == ()
+    _, audit = _resolution_audit(tmp_path, "p7-same-kind-no-false-coverage")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    need_resolution = report["need_resolution"]
+    assert need_resolution["candidate_need_associations"] == []
+    assert len(need_resolution["reused_evidence"]) == 1
+    candidate_id = need_resolution["reused_evidence"][0]
+    assert any(item["id"] == candidate_id for item in audit["selected_evidence"])
+    matrix = {
+        (item["candidate_id"], item["requirement_id"]): item
+        for item in need_resolution["candidate_need_evaluations"]
+    }
+    assert matrix[(candidate_id, needs[0].id)]["satisfied"] is True
+    assert (
+        matrix[(candidate_id, needs[0].id)]["grounding_reason"]
+        == "explicit_reference_resolution"
+    )
+    assert matrix[(candidate_id, needs[1].id)]["satisfied"] is False
+    assert matrix[(candidate_id, needs[1].id)]["grounded"] is False
+
+
+def test_explicit_source_need_association_is_scoped_to_the_referenced_need(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", None), ("code", "optional", None)),
+        subjects=("checkout authorization", "invoice calculation"),
+    )
+    resolver, _ = _resolver(tmp_path, kinds=("code",))
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        DeterministicFakeExecutor(_valid_result()),
+        (
+            _source_for(
+                "checkout-code",
+                "requirements",
+                "code",
+                content={"code": "checkout authorization policy"},
+                context_need_refs=(needs[0].id,),
+            ),
+        ),
+        run_id="p7-explicit-need-association",
+    )
+
+    assert advanced.state is not None
+    by_id = {item["id"]: item for item in advanced.state.context_need_refs}
+    assert by_id[needs[0].id]["status"] == "satisfied"
+    assert by_id[needs[1].id]["status"] == "unresolved"
+    _, audit = _resolution_audit(tmp_path, "p7-explicit-need-association")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    associations = report["need_resolution"]["candidate_need_associations"]
+    assert len(associations) == 1
+    assert associations[0]["context_need_ref"] == needs[0].id
+    assert associations[0]["grounding_evidence_refs"] == [
+        "source-store://checkout-code"
+    ]
+
+
+def test_resolver_defaults_do_not_change_explicit_lifecycle_associations(
+    tmp_path: Path,
+) -> None:
+    recorded_associations: list[list[dict[str, object]]] = []
+    defaults = (
+        ContextRequirementDefaults(),
+        ContextRequirementDefaults(
+            minimum_relevant=9,
+            target=11,
+            required_priority=1,
+            optional_priority=999,
+            min_alignment_score=1.0,
+        ),
+    )
+
+    for index, requirement_defaults in enumerate(defaults):
+        workspace = tmp_path / f"association-defaults-{index}"
+        catalog = _catalog_with_kinds(("code",))
+        needs = _seed_needs(
+            workspace,
+            catalog,
+            (("code", "required", None), ("code", "optional", None)),
+            subjects=("checkout authorization", "invoice calculation"),
+        )
+        resolver, _ = _resolver(
+            workspace,
+            kinds=("code",),
+            requirement_defaults=requirement_defaults,
+        )
+        advanced = _advance(
+            _runtime(workspace, catalog),
+            resolver,
+            DeterministicFakeExecutor(_valid_result()),
+            (
+                _source_for(
+                    "checkout-code",
+                    "requirements",
+                    "code",
+                    context_need_refs=(needs[0].id,),
+                ),
+            ),
+            run_id=f"p7-association-defaults-{index}",
+        )
+
+        assert advanced.state is not None
+        _, audit = _resolution_audit(
+            workspace, f"p7-association-defaults-{index}"
+        )
+        report = audit["report"]
+        assert isinstance(report, dict)
+        recorded_associations.append(
+            report["need_resolution"]["candidate_need_associations"]
+        )
+
+    assert recorded_associations[0] == recorded_associations[1]
+
+
+def test_post_projection_preserves_exact_need_specific_associations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", None), ("code", "optional", None)),
+        subjects=("checkout authorization", "invoice calculation"),
+    )
+    resolver, _ = _resolver(tmp_path, kinds=("code",))
+    original_evaluate = resolver.evaluate_need_evidence
+    reevaluated_associations: list[tuple[ReusableEvidenceNeedAssociation, ...]] = []
+
+    def record_evaluation(**kwargs):  # type: ignore[no-untyped-def]
+        reevaluated_associations.append(kwargs["associations"])
+        return original_evaluate(**kwargs)
+
+    monkeypatch.setattr(resolver, "evaluate_need_evidence", record_evaluation)
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        DeterministicFakeExecutor(_valid_result()),
+        (
+            _source_for(
+                "checkout-code",
+                "requirements",
+                "code",
+                context_need_refs=(needs[0].id,),
+            ),
+        ),
+        run_id="p7-post-projection-associations",
+    )
+
+    assert advanced.state is not None
+    assert len(reevaluated_associations) == 1
+    assert len(reevaluated_associations[0]) == 1
+    association = reevaluated_associations[0][0]
+    assert association.context_need_ref == needs[0].id
+    assert association.grounding_evidence_refs == (
+        "source-store://checkout-code",
+    )
+    _, audit = _resolution_audit(tmp_path, "p7-post-projection-associations")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    persisted_associations = report["need_resolution"][
+        "candidate_need_associations"
+    ]
+    assert persisted_associations == [
+        {
+            "candidate_id": association.candidate_id,
+            "context_need_ref": association.context_need_ref,
+            "grounding_evidence_refs": list(
+                association.grounding_evidence_refs
+            ),
+        }
+    ]
+    by_id = {item["id"]: item for item in advanced.state.context_need_refs}
+    assert by_id[needs[0].id]["status"] == "satisfied"
+    assert by_id[needs[1].id]["status"] == "unresolved"
+
+
 def test_required_unresolved_is_durable_and_never_reaches_envelope(
     tmp_path: Path,
 ) -> None:
@@ -585,7 +825,10 @@ def test_optional_unresolved_remains_an_explicit_view_limitation(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None), ("tests", "optional", None)),
+        (
+            ("architecture", "required", "source-store://architecture"),
+            ("tests", "optional", None),
+        ),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture", "tests"))
     runtime = _runtime(tmp_path, catalog)
@@ -619,7 +862,10 @@ def test_governed_required_waiver_is_preserved_without_claiming_satisfaction(
     needs = _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None), ("tests", "required", None)),
+        (
+            ("architecture", "required", "source-store://architecture"),
+            ("tests", "required", None),
+        ),
     )
     repository = DemandRepository(tmp_path, _demand().id)
     state = repository.current()
@@ -678,7 +924,7 @@ def test_projection_loss_of_required_evidence_blocks_before_view_and_executor(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://large-architecture"),),
     )
     role = catalog.role(catalog.lifecycle.stage(catalog.lifecycle.entry_stage).role_profile_ref)
     catalog = replace(
@@ -736,7 +982,10 @@ def test_projection_loss_of_only_optional_evidence_can_execute(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None), ("tests", "optional", None)),
+        (
+            ("architecture", "required", "source-store://small-architecture"),
+            ("tests", "optional", "source-store://large-tests"),
+        ),
     )
     role = catalog.role(catalog.lifecycle.stage(catalog.lifecycle.entry_stage).role_profile_ref)
     catalog = replace(
@@ -794,7 +1043,7 @@ def test_resolution_write_failure_prevents_projection_view_and_execution(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     projector = CountingProjector()
     runtime = _runtime(tmp_path, catalog, projector=projector)
@@ -829,7 +1078,7 @@ def test_unverifiable_resolution_prevents_projection_view_and_execution(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     projector = CountingProjector()
     runtime = _runtime(tmp_path, catalog, projector=projector)
@@ -912,6 +1161,15 @@ def test_human_input_recovery_is_reuse_first_and_resolves_pending_action(
         item for item in resumed.state.pending_actions if item["context_need_id"] == need_id
     )
     assert pending["status"] == "resolved"
+    _, audit = _resolution_audit(tmp_path, "p7-human-resumed")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    associations = report["need_resolution"]["candidate_need_associations"]
+    assert len(associations) == 1
+    assert associations[0]["context_need_ref"] == need_id
+    assert associations[0]["grounding_evidence_refs"] == [
+        "human://reviewer/architecture"
+    ]
 
 
 def test_multiple_native_needs_share_planning_and_candidate_budgets(
@@ -922,7 +1180,7 @@ def test_multiple_native_needs_share_planning_and_candidate_budgets(
         tmp_path,
         catalog,
         (
-            ("architecture", "required", None),
+            ("architecture", "required", "source-store://architecture"),
             ("tests", "required", "fixture://tests"),
             ("documentation", "optional", "fixture://documentation"),
         ),
@@ -980,8 +1238,8 @@ def test_global_reuse_budget_is_deterministic_and_required_first(
         tmp_path,
         catalog,
         (
-            ("documentation", "optional", None),
-            ("architecture", "required", None),
+            ("documentation", "optional", "source-store://documentation"),
+            ("architecture", "required", "source-store://architecture"),
         ),
     )
     resolver, _ = _resolver(
@@ -1030,7 +1288,7 @@ def test_resolution_replay_verification_has_zero_runtime_effects(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     planning = CountingPlanningStrategy()
     projector = CountingProjector()
@@ -1178,7 +1436,7 @@ def test_explicit_v3_semantics_are_consumed_without_resolver_default_rewrite(
     original = _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )[0]
     assert original.semantics is not None
     expected_semantics = original.semantics.to_mapping()
@@ -1216,7 +1474,7 @@ def test_mixed_stored_v2_v3_state_remains_fail_closed(tmp_path: Path) -> None:
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     _seed_legacy_need(tmp_path, catalog, kind="tests")
     projector = CountingProjector()
@@ -1287,7 +1545,7 @@ def test_resolution_receipt_tampering_fails_verification(tmp_path: Path) -> None
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
     runtime = _runtime(tmp_path, catalog)
@@ -1326,7 +1584,7 @@ def test_resolution_write_rejects_initial_plan_facts_that_do_not_replay(
     _seed_needs(
         tmp_path,
         catalog,
-        (("architecture", "required", None),),
+        (("architecture", "required", "source-store://architecture"),),
     )
     resolver, _ = _resolver(tmp_path, kinds=("architecture",))
     runtime = _runtime(tmp_path, catalog)

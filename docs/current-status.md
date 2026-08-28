@@ -111,8 +111,15 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - o P7 evolui o `ConfiguredLifecycleRuntime` existente para que o caminho
   nativo de `ContextNeed` v3 planeje o conjunto bounded de Needs uma unica vez,
   persista e releia cada plano P4 antes do Resolver, passe SourceArtifact e
-  HumanInput governados como reuse causal e preserve um budget P5/P6 global por
-  unidade de trabalho. O resultado e a evidencia selecionada sao comprometidos
+  HumanInput governados como evidencia reutilizavel e preserve um budget P5/P6
+  global por unidade de trabalho. Compatibilidade coarse por `knowledge_type`
+  apenas admite SourceArtifact como candidato reutilizavel; ela nao cria
+  associacao causal nem grounding para um Need. O sidecar Need-specific existe
+  somente para `HumanInput.context_need_id` ou refs explicitas
+  `context_need_ref(s)` carregadas pela proveniencia governada do SourceArtifact.
+  Sem esse vinculo, o Resolver aplica normalmente sua matriz candidate x Need,
+  incluindo referencia direta ou outro grounding independente. O resultado e a
+  evidencia selecionada sao comprometidos
   em storage de audit da Demand, com Receipt escrito por ultimo, checksum,
   correlacao lifecycle/stage/scope e verificacao de planos, antes de qualquer
   projecao. A projecao continua apenas bounded selection: o lifecycle remapeia
