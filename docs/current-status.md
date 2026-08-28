@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 27 de agosto de 2026.
+Data de referencia: 28 de agosto de 2026.
 
 ## Autoridade e target aprovado
 
@@ -82,8 +82,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
   independentes de grounding para reuse, e essa causalidade e propagada de forma
   limitada por relationships sem contaminar outras Needs; reuse mantem a
   provenance original e consome somente o budget global, enquanto quotas por
-  provider se aplicam apenas a retrieval; a integracao desse path pelo lifecycle
-  e a consequencia sobre Envelope permanecem reservadas para P7;
+  provider se aplicam apenas a retrieval;
 - o P6 conecta follow-up Need-specific ao mesmo path, somente para Needs ainda
   unmet: vocabulario repository-native e admitido apenas de EvidenceCandidates
   reais e causalmente associados quando o simbolo tambem ocorre no conteudo
@@ -108,8 +107,21 @@ Demand -> ExecutionPlan -> CanonicalContextState
   de um provider; passes, sinais, tentativas, provider calls, candidates,
   evidencia e relationships compartilham budgets cumulativos da requisicao;
   replay usa somente fatos P4/P6 e o targeted repetitivo antigo fica isolado na
-  compatibilidade quando P6 nao esta habilitado; lifecycle/Envelope continuam
-  inalterados e reservados para P7;
+  compatibilidade quando P6 nao esta habilitado;
+- o P7 evolui o `ConfiguredLifecycleRuntime` existente para que o caminho
+  nativo de `ContextNeed` v3 planeje o conjunto bounded de Needs uma unica vez,
+  persista e releia cada plano P4 antes do Resolver, passe SourceArtifact e
+  HumanInput governados como reuse causal e preserve um budget P5/P6 global por
+  unidade de trabalho. O resultado e a evidencia selecionada sao comprometidos
+  em storage de audit da Demand, com Receipt escrito por ultimo, checksum,
+  correlacao lifecycle/stage/scope e verificacao de planos, antes de qualquer
+  projecao. A projecao continua apenas bounded selection: o lifecycle remapeia
+  os ids retidos aos `EvidenceCandidate`s originais e usa a mesma matriz
+  candidate x Need do Resolver para reavaliar satisfaction. Perda required
+  limpa refs satisfatorias, bloqueia antes de ContextView/Envelope/executor;
+  perda optional permanece limitacao explicita e pode prosseguir. O reader do
+  audit e effect-free, falha de write/read fecha o Stage, e o caminho v2
+  permanece isolado sem upcast semantico;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos

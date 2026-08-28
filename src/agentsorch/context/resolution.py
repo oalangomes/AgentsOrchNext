@@ -9,8 +9,8 @@ import time
 from collections import deque
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Literal, Protocol
-from collections.abc import Callable, Iterable
+from typing import Literal, Protocol, cast
+from collections.abc import Callable, Iterable, Mapping
 
 from agentsorch.contracts import (
     CanonicalContextState,
@@ -117,6 +117,24 @@ class EvidenceRelationship:
     confidence: float = 1.0
     provider: str | None = None
     discovered_from: str | None = None
+
+    @classmethod
+    def from_mapping(cls, data: object) -> EvidenceRelationship:
+        if not isinstance(data, Mapping):
+            raise ValueError("EvidenceRelationship must be an object")
+        return cls(
+            type=str(data.get("type", "")),
+            target=str(data.get("target", "")),
+            confidence=float(str(data.get("confidence", 1.0))),
+            provider=(
+                str(data["provider"]) if data.get("provider") is not None else None
+            ),
+            discovered_from=(
+                str(data["discovered_from"])
+                if data.get("discovered_from") is not None
+                else None
+            ),
+        )
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -1452,6 +1470,70 @@ class EvidenceCandidate:
         }
         if not set(self.capability_sources.values()).issubset(allowed_sources):
             raise ValueError("capability_sources contains an unsupported provenance")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> EvidenceCandidate:
+        """Reconstruct the universal evidence contract without losing provenance."""
+
+        if not isinstance(data, Mapping):
+            raise ValueError("EvidenceCandidate must be an object")
+        raw_capability_sources = data.get("capability_sources", {})
+        if not isinstance(raw_capability_sources, Mapping):
+            raise ValueError("EvidenceCandidate capability_sources must be an object")
+        raw_metadata = data.get("metadata", {})
+        if not isinstance(raw_metadata, Mapping):
+            raise ValueError("EvidenceCandidate metadata must be an object")
+        return cls(
+            id=str(data.get("id", "")),
+            provider=str(data.get("provider", "")),
+            source=str(data.get("source", "")),
+            knowledge_type=str(data.get("knowledge_type", "")),
+            content=str(data.get("content", "")),
+            score=float(str(data.get("score", 0.0))),
+            query_alignment_score=(
+                float(str(data["query_alignment_score"]))
+                if data.get("query_alignment_score") is not None
+                else None
+            ),
+            capabilities=_need_string_tuple(data.get("capabilities", [])),
+            capability_sources={
+                str(key): cast(CapabilitySource, str(value))
+                for key, value in raw_capability_sources.items()
+            },
+            query_terms=_need_string_tuple(data.get("query_terms", [])),
+            selection_reasons=_need_string_tuple(data.get("selection_reasons", [])),
+            line_start=(
+                int(str(data["line_start"]))
+                if data.get("line_start") is not None
+                else None
+            ),
+            line_end=(
+                int(str(data["line_end"]))
+                if data.get("line_end") is not None
+                else None
+            ),
+            revision=(str(data["revision"]) if data.get("revision") is not None else None),
+            checksum=(str(data["checksum"]) if data.get("checksum") is not None else None),
+            trust_level=str(data.get("trust_level", "reviewed")),
+            source_type=str(data.get("source_type", "repository_file")),
+            source_ref=(
+                str(data["source_ref"]) if data.get("source_ref") is not None else None
+            ),
+            authority_hints=_need_string_tuple(data.get("authority_hints", [])),
+            relationships=tuple(
+                EvidenceRelationship.from_mapping(item)
+                for item in _need_mapping_list(data.get("relationships", []))
+            ),
+            resolved_via_relationships=tuple(
+                EvidenceRelationship.from_mapping(item)
+                for item in _need_mapping_list(
+                    data.get("resolved_via_relationships", [])
+                )
+            ),
+            exact_reference=bool(data.get("exact_reference", False)),
+            relationship_depth=int(str(data.get("relationship_depth", 0))),
+            metadata={str(key): value for key, value in raw_metadata.items()},
+        )
 
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
@@ -3371,8 +3453,42 @@ class ContextResolver:
             for requirement in sorted(requirements, key=lambda item: (-item.priority, item.id))
             for candidate in ranked
         ]
+        candidate_need_associations = [
+            {
+                "candidate_id": candidate.id,
+                "context_need_ref": need_id,
+                "grounding_evidence_refs": list(
+                    candidate_grounding_refs.get(
+                        _candidate_composition_key(candidate), {}
+                    ).get(need_id, ())
+                ),
+            }
+            for candidate in ranked
+            for need_id in sorted(
+                candidate_causal_need_refs.get(
+                    _candidate_composition_key(candidate), set()
+                )
+            )
+        ]
+        durable_query_plan_refs_used = sorted(
+            {
+                persisted.plan_ref for persisted in persisted_plan_by_need.values()
+            }
+            | {
+                str(record[key])
+                for record in targeted_audit
+                for key in ("input_plan_ref", "accepted_follow_up_plan_ref")
+                if record.get(key)
+            }
+        )
         duration_ms = int((time.monotonic() - started) * 1000)
         need_resolution: dict[str, object] = {
+            "lifecycle_refs": {
+                "lifecycle_instance_ref": resolution_input.lifecycle_instance_ref,
+                "stage_instance_ref": resolution_input.stage_instance_ref,
+                "stage_ref": resolution_input.stage_ref,
+                "scope_ref": resolution_input.scope_ref,
+            },
             "needs_considered": [
                 {
                     "id": item.id,
@@ -3397,10 +3513,12 @@ class ContextResolver:
                 persisted_plan_by_need[need_id].plan_ref
                 for need_id in sorted(persisted_plan_by_need)
             ],
+            "durable_query_plan_refs_used": durable_query_plan_refs_used,
             "reused_evidence": [item.id for item in reusable],
             "satisfied_before_retrieval": satisfied_before,
             "sent_to_retrieval": sent_to_retrieval,
             "candidate_need_evaluations": matrix,
+            "candidate_need_associations": candidate_need_associations,
             "budget": budget.to_mapping(selected_count=len(selected)),
             "unresolved_required": unresolved_required,
             "unresolved_optional": unresolved_optional,
@@ -3522,6 +3640,73 @@ class ContextResolver:
         normalized, _ = self._compose(list(candidates))
         ranked, evaluations = self._evaluate_and_rank(normalized)
         return _build_satisfaction_matrix(ranked, evaluations, requirements)
+
+    def evaluate_need_evidence(
+        self,
+        *,
+        candidates: tuple[EvidenceCandidate, ...],
+        requirements: tuple[ContextResolutionRequirement, ...],
+        query_plans: tuple[ContextQueryPlan, ...],
+        associations: tuple[ReusableEvidenceNeedAssociation, ...],
+    ) -> RequirementSatisfactionMatrix:
+        """Re-evaluate retained evidence with the native candidate × Need rules only."""
+
+        evidence_requirements = tuple(
+            self.evidence_requirement(item) for item in requirements
+        )
+        requirement_ids = {item.id for item in evidence_requirements}
+        plan_by_need = {item.context_need_ref: item for item in query_plans}
+        if len(plan_by_need) != len(query_plans):
+            raise ContextResolutionError(
+                "ContextQueryPlan context_need_ref values must be unique"
+            )
+        if set(plan_by_need) - requirement_ids:
+            raise ContextResolutionError(
+                "ContextQueryPlan references an unknown post-projection requirement"
+            )
+        candidates_by_id = {item.id: item for item in candidates}
+        if len(candidates_by_id) != len(candidates):
+            raise ContextResolutionError("retained EvidenceCandidate ids must be unique")
+        causal_need_refs: dict[tuple[str, int | None, int | None, str], set[str]] = {}
+        grounding_refs: dict[
+            tuple[str, int | None, int | None, str], dict[str, tuple[str, ...]]
+        ] = {}
+        pairs: set[tuple[str, str]] = set()
+        for association in associations:
+            pair = (association.candidate_id, association.context_need_ref)
+            if pair in pairs:
+                raise ContextResolutionError(
+                    "post-projection evidence associations must be unique"
+                )
+            pairs.add(pair)
+            if association.context_need_ref not in requirement_ids:
+                raise ContextResolutionError(
+                    "post-projection evidence association references an unknown requirement"
+                )
+            candidate = candidates_by_id.get(association.candidate_id)
+            if candidate is None:
+                raise ContextResolutionError(
+                    "post-projection evidence association references an unknown candidate"
+                )
+            key = _candidate_composition_key(candidate)
+            causal_need_refs.setdefault(key, set()).add(
+                association.context_need_ref
+            )
+            if association.grounding_evidence_refs:
+                grounding_refs.setdefault(key, {})[
+                    association.context_need_ref
+                ] = association.grounding_evidence_refs
+        normalized, _ = self._compose(list(candidates))
+        ranked, evaluations = self._evaluate_and_rank(normalized)
+        return _build_satisfaction_matrix(
+            ranked,
+            evaluations,
+            evidence_requirements,
+            query_plans=plan_by_need,
+            candidate_causal_need_refs=causal_need_refs,
+            candidate_grounding_refs=grounding_refs,
+            native_need_evaluation=True,
+        )
 
     def evidence_requirement(
         self, requirement: ContextResolutionRequirement

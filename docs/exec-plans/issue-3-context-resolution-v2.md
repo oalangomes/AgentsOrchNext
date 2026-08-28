@@ -1051,6 +1051,36 @@ Exit gate: deterministic lifecycle E2E proves the complete boundary through
 Envelope creation or pre-execution blocking, with no lifecycle authority granted
 to inference/provider output.
 
+P7 implementation record (2026-08-28): `PASS` in the focused harness. The
+existing `ConfiguredLifecycleRuntime` now owns one native multi-Need resolution
+boundary, persists and verifies P4 plans and the Demand-owned resolution audit
+before projection, and re-evaluates retained original evidence with Resolver
+satisfaction semantics before recording a ContextView or creating an Envelope.
+Required loss fails closed; optional loss remains explicit; HumanInput recovery
+is reuse-first. Stored v2 Needs remain on the isolated compatibility path with no
+invented v3 semantics. P8 work remains pending and no Benchmark 006 run was
+performed.
+
+P7 validation evidence:
+
+- P7 lifecycle harness: `17 passed`;
+- P1-P7 plus Slice01/Slice02 lifecycle regression: `364 passed`;
+- full repository suite with only `tests/test_benchmark_006.py` excluded:
+  `1041 passed, 2 skipped`;
+- the same excluded suite under branch coverage: `1041 passed, 2 skipped`,
+  `84.91%`;
+- `ruff`, `mypy` (`79` source files), build, repository guidance and
+  `git diff --check`: passed.
+
+Architecture Guardian P7 REVIEW: `PASS`. The review checked `AG-01`, `AG-02`,
+`AG-03`, `AG-04`, `AG-05`, `AG-08`, `AG-09`, `AG-10`, `AG-11`, `AG-13`,
+`AG-17`, `AG-19` and `AG-20`. No finding remains: lifecycle owns Need/status/
+blocking/Envelope authority; Resolver owns candidate x Need evaluation;
+Projector remains bounded selection; plans and resolution evidence are durable
+and verified before consumption; replay is effect-free; required loss is
+diagnosable and fail-closed; and no provider, benchmark, budget-tuning, ADR 0029
+or P8 behavior entered the runtime diff.
+
 ### P8 — Full validation, documentation and Architecture Guardian AUDIT
 
 - update normative/descriptive docs only for implemented behavior;
@@ -1077,12 +1107,12 @@ Harness scenarios; short labels below avoid duplicating the normative text.
 | AC-05 | bounded relationship type/depth/nodes/cycles | existing V2 tests + regression | P5 | passed |
 | AC-06 | provider fallback preserves unresolved reference | issue03 resolver fixture | P5 | passed |
 | AC-07 | context/executor/inference network policies differ | `test_permissions_are_runtime_resolved_default_deny_and_not_inherited` | P3 | passed |
-| AC-08 | projection loss invalidates readiness | existing composition/lifecycle tests + E2E | P7 | pending |
-| AC-09 | required unresolved Need cannot reach Envelope | issue03 E2E | P7 | pending |
-| AC-10 | optional unresolved Need remains explicit | issue03 E2E | P7 | pending |
+| AC-08 | projection loss invalidates readiness | existing composition/lifecycle tests + E2E | P7 | passed |
+| AC-09 | required unresolved Need cannot reach Envelope | issue03 E2E | P7 | passed |
+| AC-10 | optional unresolved Need remains explicit | issue03 E2E | P7 | passed |
 | AC-11 | provider order/ranking deterministic | issue03 resolver fixture | P5 | passed |
 | AC-12 | replay calls neither providers nor planner inference | `test_replay_of_accepted_inference_has_zero_external_effects` + fallback replay proof | P4 | passed |
-| AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | pending |
+| AC-13 | external evidence stays out of file-only state | existing V2 test + issue03 regression | P7 | passed |
 | AC-14 | provider replacement preserves Need semantics | issue03 provider contract test | P5 | passed |
 | AC-15 | requested identifier is not observed proof | `test_new_requested_identifier_stays_exact_requested_and_ungrounded` | P2 | passed |
 | AC-16 | inferred alias remains semantic until grounded | `test_deterministic_identifier_expansion_stays_semantic_and_ungrounded` | P2/P5 | passed |
@@ -1109,7 +1139,7 @@ Additional cross-cutting proof:
 |---|---|---|---|---|
 | AC-33 | canonical/public schema evolution is lossless | `tests/test_issue03_p1_contracts.py` schema + round-trip/previous-reader tests | P1 | passed |
 | AC-34 | resolver is evolved, not duplicated | package/import graph + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
-| AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | P3 passed; P7 pending |
+| AC-35 | lifecycle Envelope/ExecutionResult remains canonical | existing lifecycle suites + regression | P3/P7 | passed |
 | AC-36 | model/executor selection is explicit, no routing invention | P3 config and selection tests | P3 | passed |
 | AC-37 | Projection v3/Solr remain provider infrastructure | boundary tests + Guardian review | P5/P8 | P5 passed; P8 final audit pending |
 | AC-38 | no benchmark tuning/budget change | P2 global-budget test + final diff/config scan | P2/P8 | P2 passed; P8 pending |
@@ -1269,6 +1299,8 @@ findings: none.
 - Architecture Guardian P5 REVIEW: `PASS`
 - independent P5 findings: resolved, including the second closure on 2026-08-27
 - Architecture Guardian P5 findings-closure REVIEW: `PASS`
+- P7 status: `PASS`
+- Architecture Guardian P7 REVIEW: `PASS`
 - final status: pending
 - merged PR: pending
 - residual risks: pending

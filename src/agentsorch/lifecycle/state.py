@@ -2006,6 +2006,353 @@ class DemandRepository:
             raise ValueError("persisted ContextQueryPlan digest mismatch")
         return record
 
+    def write_context_resolution_audit(
+        self,
+        *,
+        run_id: str,
+        lifecycle_instance_ref: str,
+        stage_instance_ref: str,
+        stage_ref: str,
+        scope_ref: str,
+        report: Mapping[str, object],
+    ) -> str:
+        """Commit a lifecycle resolution report and exact selected evidence first."""
+
+        _safe_audit_ref(run_id, "run_id")
+        report_record = dict(report)
+        if int(str(report_record.get("schema_version", 0))) != 2:
+            raise ValueError("unsupported ContextResolutionReport schema version")
+        request = _mapping(report_record.get("request", {}))
+        if request.get("demand_id") != self.demand_id:
+            raise ValueError("ContextResolutionReport demand correlation mismatch")
+        request_ref = str(report_record.get("step_id", ""))
+        if not request_ref.strip():
+            raise ValueError("ContextResolutionReport request ref is required")
+        selected = report_record.get("selected", [])
+        if not isinstance(selected, list) or not all(
+            isinstance(item, Mapping) for item in selected
+        ):
+            raise ValueError("ContextResolutionReport selected evidence must be an array")
+        selected_evidence = [dict(item) for item in selected]
+        report_checksum = content_checksum(report_record)
+        resolution_ref = stable_id(
+            "context-resolution-audit",
+            {
+                "run_id": run_id,
+                "request_ref": request_ref,
+                "stage_instance_ref": stage_instance_ref,
+                "report_checksum": report_checksum,
+            },
+        )
+        evidence_checksum = content_checksum(selected_evidence)
+        need_resolution = _mapping(report_record.get("need_resolution", {}))
+        raw_needs = need_resolution.get("needs_considered", [])
+        if not isinstance(raw_needs, list) or not all(
+            isinstance(item, Mapping) for item in raw_needs
+        ):
+            raise ValueError("ContextResolutionReport Needs must be an array")
+        need_refs = tuple(str(item.get("id", "")) for item in raw_needs)
+        if (
+            not need_refs
+            or any(not item.strip() for item in need_refs)
+            or len(need_refs) != len(set(need_refs))
+        ):
+            raise ValueError("ContextResolutionReport Need refs are invalid")
+        coverage = _mapping(report_record.get("coverage", {}))
+        raw_coverage = coverage.get("requirements", [])
+        if not isinstance(raw_coverage, list) or not all(
+            isinstance(item, Mapping) for item in raw_coverage
+        ):
+            raise ValueError("ContextResolutionReport coverage must be an array")
+        coverage_refs = tuple(
+            str(item.get("requirement_id", "")) for item in raw_coverage
+        )
+        if len(coverage_refs) != len(set(coverage_refs)) or set(coverage_refs) != set(
+            need_refs
+        ):
+            raise ValueError("ContextResolutionReport Need coverage mismatch")
+        raw_plan_refs = need_resolution.get("durable_query_plan_refs_used", [])
+        if not isinstance(raw_plan_refs, list):
+            raise ValueError("ContextResolutionReport durable plan refs must be an array")
+        plan_refs = tuple(str(item) for item in raw_plan_refs)
+        if any(not item.strip() for item in plan_refs) or len(plan_refs) != len(
+            set(plan_refs)
+        ):
+            raise ValueError("ContextResolutionReport durable plan refs are invalid")
+        raw_initial_plan_refs = need_resolution.get(
+            "persisted_query_plan_refs", []
+        )
+        raw_query_plans = need_resolution.get("query_plans", [])
+        if not isinstance(raw_initial_plan_refs, list) or not isinstance(
+            raw_query_plans, list
+        ):
+            raise ValueError("ContextResolutionReport initial plans are invalid")
+        initial_plan_refs = tuple(str(item) for item in raw_initial_plan_refs)
+        if (
+            len(initial_plan_refs) != len(raw_query_plans)
+            or len(initial_plan_refs) != len(set(initial_plan_refs))
+            or not set(initial_plan_refs).issubset(plan_refs)
+            or not all(isinstance(item, Mapping) for item in raw_query_plans)
+        ):
+            raise ValueError("ContextResolutionReport initial plan refs mismatch")
+        correlation = {
+            "demand_ref": self.demand_id,
+            "lifecycle_instance_ref": lifecycle_instance_ref,
+            "stage_instance_ref": stage_instance_ref,
+            "stage_ref": stage_ref,
+            "scope_ref": scope_ref,
+            "request_ref": request_ref,
+        }
+        if any(
+            not str(correlation[field]).strip()
+            for field in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+            )
+        ):
+            raise ValueError("ContextResolution lifecycle correlation is incomplete")
+        lifecycle_refs = _mapping(need_resolution.get("lifecycle_refs", {}))
+        if lifecycle_refs != {
+            key: correlation[key]
+            for key in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+                "scope_ref",
+            )
+        }:
+            raise ValueError("ContextResolution report lifecycle correlation mismatch")
+        evidence_facts = [
+            {
+                "id": str(item.get("id", "")),
+                "source": str(item.get("source", "")),
+                "source_ref": str(item.get("source_ref", item.get("source", ""))),
+                "candidate_checksum": content_checksum(item),
+            }
+            for item in selected_evidence
+        ]
+        if any(not item["id"] or not item["source_ref"] for item in evidence_facts):
+            raise ValueError("selected evidence identity and source ref are required")
+        component_refs = {
+            "report": f"context-resolutions/{resolution_ref}.report.json",
+            "selected_evidence": f"context-resolutions/{resolution_ref}.evidence.json",
+        }
+        receipt = {
+            "schema_version": 1,
+            "kind": "context_resolution",
+            "resolution_ref": resolution_ref,
+            "run_id": run_id,
+            "correlation": correlation,
+            "report_schema_version": 2,
+            "report_checksum": report_checksum,
+            "selected_evidence_checksum": evidence_checksum,
+            "selected_evidence": evidence_facts,
+            "context_need_refs": list(need_refs),
+            "durable_query_plan_refs_used": list(plan_refs),
+            "refs": component_refs,
+        }
+        run_directory = self.directory / "runs" / run_id
+        receipt_path = run_directory / "receipts" / f"{resolution_ref}.json"
+        with self._lock:
+            for plan_ref, plan in zip(
+                initial_plan_refs, raw_query_plans, strict=True
+            ):
+                persisted = self.read_context_query_plan_audit(
+                    run_id=run_id, plan_ref=plan_ref
+                )
+                if _mapping(persisted.get("plan", {})) != dict(plan):
+                    raise ValueError(
+                        "ContextResolutionReport initial plan facts mismatch"
+                    )
+            for plan_ref in plan_refs:
+                self.read_context_query_plan_audit(
+                    run_id=run_id, plan_ref=plan_ref
+                )
+            if receipt_path.is_file():
+                committed = self.read_context_resolution_audit(
+                    run_id=run_id,
+                    resolution_ref=resolution_ref,
+                )
+                expected = {
+                    "receipt": receipt,
+                    "report": report_record,
+                    "selected_evidence": selected_evidence,
+                }
+                if content_checksum(committed) != content_checksum(expected):
+                    raise ValueError(
+                        "ContextResolution audit is already committed with different facts"
+                    )
+                return resolution_ref
+            _write_json_atomic(
+                run_directory / component_refs["report"], report_record
+            )
+            _write_json_atomic(
+                run_directory / component_refs["selected_evidence"],
+                selected_evidence,
+            )
+            # The Receipt is the commit marker and is intentionally written last.
+            _write_json_atomic(receipt_path, receipt)
+        return resolution_ref
+
+    def read_context_resolution_audit(
+        self,
+        *,
+        run_id: str,
+        resolution_ref: str,
+    ) -> dict[str, object]:
+        """Verify committed resolution facts without planning, retrieval, or mutation."""
+
+        _safe_audit_ref(run_id, "run_id")
+        _safe_audit_ref(resolution_ref, "resolution_ref")
+        run_directory = self.directory / "runs" / run_id
+        receipt = _read_json_mapping(
+            run_directory / "receipts" / f"{resolution_ref}.json"
+        )
+        if (
+            receipt.get("kind") != "context_resolution"
+            or receipt.get("resolution_ref") != resolution_ref
+            or receipt.get("run_id") != run_id
+            or int(str(receipt.get("report_schema_version", 0))) != 2
+        ):
+            raise ValueError("ContextResolution Receipt correlation mismatch")
+        correlation = _mapping(receipt.get("correlation", {}))
+        if correlation.get("demand_ref") != self.demand_id:
+            raise ValueError("ContextResolution Receipt demand mismatch")
+        if any(
+            not str(correlation.get(field, "")).strip()
+            for field in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+            )
+        ):
+            raise ValueError("ContextResolution Receipt lifecycle correlation mismatch")
+        refs = _mapping(receipt.get("refs", {}))
+        expected_refs = {
+            "report": f"context-resolutions/{resolution_ref}.report.json",
+            "selected_evidence": f"context-resolutions/{resolution_ref}.evidence.json",
+        }
+        if refs != expected_refs:
+            raise ValueError("ContextResolution Receipt component ref mismatch")
+        report = _read_json_mapping(run_directory / expected_refs["report"])
+        if int(str(report.get("schema_version", 0))) != int(
+            str(receipt["report_schema_version"])
+        ):
+            raise ValueError("ContextResolution report schema mismatch")
+        raw_selected = json.loads(
+            (run_directory / expected_refs["selected_evidence"]).read_text(
+                encoding="utf-8"
+            )
+        )
+        if not isinstance(raw_selected, list) or not all(
+            isinstance(item, Mapping) for item in raw_selected
+        ):
+            raise ValueError("persisted selected evidence must be an array")
+        selected_evidence = [dict(item) for item in raw_selected]
+        if receipt.get("report_checksum") != content_checksum(report):
+            raise ValueError("ContextResolution report checksum mismatch")
+        if receipt.get("selected_evidence_checksum") != content_checksum(
+            selected_evidence
+        ):
+            raise ValueError("ContextResolution selected evidence checksum mismatch")
+        if report.get("selected") != selected_evidence:
+            raise ValueError("ContextResolution report/evidence selection mismatch")
+        if (
+            report.get("step_id") != correlation.get("request_ref")
+            or _mapping(report.get("request", {})).get("demand_id") != self.demand_id
+        ):
+            raise ValueError("ContextResolution report correlation mismatch")
+        expected_evidence_facts = [
+            {
+                "id": str(item.get("id", "")),
+                "source": str(item.get("source", "")),
+                "source_ref": str(item.get("source_ref", item.get("source", ""))),
+                "candidate_checksum": content_checksum(item),
+            }
+            for item in selected_evidence
+        ]
+        if receipt.get("selected_evidence") != expected_evidence_facts:
+            raise ValueError("ContextResolution selected evidence facts mismatch")
+        need_resolution = _mapping(report.get("need_resolution", {}))
+        lifecycle_refs = _mapping(need_resolution.get("lifecycle_refs", {}))
+        if lifecycle_refs != {
+            key: correlation.get(key, "")
+            for key in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+                "scope_ref",
+            )
+        }:
+            raise ValueError("ContextResolution report lifecycle correlation mismatch")
+        raw_needs = need_resolution.get("needs_considered", [])
+        if not isinstance(raw_needs, list) or not all(
+            isinstance(item, Mapping) for item in raw_needs
+        ):
+            raise ValueError("persisted ContextResolution Needs must be an array")
+        need_refs = tuple(str(item.get("id", "")) for item in raw_needs)
+        if (
+            not need_refs
+            or any(not item.strip() for item in need_refs)
+            or len(need_refs) != len(set(need_refs))
+            or receipt.get("context_need_refs") != list(need_refs)
+        ):
+            raise ValueError("ContextResolution Need refs mismatch")
+        coverage = _mapping(report.get("coverage", {}))
+        raw_coverage = coverage.get("requirements", [])
+        if not isinstance(raw_coverage, list) or not all(
+            isinstance(item, Mapping) for item in raw_coverage
+        ):
+            raise ValueError("persisted ContextResolution coverage must be an array")
+        coverage_refs = tuple(
+            str(item.get("requirement_id", "")) for item in raw_coverage
+        )
+        if len(coverage_refs) != len(set(coverage_refs)) or set(coverage_refs) != set(
+            need_refs
+        ):
+            raise ValueError("ContextResolution Need coverage mismatch")
+        raw_plan_refs = receipt.get("durable_query_plan_refs_used", [])
+        if not isinstance(raw_plan_refs, list):
+            raise ValueError("ContextResolution durable plan refs must be an array")
+        plan_refs = tuple(str(item) for item in raw_plan_refs)
+        report_plan_refs = _mapping(report.get("need_resolution", {})).get(
+            "durable_query_plan_refs_used", []
+        )
+        if list(plan_refs) != report_plan_refs:
+            raise ValueError("ContextResolution durable plan refs mismatch")
+        raw_initial_plan_refs = need_resolution.get(
+            "persisted_query_plan_refs", []
+        )
+        raw_query_plans = need_resolution.get("query_plans", [])
+        if not isinstance(raw_initial_plan_refs, list) or not isinstance(
+            raw_query_plans, list
+        ):
+            raise ValueError("persisted ContextResolution initial plans are invalid")
+        initial_plan_refs = tuple(str(item) for item in raw_initial_plan_refs)
+        if (
+            len(initial_plan_refs) != len(raw_query_plans)
+            or len(initial_plan_refs) != len(set(initial_plan_refs))
+            or not set(initial_plan_refs).issubset(plan_refs)
+            or not all(isinstance(item, Mapping) for item in raw_query_plans)
+        ):
+            raise ValueError("ContextResolution initial plan refs mismatch")
+        for plan_ref, plan in zip(
+            initial_plan_refs, raw_query_plans, strict=True
+        ):
+            persisted = self.read_context_query_plan_audit(
+                run_id=run_id, plan_ref=plan_ref
+            )
+            if _mapping(persisted.get("plan", {})) != dict(plan):
+                raise ValueError("ContextResolution initial plan facts mismatch")
+        for plan_ref in plan_refs:
+            self.read_context_query_plan_audit(run_id=run_id, plan_ref=plan_ref)
+        return {
+            "receipt": receipt,
+            "report": report,
+            "selected_evidence": selected_evidence,
+        }
+
     def replay(self) -> CanonicalDemandState:
         with self._lock:
             return self._replay_locked()
