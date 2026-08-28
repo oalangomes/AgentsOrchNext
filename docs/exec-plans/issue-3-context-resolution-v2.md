@@ -1074,16 +1074,34 @@ explicit governed `context_need_ref(s)` or `HumanInput.context_need_id` creates
 Need rules decide independent grounding. The persisted association sidecars are
 filtered, not broadened, during post-projection re-evaluation.
 
+The residual candidate-composition closure also preserves `knowledge_type` in
+the provider-neutral composition identity. Physical source/checksum/line
+equality therefore still deduplicates truly equivalent candidates of the same
+type, but cannot erase two typed candidate semantics whose difference directly
+controls candidate x Need compatibility. No provider-specific candidate,
+Projector authority, compatibility weakening or new lifecycle derivation was
+introduced.
+
+Residual composition AC evidence:
+
+| Criterion | Regression/evidence | Result |
+|---|---|---|
+| one source, code + tests, both explicitly grounded | `test_multi_kind_source_preserves_typed_candidates_through_projection` | two typed candidates satisfy only their matching Needs; zero provider calls; both survive post-projection |
+| one typed association does not broaden | `test_multi_kind_projection_does_not_broaden_one_typed_association` | code satisfies; unrelated tests Need remains unresolved; no ContextView/Envelope/execution |
+| composition keeps semantic distinction | `test_composition_preserves_distinct_typed_candidate_semantics` | same physical source/checksum with different type remains two candidates |
+| equivalent duplicate still deduplicates | `test_composition_still_deduplicates_equivalent_same_type_candidates` | same physical source/checksum/type retains one candidate |
+| candidate-specific associations and post-projection semantics | multi-kind lifecycle regression audit + captured Resolver re-evaluation | exact candidate/Need pairs preserved; Projector remains bounded selection only |
+
 P7 validation evidence:
 
-- P7 lifecycle harness: `24 passed`;
-- P1-P7 plus Slice01/Slice02 lifecycle regression: `371 passed`;
+- P7 lifecycle harness: `26 passed`;
+- P1-P7 plus Slice01/Slice02 lifecycle regression: `375 passed`;
 - Resolver/provider/LocalSemantic/Solr/projection/Envelope/HumanInput and
-  architecture/package contract regression: `248 passed, 2 skipped`;
+  architecture/package contract regression: `325 passed, 2 skipped`;
 - full repository suite with only `tests/test_benchmark_006.py` excluded:
-  `1048 passed, 2 skipped`;
-- the same excluded suite under branch coverage: `1048 passed, 2 skipped`,
-  `84.90%`;
+  `1052 passed, 2 skipped`;
+- the same excluded suite under branch coverage: `1052 passed, 2 skipped`,
+  `84.91%`;
 - `ruff`, `mypy` (`79` source files), build, repository guidance and
   `git diff --check`: passed.
 
@@ -1097,7 +1115,10 @@ persist policy defaults into lifecycle-owned semantics; coarse evidence type
 compatibility never manufactures a causal association or grounding, while
 explicit SourceArtifact/HumanInput bindings remain Need-specific through
 projection;
-Projector remains bounded selection; plans and resolution evidence are durable
+typed candidates with the same physical source remain distinct when their
+`knowledge_type` changes satisfaction, while equivalent same-type candidates
+still deduplicate; Projector remains bounded selection; plans and resolution
+evidence are durable
 and verified before consumption; replay is effect-free; required loss is
 diagnosable and fail-closed; and no provider, benchmark, budget-tuning, ADR 0029
 or P8 behavior entered the runtime diff.
@@ -1325,6 +1346,7 @@ findings: none.
 - P7 architectural findings: resolved
 - Architecture Guardian P7 findings-closure REVIEW: `PASS`
 - P7 lifecycle-reuse false-coverage finding: resolved
+- P7 multi-kind candidate-composition finding: resolved
 - final status: pending
 - merged PR: pending
 - residual risks: pending

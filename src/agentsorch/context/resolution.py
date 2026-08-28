@@ -66,6 +66,8 @@ CapabilitySource = Literal[
     "legacy_metadata",
     "inferred_compatibility",
 ]
+# Physical source equality cannot collapse candidate semantics used by Need matching.
+_CandidateCompositionKey = tuple[str, int | None, int | None, str, str]
 
 
 @dataclass(frozen=True)
@@ -1579,7 +1581,7 @@ def _follow_up_planning_input(
     *,
     prior_input: QueryPlanningInput,
     candidates: tuple[EvidenceCandidate, ...],
-    causal_need_refs: dict[tuple[str, int | None, int | None, str], set[str]],
+    causal_need_refs: dict[_CandidateCompositionKey, set[str]],
     need_id: str,
     evidence_pass_index: int,
     limit: int,
@@ -2634,14 +2636,10 @@ class ContextResolver:
         query = _merge_need_queries(tuple(plan_by_need.values()))
         provider_results: list[ContextProviderResult] = []
         candidates: list[EvidenceCandidate] = []
-        candidate_retrieval_need_refs: dict[
-            tuple[str, int | None, int | None, str], set[str]
-        ] = {}
-        candidate_causal_need_refs: dict[
-            tuple[str, int | None, int | None, str], set[str]
-        ] = {}
+        candidate_retrieval_need_refs: dict[_CandidateCompositionKey, set[str]] = {}
+        candidate_causal_need_refs: dict[_CandidateCompositionKey, set[str]] = {}
         candidate_grounding_refs: dict[
-            tuple[str, int | None, int | None, str], dict[str, tuple[str, ...]]
+            _CandidateCompositionKey, dict[str, tuple[str, ...]]
         ] = {}
         reference_failures: dict[str, dict[str, dict[str, object]]] = {
             item.id: {} for item in requirements
@@ -3667,9 +3665,9 @@ class ContextResolver:
         candidates_by_id = {item.id: item for item in candidates}
         if len(candidates_by_id) != len(candidates):
             raise ContextResolutionError("retained EvidenceCandidate ids must be unique")
-        causal_need_refs: dict[tuple[str, int | None, int | None, str], set[str]] = {}
+        causal_need_refs: dict[_CandidateCompositionKey, set[str]] = {}
         grounding_refs: dict[
-            tuple[str, int | None, int | None, str], dict[str, tuple[str, ...]]
+            _CandidateCompositionKey, dict[str, tuple[str, ...]]
         ] = {}
         pairs: set[tuple[str, str]] = set()
         for association in associations:
@@ -3967,7 +3965,7 @@ class ContextResolver:
         compatibility: _ProviderCompatibility,
         budget: _ResolutionBudget | None = None,
         candidate_causal_need_refs: (
-            dict[tuple[str, int | None, int | None, str], set[str]] | None
+            dict[_CandidateCompositionKey, set[str]] | None
         ) = None,
     ) -> tuple[
         list[EvidenceCandidate],
@@ -4187,7 +4185,7 @@ class ContextResolver:
     def _compose(
         self, candidates: list[EvidenceCandidate]
     ) -> tuple[tuple[EvidenceCandidate, ...], tuple[dict[str, object], ...]]:
-        merged: dict[tuple[str, int | None, int | None, str], EvidenceCandidate] = {}
+        merged: dict[_CandidateCompositionKey, EvidenceCandidate] = {}
         discarded: list[dict[str, object]] = []
         for candidate in candidates:
             checksum = candidate.checksum or content_checksum(candidate.content)
@@ -4589,7 +4587,7 @@ def _need_provider_result(
 
 
 def _associate_candidates(
-    associations: dict[tuple[str, int | None, int | None, str], set[str]],
+    associations: dict[_CandidateCompositionKey, set[str]],
     candidates: Iterable[EvidenceCandidate],
     need_id: str,
 ) -> None:
@@ -4599,12 +4597,13 @@ def _associate_candidates(
 
 def _candidate_composition_key(
     candidate: EvidenceCandidate,
-) -> tuple[str, int | None, int | None, str]:
+) -> _CandidateCompositionKey:
     return (
         candidate.identity,
         candidate.line_start,
         candidate.line_end,
         candidate.checksum or content_checksum(candidate.content),
+        candidate.knowledge_type,
     )
 
 
@@ -4901,14 +4900,14 @@ def _build_satisfaction_matrix(
     query: ContextQuery | None = None,
     query_plans: dict[str, ContextQueryPlan] | None = None,
     candidate_retrieval_need_refs: (
-        dict[tuple[str, int | None, int | None, str], set[str]] | None
+        dict[_CandidateCompositionKey, set[str]] | None
     ) = None,
     candidate_causal_need_refs: (
-        dict[tuple[str, int | None, int | None, str], set[str]] | None
+        dict[_CandidateCompositionKey, set[str]] | None
     ) = None,
     candidate_grounding_refs: (
         dict[
-            tuple[str, int | None, int | None, str],
+            _CandidateCompositionKey,
             dict[str, tuple[str, ...]],
         ]
         | None

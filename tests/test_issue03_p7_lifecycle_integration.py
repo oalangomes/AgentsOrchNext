@@ -664,6 +664,138 @@ def test_explicit_source_need_association_is_scoped_to_the_referenced_need(
     ]
 
 
+def test_multi_kind_source_preserves_typed_candidates_through_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = _catalog_with_kinds(("code", "tests"))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", None), ("tests", "required", None)),
+        subjects=("checkout authorization", "checkout authorization tests"),
+    )
+    resolver, provider = _resolver(tmp_path, kinds=("code", "tests"))
+    original_evaluate = resolver.evaluate_need_evidence
+    reevaluated: list[
+        tuple[
+            tuple[EvidenceCandidate, ...],
+            tuple[ReusableEvidenceNeedAssociation, ...],
+        ]
+    ] = []
+
+    def record_evaluation(**kwargs):  # type: ignore[no-untyped-def]
+        reevaluated.append((kwargs["candidates"], kwargs["associations"]))
+        return original_evaluate(**kwargs)
+
+    monkeypatch.setattr(resolver, "evaluate_need_evidence", record_evaluation)
+    executor = DeterministicFakeExecutor(_valid_result())
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        executor,
+        (
+            _source_for(
+                "checkout-implementation",
+                "requirements",
+                "code",
+                "tests",
+                content={"implementation": "checkout authorization and tests"},
+                context_need_refs=(needs[0].id, needs[1].id),
+            ),
+        ),
+        run_id="p7-multi-kind-composition",
+    )
+
+    assert advanced.state is not None
+    assert provider.calls == 0
+    assert executor.calls == 1
+    assert all(
+        item["status"] == "satisfied" for item in advanced.state.context_need_refs
+    )
+    _, audit = _resolution_audit(tmp_path, "p7-multi-kind-composition")
+    selected = audit["selected_evidence"]
+    candidate_ids = {
+        str(item["knowledge_type"]): str(item["id"])
+        for item in selected
+        if item["knowledge_type"] in {"code", "tests"}
+    }
+    assert set(candidate_ids) == {"code", "tests"}
+    report = audit["report"]
+    assert isinstance(report, dict)
+    need_resolution = report["need_resolution"]
+    associations = {
+        (item["candidate_id"], item["context_need_ref"])
+        for item in need_resolution["candidate_need_associations"]
+    }
+    assert associations == {
+        (candidate_ids["code"], needs[0].id),
+        (candidate_ids["tests"], needs[1].id),
+    }
+    matrix = {
+        (item["candidate_id"], item["requirement_id"]): item
+        for item in need_resolution["candidate_need_evaluations"]
+    }
+    assert matrix[(candidate_ids["code"], needs[0].id)]["satisfied"] is True
+    assert matrix[(candidate_ids["code"], needs[1].id)]["satisfied"] is False
+    assert matrix[(candidate_ids["tests"], needs[0].id)]["satisfied"] is False
+    assert matrix[(candidate_ids["tests"], needs[1].id)]["satisfied"] is True
+    assert len(reevaluated) == 1
+    assert {item.knowledge_type for item in reevaluated[0][0]} == {"code", "tests"}
+    assert {
+        (item.candidate_id, item.context_need_ref) for item in reevaluated[0][1]
+    } == associations
+    view = _recorded_view(tmp_path)
+    assert set(view.evidence_refs) == set(candidate_ids.values())
+
+
+def test_multi_kind_projection_does_not_broaden_one_typed_association(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code", "tests"))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", None), ("tests", "required", None)),
+        subjects=("checkout authorization", "invoice calculation tests"),
+    )
+    resolver, provider = _resolver(tmp_path, kinds=("code", "tests"))
+    executor = DeterministicFakeExecutor(_valid_result())
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        executor,
+        (
+            _source_for(
+                "checkout-implementation",
+                "requirements",
+                "code",
+                "tests",
+                content={"implementation": "checkout authorization only"},
+                context_need_refs=(needs[0].id,),
+            ),
+        ),
+        run_id="p7-multi-kind-no-broadening",
+    )
+
+    assert advanced.state is not None
+    by_id = {item["id"]: item for item in advanced.state.context_need_refs}
+    assert by_id[needs[0].id]["status"] == "satisfied"
+    assert by_id[needs[1].id]["status"] == "unresolved"
+    assert provider.calls > 0
+    assert executor.calls == 0
+    assert advanced.state.context_view_refs == ()
+    _, audit = _resolution_audit(tmp_path, "p7-multi-kind-no-broadening")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    assert {
+        item["knowledge_type"] for item in report["candidates"]
+    } == {"code", "tests"}
+    associations = report["need_resolution"]["candidate_need_associations"]
+    assert len(associations) == 1
+    assert associations[0]["context_need_ref"] == needs[0].id
+
+
 def test_resolver_defaults_do_not_change_explicit_lifecycle_associations(
     tmp_path: Path,
 ) -> None:

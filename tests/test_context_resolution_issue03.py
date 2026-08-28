@@ -142,6 +142,8 @@ def _candidate(
     candidate_id: str,
     *,
     provider: str = "reuse",
+    knowledge_type: str = "code",
+    content: str | None = None,
     query_terms: tuple[str, ...] = (),
     capability: str = "implementation",
     trust_level: str = "trusted",
@@ -154,8 +156,10 @@ def _candidate(
         provider=provider,
         source=f"src/{candidate_id}.py",
         source_ref=source_ref,
-        knowledge_type="code",
-        content=f"governed evidence for {candidate_id}",
+        knowledge_type=knowledge_type,
+        content=(
+            content if content is not None else f"governed evidence for {candidate_id}"
+        ),
         score=0.95,
         query_alignment_score=0.95,
         capabilities=(capability,),
@@ -267,6 +271,57 @@ def _reuse_association(
 
 def _need_terms(plan: ContextQueryPlan) -> tuple[str, ...]:
     return tuple(item.value for item in plan.query.signals)
+
+
+def test_composition_preserves_distinct_typed_candidate_semantics(
+    tmp_path: Path,
+) -> None:
+    shared = {
+        "source_ref": "source-store://multi-kind",
+        "content": "governed code and test evidence",
+    }
+    candidates = (
+        _candidate("multi-code", knowledge_type="code", **shared),
+        _candidate("multi-tests", knowledge_type="tests", **shared),
+    )
+    requirements = (
+        EvidenceRequirement(id="need-code", knowledge_type="code"),
+        EvidenceRequirement(id="need-tests", knowledge_type="tests"),
+    )
+
+    matrix = _resolver(tmp_path).evaluate_existing_evidence(
+        candidates=candidates,
+        requirements=requirements,
+    )
+
+    assert {candidate_id for candidate_id, _ in matrix} == {
+        "multi-code",
+        "multi-tests",
+    }
+    assert matrix[("multi-code", "need-code")].satisfied is True
+    assert matrix[("multi-code", "need-tests")].satisfied is False
+    assert matrix[("multi-tests", "need-code")].satisfied is False
+    assert matrix[("multi-tests", "need-tests")].satisfied is True
+
+
+def test_composition_still_deduplicates_equivalent_same_type_candidates(
+    tmp_path: Path,
+) -> None:
+    shared = {
+        "source_ref": "source-store://equivalent-code",
+        "content": "equivalent governed code evidence",
+    }
+    candidates = (
+        _candidate("equivalent-code-a", **shared),
+        _candidate("equivalent-code-b", **shared),
+    )
+
+    matrix = _resolver(tmp_path).evaluate_existing_evidence(
+        candidates=candidates,
+        requirements=(EvidenceRequirement(id="need-code", knowledge_type="code"),),
+    )
+
+    assert {candidate_id for candidate_id, _ in matrix} == {"equivalent-code-a"}
 
 
 def test_reuse_satisfies_all_before_any_planning_or_provider_effect(tmp_path: Path) -> None:

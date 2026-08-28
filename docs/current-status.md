@@ -134,7 +134,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `context_need_kinds` permanecem na compatibilidade v2, e estado misto v2/v3
   falha fechado. Defaults de policy do Context Resolver nao sao persistidos nem
   usados para fabricar semantica lifecycle-owned; um Need v3 explicito e
-  consumido com sua satisfacao tipada inalterada;
+  consumido com sua satisfacao tipada inalterada. A identidade provider-neutral
+  de composicao de `EvidenceCandidate` inclui o `knowledge_type`: projecoes
+  tipadas distintas da mesma fonte/checksum sobrevivem separadamente para a
+  matriz candidate x Need, enquanto candidatos realmente equivalentes da mesma
+  fonte/slice e tipo continuam deduplicados. Associacoes Need-specific
+  permanecem ligadas ao candidato tipado exato tambem apos a projecao;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos
