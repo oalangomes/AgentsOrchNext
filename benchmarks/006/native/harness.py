@@ -65,82 +65,6 @@ EXPECTED_CONTEXT_TOKENS = 24_000
 EXPECTED_NATIVE_QUERY_SIGNALS = 16
 EXPECTED_LEGACY_QUERY_TERMS = 20
 
-rom __future__ import annotations
-
-import copy
-import hashlib
-import json
-import os
-import subprocess
-import uuid
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Mapping
-
-import yaml
-
-from agentsorch.configuration import AgentsOrchConfig, load_config
-from agentsorch.contracts import Demand, ExecutionResult
-from agentsorch.context.query.followup import GovernedQueryPlanningCoordinator
-from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
-from agentsorch.context.resolution import (
-    ContextFollowUpPlanningOutcome,
-    ContextFollowUpPolicy,
-    ContextNeedSemantics,
-    ContextProviderDefinition,
-    ContextResolutionPolicy,
-    ContextQueryPlan,
-    ContextResolutionInput,
-    ContextResolutionReport,
-    ContextResolver,
-    QueryPlanningInput,
-    QueryPlanningStrategySelection,
-)
-from agentsorch.lifecycle import (
-    ArtifactContract,
-    CapabilityBinding,
-    GateDefinition,
-    LifecycleDefinition,
-    OutputContract,
-    StageDefinition,
-    StageInstance,
-    TransitionDefinition,
-)
-from agentsorch.lifecycle.configured import (
-    ConfiguredLifecycleRuntime,
-    ContextNeed,
-    ExecutionPolicy,
-    LifecycleConfigurationCatalog,
-    RoleProfile,
-)
-from agentsorch.lifecycle.state import DemandRepository
-from agentsorch.knowledge.repository.knowledge import RepositoryKnowledgeManifest
-from agentsorch.models import UserRequest
-
-
-EXPECTED_CORPUS_REVISION = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
-EXPECTED_CORPUS_CHECKSUM = "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
-EXPECTED_PROJECTION_FINGERPRINT = (
-    "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
-)
-EXPECTED_PROVIDER_IDS = ("solr-knowledge", "repository-knowledge", "github-issues")
-EXPECTED_MAX_CANDIDATES_PER_PROVIDER = 80
-EXPECTED_MAX_CANDIDATES = 100
-EXPECTED_MAX_EVIDENCE = 30
-EXPECTED_MAX_TARGETED_PASSES = 1
-EXPECTED_CONTEXT_TOKENS = 24_000
-EXPECTED_NATIVE_QUERY_SIGNALS = 16
-EXPECTED_LEGACY_QUERY_TERMS = 20
-
-FORBIDDEN_FIXTURE_FRAGMENTS = (
-    "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
-    "src/modules/medicationUsage/controllers/medicationUsageController.js",
-    "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
-    "getUsageHistory",
-    "MedicationUsageHistoryService",
-    "MedicationUsage",
-)
-
 
 @dataclass
 class TripwireExecutor:
@@ -164,11 +88,17 @@ class ObservedContextResolver(ContextResolver):
 
     def __init__(
         self,
-        *args: object,
+        *,
+        providers: dict[str, ContextProviderDefinition],
+        policy: ContextResolutionPolicy,
         observation: PassiveResolutionObservation,
-        **kwargs: object,
+        knowledge_manifest: RepositoryKnowledgeManifest | None = None,
     ) -> None:
-        super().__init__(*args, **kwargs)
+        super().__init__(
+            providers=providers,
+            policy=policy,
+            knowledge_manifest=knowledge_manifest,
+        )
         self._benchmark_observation = observation
 
     def resolve_input(
