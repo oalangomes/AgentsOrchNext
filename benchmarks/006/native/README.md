@@ -78,9 +78,9 @@ The observer delegates to the real resolver without changing the input,
 provider composition, retrieval, ranking, satisfaction, follow-up, or returned
 report.
 
-Follow-up inputs are likewise observed through a transparent wrapper around the
-real `GovernedQueryPlanningCoordinator`; the production coordinator remains
-the delegate and owns deterministic planning and persistence.
+Follow-up inputs are likewise observed by a passive subclass of the real
+`GovernedQueryPlanningCoordinator`. It delegates directly to `super()`; the
+production coordinator still owns deterministic planning and persistence.
 
 ## Query budgets
 
