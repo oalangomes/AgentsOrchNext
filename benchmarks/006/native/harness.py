@@ -268,6 +268,11 @@ def assert_frozen_controls(config: AgentsOrchConfig) -> None:
     policy = config.context_resolution
     if tuple(policy.providers) != EXPECTED_PROVIDER_IDS:
         raise ValueError(f"provider set drift: {tuple(policy.providers)!r}")
+    developer = config.context_profiles.get("developer")
+    if developer is None or tuple(developer.providers) != EXPECTED_PROVIDER_IDS:
+        raise ValueError("developer context profile provider set drift")
+    if developer.max_input_tokens != EXPECTED_CONTEXT_TOKENS:
+        raise ValueError("developer context profile token budget drift")
     expected = {
         "max_query_terms": EXPECTED_LEGACY_QUERY_TERMS,
         "max_candidates_per_provider": EXPECTED_MAX_CANDIDATES_PER_PROVIDER,
