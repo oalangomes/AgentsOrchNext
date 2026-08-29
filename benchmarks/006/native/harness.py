@@ -13,12 +13,15 @@ from typing import Mapping
 import yaml
 
 from agentsorch.configuration import AgentsOrchConfig, load_config
-from agentsorch.contracts import Demand
+from agentsorch.contracts import Demand, ExecutionResult
 from agentsorch.context.query.followup import GovernedQueryPlanningCoordinator
 from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
 from agentsorch.context.resolution import (
+    ContextFollowUpPlanningOutcome,
     ContextFollowUpPolicy,
     ContextNeedSemantics,
+    ContextProviderDefinition,
+    ContextResolutionPolicy,
     ContextQueryPlan,
     ContextResolutionInput,
     ContextResolutionReport,
@@ -44,6 +47,7 @@ from agentsorch.lifecycle.configured import (
     RoleProfile,
 )
 from agentsorch.lifecycle.state import DemandRepository
+from agentsorch.knowledge.repository.knowledge import RepositoryKnowledgeManifest
 from agentsorch.models import UserRequest
 
 
@@ -75,7 +79,7 @@ FORBIDDEN_FIXTURE_FRAGMENTS = (
 class TripwireExecutor:
     calls: int = 0
 
-    def execute(self, envelope: object) -> object:
+    def execute(self, envelope: object) -> ExecutionResult:
         del envelope
         self.calls += 1
         raise AssertionError("Benchmark 006 native TripwireExecutor was invoked")
@@ -143,7 +147,7 @@ class ObservedFollowUpPlanner:
         selection: QueryPlanningStrategySelection,
         max_new_signals: int,
         inference_allowed: bool,
-    ) -> object:
+    ) -> ContextFollowUpPlanningOutcome:
         self.observation.planning_inputs.append(
             copy.deepcopy(planning_input.to_mapping())
         )
