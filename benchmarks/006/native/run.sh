@@ -56,44 +56,33 @@ if [[ "$ACTUAL_REVISION" != "$EXPECTED_REVISION" ]]; then
   exit 3
 fi
 
-mkdir -p "$TEMP_CONFIG"
-"$AGENTSORCH_PYTHON" - "$BENCHMARK_ROOT/config/config.yaml" "$TEMP_CONFIG/config.yaml" <<'PY'
-from __future__ import annotations
-
-import copy
-import sys
-from pathlib import Path
-
-import yaml
-
-source = Path(sys.argv[1])
-target = Path(sys.argv[2])
-payload = yaml.safe_load(source.read_text(encoding="utf-8"))
-if not isinstance(payload, dict):
-    raise SystemExit("benchmark config must be a mapping")
-expected = copy.deepcopy(payload)
-backend = payload["context_providers"]["solr-knowledge"]["settings"]["backend_settings"]
-if str(backend.get("projection_version")) != "2":
-    raise SystemExit("tracked Arm A config no longer selects Projection v2")
-backend["projection_version"] = "3"
-expected["context_providers"]["solr-knowledge"]["settings"]["backend_settings"][
-    "projection_version"
-] = "3"
-if payload != expected:
-    raise SystemExit("temporary config changed more than projection_version")
-target.write_text(
-    yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
-    encoding="utf-8",
-)
-PY
-
 export BENCHMARK_CANDIDATE_BUDGET="$CANDIDATE_BUDGET"
 export BENCHMARK_KNOWLEDGE_PROVIDER="solr-knowledge"
 export BENCHMARK_DIAGNOSTIC_WINDOW="$DIAGNOSTIC_WINDOW"
 export SOLR_URL
 export SOLR_COLLECTION
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
-export PYTHONPATH="$AGENTSORCH_ROOT/src"
+export PYTHONPATH="$AGENTSORCH_ROOT/src:$NATIVE_ROOT"
+
+"$AGENTSORCH_PYTHON" - "$BENCHMARK_ROOT/config" "$TEMP_CONFIG" "$WORKTREE" <<'PY'
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from harness import (
+    assert_native_defaults,
+    create_temporary_benchmark_config,
+    load_native_config,
+)
+
+source_dir = Path(sys.argv[1])
+target_dir = Path(sys.argv[2])
+workspace = Path(sys.argv[3])
+create_temporary_benchmark_config(source_dir, target_dir)
+assert_native_defaults()
+load_native_config(workspace, target_dir)
+PY
 
 "$AGENTSORCH_PYTHON" -m agentsorch.solr_cli bootstrap
 "$AGENTSORCH_PYTHON" -m agentsorch.solr_cli rebuild   --workspace "$WORKTREE"   --repository "$REPOSITORY_ID"   --revision "$EXPECTED_REVISION"   >"$SOLR_INDEX_RESULT"
