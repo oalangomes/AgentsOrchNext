@@ -24,7 +24,7 @@ from agentsorch.lifecycle.state import DemandRepository
 from harness import (
     EXPECTED_NATIVE_QUERY_SIGNALS,
     ObservedContextResolver,
-    ObservedFollowUpPlanner,
+    ObservedGovernedQueryPlanningCoordinator,
     PassiveFollowUpObservation,
     PassiveResolutionObservation,
     TripwireExecutor,
@@ -201,20 +201,20 @@ def _seed_and_advance(
         max_candidates_per_provider=max_candidates_per_provider,
     )
     follow_up_policy = ContextFollowUpPolicy(enabled=True)
-    coordinator = GovernedQueryPlanningCoordinator(
+    follow_up_observation = PassiveFollowUpObservation()
+    coordinator = ObservedGovernedQueryPlanningCoordinator(
         workspace=tmp_path,
         audit_store=repository,
         run_id=run_id,
         demand_ref=demand.id,
         inference=None,
+        observation=follow_up_observation,
     )
-    follow_up_observation = PassiveFollowUpObservation()
-    follow_up = ObservedFollowUpPlanner(coordinator, follow_up_observation)
     runtime = ConfiguredLifecycleRuntime(
         tmp_path,
         catalog,
         follow_up_policy=follow_up_policy,
-        follow_up_planner=follow_up,
+        follow_up_planner=coordinator,
     )
     executor = TripwireExecutor()
     advanced = runtime.advance(
