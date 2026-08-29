@@ -125,16 +125,13 @@ class PassiveFollowUpObservation:
     outcomes: list[dict[str, object]] = field(default_factory=list)
 
 
-class ObservedFollowUpPlanner:
-    """Transparent observer around the real governed deterministic coordinator."""
+@dataclass(frozen=True)
+class ObservedGovernedQueryPlanningCoordinator(GovernedQueryPlanningCoordinator):
+    """Production coordinator with passive benchmark-only input observation."""
 
-    def __init__(
-        self,
-        delegate: GovernedQueryPlanningCoordinator,
-        observation: PassiveFollowUpObservation,
-    ) -> None:
-        self.delegate = delegate
-        self.observation = observation
+    observation: PassiveFollowUpObservation = field(
+        default_factory=PassiveFollowUpObservation
+    )
 
     def plan_follow_up(
         self,
@@ -148,23 +145,23 @@ class ObservedFollowUpPlanner:
         self.observation.planning_inputs.append(
             copy.deepcopy(planning_input.to_mapping())
         )
-        outcome = self.delegate.plan_follow_up(
+        outcome = super().plan_follow_up(
             planning_input=planning_input,
             prior_plan=prior_plan,
             selection=selection,
             max_new_signals=max_new_signals,
             inference_allowed=inference_allowed,
         )
-        persisted = getattr(outcome, "persisted_plan", None)
+        persisted = outcome.persisted_plan
         self.observation.outcomes.append(
             {
-                "strategy": getattr(outcome, "strategy", ""),
-                "reason": getattr(outcome, "reason", ""),
-                "fallback_status": getattr(outcome, "fallback_status", ""),
-                "inference_attempted": bool(
-                    getattr(outcome, "inference_attempted", False)
+                "strategy": outcome.strategy,
+                "reason": outcome.reason,
+                "fallback_status": outcome.fallback_status,
+                "inference_attempted": outcome.inference_attempted,
+                "persisted_plan_ref": (
+                    persisted.plan_ref if persisted is not None else None
                 ),
-                "persisted_plan_ref": getattr(persisted, "plan_ref", None),
                 "persisted_plan": (
                     persisted.plan.to_mapping() if persisted is not None else None
                 ),
@@ -666,23 +663,20 @@ def run_native_context(
     resolution_observation = PassiveResolutionObservation()
     resolver = build_observed_resolver(config, resolution_observation)
     follow_up_policy = ContextFollowUpPolicy(enabled=True)
-    coordinator = GovernedQueryPlanningCoordinator(
+    follow_up_observation = PassiveFollowUpObservation()
+    coordinator = ObservedGovernedQueryPlanningCoordinator(
         workspace=workspace,
         audit_store=repository,
         run_id=run_id,
         demand_ref=demand.id,
         inference=None,
-    )
-    follow_up_observation = PassiveFollowUpObservation()
-    observed_follow_up = ObservedFollowUpPlanner(
-        coordinator,
-        follow_up_observation,
+        observation=follow_up_observation,
     )
     runtime = ConfiguredLifecycleRuntime(
         workspace,
         catalog,
         follow_up_policy=follow_up_policy,
-        follow_up_planner=observed_follow_up,
+        follow_up_planner=coordinator,
     )
     executor = TripwireExecutor()
     result = runtime.advance(
