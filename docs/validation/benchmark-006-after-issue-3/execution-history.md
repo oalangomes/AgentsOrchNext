@@ -37,6 +37,7 @@ Ground truth:
 | `benchmark006-native-a07a1e716174` | B1 | `1152c6e4b465c0291a5872d181fbd2291a068c4e` | valid | 1/3 | 1/3 | 0 | Provider policy fixed; native fail-closed safety improved, but the first Need consumed Solr's cumulative provider budget |
 | `benchmark006-native-90d1f86be66b` | B2 | `6c10bcd090b99422ae2667b628c5e24dad6bec4e` | valid | 1/3 | 1/3 | 1 | Need fairness worked, but speculative follow-up reservation truncated implementation discovery to 40 candidates |
 | `benchmark006-native-eba86552f048` | B2.1 | `940a155bb55e96630d2d159af1e10a88153e06c1` | valid | **2/3** | **2/3** | **1** | Fair allocation recovered both service and test GT; remaining defect isolated to circular self-grounding |
+| `benchmark006-native-89f63ac4d594` | B2.2 | `45ade2203ed394dc8a72b6991a429f21fe89a711` | valid | **2/3** | **2/3** | **0** | Self-grounding rejection worked; source-level recovery remained 2/3, but useful implementation evidence fell outside the 53-candidate lease and correct test evidence remained ungrounded |
 
 ## Arm A — contemporary legacy/bootstrap control
 
@@ -296,6 +297,187 @@ Required next invariant:
 The comparison must be made at canonical source/evidence identity, not only
 candidate/chunk id, so two chunks from one file cannot manufacture independence.
 
+## Arm B2.2 — observed_repository self-grounding rejected
+
+Run:
+
+`benchmark006-native-89f63ac4d594`
+
+AgentsOrch commit:
+
+`45ade2203ed394dc8a72b6991a429f21fe89a711`
+
+Outcome:
+
+- classification: `valid`
+- native runtime execution: `valid`
+- controlled Arm A/B measurement: `valid`
+- initial GT source recovery: **`2/3`**
+- final GT source recovery: **`2/3`**
+- false coverage: **`0`**
+- implementation requirement: `gap`
+- tests requirement: `gap`
+- selected evidence: `0`
+- product goal 3/3 with false coverage 0: not reached
+- executor called: `false`
+- inference configured/attempted: `false`
+
+This is the first valid native run after the generic self-grounding correction.
+The correction behaved as intended: the previous false implementation satisfier
+was no longer allowed to ground itself through an `observed_repository` signal
+originating from the same canonical source.
+
+### Ground-truth source recovery versus useful evidence recovery
+
+The source-level benchmark metric remained 2/3, but the raw artifact shows an
+important granularity distinction.
+
+#### Implementation service
+
+`src/modules/medicationUsage/services/medicationUsageHistoryService.js`
+
+The source appeared in implementation discovery:
+
+- best returned source-level rank: `49`
+- returned: yes
+- final source recovered: yes
+- selected as evidence: no
+
+However, the admitted rank-49 slice did not carry usable implementation
+authority for this Need:
+
+- query alignment: `0.0`
+- capability compatible: `false` for the implementation evaluation
+- grounding: `false`
+- grounding reason: `no_need_specific_evidence_support`
+
+A second slice from the same canonical source containing the actual
+`listMedicationUsages` implementation was visible in the diagnostic ordering
+at pre-cutoff rank `74`, but it was outside the implementation allocator lease
+of `53` admitted Solr candidates.
+
+Therefore this run distinguishes:
+
+```text
+GT source discovered                  yes
+useful GT implementation slice admitted no
+```
+
+The 2/3 source-level recovery metric must not be interpreted as 2/3 usable
+satisfying evidence.
+
+#### Controller
+
+`src/modules/medicationUsage/controllers/medicationUsageController.js`
+
+- best implementation pre-cutoff rank: `88`
+- returned: no
+- final source recovered: no
+
+This source contains the independent `getUsageHistory` implementation but was
+outside the admitted implementation window.
+
+#### Test
+
+`src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js`
+
+The correct test evidence was genuinely admitted:
+
+- first useful slice pre-cutoff rank: `8`
+- another slice pre-cutoff rank: `17`
+- returned: yes
+- evidence compatibility: `true`
+- capability compatibility: `true`
+- relevance eligible: `true`
+- best query alignment: `0.8`
+- grounding: `false`
+- grounding reason: `no_need_specific_evidence_support`
+- rejection reason: `insufficient_grounding`
+
+Unlike the implementation service case, this is not merely a source-granularity
+retrieval miss: correct, aligned test evidence reached the Resolver but still
+had no legitimate grounding authority.
+
+### Self-grounding correction verified
+
+The previous false satisfier:
+
+`src/modules/medicationReport/controllers/medicationReportController.js`
+
+was reevaluated after follow-up and rejected with:
+
+- `grounded=false`
+- grounding reason: `observed_repository_self_grounding_rejected`
+- requirement satisfaction: false
+
+False coverage therefore fell from `1` to `0` without changing aliases,
+ranking, Query Planner, ContextNeed, Projection, providers, budgets, or
+RequirementSatisfaction thresholds.
+
+### P6 observations and liveness
+
+The single global follow-up pass was consumed by the implementation Need.
+The persisted deterministic follow-up plan added four grounded
+`observed_repository` signals:
+
+- `createMedication`
+  from `src/modules/medication/controllers/medicationController.js`
+- `buildGenerateSuggestionPrompt`
+  from `src/modules/ai/utils/promptBuilder.js`
+- `generateMedicationInsights`
+  from `src/modules/medication/services/medicationInsightService.js`
+- `getUsageHistory`
+  from `src/modules/medicationReport/controllers/medicationReportController.js`
+
+The desired source-native implementation symbol `listMedicationUsages` was
+not available to observation because its useful slice was outside the
+implementation lease.
+
+After the two initial Solr calls:
+
+- implementation: `53` admitted
+- tests: `27` admitted
+- Solr cumulative provider budget: `80/80`
+- request-global candidate budget: `80/100`
+
+The follow-up reevaluated existing evidence first and correctly remained
+unresolved after rejecting self-grounding. It then required targeted retrieval,
+but Solr had no remaining provider candidate budget. The only targeted provider
+attempt recorded was `repository-knowledge`, which was skipped with
+`manifest_not_configured`.
+
+The global P6 budget reported:
+
+- pass limit: `1`
+- passes used: `1`
+- observed signals used: `4`
+- planning signals used: `8 / 16`
+- inference attempts: `0`
+
+Both Needs ended with stop reason `targeted_pass_budget_exhausted`; tests never
+received an independent P6 pass.
+
+### Interpretation
+
+This run is positive for governance and negative for product completeness.
+
+It proves:
+
+1. circular `observed_repository` self-grounding is fixed generically;
+2. false coverage can fall to zero while the runtime remains fail-closed;
+3. source-level GT recovery is too coarse to explain Need satisfaction by
+   itself;
+4. the implementation allocator admitted the GT file but not its useful
+   implementation slice;
+5. correct test evidence was admitted and aligned but remained ungrounded;
+6. P6 reached reevaluation correctly, but its independent-corroboration path had
+   no residual Solr provider budget and the tests Need received no pass.
+
+Do not tune ranking, aliases, candidate hard limits, Query Planner, ContextNeed,
+provider policy, Projection, or RequirementSatisfaction thresholds from this
+run. The next work is causal investigation of evidence granularity, grounding
+authority, and P6 liveness.
+
 ## Current experimental conclusion
 
 The evolution is positive but incomplete:
@@ -320,12 +502,26 @@ Arm B2.1
   -> starvation fixed
   -> service + test GT recovered
   -> remaining false coverage isolated to circular self-grounding
+
+Arm B2.2
+2/3 source recovery, FC0
+  -> circular self-grounding fixed
+  -> useful implementation slice remained outside allocation
+  -> correct test evidence admitted but ungrounded
+  -> P6 independent corroboration blocked by exhausted Solr provider budget
 ```
 
 Do not change candidate hard limits, ground truth, aliases, Query Planner,
 ContextNeed fixture, provider policy, Projection, or grounding thresholds to make
 this benchmark green.
 
-The next controlled rerun should happen only after the circular self-grounding
-defect is corrected generically. Arm C must wait until the deterministic native
-baseline is stable.
+The circular self-grounding defect is now corrected generically. Do not run
+another tuning-oriented Arm B yet. First complete causal investigation of:
+
+1. source recovery versus satisfier-bearing evidence recovery;
+2. the legitimate grounding authority expected for correctly retrieved evidence;
+3. P6 liveness when corroboration is required after initial provider capacity is
+   consumed.
+
+Arm C must wait until the deterministic native baseline is understood and
+stable.
