@@ -1867,9 +1867,7 @@ def _follow_up_planning_input(
         symbols = candidate.metadata.get("symbols", ())
         if isinstance(symbols, (list, tuple)):
             raw_values.extend(symbols)
-        source_ref = candidate.source_ref or (
-            f"evidence-candidate:{candidate.provider}:{candidate.id}"
-        )
+        source_ref = candidate.source_identity
         for raw_value in raw_values:
             value = str(raw_value).strip()
             if (
@@ -5948,22 +5946,33 @@ def _evaluate_need_grounding(
     if _candidate_resolves_plan_reference(candidate, query_plan):
         return True, (candidate.source_identity,), "explicit_reference_resolution"
     matched_values = _candidate_matched_values(candidate)
-    grounded_signal_sources = tuple(
-        _unique(
+    grounded_signal_sources: list[str] = []
+    self_originated_repository_observation = False
+    for signal, provenance in zip(
+        query_plan.query.signals,
+        query_plan.signal_provenance,
+        strict=True,
+    ):
+        if (
+            provenance.grounding != "grounded"
+            or signal.value.casefold() not in matched_values
+        ):
+            continue
+        grounding_source = (
             provenance.grounding_evidence_ref or provenance.source_ref
-            for signal, provenance in zip(
-                query_plan.query.signals,
-                query_plan.signal_provenance,
-                strict=True,
-            )
-            if provenance.grounding == "grounded"
-            and signal.value.casefold() in matched_values
         )
-    )
-    if grounded_signal_sources:
+        if (
+            provenance.knowledge_kind == "observed_repository"
+            and grounding_source == candidate.source_identity
+        ):
+            self_originated_repository_observation = True
+            continue
+        grounded_signal_sources.append(grounding_source)
+    independent_grounding_sources = tuple(_unique(grounded_signal_sources))
+    if independent_grounding_sources:
         return (
             True,
-            grounded_signal_sources,
+            independent_grounding_sources,
             "grounded_query_signal_observed",
         )
     requested_identifiers = tuple(
@@ -5982,6 +5991,8 @@ def _evaluate_need_grounding(
         )
         if observed:
             return True, (candidate.source_identity,), "requested_identifier_observed"
+    if self_originated_repository_observation:
+        return False, (), "observed_repository_self_grounding_rejected"
     return (
         False,
         (),
