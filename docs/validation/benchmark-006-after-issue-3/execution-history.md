@@ -478,6 +478,189 @@ provider policy, Projection, or RequirementSatisfaction thresholds from this
 run. The next work is causal investigation of evidence granularity, grounding
 authority, and P6 liveness.
 
+## Causal investigation after Arm B2.2
+
+This investigation uses the raw artifacts from
+`benchmark006-native-89f63ac4d594`, the frozen NeuroTrack revision, the
+current Context Resolution V2 implementation at
+`45ade2203ed394dc8a72b6991a429f21fe89a711`, Issue #3 contracts, and the
+current Slice 03/#43 boundary. No benchmark rerun, tuning, budget change, or
+production change was performed.
+
+### I1 — source recovery versus satisfier-bearing evidence
+
+The native `2/3` metric is source-level recovery and must not be interpreted
+as two useful satisfying evidences.
+
+Implementation service:
+
+- source `medicationUsageHistoryService.js` appeared twice in the diagnostic
+  ordering;
+- rank `49` was admitted, but it was the import/header slice, with
+  `query_alignment=0.0`, no symbols, and no proven implementation capability;
+- rank `74` contained the actual `listMedicationUsages` implementation with
+  stronger alignment, but was outside the implementation lease of `53`;
+- therefore the GT source was discovered while its satisfier-bearing slice was
+  not admitted.
+
+Tests:
+
+- the correct test source was admitted at ranks `8` and `17`;
+- the rank-8 slice had `knowledge_type=tests`, compatible test evidence,
+  relevance eligibility, and alignment `0.8`;
+- it still failed exclusively at grounding with
+  `no_need_specific_evidence_support`.
+
+Conclusion: implementation and tests are failing at different layers. Source
+recovery is useful as a retrieval metric but is insufficient to explain Need
+satisfaction.
+
+### I2 — grounding authority and lifecycle ownership
+
+The current native grounding channels are:
+
+1. governed reusable evidence;
+2. compatible relationship;
+3. explicit reference resolution;
+4. independently grounded query signal observation;
+5. requested identifier observed in the candidate.
+
+Semantic overlap and retrieval membership are intentionally not grounding;
+existing regression tests explicitly preserve that invariant.
+
+The lifecycle-created initial planning inputs in B2.2 contained:
+
+- `requested_identifiers=[]`;
+- `explicit_references=[]`;
+- `allowed_governed_context_refs=[]`;
+- no observed signals.
+
+`QueryPlanningInput` has a first-class `requested_identifiers` contract, but
+`ConfiguredLifecycleRuntime` currently has no producer for that field. It
+builds the input from Need semantics, governed reusable context, and
+`scope.path_refs` only.
+
+Issue #3 explicitly models query planning as consuming ContextNeed plus allowed
+governed context plus explicit references/identifiers. Issue #43 owns richer
+ContextNeed derivation by Stage/scope/state/contracts, but its current contract
+does not yet close the requested-identifier producer boundary.
+
+Important: populating `get_medication_history` as a requested identifier would
+not by itself solve the tests Need, because the correct test evidence does not
+contain that identifier. Tests still require a legitimate grounding path such
+as governed reuse, a compatible relationship, an independently observed
+repository fact, an explicit reference, or another explicitly approved
+provider-independent structural grounding rule.
+
+Classification: missing initial identifier authority remains a B/D ownership
+boundary, not something the benchmark harness should synthesize.
+
+### I3 — P6 query effectiveness versus provider liveness
+
+The persisted implementation follow-up plan is valid and deterministic. It
+contains four exact, grounded `observed_repository` signals:
+
+- `createMedication`;
+- `buildGenerateSuggestionPrompt`;
+- `generateMedicationInsights`;
+- `getUsageHistory`.
+
+The exact `getUsageHistory` observation originated from
+`medicationReportController.js`; self-grounding for that canonical source is
+now correctly rejected.
+
+Independent corroboration exists in the frozen corpus:
+`medicationUsageController.js` also defines `getUsageHistory` and imports /
+uses `listMedicationUsages`.
+
+The Solr backend maps exact signals strongly to structural fields such as
+`content_identifiers_exact` and `symbols`, and existing structural-ranking
+tests prove exact symbol/identifier matches outrank shallow prose. Therefore the
+persisted follow-up query has a plausible generic route to the independent
+controller.
+
+However, B2.2 cannot empirically prove the resulting targeted rank because Solr
+was already at its request-global per-provider hard limit:
+
+- implementation initial: `53`;
+- tests initial: `27`;
+- Solr cumulative: `80/80`;
+- global request candidates: `80/100`.
+
+The follow-up had no Solr candidate capacity. The only recorded targeted
+provider attempt was `repository-knowledge`, skipped as
+`manifest_not_configured`.
+
+An exact live replay of the persisted follow-up query against the same Solr
+snapshot is the only remaining empirical sub-check. It must be diagnostic only
+and must not feed candidates back into satisfaction or alter frozen budgets.
+
+### I4 — global follow-up-pass semantics
+
+The current behavior is deliberate, not accidental.
+
+`_FollowUpBudget` is request-global and documents its allocations as shared
+cumulatively by every Need. A pass is consumed inside one Need's follow-up
+loop before planning. Existing regression
+`test_global_pass_budget_is_allocated_deterministically_across_needs`
+explicitly asserts that with two unresolved Needs and
+`max_targeted_passes=1`, the first Need receives the single follow-up and the
+second ends with `targeted_pass_budget_exhausted`.
+
+Therefore B2.2's behavior:
+
+- implementation consumes pass 1;
+- tests receives no follow-up;
+
+matches the current product contract/tests.
+
+Issue #3 requires bounded follow-up for still-unmet Needs but does not
+unambiguously define whether a “pass” is a request-wide round over all unmet
+Needs or one Need-local follow-up attempt. Changing this is therefore an
+architecture/policy decision, not a benchmark bugfix.
+
+### Additional liveness finding — observed vocabulary is narrower than the Issue #3 design
+
+Current `_follow_up_planning_input(...)` inspects only
+`candidate.metadata["symbols"]`.
+
+It does not currently admit other source-native facts contemplated by Issue #3
+for bounded follow-up, such as generic identifiers, relation targets, technical
+roles, paths, or references.
+
+This matters directly for the tests Need:
+
+- the correct test slices have `symbols=[]`;
+- their source content contains `service.listMedicationUsages`;
+- no new repository observation can be produced from those correct test
+  candidates by the current P6 observation function;
+- even with another follow-up pass, the tests Need has no current
+  evidence-grounded observation path from those candidates.
+
+This is a generic Context Resolution V2 completeness/liveness finding, not
+benchmark vocabulary tuning.
+
+### Combined classification
+
+The run exposes several independent facts rather than one remaining defect:
+
+- **A / retrieval effectiveness:** the satisfier-bearing implementation slice
+  ranked `74`, outside the `53` initial lease;
+- **B / lifecycle derivation boundary:** the public lifecycle currently has no
+  producer for `QueryPlanningInput.requested_identifiers`;
+- **D / Context Resolution liveness:** P6 observation is symbols-only and cannot
+  progress from the correct test evidence;
+- **D / budget interaction candidate:** a valid follow-up plan can require the
+  same provider after initial work has consumed its cumulative hard limit;
+- **design decision, not confirmed defect:** one request-global follow-up pass
+  is intentionally consumed by the first unresolved Need.
+
+Ground truth remains coherent and the B2.2 harness is valid, so C and E are not
+the primary explanations.
+
+No new Arm B should be run until the architectural ownership of the B/D
+findings is decided. Arm C remains out of scope.
+
 ## Current experimental conclusion
 
 The evolution is positive but incomplete:
