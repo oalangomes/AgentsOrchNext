@@ -108,6 +108,18 @@ Demand -> ExecutionPlan -> CanonicalContextState
   evidencia e relationships compartilham budgets cumulativos da requisicao;
   replay usa somente fatos P4/P6 e o targeted repetitivo antigo fica isolado na
   compatibilidade quando P6 nao esta habilitado;
+- o path native multi-Need separa `_ResolutionBudget` (ledger hard, cumulativo
+  por request/provider e sem reset entre Need/pass) do allocator need-aware
+  (oportunidades soft deterministicas). Todos os required Needs elegiveis recebem
+  initial opportunity em ordem explicita de prioridade/id antes de follow-up;
+  shares derivam de target/minimum, Needs ainda aguardando, capacidade restante
+  e passes targeted. Capacidade nao usada e liberada e redistribuida, optional
+  entra somente depois do trabalho required e exhaustion distingue request,
+  provider, opportunity e targeted-pass. Depois de um plano P6 duravel atualizar
+  `plan_by_need`, os candidates causais existentes sao reavaliados pela mesma
+  machinery nativa antes de qualquer targeted provider; satisfaction nessa etapa
+  produz zero nova chamada sem alterar grounding, authority, Query Planner, Need
+  derivation ou Projection;
 - o P7 evolui o `ConfiguredLifecycleRuntime` existente para que o caminho
   nativo de `ContextNeed` v3 planeje o conjunto bounded de Needs uma unica vez,
   persista e releia cada plano P4 antes do Resolver, passe SourceArtifact e

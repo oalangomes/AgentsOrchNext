@@ -1239,6 +1239,7 @@ class _ResolutionBudget:
     max_evidence: int
     max_targeted_passes: int
     relationship_max_nodes: int
+    initial_need_count: int = 1
     provider_calls_used: int = 0
     retrieval_calls_used: int = 0
     relationship_calls_used: int = 0
@@ -1253,7 +1254,9 @@ class _ResolutionBudget:
 
     @property
     def retrieval_call_limit(self) -> int:
-        return len(self.provider_ids) * (2 + self.max_targeted_passes)
+        return len(self.provider_ids) * (
+            (2 * self.initial_need_count) + self.max_targeted_passes
+        )
 
     @property
     def relationship_call_limit(self) -> int:
@@ -1263,22 +1266,42 @@ class _ResolutionBudget:
     def provider_call_limit(self) -> int:
         return self.retrieval_call_limit + self.relationship_call_limit
 
-    def remaining_candidates(self, provider_id: str) -> int:
-        provider_remaining = self.max_candidates_per_provider - self.provider_candidate_counts.get(
-            provider_id, 0
+    @property
+    def request_candidates_remaining(self) -> int:
+        return max(0, self.max_candidates - self.candidates_admitted)
+
+    def provider_candidates_remaining(self, provider_id: str) -> int:
+        return max(
+            0,
+            self.max_candidates_per_provider
+            - self.provider_candidate_counts.get(provider_id, 0),
         )
-        return max(0, min(provider_remaining, self.max_candidates - self.candidates_admitted))
+
+    def remaining_candidates(self, provider_id: str) -> int:
+        return min(
+            self.provider_candidates_remaining(provider_id),
+            self.request_candidates_remaining,
+        )
+
+    def candidate_exhaustion_reason(self, provider_id: str) -> str | None:
+        if self.request_candidates_remaining == 0:
+            return "request_candidate_budget_exhausted"
+        if self.provider_candidates_remaining(provider_id) == 0:
+            return "provider_candidate_budget_exhausted"
+        return None
 
     def allow_provider_call(self, provider_id: str, *, relationship: bool = False) -> bool:
         if self.remaining_candidates(provider_id) <= 0:
-            self.exhausted_reasons.add("candidate_budget")
+            reason = self.candidate_exhaustion_reason(provider_id)
+            if reason is not None:
+                self.exhausted_reasons.add(reason)
             return False
         if relationship:
             if self.relationship_calls_used >= self.relationship_call_limit:
                 self.exhausted_reasons.add("relationship_provider_call_budget")
                 return False
         else:
-            per_provider_limit = 2 + self.max_targeted_passes
+            per_provider_limit = (2 * self.initial_need_count) + self.max_targeted_passes
             if self.retrieval_calls_used >= self.retrieval_call_limit:
                 self.exhausted_reasons.add("provider_call_budget")
                 return False
@@ -1297,17 +1320,32 @@ class _ResolutionBudget:
                 self.provider_retrieval_calls.get(provider_id, 0) + 1
             )
 
-    def admit_result(self, result: ContextProviderResult) -> ContextProviderResult:
+    def admit_result(
+        self,
+        result: ContextProviderResult,
+        *,
+        opportunity_limit: int | None = None,
+    ) -> ContextProviderResult:
         returned = len(result.candidates)
         remaining = self.remaining_candidates(result.provider)
-        admitted = result.candidates[:remaining]
+        allowed = remaining
+        if opportunity_limit is not None:
+            allowed = min(allowed, max(0, opportunity_limit))
+        admitted = result.candidates[:allowed]
         self.candidates_returned += returned
         self.candidates_admitted += len(admitted)
         self.provider_candidate_counts[result.provider] = (
             self.provider_candidate_counts.get(result.provider, 0) + len(admitted)
         )
-        if len(admitted) < returned or self.candidates_admitted >= self.max_candidates:
-            self.exhausted_reasons.add("candidate_budget")
+        if opportunity_limit is not None and returned > opportunity_limit:
+            self.exhausted_reasons.add("allocation_opportunity_exhausted")
+        if self.candidates_admitted >= self.max_candidates:
+            self.exhausted_reasons.add("request_candidate_budget_exhausted")
+        if (
+            self.provider_candidate_counts[result.provider]
+            >= self.max_candidates_per_provider
+        ):
+            self.exhausted_reasons.add("provider_candidate_budget_exhausted")
         return replace(
             result,
             candidates=admitted,
@@ -1332,7 +1370,7 @@ class _ResolutionBudget:
         self.reusable_candidates_returned += returned
         self.reusable_candidates_admitted += len(admitted)
         if len(admitted) < returned or self.candidates_admitted >= self.max_candidates:
-            self.exhausted_reasons.add("candidate_budget")
+            self.exhausted_reasons.add("request_candidate_budget_exhausted")
         return admitted
 
     def to_mapping(self, *, selected_count: int) -> dict[str, object]:
@@ -1344,6 +1382,9 @@ class _ResolutionBudget:
             "relationship_call_limit": self.relationship_call_limit,
             "relationship_calls_used": self.relationship_calls_used,
             "candidate_limit": self.max_candidates,
+            "request_candidate_limit": self.max_candidates,
+            "request_candidates_used": self.candidates_admitted,
+            "request_candidates_remaining": self.request_candidates_remaining,
             "candidates_returned": self.candidates_returned,
             "candidates_admitted": self.candidates_admitted,
             "reusable_candidates_returned": self.reusable_candidates_returned,
@@ -1352,14 +1393,244 @@ class _ResolutionBudget:
             "candidate_output_used": selected_count,
             "relationship_node_limit": self.relationship_max_nodes,
             "relationship_nodes_used": self.relationship_nodes_used,
-            "candidate_budget_exhausted": "candidate_budget" in self.exhausted_reasons,
+            "candidate_budget_exhausted": any(
+                reason
+                in {
+                    "request_candidate_budget_exhausted",
+                    "provider_candidate_budget_exhausted",
+                }
+                for reason in self.exhausted_reasons
+            ),
+            "request_candidate_budget_exhausted": (
+                "request_candidate_budget_exhausted" in self.exhausted_reasons
+            ),
+            "provider_candidate_budget_exhausted": (
+                "provider_candidate_budget_exhausted" in self.exhausted_reasons
+            ),
+            "allocation_opportunity_exhausted": (
+                "allocation_opportunity_exhausted" in self.exhausted_reasons
+            ),
             "provider_budget_exhausted": "provider_call_budget" in self.exhausted_reasons,
             "exhausted_reasons": sorted(self.exhausted_reasons),
             "candidates_by_provider": dict(sorted(self.provider_candidate_counts.items())),
+            "provider_candidate_budgets": [
+                {
+                    "provider": provider_id,
+                    "limit": self.max_candidates_per_provider,
+                    "used": self.provider_candidate_counts.get(provider_id, 0),
+                    "remaining": self.provider_candidates_remaining(provider_id),
+                }
+                for provider_id in sorted(self.provider_ids)
+            ],
             "retrieval_calls_by_provider": dict(
                 sorted(self.provider_retrieval_calls.items())
             ),
         }
+
+
+@dataclass
+class _ResolutionBudgetLease:
+    """Soft authorization for one retrieval opportunity, never hard accounting."""
+
+    need_id: str
+    phase: str
+    provider_id: str
+    allowed_max_candidates: int
+    derivation_basis: dict[str, object]
+    actual_returned: int = 0
+    actual_admitted: int = 0
+    modes: list[str] = field(default_factory=list)
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.allowed_max_candidates - self.actual_admitted)
+
+    def record(self, result: ContextProviderResult) -> None:
+        returned = result.metadata.get("candidates_returned")
+        self.actual_returned += (
+            returned if isinstance(returned, int) else len(result.candidates)
+        )
+        self.actual_admitted += len(result.candidates)
+        if result.mode is not None:
+            self.modes.append(result.mode)
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "need": self.need_id,
+            "phase": self.phase,
+            "provider": self.provider_id,
+            "allowed_max_candidates": self.allowed_max_candidates,
+            "actual_returned": self.actual_returned,
+            "actual_admitted": self.actual_admitted,
+            "unused_released": self.remaining,
+            "modes": list(self.modes),
+            "derivation_basis": self.derivation_basis,
+        }
+
+
+@dataclass
+class _NeedBudgetAllocator:
+    """Deterministic soft scheduling beside the request-global hard ledger."""
+
+    budget: _ResolutionBudget
+    max_targeted_passes: int
+    opportunities: list[dict[str, object]] = field(default_factory=list)
+
+    @staticmethod
+    def requirement_weight(requirement: EvidenceRequirement) -> int:
+        return max(1, requirement.minimum_relevant, requirement.target)
+
+    @staticmethod
+    def _weighted_share(
+        *,
+        remaining: int,
+        requirement: EvidenceRequirement,
+        waiting: tuple[EvidenceRequirement, ...],
+        follow_up_units: int,
+    ) -> int:
+        if remaining <= 0:
+            return 0
+        current_weight = _NeedBudgetAllocator.requirement_weight(requirement)
+        waiting_weight = sum(
+            _NeedBudgetAllocator.requirement_weight(item) for item in waiting
+        )
+        denominator = waiting_weight + max(0, follow_up_units)
+        if denominator <= 0:
+            return remaining
+        return min(remaining, max(1, (remaining * current_weight) // denominator))
+
+    def _initial_attempted(
+        self,
+        requirement: EvidenceRequirement,
+        *,
+        provider_id: str | None = None,
+    ) -> bool:
+        return any(
+            item["need"] == requirement.id
+            and str(item["phase"]).startswith("initial_")
+            and (provider_id is None or item["provider"] == provider_id)
+            and bool(item["modes"])
+            for item in self.opportunities
+        )
+
+    @staticmethod
+    def _protect_waiting_minimum(
+        *,
+        allowed: int,
+        remaining: int,
+        requirement: EvidenceRequirement,
+        waiting: tuple[EvidenceRequirement, ...],
+        current_already_attempted: bool,
+    ) -> int:
+        waiting_ids = {item.id for item in waiting}
+        other_waiting = len(waiting_ids - {requirement.id})
+        if remaining >= len(waiting_ids):
+            return min(allowed, max(0, remaining - other_waiting))
+        if current_already_attempted and other_waiting:
+            return 0
+        return allowed
+
+    def initial_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+        phase: str,
+        provider_waiting: tuple[EvidenceRequirement, ...],
+        request_waiting: tuple[EvidenceRequirement, ...],
+        protect_follow_up: bool,
+    ) -> _ResolutionBudgetLease:
+        follow_up_units = self.max_targeted_passes if protect_follow_up else 0
+        provider_allowed = self._weighted_share(
+            remaining=self.budget.provider_candidates_remaining(provider_id),
+            requirement=requirement,
+            waiting=provider_waiting,
+            follow_up_units=follow_up_units,
+        )
+        request_allowed = self._weighted_share(
+            remaining=self.budget.request_candidates_remaining,
+            requirement=requirement,
+            waiting=request_waiting,
+            follow_up_units=follow_up_units,
+        )
+        provider_allowed = self._protect_waiting_minimum(
+            allowed=provider_allowed,
+            remaining=self.budget.provider_candidates_remaining(provider_id),
+            requirement=requirement,
+            waiting=provider_waiting,
+            current_already_attempted=self._initial_attempted(
+                requirement, provider_id=provider_id
+            ),
+        )
+        request_allowed = self._protect_waiting_minimum(
+            allowed=request_allowed,
+            remaining=self.budget.request_candidates_remaining,
+            requirement=requirement,
+            waiting=request_waiting,
+            current_already_attempted=self._initial_attempted(requirement),
+        )
+        allowed = min(provider_allowed, request_allowed)
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase=phase,
+            provider_id=provider_id,
+            allowed_max_candidates=allowed,
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "minimum_relevant": requirement.minimum_relevant,
+                "target": requirement.target,
+                "requirement_weight": self.requirement_weight(requirement),
+                "provider_waiting": [item.id for item in provider_waiting],
+                "request_waiting": [item.id for item in request_waiting],
+                "follow_up_units_protected": follow_up_units,
+                "provider_remaining_before": self.budget.provider_candidates_remaining(
+                    provider_id
+                ),
+                "request_remaining_before": self.budget.request_candidates_remaining,
+            },
+        )
+
+    def follow_up_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+    ) -> _ResolutionBudgetLease:
+        allowed = self.budget.remaining_candidates(provider_id)
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase="follow_up",
+            provider_id=provider_id,
+            allowed_max_candidates=allowed,
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "remaining_targeted_passes": self.max_targeted_passes,
+                "provider_remaining_before": self.budget.provider_candidates_remaining(
+                    provider_id
+                ),
+                "request_remaining_before": self.budget.request_candidates_remaining,
+                "residual_redistribution": True,
+            },
+        )
+
+    def release(self, lease: _ResolutionBudgetLease) -> None:
+        self.opportunities.append(
+            {
+                **lease.to_mapping(),
+                "hard_budget_after": {
+                    "request_used": self.budget.candidates_admitted,
+                    "request_remaining": self.budget.request_candidates_remaining,
+                    "provider_used": self.budget.provider_candidate_counts.get(
+                        lease.provider_id, 0
+                    ),
+                    "provider_remaining": self.budget.provider_candidates_remaining(
+                        lease.provider_id
+                    ),
+                },
+            }
+        )
 
 
 @dataclass
@@ -2578,7 +2849,9 @@ class ContextResolver:
                 + ", ".join(unknown_plan_needs)
             )
 
-        provider_ids = resolution_input.provider_ids or self.policy.providers
+        provider_ids = tuple(
+            _unique(resolution_input.provider_ids or self.policy.providers)
+        )
         if not self.policy.enabled:
             provider_ids = ()
         for provider_id in provider_ids:
@@ -2593,6 +2866,11 @@ class ContextResolver:
             max_evidence=self.policy.max_evidence,
             max_targeted_passes=self.policy.max_targeted_passes,
             relationship_max_nodes=self.policy.relationship_max_nodes,
+            initial_need_count=len(requirements),
+        )
+        allocator = _NeedBudgetAllocator(
+            budget=budget,
+            max_targeted_passes=self.policy.max_targeted_passes,
         )
         follow_up_policy = resolution_input.follow_up_policy
         follow_up_budget = _FollowUpBudget(
@@ -2646,6 +2924,8 @@ class ContextResolver:
         }
         targeted_audit: list[dict[str, object]] = []
         skipped_need_reasons: dict[str, str] = {}
+        scheduling_audit: list[dict[str, object]] = []
+        initial_opportunity_completed: set[str] = set()
 
         reusable = budget.admit_reusable(resolution_input.reusable_evidence)
         candidates.extend(reusable)
@@ -2739,9 +3019,81 @@ class ContextResolver:
             item.requirement_id for item in coverage.requirements if item.missing == 0
         ]
         sent_to_retrieval: list[str] = []
+        ordered_gaps = tuple(
+            sorted(
+                (requirement_by_id[item.requirement_id] for item in coverage.gaps),
+                key=lambda item: (-item.priority, item.id),
+            )
+        )
+        required_gaps = tuple(item for item in ordered_gaps if item.required)
+        optional_gaps = tuple(item for item in ordered_gaps if not item.required)
+        scheduled_phases = (
+            *(("initial_required", item.id) for item in required_gaps),
+            *(("follow_up", item.id) for item in required_gaps),
+            *(("initial_optional", item.id) for item in optional_gaps),
+            *(("follow_up", item.id) for item in optional_gaps),
+        )
 
-        for coverage_row in tuple(coverage.gaps):
-            requirement = requirement_by_id[coverage_row.requirement_id]
+        def eligible_for_initial(
+            candidate_requirement: EvidenceRequirement,
+            provider_id: str,
+        ) -> bool:
+            definition = self.providers[provider_id]
+            if not definition.enabled:
+                return False
+            if definition.requires_network and not self.policy.allow_network:
+                return False
+            if not _provider_supports_requirement(definition, candidate_requirement):
+                return False
+            candidate_plan = plan_by_need.get(candidate_requirement.id)
+            return definition.supports("discovery") or bool(
+                candidate_plan
+                and any(
+                    _provider_accepts_reference(definition, reference)
+                    for reference in candidate_plan.query.references
+                )
+            )
+
+        def waiting_initial_requirements(
+            current: EvidenceRequirement,
+            *,
+            provider_id: str | None = None,
+        ) -> tuple[EvidenceRequirement, ...]:
+            pool = required_gaps if current.required else optional_gaps
+            waiting = tuple(
+                item
+                for item in pool
+                if item.id not in initial_opportunity_completed
+                and item.id in plan_by_need
+                and _coverage_has_gap(coverage, item.id)
+                and (
+                    eligible_for_initial(item, provider_id)
+                    if provider_id is not None
+                    else any(
+                        eligible_for_initial(item, candidate_provider_id)
+                        for candidate_provider_id in provider_ids
+                    )
+                )
+            )
+            if current not in waiting:
+                return (current, *waiting)
+            return waiting
+
+        def retrieval_exhaustion_reason(
+            provider_id: str,
+            lease: _ResolutionBudgetLease,
+        ) -> str:
+            candidate_reason = budget.candidate_exhaustion_reason(provider_id)
+            if candidate_reason is not None:
+                return candidate_reason
+            if lease.allowed_max_candidates == 0:
+                return "allocation_opportunity_exhausted"
+            return "provider_call_budget_exhausted"
+
+        for resolution_phase, requirement_id in scheduled_phases:
+            if not _coverage_has_gap(coverage, requirement_id):
+                continue
+            requirement = requirement_by_id[requirement_id]
             plan = plan_by_need.get(requirement.id)
             if plan is None:
                 if requirement.id in durability_failures:
@@ -2752,13 +3104,19 @@ class ContextResolver:
                     skipped_need_reasons[requirement.id] = "query_plan_not_persisted"
                 else:
                     skipped_need_reasons[requirement.id] = "query_plan_unavailable"
+                if resolution_phase.startswith("initial_"):
+                    initial_opportunity_completed.add(requirement.id)
                 continue
             repository_hint, active_manifest = retrieval_context()
-            sent_to_retrieval.append(requirement.id)
+            if resolution_phase.startswith("initial_"):
+                sent_to_retrieval.append(requirement.id)
             need_query = plan.query
             need_failures = reference_failures[requirement.id]
 
-            for provider_id in provider_ids:
+            initial_provider_ids = (
+                provider_ids if resolution_phase.startswith("initial_") else ()
+            )
+            for provider_id in initial_provider_ids:
                 if not _coverage_has_gap(coverage, requirement.id):
                     break
                 definition = self.providers[provider_id]
@@ -2839,13 +3197,30 @@ class ContextResolver:
                 adapter = get_context_provider_adapter(definition.adapter)
                 direct_reference_resolved = False
                 if authorized_references and definition.supports("reference"):
+                    lease = allocator.initial_opportunity(
+                        requirement=requirement,
+                        provider_id=provider_id,
+                        phase=resolution_phase,
+                        provider_waiting=waiting_initial_requirements(
+                            requirement, provider_id=provider_id
+                        ),
+                        request_waiting=waiting_initial_requirements(requirement),
+                        protect_follow_up=(
+                            self.policy.max_targeted_passes > 0
+                            and follow_up_budget.remaining_passes > 0
+                            and any(
+                                _coverage_has_gap(coverage, item.id)
+                                for item in required_gaps
+                            )
+                        ),
+                    )
                     result = self._invoke_need_provider(
                         adapter=adapter,
                         definition=definition,
                         request=_provider_request(
                             resolution_input=resolution_input,
                             query=need_query,
-                            max_candidates=budget.remaining_candidates(provider_id),
+                            max_candidates=lease.remaining,
                             mode="reference",
                             references=tuple(authorized_references),
                             evidence_requirements=(requirement,),
@@ -2854,21 +3229,26 @@ class ContextResolver:
                         ),
                         need_id=requirement.id,
                         budget=budget,
+                        lease=lease,
                     )
+                    allocator.release(lease)
                     if result is None:
+                        exhaustion_reason = retrieval_exhaustion_reason(
+                            provider_id, lease
+                        )
                         provider_results.append(
                             _need_provider_result(
                                 provider_id,
                                 requirement.id,
                                 status="skipped",
-                                reason="global_budget_exhausted",
+                                reason=exhaustion_reason,
                                 mode="reference",
                             )
                         )
                         _record_reference_failures(
                             need_failures,
                             authorized_references,
-                            "global_budget_exhausted",
+                            exhaustion_reason,
                         )
                     else:
                         provider_results.append(result)
@@ -2960,13 +3340,30 @@ class ContextResolver:
                         )
                     )
                     continue
+                lease = allocator.initial_opportunity(
+                    requirement=requirement,
+                    provider_id=provider_id,
+                    phase=resolution_phase,
+                    provider_waiting=waiting_initial_requirements(
+                        requirement, provider_id=provider_id
+                    ),
+                    request_waiting=waiting_initial_requirements(requirement),
+                    protect_follow_up=(
+                        self.policy.max_targeted_passes > 0
+                        and follow_up_budget.remaining_passes > 0
+                        and any(
+                            _coverage_has_gap(coverage, item.id)
+                            for item in required_gaps
+                        )
+                    ),
+                )
                 result = self._invoke_need_provider(
                     adapter=adapter,
                     definition=definition,
                     request=_provider_request(
                         resolution_input=resolution_input,
                         query=need_query,
-                        max_candidates=budget.remaining_candidates(provider_id),
+                        max_candidates=lease.remaining,
                         mode="discovery",
                         required_knowledge_types=(requirement.knowledge_type,),
                         evidence_requirements=(requirement,),
@@ -2975,18 +3372,21 @@ class ContextResolver:
                     ),
                     need_id=requirement.id,
                     budget=budget,
+                    lease=lease,
                 )
+                allocator.release(lease)
                 if result is None:
+                    exhaustion_reason = retrieval_exhaustion_reason(provider_id, lease)
                     provider_results.append(
                         _need_provider_result(
                             provider_id,
                             requirement.id,
                             status="skipped",
-                            reason="global_budget_exhausted",
+                            reason=exhaustion_reason,
                             mode="discovery",
                         )
                     )
-                    skipped_need_reasons[requirement.id] = "global_budget_exhausted"
+                    skipped_need_reasons[requirement.id] = exhaustion_reason
                     continue
                 provider_results.append(result)
                 candidates.extend(result.candidates)
@@ -3005,7 +3405,41 @@ class ContextResolver:
                     discarded,
                 ) = snapshot()
 
+            if resolution_phase.startswith("initial_"):
+                initial_opportunity_completed.add(requirement.id)
+                scheduling_audit.append(
+                    {
+                        "phase": resolution_phase,
+                        "need": requirement.id,
+                        "required_waiting_before": [
+                            item.id
+                            for item in required_gaps
+                            if item.id not in initial_opportunity_completed
+                            or item.id == requirement.id
+                        ],
+                        "initial_opportunity_completed": sorted(
+                            initial_opportunity_completed
+                        ),
+                        "status": "completed",
+                    }
+                )
+                continue
+
             if _coverage_has_gap(coverage, requirement.id):
+                scheduling_audit.append(
+                    {
+                        "phase": "follow_up",
+                        "need": requirement.id,
+                        "required": requirement.required,
+                        "unresolved_missing": _coverage_missing(
+                            coverage, requirement.id
+                        ),
+                        "all_required_initial_completed": all(
+                            item.id in initial_opportunity_completed
+                            for item in required_gaps
+                        ),
+                    }
+                )
                 ordered_targeted = sorted(
                     provider_ids,
                     key=lambda item: (
@@ -3027,7 +3461,10 @@ class ContextResolver:
                         while _coverage_has_gap(coverage, requirement.id):
                             if follow_up_budget.remaining_passes == 0:
                                 skipped_need_reasons[requirement.id] = (
-                                    "max_targeted_passes_reached"
+                                    "targeted_pass_budget_exhausted"
+                                )
+                                budget.exhausted_reasons.add(
+                                    "targeted_pass_budget_exhausted"
                                 )
                                 break
                             if follow_up_budget.remaining_planning_signals == 0:
@@ -3174,6 +3611,59 @@ class ContextResolver:
                             )
                             plan = follow_up_plan
                             need_query = follow_up_plan.query
+                            gap_before_reevaluation = _coverage_missing(
+                                coverage, requirement.id
+                            )
+                            (
+                                ranked,
+                                evaluations,
+                                satisfactions,
+                                selected,
+                                coverage,
+                                discarded,
+                            ) = snapshot()
+                            gap_after_reevaluation = _coverage_missing(
+                                coverage, requirement.id
+                            )
+                            if gap_after_reevaluation == 0:
+                                targeted_audit.append(
+                                    {
+                                        "pass": pass_index,
+                                        "need": requirement.id,
+                                        "input_plan_ref": input_plan_ref,
+                                        "observed_evidence_refs": list(observed_refs),
+                                        "accepted_follow_up_plan_ref": (
+                                            replayed_follow_up.plan_ref
+                                        ),
+                                        "strategy": planning_outcome.strategy,
+                                        "fallback_status": (
+                                            planning_outcome.fallback_status
+                                        ),
+                                        "provider": None,
+                                        "gap_before": gap_before_reevaluation,
+                                        "gap_after": gap_after_reevaluation,
+                                        "existing_evidence_reevaluated": True,
+                                        "satisfied_before_reevaluation": False,
+                                        "satisfied_after_reevaluation": True,
+                                        "provider_retrieval_required": False,
+                                        "targeted_call_count": 0,
+                                        "budget_consumption": {
+                                            "provider_calls_used": budget.provider_calls_used,
+                                            "candidates_admitted": budget.candidates_admitted,
+                                            "planning_signals_used": (
+                                                follow_up_budget.planning_signals_used
+                                            ),
+                                            "inference_attempts_used": (
+                                                follow_up_budget.inference_attempts_used
+                                            ),
+                                        },
+                                        "stop_reason": (
+                                            "satisfied_after_existing_evidence_reevaluation"
+                                        ),
+                                        "compatibility_path": False,
+                                    }
+                                )
+                                continue
                             calls_this_pass = 0
                             for provider_id in ordered_targeted:
                                 if not _coverage_has_gap(coverage, requirement.id):
@@ -3192,6 +3682,10 @@ class ContextResolver:
                                 ):
                                     continue
                                 before = _coverage_missing(coverage, requirement.id)
+                                lease = allocator.follow_up_opportunity(
+                                    requirement=requirement,
+                                    provider_id=provider_id,
+                                )
                                 result = self._invoke_need_provider(
                                     adapter=get_context_provider_adapter(
                                         definition.adapter
@@ -3200,9 +3694,7 @@ class ContextResolver:
                                     request=_provider_request(
                                         resolution_input=resolution_input,
                                         query=need_query,
-                                        max_candidates=budget.remaining_candidates(
-                                            provider_id
-                                        ),
+                                        max_candidates=lease.remaining,
                                         mode="targeted",
                                         required_knowledge_types=(
                                             requirement.knowledge_type,
@@ -3213,10 +3705,12 @@ class ContextResolver:
                                     ),
                                     need_id=requirement.id,
                                     budget=budget,
+                                    lease=lease,
                                 )
+                                allocator.release(lease)
                                 if result is None:
                                     skipped_need_reasons[requirement.id] = (
-                                        "provider_budget_exhausted"
+                                        retrieval_exhaustion_reason(provider_id, lease)
                                     )
                                     break
                                 calls_this_pass += 1
@@ -3261,6 +3755,11 @@ class ContextResolver:
                                         "candidate_count": len(result.candidates),
                                         "gap_before": before,
                                         "gap_after": gap_after,
+                                        "existing_evidence_reevaluated": True,
+                                        "satisfied_before_reevaluation": False,
+                                        "satisfied_after_reevaluation": False,
+                                        "provider_retrieval_required": True,
+                                        "targeted_call_count": calls_this_pass,
                                         "budget_consumption": {
                                             "provider_calls_used": (
                                                 budget.provider_calls_used
@@ -3283,13 +3782,20 @@ class ContextResolver:
                                 )
                             if calls_this_pass == 0:
                                 skipped_need_reasons.setdefault(
-                                    requirement.id, "provider_budget_exhausted"
+                                    requirement.id,
+                                    "provider_call_budget_exhausted",
                                 )
                                 break
                 else:
-                    for pass_index in range(
-                        1, self.policy.max_targeted_passes + 1
-                    ):
+                    if follow_up_budget.remaining_passes == 0:
+                        skipped_need_reasons[requirement.id] = (
+                            "targeted_pass_budget_exhausted"
+                        )
+                        budget.exhausted_reasons.add(
+                            "targeted_pass_budget_exhausted"
+                        )
+                    for pass_index in range(1, follow_up_budget.remaining_passes + 1):
+                        follow_up_budget.passes_used += 1
                         for provider_id in ordered_targeted:
                             if not _coverage_has_gap(coverage, requirement.id):
                                 break
@@ -3305,6 +3811,10 @@ class ContextResolver:
                                 )
                             ):
                                 continue
+                            lease = allocator.follow_up_opportunity(
+                                requirement=requirement,
+                                provider_id=provider_id,
+                            )
                             result = self._invoke_need_provider(
                                 adapter=get_context_provider_adapter(
                                     definition.adapter
@@ -3313,9 +3823,7 @@ class ContextResolver:
                                 request=_provider_request(
                                     resolution_input=resolution_input,
                                     query=need_query,
-                                    max_candidates=budget.remaining_candidates(
-                                        provider_id
-                                    ),
+                                    max_candidates=lease.remaining,
                                     mode="targeted",
                                     required_knowledge_types=(
                                         requirement.knowledge_type,
@@ -3326,10 +3834,12 @@ class ContextResolver:
                                 ),
                                 need_id=requirement.id,
                                 budget=budget,
+                                lease=lease,
                             )
+                            allocator.release(lease)
                             if result is None:
                                 skipped_need_reasons[requirement.id] = (
-                                    "global_budget_exhausted"
+                                    retrieval_exhaustion_reason(provider_id, lease)
                                 )
                                 break
                             provider_results.append(result)
@@ -3518,6 +4028,23 @@ class ContextResolver:
             "candidate_need_evaluations": matrix,
             "candidate_need_associations": candidate_need_associations,
             "budget": budget.to_mapping(selected_count=len(selected)),
+            "allocator": {
+                "policy": "deterministic_weighted_soft_share_v1",
+                "opportunities": allocator.opportunities,
+            },
+            "scheduling": {
+                "required_initial_order": [item.id for item in required_gaps],
+                "optional_initial_order": [item.id for item in optional_gaps],
+                "initial_opportunity_completed": sorted(
+                    initial_opportunity_completed
+                ),
+                "unresolved_entering_follow_up": [
+                    item["need"]
+                    for item in scheduling_audit
+                    if item["phase"] == "follow_up"
+                ],
+                "decisions": scheduling_audit,
+            },
             "unresolved_required": unresolved_required,
             "unresolved_optional": unresolved_optional,
             "skipped_need_reasons": dict(sorted(skipped_need_reasons.items())),
@@ -3611,16 +4138,28 @@ class ContextResolver:
         request: ContextResolutionRequest,
         need_id: str,
         budget: _ResolutionBudget,
+        lease: _ResolutionBudgetLease,
     ) -> ContextProviderResult | None:
+        if lease.remaining <= 0:
+            budget.exhausted_reasons.add("allocation_opportunity_exhausted")
+            return None
         if not budget.allow_provider_call(definition.id):
             return None
         budget.record_provider_call(definition.id)
         result = self._invoke_provider(
             adapter=adapter,
             definition=definition,
-            request=request,
+            request=replace(
+                request,
+                max_candidates=min(request.max_candidates, lease.remaining),
+            ),
         )
-        return budget.admit_result(_with_need_metadata(result, need_id))
+        admitted = budget.admit_result(
+            _with_need_metadata(result, need_id),
+            opportunity_limit=lease.remaining,
+        )
+        lease.record(admitted)
+        return admitted
 
     def evaluate_existing_evidence(
         self,
@@ -4069,11 +4608,15 @@ class ContextResolver:
                 if budget is not None and not budget.allow_provider_call(
                     definition.id, relationship=True
                 ):
+                    exhaustion_reason = (
+                        budget.candidate_exhaustion_reason(definition.id)
+                        or "relationship_provider_call_budget_exhausted"
+                    )
                     not_followed.append(
                         {
                             **audit,
                             "action": "discarded",
-                            "reason": "global_budget_exhausted",
+                            "reason": exhaustion_reason,
                         }
                     )
                     continue

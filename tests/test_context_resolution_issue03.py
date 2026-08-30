@@ -65,12 +65,24 @@ class NeedFixtureProvider:
         )
 
 
+class NamedNeedFixtureProvider(NeedFixtureProvider):
+    def __init__(
+        self,
+        adapter_id: str,
+        candidates: dict[tuple[str, str], tuple[EvidenceCandidate, ...]],
+    ) -> None:
+        super().__init__(candidates)
+        self.adapter_id = adapter_id
+
+
 def _semantics(
     need_id: str,
     *,
     required: bool = True,
     capability: str = "implementation",
     minimum_relevant: int = 1,
+    target: int | None = None,
+    priority: int | None = None,
 ) -> ContextNeedSemantics:
     return ContextNeedSemantics(
         subject=need_id.replace("need-", "").replace("-", " "),
@@ -78,8 +90,10 @@ def _semantics(
         scope=ContextNeedScope(scope_ref="stage:fixture", repository_refs=("current",)),
         satisfaction=ContextNeedSatisfactionRequirements(
             minimum_relevant=minimum_relevant,
-            target=minimum_relevant,
-            priority=100 if required else 10,
+            target=target if target is not None else minimum_relevant,
+            priority=(
+                priority if priority is not None else (100 if required else 10)
+            ),
             min_alignment_score=0.7,
             required_capabilities=(capability,),
         ),
@@ -92,12 +106,16 @@ def _requirement(
     required: bool = True,
     capability: str = "implementation",
     minimum_relevant: int = 1,
+    target: int | None = None,
+    priority: int | None = None,
 ) -> ContextResolutionRequirement:
     semantics = _semantics(
         need_id,
         required=required,
         capability=capability,
         minimum_relevant=minimum_relevant,
+        target=target,
+        priority=priority,
     )
     return ContextResolutionRequirement(
         id=need_id,
@@ -168,6 +186,25 @@ def _candidate(
         trust_level=trust_level,
         exact_reference=exact_reference,
         relationships=relationships,
+    )
+
+
+def _candidate_batch(
+    requirement: ContextResolutionRequirement,
+    plan: ContextQueryPlan,
+    count: int,
+    *,
+    provider: str = "fixture",
+    capability: str = "implementation",
+) -> tuple[EvidenceCandidate, ...]:
+    return tuple(
+        _candidate(
+            f"{requirement.id}-{index:03d}",
+            provider=provider,
+            query_terms=_need_terms(plan),
+            capability=capability,
+        )
+        for index in range(count)
     )
 
 
@@ -546,7 +583,9 @@ def test_global_candidate_budget_is_not_multiplied_per_need(tmp_path: Path) -> N
     assert len(report.candidates) == 2
 
 
-def test_global_provider_call_budget_is_not_multiplied_per_need(tmp_path: Path) -> None:
+def test_provider_call_budget_scales_with_initial_need_opportunities(
+    tmp_path: Path,
+) -> None:
     needs = tuple(_requirement(f"need-{name}") for name in ("alpha", "beta", "gamma"))
     plans = tuple(_plan(item) for item in needs)
     provider = NeedFixtureProvider({})
@@ -555,14 +594,390 @@ def test_global_provider_call_budget_is_not_multiplied_per_need(tmp_path: Path) 
         _input(tmp_path, needs, plans=plans)
     )
 
-    assert len(provider.calls) == 2
-    assert report.need_resolution["budget"]["retrieval_call_limit"] == 2
-    assert report.need_resolution["budget"]["provider_budget_exhausted"] is True
+    assert len(provider.calls) == 3
+    assert report.need_resolution["budget"]["retrieval_call_limit"] == 6
+    assert report.need_resolution["budget"]["provider_budget_exhausted"] is False
     assert report.need_resolution["unresolved_required"] == [
         "need-alpha",
         "need-beta",
         "need-gamma",
     ]
+
+
+def test_required_initial_soft_shares_prevent_priority_starvation(
+    tmp_path: Path,
+) -> None:
+    first = _requirement(
+        "need-alpha",
+        minimum_relevant=2,
+        target=2,
+        priority=100,
+    )
+    second = _requirement("need-beta", target=1, priority=90)
+    first_plan, second_plan = _plan(first), _plan(second)
+    provider = NeedFixtureProvider(
+        {
+            (first.id, "discovery"): _candidate_batch(first, first_plan, 80),
+            (second.id, "discovery"): _candidate_batch(second, second_plan, 80),
+        }
+    )
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=100,
+        max_candidates_per_provider=80,
+        max_evidence=30,
+        max_targeted_passes=1,
+    ).resolve_input(_input(tmp_path, (second, first), plans=(second_plan, first_plan)))
+
+    assert [call.evidence_requirements[0].id for call in provider.calls] == [
+        first.id,
+        second.id,
+    ]
+    assert [call.max_candidates for call in provider.calls] == [40, 20]
+    assert report.coverage.gaps == ()
+    assert report.need_resolution["budget"]["candidates_by_provider"] == {
+        "fixture": 60
+    }
+    opportunities = report.need_resolution["allocator"]["opportunities"]
+    assert [item["allowed_max_candidates"] for item in opportunities] == [40, 20]
+    assert report.need_resolution["scheduling"]["required_initial_order"] == [
+        first.id,
+        second.id,
+    ]
+    assert all(
+        item["phase"] == "initial_required" for item in opportunities
+    )
+
+
+def test_unused_initial_capacity_is_released_and_reaches_follow_up(
+    tmp_path: Path,
+) -> None:
+    first = _requirement(
+        "need-alpha",
+        minimum_relevant=5,
+        target=5,
+        priority=100,
+    )
+    second = _requirement("need-beta", priority=90)
+    first_plan, second_plan = _plan(first), _plan(second)
+    provider = NeedFixtureProvider(
+        {
+            (first.id, "discovery"): _candidate_batch(first, first_plan, 4),
+            (second.id, "discovery"): _candidate_batch(second, second_plan, 1),
+            (first.id, "targeted"): (
+                _candidate(
+                    "need-alpha-targeted",
+                    provider="fixture",
+                    query_terms=_need_terms(first_plan),
+                ),
+            ),
+        }
+    )
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=100,
+        max_candidates_per_provider=80,
+        max_evidence=30,
+        max_targeted_passes=1,
+    ).resolve_input(_input(tmp_path, (first, second), plans=(first_plan, second_plan)))
+
+    assert [(call.evidence_requirements[0].id, call.mode) for call in provider.calls] == [
+        (first.id, "discovery"),
+        (second.id, "discovery"),
+        (first.id, "targeted"),
+    ]
+    assert provider.calls[1].max_candidates > 20
+    assert provider.calls[2].max_candidates == 75
+    opportunities = report.need_resolution["allocator"]["opportunities"]
+    assert opportunities[0]["actual_admitted"] == 4
+    assert opportunities[0]["unused_released"] > 0
+    assert opportunities[2]["phase"] == "follow_up"
+    assert report.coverage.gaps == ()
+
+
+def test_unused_follow_up_protection_is_reused_by_optional_need(
+    tmp_path: Path,
+) -> None:
+    required = _requirement("need-required", priority=100)
+    optional = _requirement("need-optional", required=False, priority=90)
+    required_plan, optional_plan = _plan(required), _plan(optional)
+    provider = NeedFixtureProvider(
+        {
+            (required.id, "discovery"): _candidate_batch(
+                required, required_plan, 1
+            ),
+            (optional.id, "discovery"): _candidate_batch(
+                optional, optional_plan, 79
+            ),
+        }
+    )
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=100,
+        max_candidates_per_provider=80,
+        max_evidence=30,
+        max_targeted_passes=1,
+    ).resolve_input(
+        _input(tmp_path, (optional, required), plans=(optional_plan, required_plan))
+    )
+
+    assert [(call.evidence_requirements[0].id, call.mode) for call in provider.calls] == [
+        (required.id, "discovery"),
+        (optional.id, "discovery"),
+    ]
+    assert provider.calls[0].max_candidates == 40
+    assert provider.calls[1].max_candidates == 79
+    assert report.need_resolution["unresolved_required"] == []
+    assert report.need_resolution["budget"]["candidates_by_provider"] == {
+        "fixture": 80
+    }
+
+
+def test_three_required_needs_receive_deterministic_initial_opportunities(
+    tmp_path: Path,
+) -> None:
+    needs = tuple(
+        _requirement(f"need-{name}", priority=100 - index)
+        for index, name in enumerate(("alpha", "beta", "gamma"))
+    )
+    plans = tuple(_plan(item) for item in needs)
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): _candidate_batch(need, plan, 80)
+            for need, plan in zip(needs, plans, strict=True)
+        }
+    )
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=100,
+        max_candidates_per_provider=80,
+        max_evidence=30,
+    ).resolve_input(_input(tmp_path, needs, plans=plans))
+
+    assert [call.evidence_requirements[0].id for call in provider.calls] == [
+        item.id for item in needs
+    ]
+    assert [call.max_candidates for call in provider.calls] == [26, 27, 27]
+    assert report.coverage.gaps == ()
+    assert report.need_resolution["budget"]["candidates_admitted"] == 80
+
+
+def test_provider_candidate_exhaustion_does_not_block_another_provider(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-portable")
+    plan = _plan(need)
+    first = NamedNeedFixtureProvider(
+        "need-fixture-first",
+        {
+            (need.id, "discovery"): _candidate_batch(
+                need,
+                plan,
+                80,
+                provider="provider-a",
+                capability="tests",
+            )
+        },
+    )
+    second = NamedNeedFixtureProvider(
+        "need-fixture-second",
+        {
+            (need.id, "discovery"): _candidate_batch(
+                need,
+                plan,
+                1,
+                provider="provider-b",
+            )
+        },
+    )
+    register_context_provider_adapter(first, replace=True)
+    register_context_provider_adapter(second, replace=True)
+    config = load_config(tmp_path, include_global=False)
+    resolver = ContextResolver(
+        providers={
+            provider_id: ContextProviderDefinition(
+                id=provider_id,
+                adapter=adapter.adapter_id,
+                capabilities=("discovery", "code", "implementation", "tests"),
+            )
+            for provider_id, adapter in (
+                ("provider-a", first),
+                ("provider-b", second),
+            )
+        },
+        policy=replace(
+            config.context_resolution,
+            providers=("provider-a", "provider-b"),
+            max_candidates=100,
+            max_candidates_per_provider=80,
+            max_targeted_passes=0,
+        ),
+    )
+
+    report = resolver.resolve_input(
+        _input(
+            tmp_path,
+            (need,),
+            plans=(plan,),
+            provider_ids=("provider-a", "provider-b"),
+        )
+    )
+
+    assert len(first.calls) == len(second.calls) == 1
+    assert report.coverage.gaps == ()
+    assert report.need_resolution["budget"]["candidates_by_provider"] == {
+        "provider-a": 80,
+        "provider-b": 1,
+    }
+    assert "provider_candidate_budget_exhausted" in report.need_resolution[
+        "budget"
+    ]["exhausted_reasons"]
+
+
+def test_multiple_providers_cannot_consume_another_required_need_minimum(
+    tmp_path: Path,
+) -> None:
+    first_need = _requirement("need-alpha", priority=100)
+    second_need = _requirement("need-beta", priority=90)
+    first_plan, second_plan = _plan(first_need), _plan(second_need)
+    first_provider = NamedNeedFixtureProvider(
+        "need-fairness-first",
+        {
+            (first_need.id, "discovery"): _candidate_batch(
+                first_need,
+                first_plan,
+                1,
+                provider="provider-a",
+                capability="tests",
+            ),
+            (second_need.id, "discovery"): _candidate_batch(
+                second_need,
+                second_plan,
+                1,
+                provider="provider-a",
+            ),
+        },
+    )
+    second_provider = NamedNeedFixtureProvider(
+        "need-fairness-second",
+        {
+            (first_need.id, "discovery"): _candidate_batch(
+                first_need,
+                first_plan,
+                1,
+                provider="provider-b",
+                capability="tests",
+            )
+        },
+    )
+    register_context_provider_adapter(first_provider, replace=True)
+    register_context_provider_adapter(second_provider, replace=True)
+    config = load_config(tmp_path, include_global=False)
+    resolver = ContextResolver(
+        providers={
+            provider_id: ContextProviderDefinition(
+                id=provider_id,
+                adapter=adapter.adapter_id,
+                capabilities=("discovery", "code", "implementation", "tests"),
+            )
+            for provider_id, adapter in (
+                ("provider-a", first_provider),
+                ("provider-b", second_provider),
+            )
+        },
+        policy=replace(
+            config.context_resolution,
+            providers=("provider-a", "provider-b"),
+            max_candidates=2,
+            max_candidates_per_provider=2,
+            max_targeted_passes=0,
+        ),
+    )
+
+    report = resolver.resolve_input(
+        _input(
+            tmp_path,
+            (first_need, second_need),
+            plans=(first_plan, second_plan),
+            provider_ids=("provider-a", "provider-b"),
+        )
+    )
+
+    assert [call.evidence_requirements[0].id for call in first_provider.calls] == [
+        first_need.id,
+        second_need.id,
+    ]
+    assert second_provider.calls == []
+    assert report.need_resolution["budget"]["candidates_admitted"] == 2
+    assert report.need_resolution["unresolved_required"] == [first_need.id]
+    assert next(
+        item
+        for item in report.coverage.requirements
+        if item.requirement_id == second_need.id
+    ).status == "satisfied"
+
+
+def test_request_and_allocation_exhaustion_reasons_remain_distinct(
+    tmp_path: Path,
+) -> None:
+    needs = (_requirement("need-alpha"), _requirement("need-beta"))
+    plans = tuple(_plan(item) for item in needs)
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): _candidate_batch(need, plan, 80)
+            for need, plan in zip(needs, plans, strict=True)
+        }
+    )
+    allocated = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=100,
+        max_candidates_per_provider=80,
+        max_targeted_passes=1,
+    ).resolve_input(_input(tmp_path, needs, plans=plans))
+
+    only = _requirement("need-request-limit")
+    only_plan = _plan(only)
+    request_provider = NeedFixtureProvider(
+        {(only.id, "discovery"): _candidate_batch(only, only_plan, 80)}
+    )
+    request_limited = _resolver(
+        tmp_path,
+        request_provider,
+        max_candidates=50,
+        max_candidates_per_provider=80,
+    ).resolve_input(_input(tmp_path, (only,), plans=(only_plan,)))
+
+    assert "allocation_opportunity_exhausted" in allocated.need_resolution["budget"][
+        "exhausted_reasons"
+    ]
+    assert "request_candidate_budget_exhausted" in request_limited.need_resolution[
+        "budget"
+    ]["exhausted_reasons"]
+    assert "provider_candidate_budget_exhausted" not in request_limited.need_resolution[
+        "budget"
+    ]["exhausted_reasons"]
+
+
+def test_allocator_has_no_provider_need_kind_or_fixed_split_policy() -> None:
+    source = inspect.getsource(resolution_module._NeedBudgetAllocator)
+
+    for forbidden in (
+        "implementation",
+        "tests",
+        "solr",
+        "40",
+        "20",
+    ):
+        assert forbidden not in source.lower()
 
 
 def test_global_candidate_output_budget_leaves_remaining_need_unresolved(

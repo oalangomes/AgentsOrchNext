@@ -85,15 +85,34 @@ satisfaction nor provider calls. The Demand-wide query builder remains
 isolated to bootstrap compatibility.
 
 Reuse, reference, discovery, targeted compatibility retrieval and relationship
-expansion share one request-global budget ledger. All candidate admission is
-bounded globally; only candidates returned by retrieval are additionally
-bounded cumulatively per provider. Governed reusable evidence retains its
-original provenance and is not modeled as a synthetic provider. Selected output
-uses the existing global evidence limit, relationship nodes retain their global
-bound, and provider calls use a fixed request/provider allowance derived from
-the existing reference/discovery/targeted-pass policy. Processing more Needs
-therefore does not multiply any nominal request budget. Exhaustion remains an
-unresolved Need with explicit diagnostics; it never becomes satisfaction.
+expansion share one request-global `_ResolutionBudget` ledger. This ledger is
+the sole hard-accounting authority: candidate admission is bounded cumulatively
+for the request, retrieval candidates are also bounded cumulatively per
+provider, counters never reset between Needs or passes, and selected output and
+relationship nodes retain their existing global bounds.
+
+The native multi-Need path schedules consumption through a separate need-aware
+allocator. It grants soft retrieval opportunities; it never admits a candidate
+or decides satisfaction. Required Needs receive their initial opportunities in
+explicit `(-priority, id)` order before any required Need may enter follow-up.
+Each initial opportunity is a deterministic weighted share of the provider and
+request capacity still available. Its weight is
+`max(target, minimum_relevant, 1)` and the calculation protects eligible
+required Needs still waiting plus remaining targeted-pass capacity. Priority
+controls order and residual redistribution, not monopoly. A provider returning
+fewer candidates than its opportunity uses only the actual admitted count, so
+unused capacity is released immediately. When follow-up is unnecessary, its
+soft protection is removed and optional Needs may reuse the residual capacity;
+optional work is scheduled only after required initial/follow-up work and cannot
+starve it. Provider eligibility is evaluated independently, so a disabled,
+incapable, unavailable or exhausted provider does not prevent another eligible
+provider from continuing.
+
+Governed reusable evidence retains its original provenance and is not modeled
+as a synthetic provider. Processing more Needs increases only the bounded number
+of opportunities required to visit them; it never multiplies the hard request
+or provider candidate ceilings. Exhaustion remains an unresolved Need with
+explicit diagnostics; it never becomes satisfaction.
 
 ## Governed query planning
 
@@ -345,12 +364,18 @@ identifiers, explicit references and governed scope remain unchanged.
 Observed signals per pass, total new planning signals and inference attempts
 have additional request-global bounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
-with the same digest before any targeted provider call. Invalid, rejected,
-unpersisted or replay-mismatched plans cause zero targeted calls. Results are
-re-evaluated with the same candidate × Need decision and stop on satisfaction,
-pass/budget exhaustion, no new grounded observation, no useful signal or a
-typed policy/planning failure. The old same-query targeted behavior remains
-isolated behind the disabled-P6 bootstrap compatibility path.
+with the same digest before any targeted provider call. Once that durable plan
+updates the Need's active plan, the Resolver first re-evaluates the already
+admitted causal `EvidenceCandidate` values with the same native candidate × Need
+and `RequirementSatisfaction` machinery. If the new independently grounded plan
+makes existing evidence sufficient, follow-up stops with zero targeted provider
+calls. Semantic overlap, provider membership or the plan alone still cannot
+fabricate grounding, capability, trust or authority. Invalid, rejected,
+unpersisted or replay-mismatched plans cause zero targeted calls. Otherwise
+targeted retrieval remains bounded and its results are re-evaluated normally,
+stopping on satisfaction, pass/budget exhaustion, no new grounded observation,
+no useful signal or a typed policy/planning failure. The old same-query targeted
+behavior remains isolated behind the disabled-P6 bootstrap compatibility path.
 
 Inference fallback is caller-policy-owned through the reason-specific
 `inference_fallback_on` allowlist. Stable operational/validation causes include
@@ -642,17 +667,30 @@ Need matrix, global budget consumption/exhaustion, unresolved required versus
 optional Needs, provider skip/block reasons and whether the unchanged targeted
 compatibility path was used. This report makes no lifecycle decision.
 
+Need-aware reports also record the hard request and per-provider candidate
+limits/used/remaining values, every allocator opportunity and derivation basis,
+actual returned/admitted and unused/released capacity, required/optional initial
+order, completed initial opportunities, unresolved follow-up entries and
+redistribution decisions. Exhaustion distinguishes
+`request_candidate_budget_exhausted`,
+`provider_candidate_budget_exhausted`,
+`allocation_opportunity_exhausted` and
+`targeted_pass_budget_exhausted`; compatibility booleans remain additive reader
+support rather than collapsing these reasons.
+
 Native P6 reports add the configured strategy, cumulative pass/observation/
 planning/inference budgets and one record per follow-up decision. A provider
 record identifies the pass, Need, prior durable plan, observed evidence refs,
 accepted durable follow-up plan, strategy/fallback, provider, gap before/after,
-budget consumption and normalized stop reason. Durable fallback plans retain
+whether existing evidence was re-evaluated, satisfaction before/after that
+reevaluation, whether provider retrieval remained necessary, targeted call
+count, budget consumption and normalized stop reason. Durable fallback plans retain
 the allowed reason policy and the actual `fallback_cause`; both the Python
 contract and JSON Schema require that cause to be a member of the policy.
 Legacy boolean-only mappings remain readable with an empty reason policy.
-Replay reads the
-committed P4 inference and query-plan records; it does not rerun planning,
-selection, model, adapter, fallback or provider work.
+Replay reads the committed P4 inference, query-plan and resolution records; it
+does not rerun planning, selection, allocation, reevaluation, model, adapter,
+fallback or provider work.
 
 Projection v3 from issue #77 remains provider/backend infrastructure. It may
 retrieve and normalize candidates, but it does not derive Needs, determine

@@ -503,6 +503,94 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     validate("context-resolution.schema.json", report.to_mapping())
 
 
+def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-existing-implementation")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "existing-implementation",
+                    symbol="ExistingRepositoryHandler",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "must-not-be-retrieved",
+                    symbol="ExistingRepositoryHandler",
+                    query_terms=("ExistingRepositoryHandler",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, store = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert report.coverage.gaps == ()
+    pass_facts = report.need_resolution["follow_up"]["passes"][0]
+    assert pass_facts["existing_evidence_reevaluated"] is True
+    assert pass_facts["satisfied_before_reevaluation"] is False
+    assert pass_facts["satisfied_after_reevaluation"] is True
+    assert pass_facts["provider_retrieval_required"] is False
+    assert pass_facts["targeted_call_count"] == 0
+    assert pass_facts["provider"] is None
+    persisted = replay_context_query_plan(
+        audit_store=store,
+        run_id="run-p6",
+        plan_ref=pass_facts["accepted_follow_up_plan_ref"],
+    )
+    observed = next(
+        provenance
+        for provenance in persisted.plan.signal_provenance
+        if provenance.knowledge_kind == "observed_repository"
+    )
+    assert observed.grounding == "grounded"
+    assert observed.source_ref == "repository-source:existing-implementation"
+
+
+def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolved(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-capability-boundary")
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "structural-only",
+                    symbol="ObservedStructuralHelper",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    pass_facts = report.need_resolution["follow_up"]["passes"][0]
+    assert pass_facts["existing_evidence_reevaluated"] is True
+    assert pass_facts["satisfied_after_reevaluation"] is False
+    assert pass_facts["provider_retrieval_required"] is True
+    assert pass_facts["targeted_call_count"] == 1
+    decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "structural-only"
+    )
+    assert decision["grounded"] is True
+    assert decision["capability_compatible"] is False
+    assert decision["satisfied"] is False
+
+
 @pytest.mark.parametrize(
     "metadata",
     [
@@ -725,7 +813,7 @@ def test_global_pass_budget_has_no_planner_or_provider_n_plus_one(
     assert counting.calls == 2
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 2
     assert report.need_resolution["skipped_need_reasons"] == {
-        planning_input.context_need_ref: "max_targeted_passes_reached"
+        planning_input.context_need_ref: "targeted_pass_budget_exhausted"
     }
 
 
@@ -792,7 +880,7 @@ def test_global_pass_budget_is_allocated_deterministically_across_needs(
     assert targeted[0].evidence_requirements[0].id == "need-alpha"
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 1
     assert report.need_resolution["skipped_need_reasons"]["need-beta"] == (
-        "max_targeted_passes_reached"
+        "targeted_pass_budget_exhausted"
     )
 
 

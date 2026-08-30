@@ -1456,7 +1456,7 @@ def test_multiple_native_needs_share_planning_and_candidate_budgets(
     budget = report["need_resolution"]["budget"]
     assert budget["candidate_limit"] == 2
     assert budget["candidates_admitted"] <= 2
-    assert budget["provider_call_limit"] == 23
+    assert budget["provider_call_limit"] == 27
     assert budget["provider_calls_used"] <= budget["provider_call_limit"]
 
 
