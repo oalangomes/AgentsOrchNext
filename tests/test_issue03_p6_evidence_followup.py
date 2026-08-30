@@ -1934,3 +1934,5 @@ def test_replay_has_zero_strategy_inference_adapter_or_provider_effect(
     assert replayed_inference.accepted_proposal is not None
     assert replayed_plan == outcome.persisted_plan
     assert (adapter.build_calls, adapter.run_calls) == before
+
+# temporary focused-validation push trigger
