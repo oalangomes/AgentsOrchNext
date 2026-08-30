@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from agentsorch.context.resolution import (
     ContextProviderResult,
     ContextResolutionRequest,
     EvidenceCandidate,
+    EvidenceRelationship,
     register_context_provider_adapter,
 )
 from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
@@ -28,6 +30,7 @@ from harness import (
     PassiveFollowUpObservation,
     PassiveResolutionObservation,
     TripwireExecutor,
+    _all_plan_audits,
     assert_native_defaults,
     build_demand,
     create_temporary_benchmark_config,
@@ -36,6 +39,7 @@ from harness import (
     minimal_catalog,
     seed_context_needs,
 )
+from validate import validate as validate_native_artifact
 
 
 HERE = Path(__file__).resolve().parent
@@ -67,6 +71,7 @@ class SyntheticProvider:
         content: str,
         symbol: str,
         implementation: bool = False,
+        relationship_type: str | None = None,
     ) -> EvidenceCandidate:
         capabilities = ("implementation",) if implementation else ()
         capability_sources = (
@@ -84,6 +89,18 @@ class SyntheticProvider:
             capabilities=capabilities,
             capability_sources=capability_sources,
             metadata={"symbols": [symbol]},
+            resolved_via_relationships=(
+                (
+                    EvidenceRelationship(
+                        type=relationship_type,
+                        target=source,
+                        provider=definition.id,
+                        discovered_from=source,
+                    ),
+                )
+                if relationship_type is not None
+                else ()
+            ),
         )
 
     def resolve(
@@ -120,6 +137,7 @@ class SyntheticProvider:
                     content="def existing_service(): pass",
                     symbol="existing_service",
                     implementation=True,
+                    relationship_type="implements",
                 ),
             )
         else:
@@ -130,6 +148,7 @@ class SyntheticProvider:
                     source="tests/test_example.py",
                     content="def test_existing_service(): pass",
                     symbol="test_existing_service",
+                    relationship_type="tests",
                 ),
             )
         return ContextProviderResult(
@@ -246,6 +265,31 @@ def test_fixture_is_exactly_two_v3_needs_without_ground_truth_or_observed_aliase
     assert len(needs) == 2
     assert [item["kind"] for item in needs] == ["code", "tests"]
     assert all(item["schema_version"] == 3 for item in needs)
+    by_role = {item["provenance"]["benchmark_role"]: item for item in needs}
+    implementation = by_role["implementation"]
+    tests = by_role["tests"]
+    assert implementation["requirement"] == "required"
+    assert implementation["semantics"]["satisfaction"] == {
+        "minimum_relevant": 1,
+        "target": 2,
+        "priority": 100,
+        "min_alignment_score": 0.45,
+        "required_capabilities": ["implementation"],
+    }
+    assert tests["requirement"] == "required"
+    assert tests["semantics"]["satisfaction"] == {
+        "minimum_relevant": 1,
+        "target": 1,
+        "priority": 90,
+        "min_alignment_score": 0.45,
+        "required_capabilities": [],
+    }
+    assert all(
+        item["semantics"]["scope"]["repository_refs"] == []
+        and item["semantics"]["scope"]["path_refs"] == []
+        and item["derivation"]["source"] == "benchmarks/006/demand.txt"
+        for item in needs
+    )
     rendered = FIXTURE.read_text(encoding="utf-8")
     for forbidden in (
         "medicationUsageHistoryService.js",
@@ -255,7 +299,9 @@ def test_fixture_is_exactly_two_v3_needs_without_ground_truth_or_observed_aliase
         '"requested_identifiers"',
     ):
         assert forbidden not in rendered
-    assert "get_medication_history" in rendered
+    demand_text = DEMAND.read_text(encoding="utf-8")
+    assert implementation["semantics"]["subject"] in demand_text
+    assert tests["semantics"]["subject"].removeprefix("tests for ") in demand_text
 
 
 def test_public_lifecycle_observer_sees_real_initial_inputs_without_requested_ids(
@@ -283,6 +329,13 @@ def test_native_initial_planner_uses_real_global_budget(tmp_path: Path) -> None:
     signal_counts = [len(item["query"]["signals"]) for item in plans]
     assert all(count <= 8 for count in signal_counts)
     assert sum(signal_counts) <= EXPECTED_NATIVE_QUERY_SIGNALS
+    repository = run["repository"]
+    assert isinstance(repository, DemandRepository)
+    persisted = [
+        item["plan"]
+        for item in _all_plan_audits(repository, "synthetic-native")
+    ]
+    assert all(plan in persisted for plan in plans)
 
 
 def test_follow_up_uses_real_deterministic_coordinator_without_inference(
@@ -329,13 +382,31 @@ def test_context_view_precedes_binding_unavailable_and_executor_stays_zero(
     assert isinstance(executor, TripwireExecutor)
     assert executor.calls == 0
     assert not any(item.type == "execution.recorded" for item in events)
+    assert not any(
+        item.type
+        in {
+            "artifact.approved",
+            "artifact.proposed",
+            "artifact.validated",
+            "gate.evaluated",
+            "stage.outcome.recorded",
+            "transition.applied",
+            "transition.use.recorded",
+        }
+        for item in events
+    )
+    assert any(
+        item.type == "stage.blocked"
+        and item.payload.get("reason") == "required_binding_unavailable"
+        for item in events
+    )
     run_dir = repository.directory / "runs" / "synthetic-native"
     executions = run_dir / "executions"
     results = run_dir / "results"
     assert not executions.exists() or not tuple(executions.glob("*.json"))
     assert not results.exists() or not tuple(results.glob("*.json"))
     advanced = run["advanced"]
-    assert getattr(advanced, "state") is not None
+    assert advanced.state is not None
     assert advanced.state.stage_instances[0].status == "blocked"
 
 
@@ -354,7 +425,7 @@ def test_unresolved_required_need_blocks_before_context_view(
     assert isinstance(executor, TripwireExecutor)
     assert executor.calls == 0
     advanced = run["advanced"]
-    assert getattr(advanced, "state") is not None
+    assert advanced.state is not None
     assert advanced.state.stage_instances[0].status == "blocked"
 
 
@@ -369,7 +440,7 @@ def test_request_global_provider_budget_is_not_reset_between_needs_or_passes(
     )
     assert len(provider.requests) == 1
     advanced = run["advanced"]
-    state = getattr(advanced, "state")
+    state = advanced.state
     assert state is not None
     statuses = {
         item["provenance"]["benchmark_role"]: item["status"]
@@ -459,3 +530,93 @@ def test_native_metric_language_does_not_claim_multi_call_recall_at_80() -> None
     assert "Final GT recovery after bounded follow-up" in source
     assert '"native_final"' in source
     assert "Final Recall@80" not in source
+
+
+def test_validator_separates_initial_final_recovery_and_false_coverage(
+    tmp_path: Path,
+) -> None:
+    initial_source = "src/example/initial.py"
+    follow_up_source = "tests/test_example.py"
+    rejected_source = "src/example/rejected.py"
+    execution = {
+        "context_needs": [
+            {
+                "id": "implementation-need",
+                "provenance": {"benchmark_role": "implementation"},
+            },
+            {
+                "id": "tests-need",
+                "provenance": {"benchmark_role": "tests"},
+            },
+        ],
+        "production_audits": {
+            "context_resolution": {
+                "report": {
+                    "providers": [
+                        {
+                            "provider": "synthetic",
+                            "mode": "discovery",
+                            "candidates": [
+                                {"id": "initial", "source": initial_source},
+                                {"id": "rejected", "source": rejected_source},
+                            ],
+                        },
+                        {
+                            "provider": "synthetic",
+                            "mode": "targeted",
+                            "candidates": [
+                                {"id": "follow-up", "source": follow_up_source}
+                            ],
+                        },
+                    ],
+                    "coverage": {
+                        "requirements": [
+                            {
+                                "requirement_id": "implementation-need",
+                                "satisfied_by": [{"source": initial_source}],
+                            },
+                            {
+                                "requirement_id": "tests-need",
+                                "satisfied_by": [{"source": follow_up_source}],
+                            },
+                        ]
+                    },
+                    "selected": [
+                        {"source": initial_source},
+                        {"source": follow_up_source},
+                    ],
+                }
+            }
+        },
+    }
+    truth = {
+        "ground_truth_sources": [initial_source, follow_up_source],
+        "satisfying_sources": {
+            "implementation": [initial_source],
+            "tests": [follow_up_source],
+        },
+    }
+    execution_path = tmp_path / "execution.json"
+    truth_path = tmp_path / "truth.json"
+    execution_path.write_text(json.dumps(execution), encoding="utf-8")
+    truth_path.write_text(json.dumps(truth), encoding="utf-8")
+
+    _valid, result = validate_native_artifact(execution_path, truth_path)
+    metrics = result["metrics"]
+    assert metrics["native_initial"]["sources"] == [initial_source]
+    assert metrics["native_final"]["sources"] == [
+        initial_source,
+        follow_up_source,
+    ]
+    assert metrics["false_coverage_total"] == 0
+
+    execution["production_audits"]["context_resolution"]["report"][
+        "coverage"
+    ]["requirements"][0]["satisfied_by"] = [{"source": rejected_source}]
+    execution_path.write_text(json.dumps(execution), encoding="utf-8")
+    _valid, result = validate_native_artifact(execution_path, truth_path)
+    assert result["metrics"]["false_coverage"] == {
+        "implementation": [rejected_source],
+        "tests": [],
+    }
+    assert result["metrics"]["false_coverage_total"] == 1

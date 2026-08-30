@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 
 FROZEN_PROJECTION_FINGERPRINT = (
@@ -152,6 +153,104 @@ def _signal_counts(initial_plans: object) -> list[int]:
     return counts
 
 
+def _need_contracts_are_frozen(needs: object) -> bool:
+    if not isinstance(needs, list) or len(needs) != 2:
+        return False
+    by_role: dict[str, Mapping[str, Any]] = {}
+    for need in needs:
+        if not isinstance(need, Mapping):
+            return False
+        provenance = need.get("provenance", {})
+        if not isinstance(provenance, Mapping):
+            return False
+        role = str(provenance.get("benchmark_role", ""))
+        by_role[role] = need
+    expected = {
+        "implementation": {
+            "kind": "code",
+            "minimum_relevant": 1,
+            "target": 2,
+            "priority": 100,
+            "required_capabilities": ["implementation"],
+        },
+        "tests": {
+            "kind": "tests",
+            "minimum_relevant": 1,
+            "target": 1,
+            "priority": 90,
+            "required_capabilities": [],
+        },
+    }
+    if set(by_role) != set(expected):
+        return False
+    for role, contract in expected.items():
+        need = by_role[role]
+        semantics = need.get("semantics", {})
+        semantics = semantics if isinstance(semantics, Mapping) else {}
+        satisfaction = semantics.get("satisfaction", {})
+        satisfaction = (
+            satisfaction if isinstance(satisfaction, Mapping) else {}
+        )
+        scope = semantics.get("scope", {})
+        scope = scope if isinstance(scope, Mapping) else {}
+        if (
+            int(str(need.get("schema_version", 0))) != 3
+            or need.get("requirement") != "required"
+            or need.get("kind") != contract["kind"]
+            or satisfaction.get("minimum_relevant")
+            != contract["minimum_relevant"]
+            or satisfaction.get("target") != contract["target"]
+            or satisfaction.get("priority") != contract["priority"]
+            or satisfaction.get("min_alignment_score") != 0.45
+            or satisfaction.get("required_capabilities")
+            != contract["required_capabilities"]
+            or scope.get("repository_refs", []) != []
+            or scope.get("path_refs", []) != []
+        ):
+            return False
+    return True
+
+
+def _initial_plans_are_persisted(
+    initial_plans: object,
+    production_audits: object,
+) -> bool:
+    if not isinstance(initial_plans, list) or len(initial_plans) != 2:
+        return False
+    if not isinstance(production_audits, Mapping):
+        return False
+    raw_audits = production_audits.get("context_query_plans", [])
+    if not isinstance(raw_audits, list):
+        return False
+    persisted = [
+        item.get("plan")
+        for item in raw_audits
+        if isinstance(item, Mapping)
+        and item.get("kind") == "context_query_plan"
+        and isinstance(item.get("plan_ref"), str)
+        and bool(item.get("plan_ref"))
+        and isinstance(item.get("plan_digest"), str)
+        and str(item.get("plan_digest")).startswith("sha256:")
+    ]
+    return all(plan in persisted for plan in initial_plans)
+
+
+def _need_resolution(report: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = report.get("need_resolution", {})
+    return value if isinstance(value, Mapping) else {}
+
+
+def _required_needs_resolved(needs: object) -> bool:
+    return isinstance(needs, list) and all(
+        isinstance(item, Mapping)
+        and (
+            item.get("requirement") != "required"
+            or item.get("status") in {"satisfied", "waived"}
+        )
+        for item in needs
+    )
+
+
 def validate(
     execution_path: Path,
     truth_path: Path,
@@ -178,7 +277,7 @@ def validate(
     satisfying = truth.get("satisfying_sources", {})
     satisfying = satisfying if isinstance(satisfying, Mapping) else {}
     for role in ("implementation", "tests"):
-        allowed = set(str(item) for item in satisfying.get(role, []))
+        allowed = {str(item) for item in satisfying.get(role, [])}
         satisfied_by = coverage.get(role, {}).get("satisfied_by", [])
         actual = [
             str(item.get("source", ""))
@@ -244,7 +343,35 @@ def validate(
     needs = execution.get("context_needs", [])
     controls = execution.get("controls", {})
     final_state = execution.get("final_state", {})
+    production_audits = execution.get("production_audits", {})
+    need_resolution = _need_resolution(report)
+    resolution_budget = need_resolution.get("budget", {})
+    resolution_budget = (
+        resolution_budget if isinstance(resolution_budget, Mapping) else {}
+    )
+    follow_up = need_resolution.get("follow_up", {})
+    follow_up = follow_up if isinstance(follow_up, Mapping) else {}
+    follow_up_budget = follow_up.get("budget", {})
+    follow_up_budget = (
+        follow_up_budget if isinstance(follow_up_budget, Mapping) else {}
+    )
     signal_counts = _signal_counts(initial_plans)
+    required_resolved = _required_needs_resolved(needs)
+    context_view = (
+        final_state.get("context_view")
+        if isinstance(final_state, Mapping)
+        else None
+    )
+    stage_instances = (
+        final_state.get("stage_instances", [])
+        if isinstance(final_state, Mapping)
+        else []
+    )
+    stage_block_reasons = (
+        final_state.get("stage_block_reasons", [])
+        if isinstance(final_state, Mapping)
+        else []
+    )
 
     validity: dict[str, bool] = {
         "exactly_two_context_needs": isinstance(needs, list) and len(needs) == 2,
@@ -260,8 +387,20 @@ def validate(
             and int(str(item.get("schema_version", 0))) == 2
             for item in needs
         ),
+        "frozen_context_need_contracts": _need_contracts_are_frozen(needs),
         "two_initial_plans": isinstance(initial_plans, list)
         and len(initial_plans) == 2,
+        "initial_plans_deterministic": isinstance(initial_plans, list)
+        and len(initial_plans) == 2
+        and all(
+            isinstance(item, Mapping)
+            and isinstance(item.get("strategy"), Mapping)
+            and item["strategy"].get("selected") == "deterministic"
+            for item in initial_plans
+        ),
+        "initial_plans_persisted": _initial_plans_are_persisted(
+            initial_plans, production_audits
+        ),
         "initial_global_signal_allocation_respected": len(signal_counts) == 2
         and all(count <= 8 for count in signal_counts)
         and sum(signal_counts) <= 16,
@@ -270,6 +409,11 @@ def validate(
         )
         and passive.get("production_persisted") is False
         and passive.get("source") == "passive benchmark observation",
+        "initial_inputs_observed_at_lifecycle_boundary": isinstance(
+            passive, Mapping
+        )
+        and passive.get("boundary") == "ContextResolver.resolve_input"
+        and passive.get("producer") == "ConfiguredLifecycleRuntime",
         "requested_identifiers_empty": isinstance(initial_inputs, list)
         and len(initial_inputs) == 2
         and all(
@@ -281,6 +425,11 @@ def validate(
         and controls.get("native_initial_max_query_signals") == 16,
         "native_follow_up_budget_16": isinstance(controls, Mapping)
         and controls.get("native_follow_up_max_planning_signals") == 16,
+        "native_follow_up_policy_frozen": isinstance(controls, Mapping)
+        and controls.get("native_follow_up_enabled") is True
+        and controls.get("native_follow_up_max_observed_signals_per_pass") == 4
+        and controls.get("native_follow_up_max_inference_attempts") == 1
+        and controls.get("native_follow_up_strategy") == "deterministic",
         "native_coordinator_budget_16": isinstance(controls, Mapping)
         and controls.get("native_coordinator_max_query_signals") == 16,
         "projection_v3": isinstance(controls, Mapping)
@@ -298,6 +447,19 @@ def validate(
         and controls.get("max_candidates") == 100
         and controls.get("max_candidates_semantics")
         == "request-global candidate admission limit",
+        "production_candidate_budget_is_request_global": (
+            resolution_budget.get("candidate_limit") == 100
+            and int(str(resolution_budget.get("candidates_admitted", 101))) <= 100
+            and isinstance(
+                resolution_budget.get("candidates_by_provider", {}), Mapping
+            )
+            and all(
+                int(str(value)) <= 80
+                for value in resolution_budget.get(
+                    "candidates_by_provider", {}
+                ).values()
+            )
+        ),
         "no_inference_configured": isinstance(controls, Mapping)
         and controls.get("inference_configured") is False,
         "no_inference_attempted": isinstance(follow_up_outcomes, list)
@@ -305,20 +467,40 @@ def validate(
             not bool(item.get("inference_attempted"))
             for item in follow_up_outcomes
             if isinstance(item, Mapping)
-        ),
+        )
+        and follow_up_budget.get("inference_attempts_used") == 0,
         "executor_not_called": isinstance(final_state, Mapping)
         and final_state.get("executor_calls") == 0,
         "execution_envelope_absent": isinstance(final_state, Mapping)
         and final_state.get("execution_envelope_produced") is False,
         "execution_result_absent": isinstance(final_state, Mapping)
         and final_state.get("execution_result_produced") is False,
+        "execution_and_governance_events_absent": isinstance(
+            final_state, Mapping
+        )
+        and final_state.get("execution_recorded_events") == 0
+        and final_state.get("forbidden_lifecycle_events") == [],
+        "context_stop_matches_need_outcome": (
+            isinstance(stage_instances, list)
+            and len(stage_instances) == 1
+            and isinstance(stage_instances[0], Mapping)
+            and stage_instances[0].get("status") == "blocked"
+            and (
+                (
+                    required_resolved
+                    and isinstance(context_view, Mapping)
+                    and "required_binding_unavailable" in stage_block_reasons
+                )
+                or (not required_resolved and context_view is None)
+            )
+        ),
     }
     valid_harness = all(validity.values())
 
-    implementation_allowed = set(
+    implementation_allowed = {
         str(item) for item in satisfying.get("implementation", [])
-    )
-    tests_allowed = set(str(item) for item in satisfying.get("tests", []))
+    }
+    tests_allowed = {str(item) for item in satisfying.get("tests", [])}
     false_total = sum(len(items) for items in false_coverage.values())
     outcome = {
         "implementation_recovered": bool(implementation_allowed & final_sources),

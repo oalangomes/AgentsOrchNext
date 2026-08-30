@@ -48,7 +48,7 @@ only. Runtime ownership coordinates are materialized when the Needs are
 recorded.
 
 The fixture contains no ground-truth path, repository-observed alias, fake path
-reference, or requested-identifier field. `get_medication_history` appears
+reference, or requested-identifier field. The Demand-named capability appears
 only as Demand-supported semantic content and receives no benchmark-specific
 promotion.
 
@@ -57,7 +57,7 @@ promotion.
 The current public native lifecycle integration constructs
 `QueryPlanningInput` from Need semantics, governed reusable context, and
 `scope.path_refs`; it does not currently populate `requested_identifiers`.
-Arm B preserves that behavior. It does not promote `get_medication_history`
+Arm B preserves that behavior. It does not promote the Demand-named capability
 into an exact/protected requested identifier.
 
 The raw initial `QueryPlanningInput` is not production-persisted today.

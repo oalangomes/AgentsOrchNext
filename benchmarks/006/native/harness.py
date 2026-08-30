@@ -6,9 +6,9 @@ import json
 import os
 import subprocess
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
 
 import yaml
 
@@ -518,12 +518,32 @@ def _execution_artifacts(
         else ()
     )
     events = repository.events.read_all()
+    forbidden_event_types = {
+        "artifact.approved",
+        "artifact.proposed",
+        "artifact.validated",
+        "execution.recorded",
+        "gate.evaluated",
+        "lifecycle.completed",
+        "lifecycle.terminated",
+        "stage.outcome.recorded",
+        "transition.applied",
+        "transition.use.recorded",
+    }
     return {
         "execution_envelopes": [path.name for path in executions],
         "execution_results": [path.name for path in results],
         "execution_recorded_events": sum(
             item.type == "execution.recorded" for item in events
         ),
+        "forbidden_lifecycle_events": [
+            item.type for item in events if item.type in forbidden_event_types
+        ],
+        "stage_block_reasons": [
+            str(item.payload.get("reason", ""))
+            for item in events
+            if item.type == "stage.blocked"
+        ],
     }
 
 
@@ -707,6 +727,29 @@ def run_native_context(
         raise AssertionError("context-only stop produced execution audit artifacts")
     if execution_artifacts["execution_recorded_events"]:
         raise AssertionError("context-only stop produced execution.recorded")
+    if execution_artifacts["forbidden_lifecycle_events"]:
+        raise AssertionError(
+            "context-only stop crossed the execution/governance boundary"
+        )
+
+    required_needs_resolved = all(
+        item.get("requirement") != "required"
+        or item.get("status") in {"satisfied", "waived"}
+        for item in state.context_need_refs
+    )
+    if required_needs_resolved:
+        if context_view is None:
+            raise AssertionError(
+                "satisfied required Needs did not produce LifecycleContextView"
+            )
+        if "required_binding_unavailable" not in execution_artifacts[
+            "stage_block_reasons"
+        ]:
+            raise AssertionError(
+                "context-only stop did not block on unavailable binding"
+            )
+    elif context_view is not None:
+        raise AssertionError("unresolved required Need reached LifecycleContextView")
 
     initial_inputs = copy.deepcopy(
         resolution_observation.initial_query_planning_inputs
@@ -747,6 +790,14 @@ def run_native_context(
             "native_follow_up_max_planning_signals": (
                 follow_up_policy.max_planning_signals
             ),
+            "native_follow_up_enabled": follow_up_policy.enabled,
+            "native_follow_up_max_observed_signals_per_pass": (
+                follow_up_policy.max_observed_signals_per_pass
+            ),
+            "native_follow_up_max_inference_attempts": (
+                follow_up_policy.max_inference_attempts
+            ),
+            "native_follow_up_strategy": follow_up_policy.strategy.selected,
             "native_coordinator_max_query_signals": coordinator.max_query_signals,
             "inference_configured": False,
         },
@@ -792,6 +843,12 @@ def run_native_context(
             ),
             "execution_recorded_events": (
                 execution_artifacts["execution_recorded_events"]
+            ),
+            "forbidden_lifecycle_events": copy.deepcopy(
+                execution_artifacts["forbidden_lifecycle_events"]
+            ),
+            "stage_block_reasons": copy.deepcopy(
+                execution_artifacts["stage_block_reasons"]
             ),
         },
     }
