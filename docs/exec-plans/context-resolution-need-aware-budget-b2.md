@@ -58,6 +58,10 @@ provider ranking, Need semantics, planning and Projection remain unchanged.
 - `_ResolutionBudget` remains the only hard candidate/call accounting authority.
 - Soft opportunities cap one retrieval request but never admit candidates.
 - Required initial opportunities precede every follow-up opportunity.
+- Initial shares protect only required Needs still awaiting an initial
+  opportunity; hypothetical follow-up passes reserve no candidate capacity.
+- Follow-up consumes only provider/request hard-budget residual after initial
+  work.
 - Priority orders equal-phase work and residual redistribution; it cannot bypass
   protected opportunities for waiting required Needs.
 - Persisted/replayed facts describe the original allocation; replay performs no
@@ -96,12 +100,14 @@ provider ranking, Need semantics, planning and Projection remain unchanged.
 | AC-08 | Reevaluation does not fabricate grounding/authority | capability-insufficient reevaluation plus existing semantic/grounding/authority regressions | P5/P6 tests | PASS |
 | AC-09 | Replay, legacy/v2 and provider-policy behavior remain stable | existing full repository regressions | `1066 passed, 2 skipped` | PASS |
 | AC-10 | Frozen budgets and absence of benchmark/provider/LLM hardcode | default/source assertions, static allocator test and Guardian AUDIT | tests + Guardian | PASS |
+| AC-11 | A configured targeted pass does not reduce weighted initial capacity for required Needs | `test_targeted_pass_availability_does_not_reserve_initial_candidate_capacity` | `tests/test_context_resolution_issue03.py` | pending validation |
 
 ## Negative assertions
 
 - no hardcoded allocation split, provider name, Need kind or benchmark term;
 - no hard budget/counter reset between Needs or passes;
 - no follow-up before all eligible required Needs complete initial opportunity;
+- no candidate reservation for a hypothetical follow-up pass;
 - no targeted provider call when reevaluation satisfies the Need;
 - no semantic-overlap-only grounding, authority promotion or false satisfaction;
 - no provider/planner/inference/reallocation effect on replay;

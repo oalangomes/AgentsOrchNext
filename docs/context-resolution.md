@@ -98,15 +98,15 @@ explicit `(-priority, id)` order before any required Need may enter follow-up.
 Each initial opportunity is a deterministic weighted share of the provider and
 request capacity still available. Its weight is
 `max(target, minimum_relevant, 1)` and the calculation protects eligible
-required Needs still waiting plus remaining targeted-pass capacity. Priority
-controls order and residual redistribution, not monopoly. A provider returning
-fewer candidates than its opportunity uses only the actual admitted count, so
-unused capacity is released immediately. When follow-up is unnecessary, its
-soft protection is removed and optional Needs may reuse the residual capacity;
-optional work is scheduled only after required initial/follow-up work and cannot
-starve it. Provider eligibility is evaluated independently, so a disabled,
-incapable, unavailable or exhausted provider does not prevent another eligible
-provider from continuing.
+required Needs still waiting. Future follow-up passes do not reserve candidate
+capacity or participate in the initial-share denominator. Priority controls
+order and residual redistribution, not monopoly. A provider returning fewer
+candidates than its opportunity uses only the actual admitted count, so unused
+capacity is released immediately. Follow-up may use only the provider/request
+hard-budget residual left after initial work. Optional work is scheduled only
+after required initial/follow-up work and cannot starve it. Provider eligibility
+is evaluated independently, so a disabled, incapable, unavailable or exhausted
+provider does not prevent another eligible provider from continuing.
 
 Governed reusable evidence retains its original provenance and is not modeled
 as a synthetic provider. Processing more Needs increases only the bounded number

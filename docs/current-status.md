@@ -113,9 +113,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   (oportunidades soft deterministicas). Todos os required Needs elegiveis recebem
   initial opportunity em ordem explicita de prioridade/id antes de follow-up;
   shares derivam de target/minimum, Needs ainda aguardando, capacidade restante
-  e passes targeted. Capacidade nao usada e liberada e redistribuida, optional
-  entra somente depois do trabalho required e exhaustion distingue request,
-  provider, opportunity e targeted-pass. Depois de um plano P6 duravel atualizar
+  por provider/request, sem reserva antecipada para passes targeted. Capacidade
+  nao usada e liberada e redistribuida; follow-up consome somente o residual do
+  hard ledger e optional entra somente depois do trabalho required. Exhaustion
+  distingue request, provider, opportunity e targeted-pass. Depois de um plano
+  P6 duravel atualizar
   `plan_by_need`, os candidates causais existentes sao reavaliados pela mesma
   machinery nativa antes de qualquer targeted provider; satisfaction nessa etapa
   produz zero nova chamada sem alterar grounding, authority, Query Planner, Need

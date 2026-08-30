@@ -1486,7 +1486,6 @@ class _NeedBudgetAllocator:
         remaining: int,
         requirement: EvidenceRequirement,
         waiting: tuple[EvidenceRequirement, ...],
-        follow_up_units: int,
     ) -> int:
         if remaining <= 0:
             return 0
@@ -1494,7 +1493,7 @@ class _NeedBudgetAllocator:
         waiting_weight = sum(
             _NeedBudgetAllocator.requirement_weight(item) for item in waiting
         )
-        denominator = waiting_weight + max(0, follow_up_units)
+        denominator = waiting_weight
         if denominator <= 0:
             return remaining
         return min(remaining, max(1, (remaining * current_weight) // denominator))
@@ -1538,20 +1537,16 @@ class _NeedBudgetAllocator:
         phase: str,
         provider_waiting: tuple[EvidenceRequirement, ...],
         request_waiting: tuple[EvidenceRequirement, ...],
-        protect_follow_up: bool,
     ) -> _ResolutionBudgetLease:
-        follow_up_units = self.max_targeted_passes if protect_follow_up else 0
         provider_allowed = self._weighted_share(
             remaining=self.budget.provider_candidates_remaining(provider_id),
             requirement=requirement,
             waiting=provider_waiting,
-            follow_up_units=follow_up_units,
         )
         request_allowed = self._weighted_share(
             remaining=self.budget.request_candidates_remaining,
             requirement=requirement,
             waiting=request_waiting,
-            follow_up_units=follow_up_units,
         )
         provider_allowed = self._protect_waiting_minimum(
             allowed=provider_allowed,
@@ -1583,7 +1578,7 @@ class _NeedBudgetAllocator:
                 "requirement_weight": self.requirement_weight(requirement),
                 "provider_waiting": [item.id for item in provider_waiting],
                 "request_waiting": [item.id for item in request_waiting],
-                "follow_up_units_protected": follow_up_units,
+                "follow_up_units_protected": 0,
                 "provider_remaining_before": self.budget.provider_candidates_remaining(
                     provider_id
                 ),
@@ -3205,14 +3200,6 @@ class ContextResolver:
                             requirement, provider_id=provider_id
                         ),
                         request_waiting=waiting_initial_requirements(requirement),
-                        protect_follow_up=(
-                            self.policy.max_targeted_passes > 0
-                            and follow_up_budget.remaining_passes > 0
-                            and any(
-                                _coverage_has_gap(coverage, item.id)
-                                for item in required_gaps
-                            )
-                        ),
                     )
                     result = self._invoke_need_provider(
                         adapter=adapter,
@@ -3348,14 +3335,6 @@ class ContextResolver:
                         requirement, provider_id=provider_id
                     ),
                     request_waiting=waiting_initial_requirements(requirement),
-                    protect_follow_up=(
-                        self.policy.max_targeted_passes > 0
-                        and follow_up_budget.remaining_passes > 0
-                        and any(
-                            _coverage_has_gap(coverage, item.id)
-                            for item in required_gaps
-                        )
-                    ),
                 )
                 result = self._invoke_need_provider(
                     adapter=adapter,

@@ -635,19 +635,68 @@ def test_required_initial_soft_shares_prevent_priority_starvation(
         first.id,
         second.id,
     ]
-    assert [call.max_candidates for call in provider.calls] == [40, 20]
+    initial_limits = [call.max_candidates for call in provider.calls]
+    assert all(limit > 0 for limit in initial_limits)
+    assert sum(initial_limits) == 80
     assert report.coverage.gaps == ()
     assert report.need_resolution["budget"]["candidates_by_provider"] == {
-        "fixture": 60
+        "fixture": 80
     }
     opportunities = report.need_resolution["allocator"]["opportunities"]
-    assert [item["allowed_max_candidates"] for item in opportunities] == [40, 20]
+    assert [item["allowed_max_candidates"] for item in opportunities] == initial_limits
     assert report.need_resolution["scheduling"]["required_initial_order"] == [
         first.id,
         second.id,
     ]
     assert all(
         item["phase"] == "initial_required" for item in opportunities
+    )
+
+
+def test_targeted_pass_availability_does_not_reserve_initial_candidate_capacity(
+    tmp_path: Path,
+) -> None:
+    first = _requirement(
+        "need-weight-two",
+        minimum_relevant=2,
+        target=2,
+        priority=100,
+    )
+    second = _requirement("need-weight-one", target=1, priority=90)
+    first_plan, second_plan = _plan(first), _plan(second)
+
+    def run(max_targeted_passes: int) -> tuple[list[int], ContextResolutionReport]:
+        provider = NeedFixtureProvider(
+            {
+                (first.id, "discovery"): _candidate_batch(first, first_plan, 80),
+                (second.id, "discovery"): _candidate_batch(second, second_plan, 80),
+            }
+        )
+        report = _resolver(
+            tmp_path,
+            provider,
+            max_candidates=100,
+            max_candidates_per_provider=80,
+            max_evidence=30,
+            max_targeted_passes=max_targeted_passes,
+        ).resolve_input(
+            _input(tmp_path, (first, second), plans=(first_plan, second_plan))
+        )
+        return [call.max_candidates for call in provider.calls], report
+
+    without_follow_up, _ = run(0)
+    with_follow_up, report = run(1)
+
+    assert with_follow_up == without_follow_up
+    assert sum(with_follow_up) == 80
+    assert with_follow_up[0] > with_follow_up[1] > 0
+    assert report.need_resolution["budget"]["request_candidate_limit"] == 100
+    assert report.need_resolution["budget"]["provider_candidate_budgets"] == [
+        {"provider": "fixture", "limit": 80, "used": 80, "remaining": 0}
+    ]
+    assert all(
+        item["derivation_basis"]["follow_up_units_protected"] == 0
+        for item in report.need_resolution["allocator"]["opportunities"]
     )
 
 
@@ -699,7 +748,7 @@ def test_unused_initial_capacity_is_released_and_reaches_follow_up(
     assert report.coverage.gaps == ()
 
 
-def test_unused_follow_up_protection_is_reused_by_optional_need(
+def test_unused_initial_capacity_is_reused_by_optional_need(
     tmp_path: Path,
 ) -> None:
     required = _requirement("need-required", priority=100)
@@ -731,7 +780,7 @@ def test_unused_follow_up_protection_is_reused_by_optional_need(
         (required.id, "discovery"),
         (optional.id, "discovery"),
     ]
-    assert provider.calls[0].max_candidates == 40
+    assert provider.calls[0].max_candidates == 80
     assert provider.calls[1].max_candidates == 79
     assert report.need_resolution["unresolved_required"] == []
     assert report.need_resolution["budget"]["candidates_by_provider"] == {
