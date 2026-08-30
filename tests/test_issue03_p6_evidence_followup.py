@@ -236,6 +236,7 @@ def _candidate(
     capability: str = "implementation",
     query_terms: tuple[str, ...] = (),
     provider: str = "fixture",
+    source_ref: str | None = None,
 ) -> EvidenceCandidate:
     bounded_content = content or (
         f"bounded repository evidence defines {symbol} for {candidate_id}"
@@ -253,7 +254,7 @@ def _candidate(
         capabilities=(capability,),
         capability_sources={capability: "provider_classification"},
         query_terms=query_terms,
-        source_ref=f"repository-source:{candidate_id}",
+        source_ref=source_ref or f"repository-source:{candidate_id}",
         metadata=(
             metadata
             if metadata is not None
@@ -507,19 +508,27 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
     tmp_path: Path,
 ) -> None:
     planning_input = _planning_input("need-existing-implementation")
+    observed_symbol = "ExistingRepositoryHandler"
     provider = _EvidenceProvider(
         {
             (planning_input.context_need_ref, "discovery", 0): (
                 _candidate(
-                    "existing-implementation",
-                    symbol="ExistingRepositoryHandler",
+                    "repository-observer-a",
+                    symbol=observed_symbol,
+                    capability="tests",
+                    source_ref="repository-source:observer-a",
+                ),
+                _candidate(
+                    "existing-implementation-b",
+                    query_terms=(observed_symbol,),
+                    source_ref="repository-source:implementation-b",
                 ),
             ),
             (planning_input.context_need_ref, "targeted", 0): (
                 _candidate(
                     "must-not-be-retrieved",
-                    symbol="ExistingRepositoryHandler",
-                    query_terms=("ExistingRepositoryHandler",),
+                    symbol=observed_symbol,
+                    query_terms=(observed_symbol,),
                 ),
             ),
         }
@@ -550,7 +559,22 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
         if provenance.knowledge_kind == "observed_repository"
     )
     assert observed.grounding == "grounded"
-    assert observed.source_ref == "repository-source:existing-implementation"
+    assert observed.source_ref == "repository-source:observer-a"
+    decisions = {
+        item["candidate_id"]: item
+        for item in report.need_resolution["candidate_need_evaluations"]
+    }
+    assert decisions["repository-observer-a"]["grounded"] is False
+    assert (
+        decisions["repository-observer-a"]["grounding_reason"]
+        == "observed_repository_self_grounding_rejected"
+    )
+    assert decisions["existing-implementation-b"]["grounded"] is True
+    assert (
+        decisions["existing-implementation-b"]["grounding_reason"]
+        == "grounded_query_signal_observed"
+    )
+    assert decisions["existing-implementation-b"]["satisfied"] is True
 
 
 def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolved(
@@ -586,7 +610,11 @@ def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolve
         for item in report.need_resolution["candidate_need_evaluations"]
         if item["candidate_id"] == "structural-only"
     )
-    assert decision["grounded"] is True
+    assert decision["grounded"] is False
+    assert (
+        decision["grounding_reason"]
+        == "observed_repository_self_grounding_rejected"
+    )
     assert decision["capability_compatible"] is False
     assert decision["satisfied"] is False
 

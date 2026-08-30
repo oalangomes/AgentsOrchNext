@@ -156,6 +156,30 @@ def _plan(
     )
 
 
+def _observed_repository_plan(
+    requirement: ContextResolutionRequirement,
+    *,
+    value: str,
+    source_ref: str,
+) -> ContextQueryPlan:
+    assert requirement.need_semantics is not None
+    observed = QueryPlanningObservedSignal(
+        value=value,
+        kind="observed_repository",
+        source_ref=source_ref,
+        pass_index=0,
+    )
+    return DeterministicQueryPlanningStrategy().plan(
+        QueryPlanningInput(
+            context_need_ref=requirement.id,
+            need_semantics=requirement.need_semantics,
+            observed_signals=(observed,),
+            prior_pass_evidence_refs=(source_ref,),
+            pass_index=1,
+        )
+    )
+
+
 def _candidate(
     candidate_id: str,
     *,
@@ -167,6 +191,8 @@ def _candidate(
     trust_level: str = "trusted",
     exact_reference: bool = False,
     source_ref: str | None = None,
+    line_start: int | None = None,
+    line_end: int | None = None,
     relationships: tuple[EvidenceRelationship, ...] = (),
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
@@ -185,6 +211,8 @@ def _candidate(
         query_terms=query_terms,
         trust_level=trust_level,
         exact_reference=exact_reference,
+        line_start=line_start,
+        line_end=line_end,
         relationships=relationships,
     )
 
@@ -1369,6 +1397,169 @@ def test_semantic_overlap_is_relevance_and_alignment_but_not_grounding(
     assert grounded["grounded"] is True
     assert grounded["grounding_reason"] == "grounded_query_signal_observed"
     assert grounded["satisfied"] is True
+
+
+def test_observed_repository_signal_cannot_ground_its_originating_source(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-self-originated-observation")
+    source_ref = "repository-source:shared-handler"
+    plan = _observed_repository_plan(
+        need,
+        value="SharedRepositoryHandler",
+        source_ref=source_ref,
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate(
+                    "originating-source",
+                    provider="fixture",
+                    source_ref=source_ref,
+                    query_terms=("SharedRepositoryHandler",),
+                ),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+
+    decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "originating-source"
+    )
+    assert decision["grounded"] is False
+    assert (
+        decision["grounding_reason"]
+        == "observed_repository_self_grounding_rejected"
+    )
+    assert decision["rejection_reason"] == "insufficient_grounding"
+    assert decision["satisfied"] is False
+    assert report.coverage.requirements[0].status == "gap"
+
+
+def test_observed_repository_signal_cannot_ground_sibling_chunk_of_same_source(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-same-source-chunks")
+    source_ref = "repository-source:shared-document"
+    plan = _observed_repository_plan(
+        need,
+        value="SharedDocumentHandler",
+        source_ref=source_ref,
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate(
+                    "chunk-a2",
+                    provider="fixture",
+                    source_ref=source_ref,
+                    line_start=40,
+                    line_end=60,
+                    query_terms=("SharedDocumentHandler",),
+                    content="def SharedDocumentHandler():\n    return 'chunk two'",
+                ),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+
+    decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "chunk-a2"
+    )
+    assert decision["source_ref"] == source_ref
+    assert decision["grounded"] is False
+    assert (
+        decision["grounding_reason"]
+        == "observed_repository_self_grounding_rejected"
+    )
+    assert decision["satisfied"] is False
+
+
+def test_observed_repository_signal_can_ground_independent_canonical_source(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-independent-corroboration")
+    plan = _observed_repository_plan(
+        need,
+        value="CorroboratedHandler",
+        source_ref="repository-source:observer-a",
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (
+                _candidate(
+                    "corroborating-source-b",
+                    provider="fixture",
+                    source_ref="repository-source:corroborator-b",
+                    query_terms=("CorroboratedHandler",),
+                ),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+
+    decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "corroborating-source-b"
+    )
+    assert decision["grounded"] is True
+    assert decision["grounding_sources"] == ["repository-source:observer-a"]
+    assert decision["grounding_reason"] == "grounded_query_signal_observed"
+    assert decision["satisfied"] is True
+
+
+def test_explicit_reference_grounding_remains_valid_with_observation_independence(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-explicit-reference-preserved")
+    source_ref = "repository-source:explicit-contract"
+    assert need.need_semantics is not None
+    plan = DeterministicQueryPlanningStrategy().plan(
+        QueryPlanningInput(
+            context_need_ref=need.id,
+            need_semantics=need.need_semantics,
+            explicit_references=(source_ref,),
+        )
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "reference"): (
+                _candidate(
+                    "explicit-contract",
+                    provider="fixture",
+                    source_ref=source_ref,
+                    exact_reference=True,
+                ),
+            )
+        }
+    )
+
+    report = _resolver(tmp_path, provider).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+
+    decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == "explicit-contract"
+    )
+    assert decision["grounded"] is True
+    assert decision["grounding_reason"] == "explicit_reference_resolution"
+    assert decision["satisfied"] is True
 
 
 def test_grounded_repository_signal_can_support_an_unobserved_requested_identifier(
