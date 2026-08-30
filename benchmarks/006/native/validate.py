@@ -11,6 +11,9 @@ FROZEN_PROJECTION_FINGERPRINT = (
     "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
 )
 FROZEN_PROVIDERS = ["solr-knowledge", "repository-knowledge", "github-issues"]
+# Benchmark 006 currently authorizes no runtime reason for considering a provider
+# outside the frozen policy. Any future exception must be named and documented here.
+DOCUMENTED_NON_POLICY_PROVIDER_REASONS: dict[str, frozenset[str]] = {}
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -18,6 +21,13 @@ def _load(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError(f"expected JSON object: {path}")
     return payload
+
+
+def _is_positive_int(value: object) -> bool:
+    try:
+        return int(str(value)) > 0
+    except ValueError:
+        return False
 
 
 def _role_by_need(execution: Mapping[str, Any]) -> dict[str, str]:
@@ -47,6 +57,71 @@ def _resolution_report(execution: Mapping[str, Any]) -> dict[str, Any]:
         return {}
     report = resolution.get("report")
     return dict(report) if isinstance(report, Mapping) else {}
+
+
+def _provider_composition(
+    execution: Mapping[str, Any],
+    report: Mapping[str, Any],
+) -> dict[str, Any]:
+    controls = execution.get("controls", {})
+    controls = controls if isinstance(controls, Mapping) else {}
+    configured = controls.get("configured_providers", [])
+    configured_policy = (
+        [str(item) for item in configured]
+        if isinstance(configured, list)
+        else []
+    )
+    raw_providers = report.get("providers", [])
+    raw_providers = raw_providers if isinstance(raw_providers, list) else []
+    considered: list[str] = []
+    called: list[str] = []
+    skipped: list[dict[str, str]] = []
+    allowed_exceptions: list[dict[str, str]] = []
+    unauthorized_considered: list[str] = []
+
+    for raw in raw_providers:
+        if not isinstance(raw, Mapping):
+            continue
+        provider = str(raw.get("provider", ""))
+        if not provider:
+            continue
+        if provider not in considered:
+            considered.append(provider)
+        status = str(raw.get("status", ""))
+        metadata = raw.get("metadata", {})
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        reason = str(metadata.get("reason", ""))
+        external_call = metadata.get("external_call_performed")
+        call_performed = external_call is True or (
+            external_call is None and status not in {"blocked", "skipped"}
+        )
+        if call_performed and provider not in called:
+            called.append(provider)
+        if not call_performed:
+            skipped.append(
+                {"provider": provider, "status": status, "reason": reason}
+            )
+        if provider not in FROZEN_PROVIDERS:
+            documented_reasons = DOCUMENTED_NON_POLICY_PROVIDER_REASONS.get(
+                provider, ()
+            )
+            if not call_performed and reason in documented_reasons:
+                allowed_exceptions.append({"provider": provider, "reason": reason})
+            elif provider not in unauthorized_considered:
+                unauthorized_considered.append(provider)
+
+    unauthorized_called = [
+        provider for provider in called if provider not in FROZEN_PROVIDERS
+    ]
+    return {
+        "configured_provider_policy": configured_policy,
+        "actual_provider_ids_considered": considered,
+        "actual_provider_calls": called,
+        "actual_provider_skips": skipped,
+        "documented_runtime_exceptions": allowed_exceptions,
+        "unauthorized_provider_ids_considered": unauthorized_considered,
+        "unauthorized_provider_calls": unauthorized_called,
+    }
 
 
 def _provider_candidates(report: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -258,6 +333,7 @@ def validate(
     execution = _load(execution_path)
     truth = _load(truth_path)
     report = _resolution_report(execution)
+    provider_composition = _provider_composition(execution, report)
     candidate_rows = _provider_candidates(report)
     pre_cutoff = _pre_cutoff_rows(report)
 
@@ -439,6 +515,15 @@ def validate(
         == FROZEN_PROJECTION_FINGERPRINT,
         "providers_preserved": isinstance(controls, Mapping)
         and controls.get("configured_providers") == FROZEN_PROVIDERS,
+        "configured_provider_policy_frozen": (
+            provider_composition["configured_provider_policy"] == FROZEN_PROVIDERS
+        ),
+        "actual_provider_ids_considered_authorized": not provider_composition[
+            "unauthorized_provider_ids_considered"
+        ],
+        "actual_provider_calls_authorized": not provider_composition[
+            "unauthorized_provider_calls"
+        ],
         "request_global_provider_budget_80": isinstance(controls, Mapping)
         and controls.get("max_candidates_per_provider") == 80
         and controls.get("max_candidates_per_provider_semantics")
@@ -496,6 +581,41 @@ def validate(
         ),
     }
     valid_harness = all(validity.values())
+    runtime_execution_keys = (
+        "executor_not_called",
+        "execution_envelope_absent",
+        "execution_result_absent",
+        "execution_and_governance_events_absent",
+        "context_stop_matches_need_outcome",
+    )
+    native_runtime_execution_valid = all(
+        validity[key] for key in runtime_execution_keys
+    )
+    candidates_by_provider = resolution_budget.get("candidates_by_provider", {})
+    candidates_by_provider = (
+        candidates_by_provider
+        if isinstance(candidates_by_provider, Mapping)
+        else {}
+    )
+    unauthorized_budget_consumed = any(
+        provider not in FROZEN_PROVIDERS and _is_positive_int(count)
+        for provider, count in candidates_by_provider.items()
+    )
+    authorized_starved = any(
+        item["provider"] in FROZEN_PROVIDERS
+        and item["reason"] == "global_budget_exhausted"
+        for item in provider_composition["actual_provider_skips"]
+    )
+    provider_policy_bypass = bool(
+        provider_composition["unauthorized_provider_ids_considered"]
+    )
+    invalid_reason = (
+        "provider-policy bypass / budget starvation"
+        if provider_policy_bypass
+        and unauthorized_budget_consumed
+        and authorized_starved
+        else "controlled measurement invariant failure"
+    )
 
     implementation_allowed = {
         str(item) for item in satisfying.get("implementation", [])
@@ -515,7 +635,19 @@ def validate(
     result = {
         "schema_version": 1,
         "benchmark": "006-native-context-resolution-v2",
-        "classification": "valid" if valid_harness else "E / invalid harness",
+        "classification": (
+            "valid" if valid_harness else "E / invalid controlled measurement"
+        ),
+        "verdict": {
+            "native_runtime_execution": (
+                "valid" if native_runtime_execution_valid else "invalid"
+            ),
+            "controlled_arm_a_b_measurement": (
+                "valid" if valid_harness else "invalid"
+            ),
+            "reason": "none" if valid_harness else invalid_reason,
+        },
+        "provider_composition": provider_composition,
         "validity": validity,
         "metrics": {
             "historical_arm_a": {

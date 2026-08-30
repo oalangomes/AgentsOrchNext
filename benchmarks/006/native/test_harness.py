@@ -39,7 +39,7 @@ from harness import (
     minimal_catalog,
     seed_context_needs,
 )
-from validate import validate as validate_native_artifact
+from validate import FROZEN_PROVIDERS, validate as validate_native_artifact
 
 
 HERE = Path(__file__).resolve().parent
@@ -620,3 +620,91 @@ def test_validator_separates_initial_final_recovery_and_false_coverage(
         "tests": [],
     }
     assert result["metrics"]["false_coverage_total"] == 1
+
+
+def test_validator_rejects_non_policy_providers_and_reports_composition(
+    tmp_path: Path,
+) -> None:
+    execution = {
+        "controls": {"configured_providers": FROZEN_PROVIDERS},
+        "production_audits": {
+            "context_resolution": {
+                "report": {
+                    "providers": [
+                        {
+                            "provider": "local-semantic-code",
+                            "mode": "discovery",
+                            "status": "success",
+                            "metadata": {"candidates_admitted": 80},
+                        },
+                        {
+                            "provider": "local",
+                            "mode": "discovery",
+                            "status": "success",
+                            "metadata": {"candidates_admitted": 20},
+                        },
+                        {
+                            "provider": "solr-knowledge",
+                            "mode": "discovery",
+                            "status": "skipped",
+                            "metadata": {
+                                "external_call_performed": False,
+                                "reason": "global_budget_exhausted",
+                            },
+                        },
+                    ],
+                    "need_resolution": {
+                        "budget": {
+                            "candidates_by_provider": {
+                                "local-semantic-code": 80,
+                                "local": 20,
+                            }
+                        }
+                    },
+                }
+            }
+        },
+    }
+    execution_path = tmp_path / "execution.json"
+    truth_path = tmp_path / "truth.json"
+    execution_path.write_text(json.dumps(execution), encoding="utf-8")
+    truth_path.write_text(
+        json.dumps({"ground_truth_sources": [], "satisfying_sources": {}}),
+        encoding="utf-8",
+    )
+
+    valid, result = validate_native_artifact(execution_path, truth_path)
+
+    assert valid is False
+    assert result["classification"] == "E / invalid controlled measurement"
+    assert result["verdict"]["reason"] == (
+        "provider-policy bypass / budget starvation"
+    )
+    assert result["provider_composition"] == {
+        "configured_provider_policy": FROZEN_PROVIDERS,
+        "actual_provider_ids_considered": [
+            "local-semantic-code",
+            "local",
+            "solr-knowledge",
+        ],
+        "actual_provider_calls": ["local-semantic-code", "local"],
+        "actual_provider_skips": [
+            {
+                "provider": "solr-knowledge",
+                "status": "skipped",
+                "reason": "global_budget_exhausted",
+            }
+        ],
+        "documented_runtime_exceptions": [],
+        "unauthorized_provider_ids_considered": [
+            "local-semantic-code",
+            "local",
+        ],
+        "unauthorized_provider_calls": ["local-semantic-code", "local"],
+    }
+    assert result["validity"]["configured_provider_policy_frozen"] is True
+    assert (
+        result["validity"]["actual_provider_ids_considered_authorized"]
+        is False
+    )
+    assert result["validity"]["actual_provider_calls_authorized"] is False

@@ -131,6 +131,31 @@ Need, pass/mode, returned/admitted counts, cumulative counts, remaining budget,
 and skip reason. Fields not exposed without production changes are not
 fabricated.
 
+## Invalid first real Arm B measurement
+
+Run `benchmark006-native-da26e8275779` is retained as diagnostic evidence, but
+must not be compared with Arm A:
+
+- native runtime execution: **valid** — unresolved required context stopped
+  before View/envelope/executor and the runtime remained fail-closed;
+- controlled Arm A/B measurement: **invalid**;
+- reason: **provider-policy bypass / budget starvation**.
+
+The frozen configured provider policy was `solr-knowledge`,
+`repository-knowledge`, and `github-issues`. The native lifecycle instead
+caused the resolver to consider every loaded definition, adding
+`local-semantic-code` and `local`. Those two unauthorized providers were
+actually called and admitted 80 + 20 candidates, exhausting the request-global
+100-candidate budget before `repository-knowledge` or `solr-knowledge` could
+run. The validator now reports configured provider policy, provider ids
+considered, and actual provider calls separately, and rejects any provider
+outside the frozen authorized set. There are currently no documented runtime
+exceptions for non-policy providers.
+
+This run is evidence of the defect only. It is not a controlled benchmark
+result and does not authorize provider, budget, ordering, planner, Need,
+satisfaction, or alias tuning.
+
 ## Projection v3 without mutating Arm A
 
 `benchmarks/006/config/config.yaml` remains byte-identical.

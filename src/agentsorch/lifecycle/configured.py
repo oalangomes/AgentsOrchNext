@@ -1744,7 +1744,8 @@ class ConfiguredLifecycleRuntime:
                     request_ref=f"context-{stage.id}",
                     workspace=self.workspace,
                     revision=None,
-                    provider_ids=tuple(context_resolver.providers),
+                    # No lifecycle override: the Resolver applies its governed policy.
+                    provider_ids=(),
                     knowledge_types=tuple(
                         dict.fromkeys(need.kind for need in native_needs)
                     ),
@@ -2192,7 +2193,8 @@ class ConfiguredLifecycleRuntime:
                 request_ref=f"context-{stage.id}",
                 workspace=self.workspace,
                 revision=None,
-                provider_ids=tuple(context_resolver.providers),
+                # No lifecycle override: the Resolver applies its governed policy.
+                provider_ids=(),
                 knowledge_types=(need.kind,),
                 requirements=(
                     need.resolution_requirement(scope_ref=stage.scope_ref),

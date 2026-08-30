@@ -121,6 +121,23 @@ class RecordingProvider:
         )
 
 
+class RejectingProvider:
+    adapter_id = "issue03-p7-rejecting-provider"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def resolve(
+        self,
+        definition: ContextProviderDefinition,
+        request: ContextResolutionRequest,
+    ) -> ContextProviderResult:
+        self.calls += 1
+        raise AssertionError(
+            f"provider definition {definition.id!r} was not authorized by policy"
+        )
+
+
 class CountingProjector(ContextProjector):
     def __init__(self) -> None:
         self.calls = 0
@@ -222,6 +239,56 @@ def _resolver(
         policy=policy,
     )
     return resolver, provider
+
+
+def _resolver_with_unapproved_builtin_definitions(
+    tmp_path: Path,
+    *,
+    kind: str,
+) -> tuple[ContextResolver, RecordingProvider, RejectingProvider]:
+    authorized = RecordingProvider(
+        {
+            kind: EvidenceCandidate(
+                id=f"authorized-{kind}",
+                provider="p7",
+                source=f"fixture://authorized-{kind}",
+                source_ref=f"fixture://authorized-{kind}",
+                knowledge_type=kind,
+                content=f"governed {kind} evidence",
+                score=1.0,
+                query_alignment_score=1.0,
+                trust_level="trusted",
+            )
+        }
+    )
+    rejecting = RejectingProvider()
+    register_context_provider_adapter(authorized, replace=True)
+    register_context_provider_adapter(rejecting, replace=True)
+    configured_policy = load_config(tmp_path, include_global=False).context_resolution
+    policy = replace(
+        configured_policy,
+        providers=("p7",),
+        max_candidates=100,
+        max_evidence=100,
+    )
+    definitions = {
+        "local-semantic-code": ContextProviderDefinition(
+            id="local-semantic-code",
+            adapter=rejecting.adapter_id,
+            capabilities=("reference", "discovery", kind),
+        ),
+        "local": ContextProviderDefinition(
+            id="local",
+            adapter=rejecting.adapter_id,
+            capabilities=("reference", "discovery", kind),
+        ),
+        "p7": ContextProviderDefinition(
+            id="p7",
+            adapter=authorized.adapter_id,
+            capabilities=("reference", "discovery", kind),
+        ),
+    }
+    return ContextResolver(providers=definitions, policy=policy), authorized, rejecting
 
 
 def _seed_needs(
@@ -560,6 +627,37 @@ def test_partial_reuse_retrieves_only_the_remaining_need_with_global_budget(
     need_resolution = report["need_resolution"]
     assert need_resolution["sent_to_retrieval"] == ["p7-need-tests-1"]
     assert need_resolution["budget"]["candidate_limit"] == resolver.policy.max_candidates
+
+
+def test_native_lifecycle_uses_policy_not_available_provider_definitions(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    _seed_needs(tmp_path, catalog, (("code", "required", None),))
+    resolver, authorized, rejecting = _resolver_with_unapproved_builtin_definitions(
+        tmp_path,
+        kind="code",
+    )
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        DeterministicFakeExecutor(_valid_result()),
+        (_source(),),
+        run_id="p7-provider-policy-native",
+    )
+
+    assert advanced.state is not None
+    assert authorized.calls >= 1
+    assert rejecting.calls == 0
+    _, audit = _resolution_audit(tmp_path, "p7-provider-policy-native")
+    report = audit["report"]
+    assert isinstance(report, dict)
+    assert {item["provider"] for item in report["providers"]} == {"p7"}
+    budget = report["need_resolution"]["budget"]
+    assert set(budget["candidates_by_provider"]) == {"p7"}
+    assert budget["candidates_admitted"] == budget["candidates_by_provider"]["p7"]
+    assert budget["candidates_admitted"] > 0
 
 
 def test_same_kind_reuse_does_not_manufacture_causal_association_or_coverage(
@@ -1494,6 +1592,30 @@ def test_legacy_lifecycle_keeps_v2_compatibility_without_silent_upcast(
         / "receipts"
     )
     assert not list(receipt_directory.glob("context-resolution-audit_*.json"))
+
+
+def test_legacy_lifecycle_uses_policy_without_catalog_provider_promotion(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog()
+    _seed_legacy_need(tmp_path, catalog, kind="architecture")
+    resolver, authorized, rejecting = _resolver_with_unapproved_builtin_definitions(
+        tmp_path,
+        kind="architecture",
+    )
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        DeterministicFakeExecutor(_valid_result()),
+        (_source(),),
+        run_id="p7-provider-policy-v2",
+    )
+
+    assert advanced.state is not None
+    assert authorized.calls == 1
+    assert rejecting.calls == 0
+    assert advanced.state.context_need_refs[0]["schema_version"] == 2
 
 
 def test_fresh_legacy_kinds_do_not_fabricate_v3_or_absorb_resolver_defaults(
