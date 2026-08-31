@@ -664,26 +664,27 @@ def test_p6_ranks_declared_symbols_by_need_affinity_before_bounded_selection(
     assert "buildGenericPrompt" not in targeted_terms
 
 
-def test_p6_accepts_compound_source_proven_content_identifier_without_symbol(
+def test_p6_accepts_casefolded_source_proven_content_identifier_without_symbol(
     tmp_path: Path,
 ) -> None:
     planning_input = _planning_input("need-content-identifier-observation")
-    identifier = "listCatalogEntries"
+    canonical_identifier = "listcatalogentries"
+    source_identifier = "listCatalogEntries"
     provider = _EvidenceProvider(
         {
             (planning_input.context_need_ref, "discovery", 0): (
                 _candidate(
                     "test-pattern-lead",
-                    content=f"service.{identifier}(filters)",
-                    query_terms=(identifier,),
+                    content=f"service.{source_identifier}(filters)",
+                    query_terms=(canonical_identifier,),
                     capability="tests",
                 ),
             ),
             (planning_input.context_need_ref, "targeted", 0): (
                 _candidate(
                     "implementation-hit",
-                    symbol=identifier,
-                    query_terms=(identifier,),
+                    symbol=source_identifier,
+                    query_terms=(canonical_identifier,),
                 ),
             ),
         }
@@ -695,8 +696,64 @@ def test_p6_accepts_compound_source_proven_content_identifier_without_symbol(
     report = resolver.resolve_input(resolution_input)
 
     assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
-    assert identifier in provider.calls[1].query.exact_terms
+    assert canonical_identifier in provider.calls[1].query.exact_terms
     assert report.need_resolution["follow_up"]["budget"]["observed_signals_used"] == 1
+
+
+def test_p6_prefers_higher_query_alignment_before_identifier_length(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog",
+        ),
+    )
+    low_alignment = replace(
+        _candidate(
+            "low-alignment",
+            symbol="buildExtremelyLongCatalogSnapshotRepresentation",
+            capability="tests",
+        ),
+        query_alignment_score=0.2,
+        score=0.95,
+    )
+    high_alignment = replace(
+        _candidate(
+            "high-alignment",
+            symbol="loadCatalogData",
+            capability="tests",
+        ),
+        query_alignment_score=0.9,
+        score=0.95,
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                low_alignment,
+                high_alignment,
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+    resolution_input = replace(
+        resolution_input,
+        follow_up_policy=replace(
+            resolution_input.follow_up_policy,
+            max_observed_signals_per_pass=1,
+        ),
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "loadCatalogData" in targeted_terms
+    assert "buildExtremelyLongCatalogSnapshotRepresentation" not in targeted_terms
 
 
 def test_observed_vocabulary_drives_persisted_targeted_follow_up(
