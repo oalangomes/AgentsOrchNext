@@ -2000,6 +2000,62 @@ class _NeedBudgetAllocator:
             },
         )
 
+    def reclaim_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+        provider_waiting: tuple[EvidenceRequirement, ...],
+        request_waiting: tuple[EvidenceRequirement, ...],
+    ) -> _ResolutionBudgetLease:
+        """Soft-share residual hard capacity for one bounded discovery continuation."""
+
+        provider_remaining = self.budget.provider_candidates_remaining(provider_id)
+        request_remaining = self.budget.request_candidates_remaining
+        provider_allowed = self._weighted_share(
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=provider_waiting or (requirement,),
+        )
+        request_allowed = self._weighted_share(
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=request_waiting or (requirement,),
+        )
+        provider_allowed = self._protect_waiting_minimum(
+            allowed=provider_allowed,
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=provider_waiting or (requirement,),
+            current_already_attempted=False,
+        )
+        request_allowed = self._protect_waiting_minimum(
+            allowed=request_allowed,
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=request_waiting or (requirement,),
+            current_already_attempted=False,
+        )
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase="reclaim_discovery",
+            provider_id=provider_id,
+            allowed_max_candidates=min(provider_allowed, request_allowed),
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "minimum_relevant": requirement.minimum_relevant,
+                "target": requirement.target,
+                "requirement_weight": self.requirement_weight(requirement),
+                "provider_waiting": [item.id for item in provider_waiting],
+                "request_waiting": [item.id for item in request_waiting],
+                "provider_remaining_before": provider_remaining,
+                "request_remaining_before": request_remaining,
+                "residual_reclaim": True,
+                "hard_budget_reset": False,
+            },
+        )
+
     def release(self, lease: _ResolutionBudgetLease) -> None:
         if lease.phase.startswith("initial_"):
             self.initial_request_used += lease.actual_admitted
@@ -3409,6 +3465,9 @@ class ContextResolver:
             need_id: persisted.plan
             for need_id, persisted in persisted_plan_by_need.items()
         }
+        # Keep the durable initial plan so staged-capacity reclaim can continue
+        # broad discovery without accidentally replaying a targeted P6 query.
+        initial_plan_by_need = dict(plan_by_need)
         query = _merge_need_queries(tuple(plan_by_need.values()))
         provider_results: list[ContextProviderResult] = []
         candidates: list[EvidenceCandidate] = []
@@ -4448,6 +4507,130 @@ class ContextResolver:
                             )
                         if not _coverage_has_gap(coverage, requirement.id):
                             break
+
+        # Progressive initial staging protects bounded refinement opportunity.
+        # If refinement cannot consume that residual (for example because no
+        # source-proven observation or useful follow-up plan exists), reclaim the
+        # still-unused hard capacity with one bounded continuation of the
+        # ORIGINAL discovery plan. This is not a reset: _ResolutionBudget remains
+        # the sole cumulative request/provider ledger.
+        if (
+            follow_up_policy.enabled
+            and coverage.gaps
+            and budget.request_candidates_remaining > 0
+        ):
+            reclaim_requirements = tuple(
+                sorted(
+                    (
+                        requirement_by_id[item.requirement_id]
+                        for item in coverage.gaps
+                        if item.requirement_id in initial_plan_by_need
+                    ),
+                    key=lambda item: (-item.priority, item.id),
+                )
+            )
+            for requirement in reclaim_requirements:
+                if not _coverage_has_gap(coverage, requirement.id):
+                    continue
+                initial_plan = initial_plan_by_need[requirement.id]
+                repository_hint, active_manifest = retrieval_context()
+                current_reclaim_waiting = tuple(
+                    item
+                    for item in reclaim_requirements
+                    if _coverage_has_gap(coverage, item.id)
+                )
+                for provider_id in provider_ids:
+                    if not _coverage_has_gap(coverage, requirement.id):
+                        break
+                    definition = self.providers[provider_id]
+                    if (
+                        not definition.enabled
+                        or not definition.supports("discovery")
+                        or not _provider_supports_requirement(definition, requirement)
+                        or (
+                            definition.requires_network
+                            and not self.policy.allow_network
+                        )
+                    ):
+                        continue
+                    discovery_repository = _provider_repository(
+                        definition, repository_hint
+                    )
+                    if not _repository_allowed(
+                        discovery_repository,
+                        current_repository=repository_hint,
+                        policy=self.policy.cross_repository,
+                    ):
+                        continue
+                    provider_waiting = tuple(
+                        item
+                        for item in current_reclaim_waiting
+                        if _provider_supports_requirement(definition, item)
+                    )
+                    lease = allocator.reclaim_opportunity(
+                        requirement=requirement,
+                        provider_id=provider_id,
+                        provider_waiting=provider_waiting,
+                        request_waiting=current_reclaim_waiting,
+                    )
+                    if lease.remaining == 0:
+                        allocator.release(lease)
+                        continue
+                    result = self._invoke_need_provider(
+                        adapter=get_context_provider_adapter(definition.adapter),
+                        definition=definition,
+                        request=_provider_request(
+                            resolution_input=resolution_input,
+                            query=initial_plan.query,
+                            max_candidates=lease.remaining,
+                            mode="discovery",
+                            required_knowledge_types=(requirement.knowledge_type,),
+                            evidence_requirements=(requirement,),
+                            knowledge_manifest=active_manifest,
+                            compatibility=compatibility,
+                        ),
+                        need_id=requirement.id,
+                        budget=budget,
+                        lease=lease,
+                    )
+                    allocator.release(lease)
+                    if result is None:
+                        continue
+                    provider_results.append(result)
+                    candidates.extend(result.candidates)
+                    _associate_candidates(
+                        candidate_retrieval_need_refs,
+                        result.candidates,
+                        requirement.id,
+                    )
+                    _associate_candidates(
+                        candidate_causal_need_refs,
+                        result.candidates,
+                        requirement.id,
+                    )
+                    (
+                        ranked,
+                        evaluations,
+                        satisfactions,
+                        selected,
+                        coverage,
+                        discarded,
+                    ) = snapshot()
+                    scheduling_audit.append(
+                        {
+                            "phase": "reclaim_discovery",
+                            "need": requirement.id,
+                            "provider": provider_id,
+                            "candidate_count": len(result.candidates),
+                            "hard_request_remaining": (
+                                budget.request_candidates_remaining
+                            ),
+                            "hard_provider_remaining": (
+                                budget.provider_candidates_remaining(provider_id)
+                            ),
+                            "status": "completed",
+                        }
+                    )
 
         if coverage.gaps and candidates:
             repository_hint, active_manifest = retrieval_context()
@@ -6572,20 +6755,38 @@ def _grouped_query_alignment(
     candidate: EvidenceCandidate,
     plan: ContextQueryPlan,
 ) -> float | None:
-    """Evaluate explicit branches; groups are alternatives, never an implicit AND."""
+    """Evaluate Need-owned groups without turning P6 pivots into Need alignment.
+
+    Observed-repository branches are durable retrieval/grounding pivots. They are
+    intentionally alternative, so they must not dilute one another; however an
+    exact independent observation is also not sufficient by itself to replace
+    alignment with the lifecycle-owned Need. When at least one non-observed
+    group exists, only those Need-owned groups contribute to requirement
+    alignment. Pure observed-only plans retain their explicit historical/grouped
+    behavior for compatibility and diagnostics.
+    """
 
     if not plan.signal_groups:
         return None
-    group_scores: list[float] = []
+    need_owned_scores: list[float] = []
+    observed_only_scores: list[float] = []
     for group in plan.signal_groups:
         strengths = tuple(
             _query_signal_match_strength(candidate, plan.query.signals[index])
             for index in group.signal_indexes
         )
-        group_scores.append(
-            min(strengths) if group.operator == "all" else max(strengths)
-        )
-    return max(group_scores) if group_scores else None
+        score = min(strengths) if group.operator == "all" else max(strengths)
+        provenance_kinds = {
+            plan.signal_provenance[index].knowledge_kind
+            for index in group.signal_indexes
+        }
+        if provenance_kinds == {"observed_repository"}:
+            observed_only_scores.append(score)
+        else:
+            need_owned_scores.append(score)
+    if need_owned_scores:
+        return max(need_owned_scores)
+    return max(observed_only_scores) if observed_only_scores else None
 
 
 def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> float:
