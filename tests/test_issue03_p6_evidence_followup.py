@@ -460,6 +460,94 @@ def _resolution_input(
     )
 
 
+def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
+    tmp_path: Path,
+) -> None:
+    first = _planning_input("need-checkout-history")
+    second = _planning_input("need-checkout-tests")
+    prior_plan = DeterministicQueryPlanningStrategy().plan_many((first, second))[0]
+    prior_identities = {
+        (signal.value.casefold(), signal.type)
+        for signal in prior_plan.query.signals
+    }
+    prior_protected = {
+        (signal.value.casefold(), signal.type)
+        for signal in prior_plan.query.signals
+        if signal.protected or signal.required
+    }
+    observed = QueryPlanningObservedSignal(
+        value="resolveCheckoutAuthorization",
+        kind="observed_repository",
+        source_ref="repository-source:checkout-observer",
+        pass_index=0,
+    )
+    follow_input = replace(
+        first,
+        observed_signals=(observed,),
+        prior_pass_evidence_refs=(observed.source_ref,),
+        pass_index=1,
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    outcome = _coordinator(tmp_path, store).plan_follow_up(
+        planning_input=follow_input,
+        prior_plan=prior_plan,
+        selection=_selection(),
+        max_new_signals=4,
+        inference_allowed=False,
+    )
+
+    assert outcome.persisted_plan is not None
+    successor = outcome.persisted_plan.plan
+    successor_identities = {
+        (signal.value.casefold(), signal.type)
+        for signal in successor.query.signals
+    }
+    assert prior_identities.issubset(successor_identities)
+    assert prior_protected.issubset(successor_identities)
+    assert successor_identities - prior_identities == {
+        ("resolvecheckoutauthorization", "exact")
+    }
+    assert len(successor.query.signals) == len(prior_plan.query.signals) + 1
+
+    observed_indexes = {
+        index
+        for index, provenance in enumerate(successor.signal_provenance)
+        if provenance.knowledge_kind == "observed_repository"
+    }
+    assert len(observed_indexes) == 1
+    observed_index = next(iter(observed_indexes))
+    observed_group = next(
+        group
+        for group in successor.signal_groups
+        if group.signal_indexes == (observed_index,)
+    )
+    assert observed_group.operator == "any"
+    assert observed_group.source_refs == (observed.source_ref,)
+
+    prior_need_values = {
+        signal.value.casefold()
+        for group in prior_plan.signal_groups
+        if any(
+            prior_plan.signal_provenance[index].knowledge_kind
+            != "observed_repository"
+            for index in group.signal_indexes
+        )
+        for index in group.signal_indexes
+        for signal in (prior_plan.query.signals[index],)
+    }
+    successor_need_values = {
+        successor.query.signals[index].value.casefold()
+        for group in successor.signal_groups
+        if any(
+            successor.signal_provenance[index].knowledge_kind
+            != "observed_repository"
+            for index in group.signal_indexes
+        )
+        for index in group.signal_indexes
+    }
+    assert prior_need_values.issubset(successor_need_values)
+
+
 def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
     tmp_path: Path,
 ) -> None:
