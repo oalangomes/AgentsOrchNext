@@ -2417,18 +2417,55 @@ def _high_specificity_content_identifier(value: str) -> bool:
     )
 
 
+def _refinement_identifier_parts(value: str) -> tuple[str, ...]:
+    normalized = re.sub(r"[_./:-]+", " ", value)
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
+    return tuple(
+        part.casefold()
+        for part in normalized.split()
+        if len(part) >= 3
+    )
+
+
+def _refinement_need_terms(planning_input: QueryPlanningInput) -> set[str]:
+    semantics = planning_input.need_semantics
+    terms: set[str] = set()
+    for value in (
+        semantics.subject,
+        semantics.question,
+        semantics.objective,
+        *planning_input.requested_identifiers,
+    ):
+        terms.update(_refinement_identifier_parts(value))
+        terms.update(
+            token.casefold()
+            for token in re.findall(r"[A-Za-z0-9_]+", value)
+            if len(token) >= 3
+        )
+    return terms
+
+
 def _refinement_observation_priority(
     observation: EvidenceObservation,
-) -> tuple[int, str, str]:
+    *,
+    candidate: EvidenceCandidate,
+    need_terms: set[str],
+) -> tuple[int, int, int, float, str, str, str]:
     subtype_priority = {
         "symbol": 0,
         "lexical_identifier": 1,
         "content_identifier": 2,
     }
+    identifier_parts = _refinement_identifier_parts(observation.value)
+    need_overlap = len(set(identifier_parts).intersection(need_terms))
     return (
         subtype_priority.get(observation.subtype, 99),
+        -need_overlap,
+        -len(identifier_parts),
+        -candidate.score,
         observation.value.casefold(),
-        observation.value,
+        candidate.source_identity,
+        candidate.id,
     )
 
 
@@ -2458,40 +2495,45 @@ def _follow_up_planning_input(
     }
     admitted: list[QueryPlanningObservedSignal] = []
     evidence_refs: list[str] = []
-    for candidate in sorted(candidates, key=lambda item: (item.provider, item.id)):
+    need_terms = _refinement_need_terms(prior_input)
+    ranked_observations: list[tuple[EvidenceCandidate, EvidenceObservation]] = []
+    for candidate in candidates:
         key = _candidate_composition_key(candidate)
         if need_id not in causal_need_refs.get(key, set()):
             continue
         source_ref = candidate.source_identity
-        observations = sorted(
-            (
-                item
-                for item in candidate.observations
-                if item.source_ref == source_ref
-                and _refinement_observation_eligible(item)
-            ),
-            key=_refinement_observation_priority,
+        ranked_observations.extend(
+            (candidate, observation)
+            for observation in candidate.observations
+            if observation.source_ref == source_ref
+            and _refinement_observation_eligible(observation)
         )
-        for observation in observations:
-            value = observation.value.strip()
-            if (
-                not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
-                or not _candidate_source_contains_identifier(candidate, value)
-                or value.casefold() in already_observed
-                or any(item.value.casefold() == value.casefold() for item in admitted)
-            ):
-                continue
-            admitted.append(
-                QueryPlanningObservedSignal(
-                    value=value,
-                    kind="observed_repository",
-                    source_ref=source_ref,
-                    pass_index=evidence_pass_index,
-                )
+    ranked_observations.sort(
+        key=lambda item: _refinement_observation_priority(
+            item[1],
+            candidate=item[0],
+            need_terms=need_terms,
+        )
+    )
+    for candidate, observation in ranked_observations:
+        source_ref = candidate.source_identity
+        value = observation.value.strip()
+        if (
+            not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
+            or not _candidate_source_contains_identifier(candidate, value)
+            or value.casefold() in already_observed
+            or any(item.value.casefold() == value.casefold() for item in admitted)
+        ):
+            continue
+        admitted.append(
+            QueryPlanningObservedSignal(
+                value=value,
+                kind="observed_repository",
+                source_ref=source_ref,
+                pass_index=evidence_pass_index,
             )
-            evidence_refs.append(source_ref)
-            if len(admitted) >= limit:
-                break
+        )
+        evidence_refs.append(source_ref)
         if len(admitted) >= limit:
             break
     if not admitted:
