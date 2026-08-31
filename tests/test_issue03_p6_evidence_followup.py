@@ -999,6 +999,64 @@ def test_progressive_candidate_staging_preserves_refinement_without_budget_reset
     ]
 
 
+def test_progressive_staging_reclaims_residual_when_refinement_cannot_start(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-reclaim-discovery")
+    first_page = tuple(
+        _candidate(
+            f"initial-{index}",
+            capability="tests",
+        )
+        for index in range(40)
+    )
+    second_page = tuple(
+        _candidate(
+            f"reclaim-{index}",
+            capability="tests",
+        )
+        for index in range(40)
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): first_page,
+            (planning_input.context_need_ref, "discovery", 1): second_page,
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        max_targeted_passes=1,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [(item.mode, item.max_candidates) for item in provider.calls] == [
+        ("discovery", 40),
+        ("discovery", 40),
+    ]
+    assert not any(item.mode == "targeted" for item in provider.calls)
+    budget = report.need_resolution["budget"]
+    assert budget["candidates_admitted"] == 80
+    assert budget["candidates_by_provider"] == {"fixture": 80}
+    assert budget["provider_candidate_budgets"] == [
+        {"provider": "fixture", "limit": 80, "used": 80, "remaining": 0}
+    ]
+    assert report.need_resolution["skipped_need_reasons"][
+        planning_input.context_need_ref
+    ] == "no_new_grounded_observations"
+    assert any(
+        item["phase"] == "reclaim_discovery"
+        and item["need"] == planning_input.context_need_ref
+        for item in report.need_resolution["scheduling"]["decisions"]
+    )
+    assert [item["phase"] for item in report.need_resolution["allocator"]["opportunities"]] == [
+        "initial_required",
+        "reclaim_discovery",
+    ]
+
+
 def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
     tmp_path: Path,
 ) -> None:
