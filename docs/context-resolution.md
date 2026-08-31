@@ -236,10 +236,14 @@ repository aliases, identifier-derived terms, and `translation_expansion`.
 New deterministic and inference-assisted plans use persisted query-plan schema
 v2. Every signal belongs to an explicit `QuerySignalGroup`: `all` means the
 signals in that group are conjunctive, `any` means any member can support the
-group, and plan-level groups are alternative investigation branches. Group
-provenance retains source refs, derivation and pass index. Version 1 flat plans
-remain readable with their historical semantics; readers never invent grouping
-while upcasting them.
+group, and plan-level groups are alternative investigation branches. Protected
+concepts derived from the same structural identifier form one coherent `all`
+branch. Repository-observed pivots remain independent retrieval/grounding
+branches. When protected/required Need branches exist, broad unprotected
+semantic branches remain useful for retrieval and diagnostics but cannot
+independently satisfy the alignment gate. Group provenance retains source refs,
+derivation and pass index. Version 1 flat plans remain readable with their
+historical semantics; readers never invent grouping while upcasting them.
 
 ## Neutral structural evidence contract
 
@@ -411,7 +415,12 @@ documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
 observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
 N+1; its Need semantics, requested identifiers, explicit references and
-governed scope remain unchanged.
+governed scope remain unchanged. Deterministic follow-up is a successor of the
+already durable query plan, not a fresh wider semantic replanning pass: prior
+Need-owned signals remain the semantic baseline, existing grounding may be
+upgraded, and only bounded observed-repository pivots are admitted as new
+structural branches. Under finite successor capacity, protected/required prior
+intent is retained before optional broad semantics.
 
 `max_targeted_passes=N` means at most N request-wide refinement rounds. In each
 round every still-unresolved eligible Need is visited once in deterministic
