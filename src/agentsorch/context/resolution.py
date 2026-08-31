@@ -2393,6 +2393,55 @@ def _candidate_source_contains_identifier(
     )
 
 
+def _high_specificity_content_identifier(value: str) -> bool:
+    """Return whether a content identifier is specific enough for exact refinement.
+
+    Repository observations remain lossless on EvidenceCandidate. P6 is more
+    selective: plain lowercase lexical tokens are useful search/document facts,
+    but are too weak to become independently grounded exact pivots. Compound
+    source identifiers (camel/Pascal/snake/digit-bearing) retain enough
+    structural identity to be useful for bounded refinement.
+    """
+
+    if not value.isidentifier():
+        return False
+    if "_" in value:
+        return any(character.isalpha() for character in value)
+    if any(character.isdigit() for character in value):
+        return any(character.isalpha() for character in value)
+    if value[:1].isupper() and any(character.islower() for character in value[1:]):
+        return True
+    return any(
+        previous.islower() and current.isupper()
+        for previous, current in zip(value, value[1:], strict=False)
+    )
+
+
+def _refinement_observation_priority(
+    observation: EvidenceObservation,
+) -> tuple[int, str, str]:
+    subtype_priority = {
+        "symbol": 0,
+        "lexical_identifier": 1,
+        "content_identifier": 2,
+    }
+    return (
+        subtype_priority.get(observation.subtype, 99),
+        observation.value.casefold(),
+        observation.value,
+    )
+
+
+def _refinement_observation_eligible(observation: EvidenceObservation) -> bool:
+    if observation.category != "identifier":
+        return False
+    if observation.subtype in {"symbol", "lexical_identifier"}:
+        return True
+    if observation.subtype == "content_identifier":
+        return _high_specificity_content_identifier(observation.value.strip())
+    return False
+
+
 def _follow_up_planning_input(
     *,
     prior_input: QueryPlanningInput,
@@ -2418,12 +2467,10 @@ def _follow_up_planning_input(
             (
                 item
                 for item in candidate.observations
-                if item.category == "identifier"
-                and item.subtype
-                in {"symbol", "lexical_identifier", "content_identifier"}
-                and item.source_ref == source_ref
+                if item.source_ref == source_ref
+                and _refinement_observation_eligible(item)
             ),
-            key=lambda item: (item.subtype, item.value.casefold(), item.value),
+            key=_refinement_observation_priority,
         )
         for observation in observations:
             value = observation.value.strip()
@@ -4083,10 +4130,25 @@ class ContextResolver:
                                     "observed_signal_budget_exhausted"
                                 )
                                 break
-                            observed_limit = min(
+                            remaining_observations = (
                                 follow_up_budget.remaining_observations(
                                     refinement_round
-                                ),
+                                )
+                            )
+                            waiting_observation_needs = (
+                                waiting_follow_up_requirements(
+                                    requirement,
+                                    round_index=refinement_round,
+                                )
+                            )
+                            observation_share = max(
+                                1,
+                                remaining_observations
+                                // max(1, len(waiting_observation_needs)),
+                            )
+                            observed_limit = min(
+                                remaining_observations,
+                                observation_share,
                                 follow_up_budget.remaining_planning_signals,
                             )
                             next_input, observed_refs = _follow_up_planning_input(
