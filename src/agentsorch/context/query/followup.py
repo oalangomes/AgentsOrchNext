@@ -612,12 +612,27 @@ def _bounded_plan(
     prior_plan: ContextQueryPlan,
     max_new_signals: int,
 ) -> ContextQueryPlan:
-    pairs = _bounded_pairs(
-        list(zip(plan.query.signals, plan.signal_provenance)),
+    """Build a bounded deterministic successor without replacing prior Need intent.
+
+    Follow-up is refinement, not a fresh wider semantic planning pass. The
+    previously durable plan therefore remains the semantic baseline. A
+    deterministic follow-up may upgrade grounding on an existing signal and add
+    newly observed repository identifiers, but it must not use the larger
+    single-Need planning window to replace prior Need-owned signals with newly
+    generated semantic phrases.
+
+    The successor remains bounded by the larger of the prior/fresh deterministic
+    plan sizes. Protected/required prior signals and conjunctive groups are
+    retained before optional prior signals; observed additions use only the
+    remaining capacity and the explicit max_new_signals budget.
+    """
+
+    pairs = _deterministic_successor_pairs(
+        plan,
         prior_plan=prior_plan,
         max_new_signals=max_new_signals,
     )
-    query, provenance, signal_groups = _query_from_pairs(plan, pairs)
+    query, provenance, signal_groups = _query_from_pairs(prior_plan, pairs)
     return replace(
         plan,
         query=query,
@@ -625,6 +640,111 @@ def _bounded_plan(
         signal_groups=signal_groups,
         schema_version=2,
     )
+
+
+def _pair_identity(
+    pair: tuple[QuerySignal, ContextQuerySignalProvenance],
+) -> tuple[str, str]:
+    return pair[0].value.casefold(), pair[0].type
+
+
+def _prefer_grounding_upgrade(
+    prior_pair: tuple[QuerySignal, ContextQuerySignalProvenance],
+    fresh_pair: tuple[QuerySignal, ContextQuerySignalProvenance] | None,
+) -> tuple[QuerySignal, ContextQuerySignalProvenance]:
+    if fresh_pair is None:
+        return prior_pair
+    prior_signal, prior_provenance = prior_pair
+    fresh_signal, fresh_provenance = fresh_pair
+    if (
+        prior_provenance.knowledge_kind == fresh_provenance.knowledge_kind
+        and prior_provenance.source_ref == fresh_provenance.source_ref
+        and prior_provenance.grounding == "ungrounded"
+        and fresh_provenance.grounding == "grounded"
+    ):
+        return prior_signal, fresh_provenance
+    return prior_pair
+
+
+def _deterministic_successor_pairs(
+    fresh_plan: ContextQueryPlan,
+    *,
+    prior_plan: ContextQueryPlan,
+    max_new_signals: int,
+) -> list[tuple[QuerySignal, ContextQuerySignalProvenance]]:
+    prior_pairs = list(zip(prior_plan.query.signals, prior_plan.signal_provenance))
+    fresh_pairs = list(zip(fresh_plan.query.signals, fresh_plan.signal_provenance))
+    fresh_by_identity = {_pair_identity(pair): pair for pair in fresh_pairs}
+
+    upgraded_prior = [
+        _prefer_grounding_upgrade(pair, fresh_by_identity.get(_pair_identity(pair)))
+        for pair in prior_pairs
+    ]
+    prior_identities = {_pair_identity(pair) for pair in prior_pairs}
+
+    new_observed: list[tuple[QuerySignal, ContextQuerySignalProvenance]] = []
+    seen_new: set[tuple[str, str]] = set()
+    for pair in fresh_pairs:
+        identity = _pair_identity(pair)
+        if (
+            identity in prior_identities
+            or identity in seen_new
+            or pair[1].knowledge_kind != "observed_repository"
+        ):
+            continue
+        new_observed.append(pair)
+        seen_new.add(identity)
+        if len(new_observed) >= max_new_signals:
+            break
+
+    max_total_signals = max(
+        len(prior_plan.query.signals),
+        len(fresh_plan.query.signals),
+    )
+    mandatory_prior_indexes = {
+        index
+        for index, (signal, provenance) in enumerate(upgraded_prior)
+        if (
+            signal.protected
+            or signal.required
+            or provenance.knowledge_kind
+            in {
+                "requested_identifier",
+                "explicit_reference",
+                "governed_artifact",
+                "observed_repository",
+            }
+        )
+    }
+    for group in prior_plan.signal_groups:
+        if group.operator == "all":
+            mandatory_prior_indexes.update(group.signal_indexes)
+
+    available_new = max(
+        0,
+        max_total_signals - len(mandatory_prior_indexes),
+    )
+    new_observed = new_observed[:available_new]
+    prior_capacity = max_total_signals - len(new_observed)
+
+    optional_prior_indexes = [
+        index
+        for index in range(len(upgraded_prior))
+        if index not in mandatory_prior_indexes
+    ]
+    optional_slots = max(
+        0,
+        prior_capacity - len(mandatory_prior_indexes),
+    )
+    retained_indexes = mandatory_prior_indexes.union(
+        optional_prior_indexes[:optional_slots]
+    )
+    retained_prior = [
+        pair
+        for index, pair in enumerate(upgraded_prior)
+        if index in retained_indexes
+    ]
+    return [*retained_prior, *new_observed]
 
 
 def _bounded_pairs(
@@ -726,19 +846,43 @@ def _remap_signal_groups(
         claimed.update(indexes)
         groups.append(replace(group, signal_indexes=indexes))
     unmatched = tuple(index for index in range(len(signals)) if index not in claimed)
-    if unmatched:
+    observed_unmatched = tuple(
+        index
+        for index in unmatched
+        if provenance[index].knowledge_kind == "observed_repository"
+    )
+    for index in observed_unmatched:
+        item = provenance[index]
+        groups.append(
+            QuerySignalGroup(
+                id=f"observed-successor:{item.pass_index}:{index}",
+                operator="any",
+                signal_indexes=(index,),
+                source_refs=(item.source_ref,),
+                pass_index=item.pass_index,
+                derived_from=(signals[index].value,),
+            )
+        )
+        claimed.add(index)
+
+    remaining_unmatched = tuple(
+        index for index in unmatched if index not in claimed
+    )
+    if remaining_unmatched:
         pass_indexes = [
             pass_index
-            for index in unmatched
+            for index in remaining_unmatched
             if (pass_index := provenance[index].pass_index) is not None
         ]
         groups.append(
             QuerySignalGroup(
                 id="inference-branch",
                 operator="any",
-                signal_indexes=unmatched,
+                signal_indexes=remaining_unmatched,
                 source_refs=tuple(
-                    dict.fromkeys(provenance[index].source_ref for index in unmatched)
+                    dict.fromkeys(
+                        provenance[index].source_ref for index in remaining_unmatched
+                    )
                 ),
                 pass_index=max(pass_indexes, default=None),
             )
