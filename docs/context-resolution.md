@@ -239,11 +239,16 @@ signals in that group are conjunctive, `any` means any member can support the
 group, and plan-level groups are alternative investigation branches. Protected
 concepts derived from the same structural identifier form one coherent `all`
 branch. Repository-observed pivots remain independent retrieval/grounding
-branches. When protected/required Need branches exist, broad unprotected
-semantic branches remain useful for retrieval and diagnostics but cannot
-independently satisfy the alignment gate. Group provenance retains source refs,
-derivation and pass index. Version 1 flat plans remain readable with their
-historical semantics; readers never invent grouping while upcasting them.
+branches. Protection is a planning/retention property, not an authority grant:
+planner-inferred aliases, including protected identifier-derived concepts, may
+guide retrieval and ranking but cannot be combined with a grounded P6
+observation to fabricate Need alignment. Once observed-repository branches are
+present, grouped satisfaction remains fail-closed unless lifecycle-owned
+requested identifiers, explicit references, governed evidence, or compatible
+typed relationships provide the required authority through their normal
+contracts. Group provenance retains source refs, derivation and pass index.
+Version 1 flat plans remain readable with their historical semantics; readers
+never invent grouping while upcasting them.
 
 ## Neutral structural evidence contract
 
