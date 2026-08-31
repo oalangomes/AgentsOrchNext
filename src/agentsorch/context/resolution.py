@@ -2457,13 +2457,14 @@ def _refinement_existing_signal_kinds(
     prior_plan: ContextQueryPlan,
 ) -> dict[str, set[str]]:
     existing: dict[str, set[str]] = {}
-    for signal, provenance in zip(
-        prior_plan.query.signals,
-        prior_plan.signal_provenance,
-        strict=True,
-    ):
+    provenance_by_index = {
+        item.signal_index: item
+        for item in prior_plan.signal_provenance
+    }
+    for index, signal in enumerate(prior_plan.query.signals):
+        provenance = provenance_by_index.get(index)
         existing.setdefault(signal.value.casefold(), set()).add(
-            provenance.knowledge_kind
+            provenance.knowledge_kind if provenance is not None else "unknown"
         )
     return existing
 
@@ -2473,13 +2474,17 @@ def _refinement_identifier_is_specific(
     *,
     anchors: set[str],
 ) -> bool:
-    """Bound exact pivots even when canonical projections case-fold identifiers."""
+    """Require a novel compound identity that remains causally tied to the Need.
+
+    Canonical projections may case-fold source identifiers, so camel-case shape
+    alone is not required. A pivot must extend at least one lifecycle-owned
+    anchor with additional identifier information; echoing the anchor itself is
+    never enough for independent exact grounding.
+    """
 
     normalized = value.strip().casefold()
     if not normalized.isidentifier():
         return False
-    if _identifier_has_explicit_shape(value.strip()):
-        return True
     matched_anchors = {
         anchor
         for anchor in anchors
@@ -2532,6 +2537,7 @@ def _refinement_observation_eligible(
     observation: EvidenceObservation,
     *,
     anchors: set[str],
+    requested_identifiers: set[str],
 ) -> bool:
     if observation.category != "identifier":
         return False
@@ -2541,6 +2547,9 @@ def _refinement_observation_eligible(
         "content_identifier",
     }:
         return False
+    normalized = observation.value.strip().casefold()
+    if normalized in requested_identifiers:
+        return True
     return _refinement_identifier_is_specific(
         observation.value,
         anchors=anchors,
@@ -2565,6 +2574,9 @@ def _follow_up_planning_input(
     admitted: list[QueryPlanningObservedSignal] = []
     evidence_refs: list[str] = []
     anchors = _refinement_anchor_terms(prior_input, prior_plan)
+    requested_identifier_keys = {
+        item.casefold() for item in prior_input.requested_identifiers
+    }
     existing_signal_kinds = _refinement_existing_signal_kinds(prior_plan)
     ranked_observations: list[tuple[EvidenceCandidate, EvidenceObservation]] = []
     for candidate in candidates:
@@ -2579,6 +2591,7 @@ def _follow_up_planning_input(
             and _refinement_observation_eligible(
                 observation,
                 anchors=anchors,
+                requested_identifiers=requested_identifier_keys,
             )
         )
     ranked_observations.sort(
