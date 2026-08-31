@@ -10,6 +10,7 @@ from agentsorch.knowledge.backends.solr import (
     SOLR_PROJECTION_VERSION,
     SolrIndexSnapshot,
     SolrSettings,
+    _repository_source_documents,
     _search_params,
     _typed_query_mapping_telemetry,
 )
@@ -310,4 +311,45 @@ def test_p4_same_bounded_plan_compiles_deterministically_without_budget_change()
     assert str(first["q"]).count("^") == sum(
         len(fields[signal_type])
         for signal_type in ("exact", "semantic", "hint", "reference")
+    )
+
+
+def test_exact_repository_source_uses_bounded_path_filter_not_need_query() -> None:
+    path = "src/domain/services/orderHistoryService.js"
+    params = _search_params(
+        _intent(),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=7,
+            mode="repository_source",
+            repository_paths=(path,),
+        ),
+        _snapshot(),
+        SolrSettings(),
+    )
+
+    assert params["q"] == "*:*"
+    filters = cast(list[str], params["fq"])
+    assert any(item.startswith("path_text:(") for item in filters)
+    assert "orderhistoryservice.js" in str(filters)
+    assert params["rows"] == 7
+
+
+def test_exact_repository_source_post_filter_prefers_exact_case_and_rejects_ambiguity() -> None:
+    mixed = {"id": "mixed", "path": "src/services/OrderService.js"}
+    upper = {"id": "upper", "path": "src/services/ORDERSERVICE.js"}
+
+    assert _repository_source_documents(
+        [mixed, upper],
+        ("src/services/OrderService.js",),
+    ) == [mixed]
+    assert (
+        _repository_source_documents(
+            [mixed, upper],
+            ("src/services/orderservice.js",),
+        )
+        == []
     )

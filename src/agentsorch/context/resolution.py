@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import time
@@ -11,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal, Protocol, cast
 from collections.abc import Callable, Iterable, Mapping
+from urllib.parse import unquote
 
 from agentsorch.contracts import (
     CanonicalContextState,
@@ -59,7 +61,7 @@ class ContextProviderError(ContextResolutionError):
         self.metadata = dict(metadata or {})
 
 
-ResolutionMode = Literal["reference", "discovery", "targeted"]
+ResolutionMode = Literal["reference", "repository_source", "discovery", "targeted"]
 CapabilitySource = Literal[
     "provider_declared",
     "provider_classification",
@@ -107,6 +109,51 @@ class ContextReference:
     def to_mapping(self) -> dict[str, object]:
         return {
             key: value for key, value in asdict(self).items() if value not in (None, "", (), {}, [])
+        }
+
+
+@dataclass(frozen=True)
+class RepositorySourceReference:
+    """Exact repository-local source navigation intent.
+
+    This contract identifies a canonical path inside one repository snapshot. It
+    is intentionally distinct from external/issue-style ``ContextReference``
+    values and grants neither relevance nor requirement satisfaction.
+    """
+
+    repository: str
+    source_ref: str
+    raw: str
+    origin_source_ref: str
+    revision: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.repository.strip():
+            raise ValueError("RepositorySourceReference repository must not be empty")
+        if not _is_canonical_repository_path(self.source_ref):
+            raise ValueError("RepositorySourceReference source_ref must be a canonical path")
+        if not self.raw.strip() or not self.origin_source_ref.strip():
+            raise ValueError("RepositorySourceReference raw/origin_source_ref must not be empty")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> RepositorySourceReference:
+        if not isinstance(data, Mapping):
+            raise ValueError("RepositorySourceReference must be an object")
+        return cls(
+            repository=str(data.get("repository", "")),
+            source_ref=str(data.get("source_ref", "")),
+            raw=str(data.get("raw", "")),
+            origin_source_ref=str(data.get("origin_source_ref", "")),
+            revision=(
+                str(data["revision"]) if data.get("revision") is not None else None
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in asdict(self).items()
+            if value not in (None, "", (), {}, [])
         }
 
 
@@ -1149,7 +1196,11 @@ class ContextProviderDefinition:
     settings: dict[str, object] = field(default_factory=dict)
 
     def supports(self, mode: ResolutionMode) -> bool:
-        declared_modes = {item for item in self.capabilities if item in {"reference", "discovery"}}
+        declared_modes = {
+            item
+            for item in self.capabilities
+            if item in {"reference", "repository_source", "discovery"}
+        }
         if mode == "targeted":
             mode = "discovery"
         return mode in declared_modes if declared_modes else mode == "discovery"
@@ -1319,6 +1370,7 @@ class ContextResolutionRequest:
     max_candidates: int
     mode: ResolutionMode = "discovery"
     references: tuple[ContextReference, ...] = ()
+    repository_sources: tuple[RepositorySourceReference, ...] = ()
     resolution_depth: int = 0
     required_knowledge_types: tuple[str, ...] = ()
     evidence_requirements: tuple[EvidenceRequirement, ...] = ()
@@ -2202,6 +2254,7 @@ def _provider_request(
     max_candidates: int,
     mode: ResolutionMode,
     references: tuple[ContextReference, ...] = (),
+    repository_sources: tuple[RepositorySourceReference, ...] = (),
     resolution_depth: int = 0,
     required_knowledge_types: tuple[str, ...] = (),
     evidence_requirements: tuple[EvidenceRequirement, ...] = (),
@@ -2217,6 +2270,7 @@ def _provider_request(
         max_candidates=max_candidates,
         mode=mode,
         references=references,
+        repository_sources=repository_sources,
         resolution_depth=resolution_depth,
         required_knowledge_types=required_knowledge_types,
         evidence_requirements=evidence_requirements,
@@ -5458,12 +5512,16 @@ class ContextResolver:
                 metadata={
                     **exc.metadata,
                     "failure_isolated": (
-                        request.mode == "reference" or exc.category in self.policy.fallback_on
+                        request.mode in {"reference", "repository_source"}
+                        or exc.category in self.policy.fallback_on
                     ),
                     "category": exc.category,
                 },
             )
-            if request.mode != "reference" and exc.category not in self.policy.fallback_on:
+            if (
+                request.mode not in {"reference", "repository_source"}
+                and exc.category not in self.policy.fallback_on
+            ):
                 raise
             return failed
         duration_ms = int((time.monotonic() - provider_started) * 1000)
@@ -5502,6 +5560,16 @@ class ContextResolver:
             (item, 0) for item in unique_initial.values()
         )
         visited = {item.source_identity for item in initial}
+        visited_repository_paths = {
+            (repository.casefold(), path.casefold())
+            for item in initial
+            if (
+                coordinates := _candidate_repository_coordinates(
+                    item, current_repository=repository_hint
+                )
+            )
+            for repository, path in (coordinates,)
+        }
         expanded: list[EvidenceCandidate] = []
         expanded_sources = 0
         results: list[ContextProviderResult] = []
@@ -5533,20 +5601,71 @@ class ContextResolver:
                         {**audit, "action": "discarded", "reason": "low_confidence"}
                     )
                     continue
-                references = detect_references(relationship.target, repository=repository_hint)
-                if not references:
-                    not_followed.append(
-                        {**audit, "action": "discarded", "reason": "target_not_resolvable"}
+                references = detect_references(
+                    relationship.target, repository=repository_hint
+                )
+                repository_sources: tuple[RepositorySourceReference, ...] = ()
+                navigation_mode: ResolutionMode = "reference"
+                unresolved_reference: dict[str, object]
+                if references:
+                    reference = references[0]
+                    unresolved_reference = reference.to_mapping()
+                    if reference.source_ref in visited:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": "already_resolved_or_cycle",
+                            }
+                        )
+                        continue
+                    target_repository = reference.repository
+                else:
+                    repository_source, failure_reason = (
+                        _resolve_repository_relationship_target(
+                            candidate,
+                            relationship.target,
+                            current_repository=repository_hint,
+                            current_revision=resolution_input.revision,
+                        )
                     )
-                    continue
-                reference = references[0]
-                if reference.source_ref in visited:
-                    not_followed.append(
-                        {**audit, "action": "discarded", "reason": "already_resolved_or_cycle"}
+                    if repository_source is None:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": failure_reason,
+                            }
+                        )
+                        continue
+                    repository_sources = (repository_source,)
+                    navigation_mode = "repository_source"
+                    unresolved_reference = repository_source.to_mapping()
+                    target_repository = repository_source.repository
+                    audit.update(
+                        {
+                            "raw_target": relationship.target,
+                            "canonical_target": repository_source.source_ref,
+                            "target_resolution": "canonical_repository_target",
+                            "repository": repository_source.repository,
+                            "revision": repository_source.revision,
+                        }
                     )
-                    continue
+                    repository_visit_key = (
+                        repository_source.repository.casefold(),
+                        repository_source.source_ref.casefold(),
+                    )
+                    if repository_visit_key in visited_repository_paths:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": "already_resolved_or_cycle",
+                            }
+                        )
+                        continue
                 if not _repository_allowed(
-                    reference.repository,
+                    target_repository,
                     current_repository=repository_hint,
                     policy=self.policy.cross_repository,
                 ):
@@ -5555,7 +5674,7 @@ class ContextResolver:
                             **audit,
                             "action": "discarded",
                             "reason": "cross_repository_not_allowed",
-                            "unresolved_reference": reference.to_mapping(),
+                            "unresolved_reference": unresolved_reference,
                         }
                     )
                     continue
@@ -5565,8 +5684,11 @@ class ContextResolver:
                     if (
                         definition is not None
                         and definition.enabled
-                        and definition.supports("reference")
-                        and _provider_accepts_reference(definition, reference)
+                        and definition.supports(navigation_mode)
+                        and (
+                            navigation_mode == "repository_source"
+                            or _provider_accepts_reference(definition, references[0])
+                        )
                     ):
                         if definition.requires_network and not self.policy.allow_network:
                             not_followed.append(
@@ -5574,7 +5696,7 @@ class ContextResolver:
                                     **audit,
                                     "action": "discarded",
                                     "reason": "network_not_allowed",
-                                    "unresolved_reference": reference.to_mapping(),
+                                    "unresolved_reference": unresolved_reference,
                                 }
                             )
                             resolved_provider = None
@@ -5584,7 +5706,15 @@ class ContextResolver:
                 if resolved_provider is None:
                     if not not_followed or not_followed[-1].get("target") != relationship.target:
                         not_followed.append(
-                            {**audit, "action": "discarded", "reason": "no_authorized_provider"}
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": (
+                                    "no_capable_authorized_provider"
+                                    if navigation_mode == "repository_source"
+                                    else "no_authorized_provider"
+                                ),
+                            }
                         )
                     continue
                 definition, adapter = resolved_provider
@@ -5617,14 +5747,34 @@ class ContextResolver:
                         resolution_input=resolution_input,
                         query=query,
                         max_candidates=max_candidates,
-                        mode="reference",
-                        references=(reference,),
+                        mode=navigation_mode,
+                        references=references[:1],
+                        repository_sources=repository_sources,
                         resolution_depth=depth + 1,
                         evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
                         compatibility=compatibility,
                     ),
                 )
+                if repository_sources:
+                    exact_candidates, ambiguous_count = (
+                        _filter_repository_source_candidates(
+                            result.candidates,
+                            repository_sources[0],
+                        )
+                    )
+                    if len(exact_candidates) != len(result.candidates):
+                        result = replace(
+                            result,
+                            candidates=exact_candidates,
+                            metadata={
+                                **result.metadata,
+                                "repository_source_mismatch_count": (
+                                    len(result.candidates) - len(exact_candidates)
+                                ),
+                                "repository_source_ambiguous_count": ambiguous_count,
+                            },
+                        )
                 if budget is not None:
                     result = budget.admit_result(result)
                 results.append(result)
@@ -5633,11 +5783,28 @@ class ContextResolver:
                         {
                             **audit,
                             "action": "discarded",
-                            "reason": result.status if result.status != "success" else "not_found",
-                            "unresolved_reference": reference.to_mapping(),
+                            "reason": (
+                                result.status
+                                if result.status not in {"success", "found"}
+                                else (
+                                    "ambiguous_repository_source"
+                                    if result.metadata.get(
+                                        "repository_source_ambiguous_count", 0
+                                    )
+                                    else (
+                                        "provider_returned_no_evidence"
+                                        if repository_sources
+                                        else "not_found"
+                                    )
+                                )
+                            ),
+                            "unresolved_reference": unresolved_reference,
                         }
                     )
-                    visited.add(reference.source_ref)
+                    if references:
+                        visited.add(references[0].source_ref)
+                    else:
+                        visited_repository_paths.add(repository_visit_key)
                     continue
                 grouped = _group_candidates_by_source(result.candidates)
                 resolved_sources: list[str] = []
@@ -5687,6 +5854,8 @@ class ContextResolver:
                                 need_id,
                             )
                     visited.add(source_identity)
+                    if repository_sources:
+                        visited_repository_paths.add(repository_visit_key)
                     expanded.extend(enriched_candidates)
                     representative = _aggregate_document_candidates(tuple(enriched_candidates))[
                         source_identity
@@ -6046,6 +6215,171 @@ def _repository_hint(configured: str, workspace: Path) -> str | None:
         return None
     match = _GITHUB_REMOTE_RE.search(completed.stdout.strip())
     return match.group("repository").removesuffix(".git") if match else None
+
+
+def _is_canonical_repository_path(value: str) -> bool:
+    stripped = value.strip()
+    if (
+        not stripped
+        or stripped == "."
+        or "\x00" in stripped
+        or "\\" in stripped
+        or stripped.startswith(("/", "../"))
+        or re.match(r"^[A-Za-z]:", stripped)
+        or "://" in stripped
+    ):
+        return False
+    return posixpath.normpath(stripped) == stripped
+
+
+def _repository_coordinates_from_source_ref(
+    source_ref: str,
+    *,
+    current_repository: str | None,
+) -> tuple[str, str] | None:
+    value = unquote(source_ref.strip())
+    for scheme in ("repository://", "repo://"):
+        if not value.startswith(scheme):
+            continue
+        remainder = value.removeprefix(scheme).lstrip("/")
+        if current_repository:
+            prefix = current_repository.strip().removesuffix(".git").strip("/") + "/"
+            if remainder.casefold().startswith(prefix.casefold()):
+                path = remainder[len(prefix) :]
+                if _is_canonical_repository_path(path):
+                    return current_repository, path
+                return None
+        parts = remainder.split("/")
+        if len(parts) < 3:
+            return None
+        repository = "/".join(parts[:2])
+        path = "/".join(parts[2:])
+        return (repository, path) if _is_canonical_repository_path(path) else None
+    if current_repository and _is_canonical_repository_path(value):
+        return current_repository, value
+    return None
+
+
+def _candidate_repository_coordinates(
+    candidate: EvidenceCandidate,
+    *,
+    current_repository: str | None,
+) -> tuple[str, str] | None:
+    canonical = candidate.source_ref or candidate.source
+    return _repository_coordinates_from_source_ref(
+        canonical,
+        current_repository=current_repository,
+    )
+
+
+def _resolve_repository_relationship_target(
+    candidate: EvidenceCandidate,
+    raw_target: str,
+    *,
+    current_repository: str | None,
+    current_revision: str | None,
+) -> tuple[RepositorySourceReference | None, str]:
+    target = raw_target.strip().replace("\\", "/")
+    if not target:
+        return None, "invalid_relative_target"
+    if (
+        target.startswith("/")
+        or re.match(r"^[A-Za-z]:", target)
+        or "\x00" in target
+    ):
+        return None, "invalid_relative_target"
+    if not target.startswith(("./", "../")):
+        return None, "target_not_resolvable"
+    coordinates = _candidate_repository_coordinates(
+        candidate,
+        current_repository=current_repository,
+    )
+    if coordinates is None:
+        return None, "invalid_relative_target"
+    repository, origin_path = coordinates
+    if (
+        candidate.revision is not None
+        and current_revision is not None
+        and candidate.revision != current_revision
+    ):
+        return None, "origin_revision_mismatch"
+    canonical_target = posixpath.normpath(
+        posixpath.join(posixpath.dirname(origin_path), target)
+    )
+    if canonical_target == ".." or canonical_target.startswith("../"):
+        return None, "target_escapes_repository"
+    if not _is_canonical_repository_path(canonical_target):
+        return None, "invalid_relative_target"
+    return (
+        RepositorySourceReference(
+            repository=repository,
+            source_ref=canonical_target,
+            raw=raw_target,
+            origin_source_ref=candidate.source_identity,
+            revision=candidate.revision or current_revision,
+        ),
+        "canonical_repository_target",
+    )
+
+
+def _candidate_matches_repository_source(
+    candidate: EvidenceCandidate,
+    reference: RepositorySourceReference,
+) -> bool:
+    coordinates = _candidate_repository_coordinates(
+        candidate,
+        current_repository=reference.repository,
+    )
+    if coordinates is None:
+        return False
+    repository, source_ref = coordinates
+    if (
+        _normalize_repository(repository)
+        != _normalize_repository(reference.repository)
+        or source_ref.casefold() != reference.source_ref.casefold()
+    ):
+        return False
+    return (
+        reference.revision is None
+        or candidate.revision is not None
+        and candidate.revision == reference.revision
+    )
+
+
+def _filter_repository_source_candidates(
+    candidates: tuple[EvidenceCandidate, ...],
+    reference: RepositorySourceReference,
+) -> tuple[tuple[EvidenceCandidate, ...], int]:
+    matches = tuple(
+        item for item in candidates if _candidate_matches_repository_source(item, reference)
+    )
+    exact_case = tuple(
+        item
+        for item in matches
+        if (
+            coordinates := _candidate_repository_coordinates(
+                item,
+                current_repository=reference.repository,
+            )
+        )
+        is not None
+        and coordinates[1] == reference.source_ref
+    )
+    if exact_case:
+        return exact_case, 0
+    distinct_paths = {
+        coordinates[1]
+        for item in matches
+        if (
+            coordinates := _candidate_repository_coordinates(
+                item,
+                current_repository=reference.repository,
+            )
+        )
+    }
+    if len(distinct_paths) > 1:
+        return (), len(matches)
+    return matches, 0
 
 
 def _provider_accepts_reference(
@@ -6953,9 +7287,12 @@ def _query_signal_match_strength(
     )
     if matches:
         normalized = tuple(
-            item.normalized_contribution
-            if item.normalized_contribution is not None
-            else item.strength
+            cast(
+                float,
+                item.normalized_contribution
+                if item.normalized_contribution is not None
+                else item.strength,
+            )
             for item in matches
             if item.normalized_contribution is not None or item.strength is not None
         )

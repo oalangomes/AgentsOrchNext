@@ -181,7 +181,8 @@ class LocalSemanticBackend:
         duplicate_drops = 0
         files_with_matches = 0
         consolidated_candidates = 0
-        for source in scan.sources:
+        sources = _repository_sources(scan.sources, scope.repository_paths)
+        for source in sources:
             found = _search_file(
                 source=source,
                 query=query,
@@ -197,11 +198,21 @@ class LocalSemanticBackend:
             if found.candidates:
                 files_with_matches += 1
             consolidated_candidates += len(found.candidates)
-            candidates.extend(
+            eligible_candidates = tuple(
                 item
                 for item in found.candidates
                 if not allowed_types or item.knowledge_type in allowed_types
             )
+            if scope.repository_paths and not eligible_candidates:
+                direct_candidate = _repository_source_candidate(
+                    source=source,
+                    result_namespace=scope.result_namespace,
+                    revision=scope.revision,
+                    settings=settings,
+                )
+                if not allowed_types or direct_candidate.knowledge_type in allowed_types:
+                    eligible_candidates = (direct_candidate,)
+            candidates.extend(eligible_candidates)
 
         candidates.sort(key=_local_ordering_key)
         returned = tuple(candidates[:output_limit])
@@ -435,6 +446,62 @@ def _search_file(
         overlap_merges=overlap_merges,
         duplicate_drops=duplicate_drops,
     )
+
+
+def _repository_source_candidate(
+    *,
+    source: SafeSource,
+    result_namespace: str,
+    revision: str | None,
+    settings: dict[str, object],
+) -> SearchResult:
+    content = _redact(source.content)
+    candidate_id = hashlib.sha256(
+        f"{result_namespace}:repository-source:{source.relative}:{source.checksum}".encode()
+    ).hexdigest()[:20]
+    line_count = max(1, len(content.splitlines()))
+    return SearchResult(
+        id=f"candidate_{candidate_id}",
+        source=source.relative,
+        source_ref=source.relative,
+        knowledge_type=_knowledge_type(source.relative, settings),
+        content=content,
+        score=0.0,
+        query_alignment_score=0.0,
+        line_start=1,
+        line_end=line_count,
+        revision=revision,
+        checksum=source.checksum,
+        trust_level="reviewed",
+        reasons=("repository_source_exact",),
+        metadata={
+            "document_checksum": source.checksum,
+            "repository_source_exact": True,
+        },
+    )
+
+
+def _repository_sources(
+    sources: tuple[SafeSource, ...],
+    requested_paths: tuple[str, ...],
+) -> tuple[SafeSource, ...]:
+    if not requested_paths:
+        return sources
+    selected: dict[str, SafeSource] = {}
+    for requested in requested_paths:
+        canonical = requested.replace("\\", "/")
+        exact = tuple(item for item in sources if item.relative == canonical)
+        folded = tuple(
+            item
+            for item in sources
+            if item.relative.casefold() == canonical.casefold()
+        )
+        eligible = exact or folded
+        if not exact and len({item.relative for item in eligible}) > 1:
+            continue
+        for item in eligible:
+            selected[item.relative] = item
+    return tuple(selected[key] for key in sorted(selected))
 
 
 def _consolidate_overlaps(

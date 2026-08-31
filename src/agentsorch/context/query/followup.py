@@ -655,7 +655,7 @@ def _prefer_grounding_upgrade(
     if fresh_pair is None:
         return prior_pair
     prior_signal, prior_provenance = prior_pair
-    fresh_signal, fresh_provenance = fresh_pair
+    _fresh_signal, fresh_provenance = fresh_pair
     if (
         prior_provenance.knowledge_kind == fresh_provenance.knowledge_kind
         and prior_provenance.source_ref == fresh_provenance.source_ref

@@ -20,7 +20,7 @@ from agentsorch.context.resolution import (
 from agentsorch.context.query.planning import QuerySignal
 
 
-SearchMode = Literal["discovery", "targeted"]
+SearchMode = Literal["repository_source", "discovery", "targeted"]
 SearchCapabilitySource = Literal[
     "provider_declared",
     "provider_classification",
@@ -98,6 +98,7 @@ class SearchScope:
     knowledge_types: tuple[str, ...]
     max_results: int
     mode: SearchMode = "discovery"
+    repository_paths: tuple[str, ...] = ()
     result_namespace: str = "knowledge-search"
     settings: dict[str, object] = field(default_factory=dict)
 
@@ -109,6 +110,7 @@ class SearchScope:
             "knowledge_types": list(self.knowledge_types),
             "max_results": self.max_results,
             "mode": self.mode,
+            "repository_paths": list(self.repository_paths),
             "result_namespace": self.result_namespace,
         }
 
@@ -245,6 +247,16 @@ class KnowledgeSearchProvider:
                     "external_call_performed": False,
                 },
             )
+        if request.mode == "repository_source" and not request.repository_sources:
+            return ContextProviderResult(
+                provider=definition.id,
+                status="not_found",
+                metadata={
+                    "adapter": self.adapter_id,
+                    "reason": "repository_source_required",
+                    "external_call_performed": False,
+                },
+            )
 
         backend_id = _configured_backend(definition.settings, self.default_backend)
         backend_settings = _backend_settings(definition.settings)
@@ -279,11 +291,26 @@ class KnowledgeSearchProvider:
         )
         scope = SearchScope(
             workspace=request.workspace,
-            revision=request.revision,
-            repository=request.demand.repository,
+            revision=(
+                request.repository_sources[0].revision
+                if request.repository_sources
+                else request.revision
+            ),
+            repository=(
+                request.repository_sources[0].repository
+                if request.repository_sources
+                else request.demand.repository
+            ),
             knowledge_types=knowledge_types,
             max_results=request.max_candidates,
-            mode="targeted" if request.mode == "targeted" else "discovery",
+            mode=(
+                "repository_source"
+                if request.mode == "repository_source"
+                else "targeted" if request.mode == "targeted" else "discovery"
+            ),
+            repository_paths=tuple(
+                item.source_ref for item in request.repository_sources
+            ),
             result_namespace=definition.id,
             settings=backend_settings,
         )
@@ -306,13 +333,21 @@ class KnowledgeSearchProvider:
                     "reported_backend": response.backend,
                 },
             )
-        candidates = tuple(
+        normalized_candidates = tuple(
             _normalize_search_result(definition.id, backend_id, item)
-            for item in response.results[: request.max_candidates]
+            for item in response.results
         )
+        exact_candidates = _repository_source_candidates(
+            normalized_candidates,
+            scope.repository_paths,
+        )
+        candidates = exact_candidates[: request.max_candidates]
+        status = response.status
+        if request.mode == "repository_source" and not candidates:
+            status = "not_found"
         return ContextProviderResult(
             provider=definition.id,
-            status=response.status,
+            status=status,
             candidates=candidates,
             duration_ms=max(response.duration_ms, measured_duration_ms),
             metadata={
@@ -321,6 +356,9 @@ class KnowledgeSearchProvider:
                 "search_backend": backend_id,
                 "backend_status": response.status,
                 "backend_candidates": len(response.results),
+                "repository_source_mismatch_count": (
+                    len(normalized_candidates) - len(exact_candidates)
+                ),
                 "backend_duration_ms": max(response.duration_ms, measured_duration_ms),
                 "output_truncated": bool(response.metadata.get("output_truncated", False))
                 or len(response.results) > request.max_candidates,
@@ -380,6 +418,31 @@ def _normalize_search_result(
         ),
         query_matches=result.query_matches,
         metadata=metadata,
+    )
+
+
+def _repository_source_candidates(
+    candidates: tuple[EvidenceCandidate, ...],
+    requested_paths: tuple[str, ...],
+) -> tuple[EvidenceCandidate, ...]:
+    if not requested_paths:
+        return candidates
+    normalized = tuple(item.source.replace("\\", "/") for item in candidates)
+    selected_indexes: set[int] = set()
+    for requested in requested_paths:
+        canonical = requested.replace("\\", "/")
+        exact = tuple(index for index, path in enumerate(normalized) if path == canonical)
+        folded = tuple(
+            index
+            for index, path in enumerate(normalized)
+            if path.casefold() == canonical.casefold()
+        )
+        eligible = exact or folded
+        if not exact and len({normalized[index] for index in eligible}) > 1:
+            continue
+        selected_indexes.update(eligible)
+    return tuple(
+        item for index, item in enumerate(candidates) if index in selected_indexes
     )
 
 

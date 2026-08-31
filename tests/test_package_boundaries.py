@@ -13,9 +13,9 @@ from agentsorch import context, lifecycle
 
 ROOT = Path(__file__).parents[1]
 PRODUCT_ROOT = ROOT / "src" / "agentsorch"
-PUBLIC_API_SIZE_WITH_STRUCTURAL_EVIDENCE = 169
-PUBLIC_API_SHA256_WITH_STRUCTURAL_EVIDENCE = (
-    "fd5bb70bdf5585205e1d09e3c9c362edd0f229d409839c17a964e38c705957ff"
+PUBLIC_API_SIZE_WITH_REPOSITORY_SOURCE_NAVIGATION = 170
+PUBLIC_API_SHA256_WITH_REPOSITORY_SOURCE_NAVIGATION = (
+    "09cfb383ec5105a61385a89d79bf470efc91cb1d78f8899a260f17431a958def"
 )
 LEGACY_CONTEXT_RESOLUTION_API = (
     "BootstrapContextResolutionAdapter",
@@ -41,6 +41,7 @@ LEGACY_CONTEXT_RESOLUTION_API = (
     "EvidenceCoverage",
     "EvidenceRelationship",
     "QueryIntentSupport",
+    "RepositorySourceReference",
     "RequirementSatisfaction",
     "RequirementSatisfactionMatrix",
     "ResolutionMode",
@@ -67,9 +68,9 @@ def test_public_api_export_set_and_facade_identity_are_preserved() -> None:
     assert (
         len(agentsorch.__all__)
         == len(exports)
-        == PUBLIC_API_SIZE_WITH_STRUCTURAL_EVIDENCE
+        == PUBLIC_API_SIZE_WITH_REPOSITORY_SOURCE_NAVIGATION
     )
-    assert digest == PUBLIC_API_SHA256_WITH_STRUCTURAL_EVIDENCE
+    assert digest == PUBLIC_API_SHA256_WITH_REPOSITORY_SOURCE_NAVIGATION
     assert agentsorch.StageDefinition is lifecycle.StageDefinition
     assert agentsorch.ContextView is context.ContextView
     assert agentsorch.ContextProjectionPolicy is context.ContextProjectionPolicy

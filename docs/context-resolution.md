@@ -475,13 +475,22 @@ semantic aliases; post-acceptance truncation is not the acceptance policy.
 `CONFLUENCE:123456`. Only a configured provider declaring the `reference`
 capability may receive a compatible reference.
 
+`repository_source` resolves an exact canonical path inside one governed
+repository snapshot. The Resolver creates `RepositorySourceReference` only by
+normalizing an explicit relative relationship target (`./` or `../`) against
+the origin candidate's canonical repository source. The reference preserves
+repository, revision, raw target and origin source. It is never synthesized by
+`detect_references()` and never becomes a query identifier.
+
 `discovery` receives a weighted query with first-class `signals` plus separate
 legacy `exact_terms`, `semantic_terms`, `references`, and `hints`. Identifiers such as
 `load_invoice_archive` remain intact; generic verbs and stopwords are not
 allowed to dominate retrieval.
 
-Providers declare either or both modes in their `capabilities`. Definitions
-without an explicit mode remain discovery-only for V1 compatibility.
+Providers declare the modes they implement in their `capabilities`.
+Definitions without an explicit mode remain discovery-only for V1
+compatibility. `repository_source` is additive and must be declared explicitly;
+providers without it are not invoked for repository path navigation.
 
 When a provider receives a compatible explicit reference, direct resolution is
 authoritative for routing: a complete direct result suppresses discovery in
@@ -676,6 +685,26 @@ Candidates may expose typed relationships. The Resolver follows only allowed
 types above the configured confidence threshold. It enforces maximum depth and
 node count, detects cycles by canonical source identity, and records every
 followed or rejected relationship and its reason.
+
+For an allowed repository-relative target, the Resolver normalizes separators
+and redundant segments against the origin source directory, rejects empty or
+absolute targets and paths that escape the repository root, and keeps the
+origin repository/revision scope. It then routes the exact
+`RepositorySourceReference` only to an authorized provider declaring
+`repository_source`. Knowledge Search carries this as a neutral exact-path
+scope: LocalSemantic uses its bounded safe scan and Solr translates it to a
+backend path filter, then both return only exact path/revision matches. Provider
+results are revalidated by the Resolver before admission.
+Case-insensitive path recovery is accepted only when it identifies one
+canonical repository path; colliding case variants fail closed as
+`ambiguous_repository_source`.
+
+Navigation remains causally associated with the originating Need and shares
+the cumulative request/provider candidate, call, depth and node ledgers.
+`depends_on`, `imports`, `calls`, `references`, `related_to` and other
+navigation edges grant no grounding, authority, trust, capability or
+satisfaction. Existing compatible `implements`, `tests` and `tested_by`
+semantics continue through their normal requirement-compatibility checks.
 
 The evidence graph is an in-memory resolution artifact. No graph database is
 required.

@@ -420,6 +420,7 @@ def test_provider_request_contract_is_neutral_with_explicit_legacy_fields() -> N
         "max_candidates",
         "mode",
         "references",
+        "repository_sources",
         "resolution_depth",
         "required_knowledge_types",
         "evidence_requirements",

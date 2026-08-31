@@ -1484,6 +1484,8 @@ class SolrBackend:
         params = _search_params(intent, scope, snapshot, settings)
         payload = transport.get("select", params)
         docs, num_found = _search_documents(payload)
+        if scope.repository_paths:
+            docs = _repository_source_documents(docs, scope.repository_paths)
         max_raw_score = max((_float_value(item.get("score")) for item in docs), default=0.0)
         matches = tuple(_matches(intent, item, settings) for item in docs)
         provider_scores = _provider_relevance_scores(docs, matches, max_raw_score)
@@ -1673,6 +1675,29 @@ def _projection_records_checksum(records: Iterable[Mapping[str, object]]) -> str
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _repository_source_documents(
+    documents: list[dict[str, object]],
+    requested_paths: tuple[str, ...],
+) -> list[dict[str, object]]:
+    selected_indexes: set[int] = set()
+    normalized = tuple(
+        str(item.get("path", "")).replace("\\", "/") for item in documents
+    )
+    for requested in requested_paths:
+        canonical = requested.replace("\\", "/")
+        exact = tuple(index for index, path in enumerate(normalized) if path == canonical)
+        folded = tuple(
+            index
+            for index, path in enumerate(normalized)
+            if path.casefold() == canonical.casefold()
+        )
+        eligible = exact or folded
+        if not exact and len({normalized[index] for index in eligible}) > 1:
+            continue
+        selected_indexes.update(eligible)
+    return [item for index, item in enumerate(documents) if index in selected_indexes]
+
+
 def _search_params(
     intent: SearchIntent,
     scope: KnowledgeSearchScope,
@@ -1684,8 +1709,18 @@ def _search_params(
         _typed_query_clause(signal_type, value, multiplier, settings)
         for signal_type, value, multiplier in typed_entries
     ]
-    q = " OR ".join(item for item in typed_clauses if item) or "*:*"
+    q = (
+        "*:*"
+        if scope.repository_paths
+        else " OR ".join(item for item in typed_clauses if item) or "*:*"
+    )
     filters = ["record_kind:knowledge", _term_filter("repository", snapshot.repository)]
+    if scope.repository_paths:
+        filters.append(
+            "path_text:("
+            + " OR ".join(_quote_query(item.casefold()) for item in scope.repository_paths)
+            + ")"
+        )
     if scope.knowledge_types:
         filters.append(
             "knowledge_type:("

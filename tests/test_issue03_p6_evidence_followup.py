@@ -74,11 +74,23 @@ class _EvidenceProvider:
         key = (need_id, request.mode)
         index = self.counts.get(key, 0)
         self.counts[key] = index + 1
+        candidates = self.responses.get((need_id, request.mode, index), ())
+        if request.mode == "targeted":
+            requested_identifiers = tuple(
+                signal.value
+                for signal in request.query.signals
+                if signal.type == "exact"
+                and signal.origin == "requested_identifier"
+            )
+            candidates = tuple(
+                _with_requested_identifier_proof(item, requested_identifiers)
+                for item in candidates
+            )
         return ContextProviderResult(
             provider=definition.id,
             status="success",
             mode=request.mode,
-            candidates=self.responses.get((need_id, request.mode, index), ()),
+            candidates=candidates,
         )
 
 
@@ -199,14 +211,19 @@ def _semantics(
 def _planning_input(
     need_id: str,
     *,
-    requested_identifiers: tuple[str, ...] = (),
+    requested_identifiers: tuple[str, ...] | None = None,
     observed: tuple[QueryPlanningObservedSignal, ...] = (),
     pass_index: int = 0,
 ) -> QueryPlanningInput:
+    lifecycle_identifiers = (
+        requested_identifiers
+        if requested_identifiers is not None
+        else (need_id.replace("need-", "").replace("-", "_") + "_requested",)
+    )
     return QueryPlanningInput(
         context_need_ref=need_id,
         need_semantics=_semantics(need_id),
-        requested_identifiers=requested_identifiers,
+        requested_identifiers=lifecycle_identifiers,
         observed_signals=observed,
         prior_pass_evidence_refs=tuple(item.source_ref for item in observed),
         pass_index=pass_index,
@@ -279,6 +296,34 @@ def _candidate(
             if metadata is not None
             else ({"symbols": [symbol]} if symbol else {})
         ),
+    )
+
+
+def _with_requested_identifier_proof(
+    candidate: EvidenceCandidate,
+    requested_identifiers: tuple[str, ...],
+) -> EvidenceCandidate:
+    if not requested_identifiers:
+        return candidate
+    existing = {item.value.casefold() for item in candidate.observations}
+    additions = tuple(
+        EvidenceObservation(
+            category="identifier",
+            subtype="content_identifier",
+            value=value,
+            source_ref=candidate.source_identity,
+            provenance="targeted_fixture_source_fact",
+        )
+        for value in requested_identifiers
+        if value.casefold() not in existing
+    )
+    return replace(
+        candidate,
+        content="\n".join((candidate.content, *requested_identifiers)),
+        query_terms=tuple(
+            dict.fromkeys((*candidate.query_terms, *requested_identifiers))
+        ),
+        observations=(*candidate.observations, *additions),
     )
 
 
@@ -752,12 +797,15 @@ def test_p6_ranks_declared_symbols_by_need_affinity_before_bounded_selection(
     assert "buildGenericPrompt" not in targeted_terms
 
 
-def test_p6_accepts_casefolded_source_proven_content_identifier_without_symbol(
+def test_content_only_identifier_does_not_gain_observed_repository_authority(
     tmp_path: Path,
 ) -> None:
-    planning_input = _planning_input("need-content-identifier-observation")
     canonical_identifier = "listcatalogentries"
     source_identifier = "listCatalogEntries"
+    planning_input = _planning_input(
+        "need-content-identifier-observation",
+        requested_identifiers=(),
+    )
     provider = _EvidenceProvider(
         {
             (planning_input.context_need_ref, "discovery", 0): (
@@ -783,9 +831,13 @@ def test_p6_accepts_casefolded_source_proven_content_identifier_without_symbol(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
-    assert canonical_identifier in provider.calls[1].query.exact_terms
-    assert report.need_resolution["follow_up"]["budget"]["observed_signals_used"] == 1
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
+    follow_up = report.need_resolution["follow_up"]
+    assert follow_up["budget"]["observed_signals_used"] == 0
+    assert (
+        follow_up["stop_reasons"][planning_input.context_need_ref]
+        == "no_new_grounded_observations"
+    )
 
 
 def test_p6_prefers_higher_query_alignment_before_identifier_length(
@@ -907,11 +959,14 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     validate("context-resolution.schema.json", report.to_mapping())
 
 
-def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
+def test_follow_up_reevaluation_does_not_upgrade_observed_signal_to_need_authority(
     tmp_path: Path,
 ) -> None:
-    planning_input = _planning_input("need-existing-implementation")
     observed_symbol = "ExistingRepositoryHandler"
+    planning_input = _planning_input(
+        "need-existing-implementation",
+        requested_identifiers=(),
+    )
     provider = _EvidenceProvider(
         {
             (planning_input.context_need_ref, "discovery", 0): (
@@ -942,15 +997,19 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
-    assert report.coverage.gaps == ()
+    assert [item.mode for item in provider.calls] == [
+        "discovery",
+        "targeted",
+        "discovery",
+    ]
+    assert len(report.coverage.gaps) == 1
     pass_facts = report.need_resolution["follow_up"]["passes"][0]
     assert pass_facts["existing_evidence_reevaluated"] is True
     assert pass_facts["satisfied_before_reevaluation"] is False
-    assert pass_facts["satisfied_after_reevaluation"] is True
-    assert pass_facts["provider_retrieval_required"] is False
-    assert pass_facts["targeted_call_count"] == 0
-    assert pass_facts["provider"] is None
+    assert pass_facts["satisfied_after_reevaluation"] is False
+    assert pass_facts["provider_retrieval_required"] is True
+    assert pass_facts["targeted_call_count"] == 1
+    assert pass_facts["provider"] == "fixture"
     persisted = replay_context_query_plan(
         audit_store=store,
         run_id="run-p6",
@@ -977,7 +1036,7 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
         decisions["existing-implementation-b"]["grounding_reason"]
         == "grounded_query_signal_observed"
     )
-    assert decisions["existing-implementation-b"]["satisfied"] is True
+    assert decisions["existing-implementation-b"]["satisfied"] is False
 
 
 def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolved(
@@ -1002,7 +1061,11 @@ def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolve
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    assert [item.mode for item in provider.calls] == [
+        "discovery",
+        "targeted",
+        "discovery",
+    ]
     pass_facts = report.need_resolution["follow_up"]["passes"][0]
     assert pass_facts["existing_evidence_reevaluated"] is True
     assert pass_facts["satisfied_after_reevaluation"] is False
@@ -1052,7 +1115,7 @@ def test_metadata_identifier_without_source_native_proof_is_not_observed(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "no_new_grounded_observations"
     }
@@ -1175,7 +1238,7 @@ def test_no_structural_observation_stops_without_planner_or_targeted_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert counting.calls == 0
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "no_new_grounded_observations"
@@ -1240,6 +1303,7 @@ def test_refinement_round_bound_has_no_planner_or_provider_n_plus_one(
         "discovery",
         "targeted",
         "targeted",
+        "discovery",
     ]
     assert counting.calls == 2
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 2
@@ -1538,8 +1602,8 @@ def test_observation_bound_is_fairly_shared_across_needs_in_one_round(
     report = resolver.resolve_input(resolution_input)
 
     follow_up_budget = report.need_resolution["follow_up"]["budget"]
-    assert follow_up_budget["observed_signals_used"] == 3
-    assert follow_up_budget["round_observed_signals"] == {"1": 3}
+    assert follow_up_budget["observed_signals_used"] == 2
+    assert follow_up_budget["round_observed_signals"] == {"1": 2}
     assert [
         item.evidence_requirements[0].id
         for item in provider.calls
@@ -1577,7 +1641,7 @@ def test_follow_up_plan_persistence_failure_has_zero_targeted_provider_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "plan_persistence_failed"
     }

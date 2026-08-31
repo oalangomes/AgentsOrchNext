@@ -174,17 +174,17 @@ def _evaluate(candidate: EvidenceCandidate, plan: ContextQueryPlan):
     )
 
 
-def test_alternative_observation_branches_do_not_dilute_a_strong_match() -> None:
+def test_alternative_observation_branches_do_not_grant_need_alignment() -> None:
     plan = _plan(separate_branches=True)
 
     decision = _evaluate(_candidate("BetaLookup"), plan)
 
-    assert decision.satisfied is True
-    assert decision.alignment_score == 0.9
+    assert decision.satisfied is False
+    assert decision.alignment_score == 0.0
     assert decision.alignment_source == "query_signal_groups"
 
 
-def test_conjunctive_group_requires_every_signal_to_match_coherently() -> None:
+def test_conjunctive_observation_group_remains_non_authoritative_when_complete() -> None:
     plan = _plan(operator="all")
 
     partial = _evaluate(_candidate("AlphaLookup"), plan)
@@ -193,8 +193,9 @@ def test_conjunctive_group_requires_every_signal_to_match_coherently() -> None:
     assert partial.satisfied is False
     assert partial.alignment_score == 0.0
     assert partial.rejection_reason == "insufficient_alignment"
-    assert complete.satisfied is True
-    assert complete.alignment_score == 0.9
+    assert complete.satisfied is False
+    assert complete.alignment_score == 0.0
+    assert complete.rejection_reason == "insufficient_alignment"
 
 
 def test_query_plan_round_trip_preserves_grouping_and_alignment_semantics() -> None:
@@ -354,8 +355,8 @@ def test_observed_exact_pivot_does_not_replace_need_alignment() -> None:
     assert pivot_only.rejection_reason == "insufficient_alignment"
 
     assert supported.grounded is True
-    assert supported.satisfied is True
-    assert supported.alignment_score == 0.8
+    assert supported.satisfied is False
+    assert supported.alignment_score == 0.0
     assert supported.alignment_source == "query_signal_groups"
 
 
