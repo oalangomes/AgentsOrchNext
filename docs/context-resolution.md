@@ -391,13 +391,14 @@ When gaps remain, native P6 follow-up is opt-in and only inspects actual,
 Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
 contract remains lossless, but not every structural fact is eligible to become
 an exact refinement pivot. Source-declared symbols and lexical identifiers are
-preferred; content identifiers are admitted only when they carry
-high-specificity identifier shape (for example camel/Pascal/snake or
-digit-bearing identifiers), their canonical `source_ref` matches the candidate,
-and the identifier also occurs in the bounded candidate source content. Plain
-lowercase lexical tokens such as language/control-flow vocabulary remain valid
-observations/search facts but do not become independently grounded exact P6
-signals. Uncontracted metadata, path/route/import/dependency facts,
+preferred; candidates are ranked deterministically by typed subtype and lexical
+affinity to the lifecycle-owned Need before the bounded observation limit is
+applied. Content identifiers are admitted only when they carry high-specificity
+identifier shape (for example camel/Pascal/snake or digit-bearing identifiers),
+their canonical `source_ref` matches the candidate, and the identifier also
+occurs in the bounded candidate source content. Plain lowercase lexical tokens
+such as language/control-flow vocabulary remain valid observations/search facts
+but do not become independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
 documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
 observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
