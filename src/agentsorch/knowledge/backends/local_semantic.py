@@ -614,25 +614,26 @@ def _local_query_match_evidence(
         item.casefold(): item
         for item in (*region.filename_exact_terms, *region.filename_semantic_terms)
     }
+    signal_strength = max(0.0, min(1.0, signal.weight))
     if value in symbol_values:
         channel = "identifier_symbol"
         matched_value = symbol_values[value]
-        strength = 1.0
+        strength = signal_strength
         match_type = "exact_structural"
     elif value in filename_values:
         channel = "path_filename"
         matched_value = filename_values[value]
-        strength = 0.8
+        strength = 0.8 * signal_strength
         match_type = "path_structural"
     elif value in {item.casefold() for item in region.exact_terms}:
         channel = "identifier_content"
         matched_value = signal.value
-        strength = 0.9
+        strength = 0.9 * signal_strength
         match_type = "exact_structural"
     else:
         channel = "semantic_content"
         matched_value = signal.value
-        strength = max(0.0, min(1.0, signal.weight))
+        strength = signal_strength
         match_type = "semantic"
     return QueryMatchEvidence(
         signal=signal,
