@@ -460,6 +460,73 @@ def _resolution_input(
     )
 
 
+def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog-history")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog history",
+        ),
+    )
+    source_ref = "repository-source:casefolded-lead"
+    lead = replace(
+        _candidate(
+            "casefolded-lead",
+            symbol="getcataloghistory",
+            capability="tests",
+            source_ref=source_ref,
+            content=(
+                "const catalog = {};\n"
+                "const logger = {};\n"
+                "function getcataloghistory() {}"
+            ),
+            query_terms=("catalog", "logger"),
+        ),
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="catalog",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="logger",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="getcataloghistory",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+        ),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "getcataloghistory" in targeted_terms
+    assert "catalog" not in targeted_terms
+    assert "logger" not in targeted_terms
+
+
 def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
     tmp_path: Path,
 ) -> None:
