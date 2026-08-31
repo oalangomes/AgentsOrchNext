@@ -60,7 +60,8 @@ Use `$agentsorch-architecture-guardian` REVIEW/AUDIT when architecture is affect
 - replay side effects;
 - missing negative assertions;
 - benchmark/reference-pack-specific hardcode;
-- development tooling leaking into runtime.
+- development tooling leaking into runtime;
+- tracking-number-based tests whose names do not explain the protected behavior.
 
 A green suite is input to AUDIT, not its conclusion.
 
@@ -113,6 +114,8 @@ For every material acceptance criterion use:
 Do not group multiple ACs into a generic statement such as `AC-02..AC-10 covered by suite`.
 
 The PR body must contain one row per applicable AC.
+
+Test traceability must not replace semantic naming. New or materially reworked test modules, test functions/classes, fixtures, and helpers must describe the behavior/invariant they prove without depending on issue, PR, benchmark, phase, slice, or AC numbers for meaning. Tracking identifiers belong in evidence metadata, comments/docstrings, markers, or PR/commit text; they are not the primary test identity.
 
 ## Negative assertions
 
