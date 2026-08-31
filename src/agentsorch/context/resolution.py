@@ -2383,12 +2383,19 @@ def _candidate_source_contains_identifier(
     candidate: EvidenceCandidate,
     identifier: str,
 ) -> bool:
-    """Require the nominated symbol to occur in bounded source evidence."""
+    """Require the normalized identifier to occur in bounded source evidence.
+
+    Canonical repository projections may case-fold identifiers while source
+    excerpts preserve original spelling. Exact refinement proof therefore uses
+    case-insensitive lexical equality with the same identifier boundaries; it
+    does not fall back to substring matching.
+    """
 
     return bool(
         re.search(
             rf"(?<![A-Za-z0-9_]){re.escape(identifier)}(?![A-Za-z0-9_])",
             candidate.content,
+            flags=re.IGNORECASE,
         )
     )
 
@@ -2512,7 +2519,7 @@ def _refinement_observation_priority(
     *,
     candidate: EvidenceCandidate,
     anchors: set[str],
-) -> tuple[int, int, int, int, float, str, str, str]:
+) -> tuple[int, int, int, float, float, int, str, str, str]:
     subtype_priority = {
         "symbol": 0,
         "lexical_identifier": 1,
@@ -2528,12 +2535,18 @@ def _refinement_observation_priority(
         anchor in candidate.source.casefold()
         for anchor in anchors
     )
+    normalized_alignment = (
+        candidate.query_alignment_score
+        if candidate.query_alignment_score is not None
+        else 0.0
+    )
     return (
         -len(matched_anchors),
         -source_affinity,
         subtype_priority.get(observation.subtype, 99),
-        -len(normalized),
+        -normalized_alignment,
         -candidate.score,
+        -len(normalized),
         normalized,
         candidate.source_identity,
         candidate.id,
