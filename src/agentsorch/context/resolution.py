@@ -6976,20 +6976,21 @@ def _grouped_query_alignment(
     candidate: EvidenceCandidate,
     plan: ContextQueryPlan,
 ) -> float | None:
-    """Evaluate Need-owned groups without turning P6 pivots into Need alignment.
+    """Evaluate explicit Need branches without letting weak branches bypass intent.
 
-    Observed-repository branches are durable retrieval/grounding pivots. They are
-    intentionally alternative, so they must not dilute one another; however an
-    exact independent observation is also not sufficient by itself to replace
-    alignment with the lifecycle-owned Need. When at least one non-observed
-    group exists, only those Need-owned groups contribute to requirement
-    alignment. Pure observed-only plans retain their explicit historical/grouped
-    behavior for compatibility and diagnostics.
+    Observed-repository branches are retrieval/grounding pivots and never replace
+    lifecycle-owned Need alignment. Among Need-owned branches, protected or
+    required groups represent the strongest persisted intent. When at least one
+    such group exists, broad unprotected semantic branches remain useful for
+    retrieval/diagnostics but cannot independently satisfy the alignment gate.
+    Plan-level protected groups are alternatives; a group's all/any operator
+    remains authoritative within that branch.
     """
 
     if not plan.signal_groups:
         return None
-    need_owned_scores: list[float] = []
+    protected_need_scores: list[float] = []
+    broad_need_scores: list[float] = []
     observed_only_scores: list[float] = []
     for group in plan.signal_groups:
         strengths = tuple(
@@ -7003,10 +7004,19 @@ def _grouped_query_alignment(
         }
         if provenance_kinds == {"observed_repository"}:
             observed_only_scores.append(score)
+            continue
+        if any(
+            plan.query.signals[index].protected
+            or plan.query.signals[index].required
+            for index in group.signal_indexes
+        ):
+            protected_need_scores.append(score)
         else:
-            need_owned_scores.append(score)
-    if need_owned_scores:
-        return max(need_owned_scores)
+            broad_need_scores.append(score)
+    if protected_need_scores:
+        return max(protected_need_scores)
+    if broad_need_scores:
+        return max(broad_need_scores)
     return max(observed_only_scores) if observed_only_scores else None
 
 
