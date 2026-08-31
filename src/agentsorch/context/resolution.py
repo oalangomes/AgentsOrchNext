@@ -2393,15 +2393,8 @@ def _candidate_source_contains_identifier(
     )
 
 
-def _high_specificity_content_identifier(value: str) -> bool:
-    """Return whether a content identifier is specific enough for exact refinement.
-
-    Repository observations remain lossless on EvidenceCandidate. P6 is more
-    selective: plain lowercase lexical tokens are useful search/document facts,
-    but are too weak to become independently grounded exact pivots. Compound
-    source identifiers (camel/Pascal/snake/digit-bearing) retain enough
-    structural identity to be useful for bounded refinement.
-    """
+def _identifier_has_explicit_shape(value: str) -> bool:
+    """Whether lexical form itself carries compound identifier structure."""
 
     if not value.isidentifier():
         return False
@@ -2427,61 +2420,137 @@ def _refinement_identifier_parts(value: str) -> tuple[str, ...]:
     )
 
 
-def _refinement_need_terms(planning_input: QueryPlanningInput) -> set[str]:
-    semantics = planning_input.need_semantics
-    terms: set[str] = set()
-    for value in (
-        semantics.subject,
-        semantics.question,
-        semantics.objective,
-        *planning_input.requested_identifiers,
-    ):
-        terms.update(_refinement_identifier_parts(value))
-        terms.update(
-            token.casefold()
-            for token in re.findall(r"[A-Za-z0-9_]+", value)
-            if len(token) >= 3
+def _refinement_anchor_terms(
+    planning_input: QueryPlanningInput,
+    prior_plan: ContextQueryPlan,
+) -> set[str]:
+    """Derive narrow Need anchors without promoting broad objective prose.
+
+    Prefer identifier-derived planner signals because they preserve the causal
+    identity of a compound lifecycle subject even when provider projections
+    case-fold source identifiers. Fall back to the lifecycle-owned subject only
+    when the plan contains no such derived anchors.
+    """
+
+    anchors = {
+        signal.value.casefold()
+        for signal in prior_plan.query.signals
+        if (
+            signal.source == "identifier_derived"
+            or signal.origin == "identifier_derived"
         )
-    return terms
+        and signal.type in {"exact", "semantic"}
+        and len(signal.value.strip()) >= 3
+    }
+    if anchors:
+        return anchors
+    return {
+        part
+        for part in _refinement_identifier_parts(
+            planning_input.need_semantics.subject
+        )
+        if len(part) >= 3
+    }
+
+
+def _refinement_existing_signal_kinds(
+    prior_plan: ContextQueryPlan,
+) -> dict[str, set[str]]:
+    existing: dict[str, set[str]] = {}
+    for signal, provenance in zip(
+        prior_plan.query.signals,
+        prior_plan.signal_provenance,
+        strict=True,
+    ):
+        existing.setdefault(signal.value.casefold(), set()).add(
+            provenance.knowledge_kind
+        )
+    return existing
+
+
+def _refinement_identifier_is_specific(
+    value: str,
+    *,
+    anchors: set[str],
+) -> bool:
+    """Bound exact pivots even when canonical projections case-fold identifiers."""
+
+    normalized = value.strip().casefold()
+    if not normalized.isidentifier():
+        return False
+    if _identifier_has_explicit_shape(value.strip()):
+        return True
+    matched_anchors = {
+        anchor
+        for anchor in anchors
+        if anchor != normalized
+        and len(anchor) >= 3
+        and anchor in normalized
+    }
+    if not matched_anchors:
+        return False
+    residual = normalized
+    for anchor in sorted(matched_anchors, key=len, reverse=True):
+        residual = residual.replace(anchor, "", 1)
+    return len(residual.strip("_")) >= 3
 
 
 def _refinement_observation_priority(
     observation: EvidenceObservation,
     *,
     candidate: EvidenceCandidate,
-    need_terms: set[str],
-) -> tuple[int, int, int, float, str, str, str]:
+    anchors: set[str],
+) -> tuple[int, int, int, int, float, str, str, str]:
     subtype_priority = {
         "symbol": 0,
         "lexical_identifier": 1,
         "content_identifier": 2,
     }
-    identifier_parts = _refinement_identifier_parts(observation.value)
-    need_overlap = len(set(identifier_parts).intersection(need_terms))
+    normalized = observation.value.casefold()
+    matched_anchors = {
+        anchor
+        for anchor in anchors
+        if anchor == normalized or anchor in normalized
+    }
+    source_affinity = sum(
+        anchor in candidate.source.casefold()
+        for anchor in anchors
+    )
     return (
+        -len(matched_anchors),
+        -source_affinity,
         subtype_priority.get(observation.subtype, 99),
-        -need_overlap,
-        -len(identifier_parts),
+        -len(normalized),
         -candidate.score,
-        observation.value.casefold(),
+        normalized,
         candidate.source_identity,
         candidate.id,
     )
 
 
-def _refinement_observation_eligible(observation: EvidenceObservation) -> bool:
+def _refinement_observation_eligible(
+    observation: EvidenceObservation,
+    *,
+    anchors: set[str],
+) -> bool:
     if observation.category != "identifier":
         return False
-    if observation.subtype in {"symbol", "lexical_identifier"}:
-        return True
-    if observation.subtype == "content_identifier":
-        return _high_specificity_content_identifier(observation.value.strip())
-    return False
+    if observation.subtype not in {
+        "symbol",
+        "lexical_identifier",
+        "content_identifier",
+    }:
+        return False
+    return _refinement_identifier_is_specific(
+        observation.value,
+        anchors=anchors,
+    )
 
 
 def _follow_up_planning_input(
     *,
     prior_input: QueryPlanningInput,
+    prior_plan: ContextQueryPlan,
     candidates: tuple[EvidenceCandidate, ...],
     causal_need_refs: dict[_CandidateCompositionKey, set[str]],
     need_id: str,
@@ -2495,7 +2564,8 @@ def _follow_up_planning_input(
     }
     admitted: list[QueryPlanningObservedSignal] = []
     evidence_refs: list[str] = []
-    need_terms = _refinement_need_terms(prior_input)
+    anchors = _refinement_anchor_terms(prior_input, prior_plan)
+    existing_signal_kinds = _refinement_existing_signal_kinds(prior_plan)
     ranked_observations: list[tuple[EvidenceCandidate, EvidenceObservation]] = []
     for candidate in candidates:
         key = _candidate_composition_key(candidate)
@@ -2506,21 +2576,34 @@ def _follow_up_planning_input(
             (candidate, observation)
             for observation in candidate.observations
             if observation.source_ref == source_ref
-            and _refinement_observation_eligible(observation)
+            and _refinement_observation_eligible(
+                observation,
+                anchors=anchors,
+            )
         )
     ranked_observations.sort(
         key=lambda item: _refinement_observation_priority(
             item[1],
             candidate=item[0],
-            need_terms=need_terms,
+            anchors=anchors,
         )
     )
     for candidate, observation in ranked_observations:
         source_ref = candidate.source_identity
         value = observation.value.strip()
+        existing_kinds = existing_signal_kinds.get(value.casefold(), set())
+        existing_can_gain_grounding = bool(
+            existing_kinds.intersection(
+                {"requested_identifier", "explicit_reference"}
+            )
+        )
         if (
             not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
             or not _candidate_source_contains_identifier(candidate, value)
+            or (
+                existing_kinds
+                and not existing_can_gain_grounding
+            )
             or value.casefold() in already_observed
             or any(item.value.casefold() == value.casefold() for item in admitted)
         ):
@@ -4195,6 +4278,7 @@ class ContextResolver:
                             )
                             next_input, observed_refs = _follow_up_planning_input(
                                 prior_input=current_planning_input,
+                                prior_plan=plan,
                                 candidates=tuple(candidates),
                                 causal_need_refs=candidate_causal_need_refs,
                                 need_id=requirement.id,
