@@ -528,7 +528,7 @@ def _candidate_for_protected_plan(
     )
 
 
-def test_broad_semantic_branch_cannot_bypass_protected_need_branch() -> None:
+def test_planner_semantics_cannot_authorize_observed_repository_grounding() -> None:
     plan = _protected_need_plan()
 
     broad_only = _evaluate(
@@ -538,7 +538,7 @@ def test_broad_semantic_branch_cannot_bypass_protected_need_branch() -> None:
         ),
         plan,
     )
-    protected = _evaluate(
+    protected_aliases = _evaluate(
         _candidate_for_protected_plan(
             include_protected=True,
             include_broad=False,
@@ -551,6 +551,126 @@ def test_broad_semantic_branch_cannot_bypass_protected_need_branch() -> None:
     assert broad_only.satisfied is False
     assert broad_only.rejection_reason == "insufficient_alignment"
 
-    assert protected.grounded is True
-    assert protected.alignment_score == 0.72
-    assert protected.satisfied is True
+    assert protected_aliases.grounded is True
+    assert protected_aliases.alignment_score == 0.0
+    assert protected_aliases.satisfied is False
+    assert protected_aliases.rejection_reason == "insufficient_alignment"
+
+
+def test_requested_identifier_remains_authoritative_with_observed_grounding() -> None:
+    observed = _signal("ObservedLookup")
+    requested = QuerySignal(
+        value="MedicationHistoryService",
+        type="exact",
+        classification="exact_identifier",
+        priority=100,
+        weight=1.0,
+        origin="requested_identifier",
+        source="context-need:implementation",
+        section="requested_identifier",
+        protected=True,
+        required=True,
+    )
+    plan = ContextQueryPlan(
+        id="requested-identifier-plan",
+        context_need_ref="need-implementation",
+        strategy=QueryPlanningStrategySelection(
+            requested="deterministic",
+            selected="deterministic",
+            reason="lifecycle requested identifier fixture",
+        ),
+        query=ContextQuery(
+            exact_terms=(requested.value, observed.value),
+            signals=(requested, observed),
+        ),
+        signal_provenance=(
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind="requested_identifier",
+                grounding="ungrounded",
+                source_ref="context-need:implementation",
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=1,
+                knowledge_kind="observed_repository",
+                grounding="grounded",
+                source_ref="repository-source:observer",
+                grounding_evidence_ref="repository-source:observer",
+                pass_index=0,
+            ),
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="deterministic",
+            input_refs=("context-need:implementation",),
+        ),
+        input_digest="sha256:requested-identifier-plan",
+        signal_groups=(
+            QuerySignalGroup(
+                id="requested-identifier",
+                operator="any",
+                signal_indexes=(0,),
+                source_refs=("context-need:implementation",),
+            ),
+            QuerySignalGroup(
+                id="observed-branch",
+                operator="any",
+                signal_indexes=(1,),
+                source_refs=("repository-source:observer",),
+                pass_index=0,
+            ),
+        ),
+        schema_version=2,
+    )
+    source_ref = "repository-source:requested-candidate"
+    candidate = EvidenceCandidate(
+        id="requested-candidate",
+        provider="fixture",
+        source="src/MedicationHistoryService.py",
+        source_ref=source_ref,
+        knowledge_type="code",
+        content="class MedicationHistoryService: pass\ndef ObservedLookup(): pass",
+        score=0.9,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value=requested.value,
+                source_ref=source_ref,
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value=observed.value,
+                source_ref=source_ref,
+            ),
+        ),
+        query_matches=(
+            QueryMatchEvidence(
+                signal=requested,
+                match_type="exact_structural",
+                channels=("identifier_symbol",),
+                matched_values=(requested.value,),
+                source_ref=source_ref,
+                strength=1.0,
+                normalized_contribution=1.0,
+            ),
+            QueryMatchEvidence(
+                signal=observed,
+                match_type="exact_structural",
+                channels=("identifier_symbol",),
+                matched_values=(observed.value,),
+                source_ref=source_ref,
+                strength=0.9,
+                normalized_contribution=0.9,
+            ),
+        ),
+    )
+
+    decision = _evaluate(candidate, plan)
+
+    assert decision.grounded is True
+    assert decision.satisfied is True
+    assert decision.alignment_score == 1.0
+    assert decision.alignment_source == "query_signal_groups"
