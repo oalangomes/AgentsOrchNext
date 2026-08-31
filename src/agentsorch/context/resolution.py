@@ -2485,6 +2485,8 @@ def _refinement_identifier_is_specific(
     normalized = value.strip().casefold()
     if not normalized.isidentifier():
         return False
+    if _identifier_has_explicit_shape(value.strip()):
+        return True
     matched_anchors = {
         anchor
         for anchor in anchors
