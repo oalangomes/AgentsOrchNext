@@ -2004,6 +2004,30 @@ def _solr_relationships(
     return tuple(relationships.values())
 
 
+def _solr_query_match_contribution(
+    signal: QuerySignal,
+    raw_channels: Mapping[str, object],
+) -> float:
+    """Normalize native Solr channel strength without flattening all structure to 1.0."""
+
+    field_factors = {
+        **_SIGNAL_FIELD_FACTORS.get(signal.type, {}),
+        **_V3_SIGNAL_FIELD_FACTORS.get(signal.type, {}),
+    }
+    factors: list[float] = []
+    for raw_channel in raw_channels:
+        query_fields = _CHANNEL_QUERY_FIELDS.get(str(raw_channel), ())
+        factor = max(
+            (field_factors.get(field_name, 0.0) for field_name in query_fields),
+            default=0.0,
+        )
+        if factor > 0.0:
+            factors.append(factor)
+    channel_strength = max(factors, default=0.0)
+    signal_strength = max(0.0, min(1.0, signal.weight))
+    return max(0.0, min(1.0, channel_strength * signal_strength))
+
+
 def _solr_query_matches(
     match: _MatchEvidence,
     *,
@@ -2043,9 +2067,7 @@ def _solr_query_matches(
             or item == "technical_role"
             for item in channels
         )
-        strength = 1.0 if structural and signal.type in {"exact", "reference"} else max(
-            0.0, min(1.0, signal.weight)
-        )
+        strength = _solr_query_match_contribution(signal, raw_channels)
         evidence.append(
             QueryMatchEvidence(
                 signal=signal,
