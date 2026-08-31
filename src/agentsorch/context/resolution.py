@@ -2394,20 +2394,25 @@ def _candidate_source_contains_identifier(
 
 
 def _identifier_has_explicit_shape(value: str) -> bool:
-    """Whether lexical form itself carries compound identifier structure."""
+    """Whether lexical form carries at least two meaningful identifier parts.
+
+    Separator presence alone is not structural specificity: names such as
+    _id or __testables are source-proven symbols but weak exact pivots.
+    Camel/Pascal/snake identifiers qualify only when their spelling exposes two
+    meaningful components; case-folded providers can still qualify through the
+    Need-anchor extension path in _refinement_identifier_is_specific.
+    """
 
     if not value.isidentifier():
         return False
-    if "_" in value:
-        return any(character.isalpha() for character in value)
-    if any(character.isdigit() for character in value):
-        return any(character.isalpha() for character in value)
-    if value[:1].isupper() and any(character.islower() for character in value[1:]):
-        return True
-    return any(
-        previous.islower() and current.isupper()
-        for previous, current in zip(value, value[1:], strict=False)
+    normalized = re.sub(r"[_./:-]+", " ", value)
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
+    parts = tuple(
+        part
+        for part in normalized.split()
+        if len(part) >= 3
     )
+    return len(parts) >= 2
 
 
 def _refinement_identifier_parts(value: str) -> tuple[str, ...]:
