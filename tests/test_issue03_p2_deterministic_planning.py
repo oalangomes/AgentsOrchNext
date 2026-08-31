@@ -298,6 +298,41 @@ def test_deterministic_identifier_expansion_stays_semantic_and_ungrounded() -> N
     )
 
 
+def test_protected_identifier_concepts_form_conjunctive_need_branch() -> None:
+    plan = _validated_plan(
+        DeterministicQueryPlanningStrategy(),
+        _input(
+            need_id="need-order-history-protected-branch",
+            subject="get_order_history",
+            question="Find existing services that implement the requested behavior",
+        ),
+    )
+
+    protected_indexes = tuple(
+        index
+        for index, signal in enumerate(plan.query.signals)
+        if signal.protected and signal.derived_from == "get_order_history"
+    )
+    assert len(protected_indexes) >= 2
+
+    protected_group = next(
+        group
+        for group in plan.signal_groups
+        if set(group.signal_indexes) == set(protected_indexes)
+    )
+    assert protected_group.operator == "all"
+    assert protected_group.derived_from == ("get_order_history",)
+
+    broad_indexes = {
+        index
+        for group in plan.signal_groups
+        if group.id.startswith("need-broad:")
+        for index in group.signal_indexes
+    }
+    assert not broad_indexes.intersection(protected_indexes)
+    assert broad_indexes
+
+
 def test_broad_governed_context_does_not_become_need_semantics() -> None:
     distractor = "artifact:enterprise-platform-overview"
     plan = _validated_plan(
