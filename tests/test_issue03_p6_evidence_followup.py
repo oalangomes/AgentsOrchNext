@@ -460,6 +460,59 @@ def _resolution_input(
     )
 
 
+def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-high-signal-observation")
+    lead = _candidate(
+        "structural-lead",
+        symbol="resolveCatalogHistory",
+        capability="tests",
+        query_terms=("async", "await", "catch", "body"),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "implementation-hit",
+                    symbol="resolveCatalogHistory",
+                    query_terms=("resolveCatalogHistory",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, store = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    targeted_query = provider.calls[1].query
+    assert "resolveCatalogHistory" in targeted_query.exact_terms
+    assert not {"async", "await", "catch", "body"}.intersection(
+        targeted_query.exact_terms
+    )
+    persisted = replay_context_query_plan(
+        audit_store=store,
+        run_id="run-p6",
+        plan_ref=report.need_resolution["follow_up"]["passes"][0][
+            "accepted_follow_up_plan_ref"
+        ],
+    )
+    observed_values = {
+        signal.value
+        for signal, provenance in zip(
+            persisted.plan.query.signals,
+            persisted.plan.signal_provenance,
+            strict=True,
+        )
+        if provenance.knowledge_kind == "observed_repository"
+    }
+    assert observed_values == {"resolveCatalogHistory"}
+
+
 def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     tmp_path: Path,
 ) -> None:
@@ -1116,7 +1169,7 @@ def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
     }
 
 
-def test_observation_bound_is_cumulative_across_needs_in_one_round(
+def test_observation_bound_is_fairly_shared_across_needs_in_one_round(
     tmp_path: Path,
 ) -> None:
     first = _planning_input("need-alpha")
@@ -1154,15 +1207,20 @@ def test_observation_bound_is_cumulative_across_needs_in_one_round(
     report = resolver.resolve_input(resolution_input)
 
     follow_up_budget = report.need_resolution["follow_up"]["budget"]
-    assert follow_up_budget["observed_signals_used"] == 2
-    assert follow_up_budget["round_observed_signals"] == {"1": 2}
+    assert follow_up_budget["observed_signals_used"] == 3
+    assert follow_up_budget["round_observed_signals"] == {"1": 3}
     assert [
         item.evidence_requirements[0].id
         for item in provider.calls
         if item.mode == "targeted"
-    ] == [first.context_need_ref]
-    assert report.need_resolution["skipped_need_reasons"][second.context_need_ref] == (
-        "observed_signal_budget_exhausted"
+    ] == [first.context_need_ref, second.context_need_ref]
+    assert (
+        report.need_resolution["skipped_need_reasons"][first.context_need_ref]
+        == "targeted_pass_budget_exhausted"
+    )
+    assert (
+        report.need_resolution["skipped_need_reasons"][second.context_need_ref]
+        == "targeted_pass_budget_exhausted"
     )
 
 
