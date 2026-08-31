@@ -388,22 +388,28 @@ evidence role and carry per-capability provenance: `provider_declared`,
 needed. Provider capabilities are never copied automatically to candidates.
 
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
-Need-causal evidence already admitted by the Resolver. Bounded source-native
-identifiers from typed `EvidenceObservation` values may become pass-indexed
-`observed_repository` signals only when their subtype is symbol,
-lexical-identifier or content-identifier, their canonical `source_ref` matches
-the candidate, and the identifier also occurs in the bounded candidate source
-content. Uncontracted metadata, path/route/import/dependency facts,
+Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
+contract remains lossless, but not every structural fact is eligible to become
+an exact refinement pivot. Source-declared symbols and lexical identifiers are
+preferred; content identifiers are admitted only when they carry
+high-specificity identifier shape (for example camel/Pascal/snake or
+digit-bearing identifiers), their canonical `source_ref` matches the candidate,
+and the identifier also occurs in the bounded candidate source content. Plain
+lowercase lexical tokens such as language/control-flow vocabulary remain valid
+observations/search facts but do not become independently grounded exact P6
+signals. Uncontracted metadata, path/route/import/dependency facts,
 documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
-observations. The same lifecycle-owned
-`QueryPlanningInput` is copied for pass N+1; its Need semantics, requested
-identifiers, explicit references and governed scope remain unchanged.
+observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
+N+1; its Need semantics, requested identifiers, explicit references and
+governed scope remain unchanged.
 
 `max_targeted_passes=N` means at most N request-wide refinement rounds. In each
 round every still-unresolved eligible Need is visited once in deterministic
-priority/id order. Observation capacity is shared across all Needs in that
-round; total new planning signals, inference attempts and candidate/provider
+priority/id order. Observation capacity is soft-shared across the still-waiting
+Needs in that round so an earlier Need cannot consume the whole round while
+later Needs remain eligible; unused share remains available to subsequent
+Needs. Total new planning signals, inference attempts and candidate/provider
 budgets remain cumulative for the whole request. No counter resets between
 Needs or rounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
