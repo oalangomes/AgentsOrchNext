@@ -481,9 +481,11 @@ def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
             content=(
                 "const catalog = {};\n"
                 "const logger = {};\n"
+                "const _id = 'fixture';\n"
+                "const __testables = {};\n"
                 "function getcataloghistory() {}"
             ),
-            query_terms=("catalog", "logger"),
+            query_terms=("catalog", "logger", "_id", "__testables"),
         ),
         observations=(
             EvidenceObservation(
@@ -497,6 +499,20 @@ def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
                 category="identifier",
                 subtype="symbol",
                 value="logger",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="_id",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="__testables",
                 source_ref=source_ref,
                 provenance="test_source_fact",
             ),
@@ -525,6 +541,8 @@ def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
     assert "getcataloghistory" in targeted_terms
     assert "catalog" not in targeted_terms
     assert "logger" not in targeted_terms
+    assert "_id" not in targeted_terms
+    assert "__testables" not in targeted_terms
 
 
 def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
