@@ -6976,21 +6976,26 @@ def _grouped_query_alignment(
     candidate: EvidenceCandidate,
     plan: ContextQueryPlan,
 ) -> float | None:
-    """Evaluate explicit Need branches without letting weak branches bypass intent.
+    """Evaluate explicit Need branches without upgrading planner hints to authority.
 
-    Observed-repository branches are retrieval/grounding pivots and never replace
-    lifecycle-owned Need alignment. Among Need-owned branches, protected or
-    required groups represent the strongest persisted intent. When at least one
-    such group exists, broad unprotected semantic branches remain useful for
-    retrieval/diagnostics but cannot independently satisfy the alignment gate.
-    Plan-level protected groups are alternatives; a group's all/any operator
-    remains authoritative within that branch.
+    QuerySignal.protected is a retention/planning property, not an evidence
+    authority grant. Planner-inferred semantic aliases may guide retrieval and
+    ranking, including conjunctive identifier-derived groups, but once a
+    follow-up plan contains grounded observed-repository pivots they cannot be
+    combined with those pivots to fabricate Need satisfaction.
+
+    Authority-bearing Need groups are limited to lifecycle-owned requested
+    identifiers (explicit references are handled before grouped alignment).
+    Relationship/governed evidence is also handled before this function. If a
+    follow-up has observed pivots but no authority-bearing Need group, grouped
+    alignment fails closed at 0.0 while the same signals remain available for
+    retrieval, diagnostics, and subsequent relationship-aware refinement.
     """
 
     if not plan.signal_groups:
         return None
-    protected_need_scores: list[float] = []
-    broad_need_scores: list[float] = []
+    authority_need_scores: list[float] = []
+    planner_need_scores: list[float] = []
     observed_only_scores: list[float] = []
     for group in plan.signal_groups:
         strengths = tuple(
@@ -7005,19 +7010,17 @@ def _grouped_query_alignment(
         if provenance_kinds == {"observed_repository"}:
             observed_only_scores.append(score)
             continue
-        if any(
-            plan.query.signals[index].protected
-            or plan.query.signals[index].required
-            for index in group.signal_indexes
-        ):
-            protected_need_scores.append(score)
+        if provenance_kinds.intersection({"requested_identifier"}):
+            authority_need_scores.append(score)
         else:
-            broad_need_scores.append(score)
-    if protected_need_scores:
-        return max(protected_need_scores)
-    if broad_need_scores:
-        return max(broad_need_scores)
-    return max(observed_only_scores) if observed_only_scores else None
+            planner_need_scores.append(score)
+    if authority_need_scores:
+        return max(authority_need_scores)
+    if observed_only_scores:
+        return 0.0
+    if planner_need_scores:
+        return max(planner_need_scores)
+    return None
 
 
 def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> float:
