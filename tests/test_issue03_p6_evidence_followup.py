@@ -513,6 +513,41 @@ def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
     assert observed_values == {"resolveCatalogHistory"}
 
 
+def test_p6_accepts_compound_source_proven_content_identifier_without_symbol(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-content-identifier-observation")
+    identifier = "listCatalogEntries"
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "test-pattern-lead",
+                    content=f"service.{identifier}(filters)",
+                    query_terms=(identifier,),
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "implementation-hit",
+                    symbol=identifier,
+                    query_terms=(identifier,),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    assert identifier in provider.calls[1].query.exact_terms
+    assert report.need_resolution["follow_up"]["budget"]["observed_signals_used"] == 1
+
+
 def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     tmp_path: Path,
 ) -> None:
