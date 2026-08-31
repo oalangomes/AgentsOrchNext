@@ -390,15 +390,19 @@ needed. Provider capabilities are never copied automatically to candidates.
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
 Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
 contract remains lossless, but not every structural fact is eligible to become
-an exact refinement pivot. Source-declared symbols and lexical identifiers are
-preferred; candidates are ranked deterministically by typed subtype and lexical
-affinity to the lifecycle-owned Need before the bounded observation limit is
-applied. Content identifiers are admitted only when they carry high-specificity
-identifier shape (for example camel/Pascal/snake or digit-bearing identifiers),
-their canonical `source_ref` matches the candidate, and the identifier also
-occurs in the bounded candidate source content. Plain lowercase lexical tokens
-such as language/control-flow vocabulary remain valid observations/search facts
-but do not become independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
+an exact refinement pivot. Source-declared symbols and lexical identifiers are considered before
+content identifiers, but subtype alone is never enough to create an exact P6
+pivot. The candidate identifier must add information beyond the current query:
+query echoes and low-specificity simple names remain observations/search facts
+only. High-specificity identifiers may be recognized either from explicit
+camel/Pascal/snake/digit-bearing shape or, when canonical projection has
+case-folded the source spelling, from a compound identifier that extends a
+lifecycle-owned Need anchor with additional identifier content. Candidates are
+ranked deterministically by Need-anchor affinity, source affinity, typed subtype
+and specificity before the bounded observation limit is applied. The canonical
+`source_ref` must match the candidate and the identifier must occur in bounded
+source content. Plain lowercase query terms and generic lexical/control-flow
+vocabulary do not become independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
 documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
 observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
