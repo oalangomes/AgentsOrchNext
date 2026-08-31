@@ -398,11 +398,15 @@ only. High-specificity identifiers may be recognized either from explicit
 camel/Pascal/snake/digit-bearing shape or, when canonical projection has
 case-folded the source spelling, from a compound identifier that extends a
 lifecycle-owned Need anchor with additional identifier content. Candidates are
-ranked deterministically by Need-anchor affinity, source affinity, typed subtype
-and specificity before the bounded observation limit is applied. The canonical
-`source_ref` must match the candidate and the identifier must occur in bounded
-source content. Plain lowercase query terms and generic lexical/control-flow
-vocabulary do not become independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
+ranked deterministically by Need-anchor affinity, source affinity, typed subtype,
+normalized query alignment, candidate relevance and only then identifier
+specificity/length before the bounded observation limit is applied. The
+canonical `source_ref` must match the candidate and the identifier must occur
+in bounded source content. Source-occurrence proof is case-insensitive but keeps
+exact identifier boundaries so case-folded canonical observations can prove
+mixed-case source spelling without degrading into substring matching. Plain
+lowercase query terms and generic lexical/control-flow vocabulary do not become
+independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
 documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
 observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
