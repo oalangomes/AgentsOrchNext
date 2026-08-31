@@ -513,6 +513,72 @@ def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
     assert observed_values == {"resolveCatalogHistory"}
 
 
+def test_p6_ranks_declared_symbols_by_need_affinity_before_bounded_selection(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog-history")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog history",
+        ),
+    )
+    source_ref = "repository-source:multi-symbol-lead"
+    lead = replace(
+        _candidate(
+            "multi-symbol-lead",
+            symbol="buildGenericPrompt",
+            capability="tests",
+            source_ref=source_ref,
+            content=(
+                "function buildGenericPrompt() {}\n"
+                "function createCatalog() {}\n"
+                "function getCatalogHistory() {}"
+            ),
+        ),
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="buildGenericPrompt",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="createCatalog",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="getCatalogHistory",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+        ),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "getCatalogHistory" in targeted_terms
+    assert "createCatalog" in targeted_terms
+    assert "buildGenericPrompt" not in targeted_terms
+
+
 def test_p6_accepts_compound_source_proven_content_identifier_without_symbol(
     tmp_path: Path,
 ) -> None:
