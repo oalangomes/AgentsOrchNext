@@ -84,10 +84,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   provenance original e consome somente o budget global, enquanto quotas por
   provider se aplicam apenas a retrieval;
 - o P6 conecta follow-up Need-specific ao mesmo path, somente para Needs ainda
-  unmet: vocabulario repository-native e admitido apenas de EvidenceCandidates
-  reais e causalmente associados quando o simbolo tambem ocorre no conteudo
-  source bounded, com source ref e pass index; metadata nao contratada de
-  `observed_identifiers` e ignorada; requested
+  unmet: vocabulario repository-native e admitido apenas de observations
+  estruturais tipadas em EvidenceCandidates reais e causalmente associados,
+  quando um identifier source-proven tambem ocorre no conteudo bounded e
+  preserva canonical source ref/provenance/pass; metadata nao contratada,
+  documentation prose, paths e relationships nao viram identifiers; requested
   identifiers nao sao reescritos e aliases de planner/model permanecem
   semanticos e ungrounded; deterministic, LLM-assisted e hybrid usam a mesma
   boundary `QueryPlanningStrategy`, enquanto inferencia opcional passa pelo
@@ -106,16 +107,26 @@ Demand -> ExecutionPlan -> CanonicalContextState
   inference-assisted, hybrid ou fallback precisa estar persistido e relido antes
   de um provider; passes, sinais, tentativas, provider calls, candidates,
   evidencia e relationships compartilham budgets cumulativos da requisicao;
-  replay usa somente fatos P4/P6 e o targeted repetitivo antigo fica isolado na
-  compatibilidade quando P6 nao esta habilitado;
+  replay usa somente fatos P4/P6; `max_targeted_passes` agora conta rounds
+  request-wide que visitam cada Need unresolved uma vez, com observations por
+  round e planning/inference globais cumulativos; o targeted repetitivo antigo
+  fica isolado na compatibilidade quando P6 nao esta habilitado;
+- `EvidenceCandidate` separa `EvidenceObservation`, `EvidenceRelationship`,
+  `QueryMatchEvidence` e diagnostics backend-native. Projection Solr v3 e
+  LocalSemantic transportam fatos estruturais para esses contratos neutros;
+  query match explica retrieval sem conceder authority/satisfaction. QueryPlan
+  v2 persiste grupos `all`/`any`, tratando observations independentes como
+  branches alternativas sem diluir alignment; planos v1 continuam legiveis sem
+  upcast semantico;
 - o path native multi-Need separa `_ResolutionBudget` (ledger hard, cumulativo
   por request/provider e sem reset entre Need/pass) do allocator need-aware
   (oportunidades soft deterministicas). Todos os required Needs elegiveis recebem
   initial opportunity em ordem explicita de prioridade/id antes de follow-up;
-  shares derivam de target/minimum, Needs ainda aguardando, capacidade restante
-  por provider/request, sem reserva antecipada para passes targeted. Capacidade
-  nao usada e liberada e redistribuida; follow-up consome somente o residual do
-  hard ledger e optional entra somente depois do trabalho required. Exhaustion
+  shares derivam de target/minimum, Needs ainda aguardando e capacidade restante
+  por provider/request. Com typed follow-up habilitado, uma janela progressiva
+  generica limita o initial a `ceil(hard/(rounds+1))`; capacidade nao usada e
+  liberada, e cada round compartilha deterministicamente o residual sem reset.
+  Follow-up desabilitado preserva a janela initial legada. Exhaustion
   distingue request, provider, opportunity e targeted-pass. Depois de um plano
   P6 duravel atualizar
   `plan_by_need`, os candidates causais existentes sao reavaliados pela mesma

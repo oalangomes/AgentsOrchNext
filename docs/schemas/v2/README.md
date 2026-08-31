@@ -26,6 +26,10 @@ Issue #3 P4 adds independent v2 successors for:
 Their frozen v1 predecessors remain readable and do not manufacture the P4
 checks or safe references that were absent from v1.
 
+Issue #3 residual refinement adds a v2 successor for `ContextQueryPlan`.
+Version 2 persists explicit alternative/conjunctive `signal_groups`; the v1
+reader remains available and does not invent grouping semantics for flat plans.
+
 `canonical-demand-state.schema.json` remains the historical v2 state
 projection. It is not the native lossless runtime state: Slice 0 uses v3 and
 Slice 01 uses [v4](../v4/README.md). The v2

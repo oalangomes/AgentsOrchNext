@@ -85,7 +85,11 @@ def _validated_plan(
     planning_input: QueryPlanningInput,
 ) -> ContextQueryPlan:
     plan = strategy.plan(planning_input)
-    validate_canonical_contract("context-query-plan.schema.json", plan.to_mapping(), version=1)
+    validate_canonical_contract(
+        "context-query-plan.schema.json",
+        plan.to_mapping(),
+        version=plan.schema_version,
+    )
     assert ContextQueryPlan.from_mapping(plan.to_mapping()) == plan
     assert len(plan.query.signals) == len(plan.signal_provenance)
     return plan

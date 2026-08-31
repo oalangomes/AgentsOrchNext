@@ -21,6 +21,7 @@ from agentsorch.knowledge.search import (
     SearchScope,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.context.resolution import EvidenceObservation, QueryMatchEvidence
 from agentsorch.knowledge.repository.safe_scan import SafeSource, scan_repository_text
 
 
@@ -533,6 +534,29 @@ def _candidate_from_region(
     candidate_id = hashlib.sha256(
         f"{result_namespace}:{relative}:{region.start}:{region.end}:{checksum}".encode()
     ).hexdigest()[:20]
+    observations = tuple(
+        EvidenceObservation(
+            category="identifier",
+            subtype="symbol",
+            value=symbol,
+            source_ref=relative,
+            slice_ref=slice_ref,
+            revision=revision,
+            checksum=document_checksum,
+            line_start=region.start,
+            line_end=region.end,
+            provenance="bounded_source_scan",
+        )
+        for symbol in region.symbols
+    )
+    query_matches = tuple(
+        _local_query_match_evidence(
+            signal,
+            region=region,
+            source_ref=relative,
+        )
+        for signal in matched_query_signals
+    )
     return SearchResult(
         id=f"candidate_{candidate_id}",
         source=relative,
@@ -551,6 +575,8 @@ def _candidate_from_region(
         revision=revision,
         checksum=checksum,
         trust_level="reviewed",
+        observations=observations,
+        query_matches=query_matches,
         metadata={
             "categories": categories,
             "semantic_types": semantic_types,
@@ -573,6 +599,50 @@ def _candidate_from_region(
             "slice_checksum": checksum,
             "document_checksum": document_checksum,
         },
+    )
+
+
+def _local_query_match_evidence(
+    signal: QuerySignal,
+    *,
+    region: _Region,
+    source_ref: str,
+) -> QueryMatchEvidence:
+    value = signal.value.casefold()
+    symbol_values = {item.casefold(): item for item in region.symbols}
+    filename_values = {
+        item.casefold(): item
+        for item in (*region.filename_exact_terms, *region.filename_semantic_terms)
+    }
+    if value in symbol_values:
+        channel = "identifier_symbol"
+        matched_value = symbol_values[value]
+        strength = 1.0
+        match_type = "exact_structural"
+    elif value in filename_values:
+        channel = "path_filename"
+        matched_value = filename_values[value]
+        strength = 0.8
+        match_type = "path_structural"
+    elif value in {item.casefold() for item in region.exact_terms}:
+        channel = "identifier_content"
+        matched_value = signal.value
+        strength = 0.9
+        match_type = "exact_structural"
+    else:
+        channel = "semantic_content"
+        matched_value = signal.value
+        strength = max(0.0, min(1.0, signal.weight))
+        match_type = "semantic"
+    return QueryMatchEvidence(
+        signal=signal,
+        match_type=match_type,
+        channels=(channel,),
+        matched_values=(matched_value,),
+        source_ref=source_ref,
+        strength=strength,
+        normalized_contribution=strength,
+        provenance="local_semantic_match",
     )
 
 

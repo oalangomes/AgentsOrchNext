@@ -29,6 +29,7 @@ from agentsorch.context.resolution import (
     ContextResolutionRequirement,
     ContextResolver,
     EvidenceCandidate,
+    EvidenceObservation,
     EvidenceRelationship,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
@@ -194,11 +195,29 @@ def _candidate(
     line_start: int | None = None,
     line_end: int | None = None,
     relationships: tuple[EvidenceRelationship, ...] = (),
+    observations: tuple[EvidenceObservation, ...] | None = None,
 ) -> EvidenceCandidate:
+    source = f"src/{candidate_id}.py"
+    canonical_source = source_ref or source
+    structural_observations = (
+        observations
+        if observations is not None
+        else tuple(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value=value,
+                source_ref=canonical_source,
+                provenance="test_source_fact",
+            )
+            for value in query_terms
+            if value.isidentifier()
+        )
+    )
     return EvidenceCandidate(
         id=candidate_id,
         provider=provider,
-        source=f"src/{candidate_id}.py",
+        source=source,
         source_ref=source_ref,
         knowledge_type=knowledge_type,
         content=(
@@ -213,6 +232,7 @@ def _candidate(
         exact_reference=exact_reference,
         line_start=line_start,
         line_end=line_end,
+        observations=structural_observations,
         relationships=relationships,
     )
 

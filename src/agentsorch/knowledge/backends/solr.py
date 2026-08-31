@@ -20,10 +20,12 @@ from agentsorch.knowledge.search import (
     KnowledgeSearchResponse,
     SearchIntent,
     SearchRequirement,
+    SearchRelationship,
     SearchResult,
 )
 from agentsorch.knowledge.search import SearchScope as KnowledgeSearchScope
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.context.resolution import EvidenceObservation, QueryMatchEvidence
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     RepositoryIndexer,
@@ -1499,11 +1501,22 @@ class SolrBackend:
             raw_score = _float_value(item.get("score"))
             knowledge_type = str(item.get("knowledge_type", "unknown"))
             capabilities = _capabilities(knowledge_type, match)
+            source_ref = str(item.get("source_ref", ""))
+            observations = _solr_structural_observations(
+                item,
+                source_ref=source_ref,
+                revision=snapshot.revision,
+            )
+            relationships = _solr_relationships(item)
+            query_matches = _solr_query_matches(
+                match,
+                source_ref=source_ref,
+            )
             results.append(
                 SearchResult(
                     id=str(item["id"]),
                     source=str(item.get("path", item.get("source_ref", ""))),
-                    source_ref=str(item.get("source_ref", "")),
+                    source_ref=source_ref,
                     knowledge_type=knowledge_type,
                     content=str(item.get("content", "")),
                     score=normalized,
@@ -1520,6 +1533,9 @@ class SolrBackend:
                     revision=snapshot.revision,
                     checksum=_optional_str(item.get("checksum")),
                     source_type=str(item.get("source_type", "repository")),
+                    observations=observations,
+                    relationships=relationships,
+                    query_matches=query_matches,
                     metadata={
                         "raw_solr_score": raw_score,
                         "document_revision": item.get("document_revision"),
@@ -1861,6 +1877,195 @@ def _search_documents(payload: Mapping[str, object]) -> tuple[list[dict[str, obj
             "Solr search numFound is invalid",
             category="response_parsing_failure",
         ) from exc
+
+
+_NEUTRAL_MATCH_CHANNELS = {
+    "identifier_exact_content": "identifier_content",
+    "symbol": "identifier_symbol",
+    "identifier_exact_filename": "identifier_filename",
+    "identifier_exact_path": "path_file",
+    "filename": "path_filename",
+    "path": "path_file",
+    "content": "semantic_content",
+    "technical_role": "technical_role",
+    "path_segment": "path_segment",
+    "route_method": "route_method",
+    "route_path": "route_path",
+    "route_mechanism": "route_mechanism",
+    "import_target": "reference_import",
+    "dependency_target": "dependency_target",
+    "relation_target": "reference_relation_target",
+    "documentation": "semantic_documentation",
+}
+
+
+def _solr_structural_observations(
+    document: Mapping[str, object],
+    *,
+    source_ref: str,
+    revision: str,
+) -> tuple[EvidenceObservation, ...]:
+    """Translate Projection v3 fields derived from canonical knowledge."""
+
+    slice_ref = _optional_str(document.get("chunk_ref"))
+    checksum = _optional_str(document.get("source_checksum"))
+    line_start = _optional_int(document.get("line_start"))
+    line_end = _optional_int(document.get("line_end"))
+    observations: dict[tuple[str, str, str], EvidenceObservation] = {}
+
+    def add(
+        category: str,
+        subtype: str,
+        values: tuple[str, ...],
+        *,
+        attributes: dict[str, object] | None = None,
+    ) -> None:
+        for value in values:
+            if not value.strip():
+                continue
+            key = (category, subtype, value.casefold())
+            observations.setdefault(
+                key,
+                EvidenceObservation(
+                    category=category,  # type: ignore[arg-type]
+                    subtype=subtype,  # type: ignore[arg-type]
+                    value=value,
+                    source_ref=source_ref,
+                    slice_ref=slice_ref,
+                    revision=revision,
+                    checksum=checksum,
+                    line_start=line_start,
+                    line_end=line_end,
+                    provenance="canonical_repository_projection_v3",
+                    attributes=dict(attributes or {}),
+                ),
+            )
+
+    symbols = _string_values(document.get("symbols"))
+    symbol_types = _string_values(document.get("symbol_types"))
+    for index, symbol in enumerate(symbols):
+        add(
+            "identifier",
+            "symbol",
+            (symbol,),
+            attributes=(
+                {"symbol_type": symbol_types[index]}
+                if index < len(symbol_types)
+                else None
+            ),
+        )
+    add(
+        "identifier",
+        "content_identifier",
+        _string_values(document.get("content_identifiers_exact")),
+    )
+    add("path", "filename", _string_values(document.get("filename_exact")))
+    add("path", "file", _string_values(document.get("path_text")))
+    add("path", "segment", _string_values(document.get("path_segments")))
+    add(
+        "technical_role",
+        "technical_role",
+        _string_values(document.get("technical_role")),
+    )
+    add("route", "method", _string_values(document.get("route_methods")))
+    add("route", "path", _string_values(document.get("route_paths")))
+    add("route", "mechanism", _string_values(document.get("route_mechanisms")))
+    add("reference", "import", _string_values(document.get("import_targets")))
+    add(
+        "dependency",
+        "dependency_target",
+        _string_values(document.get("dependency_targets")),
+    )
+    add(
+        "reference",
+        "relation_target",
+        _string_values(document.get("relation_targets")),
+    )
+    return tuple(observations.values())
+
+
+def _solr_relationships(
+    document: Mapping[str, object],
+) -> tuple[SearchRelationship, ...]:
+    relationships: dict[tuple[str, str], SearchRelationship] = {}
+    for token in _string_values(document.get("relation_tokens")):
+        relationship_type, separator, target = token.partition(":")
+        if not separator or not relationship_type.strip() or not target.strip():
+            continue
+        key = (relationship_type.casefold(), target.casefold())
+        relationships.setdefault(
+            key,
+            SearchRelationship(
+                type=relationship_type,
+                target=target,
+                discovered_from=_optional_str(document.get("source_ref")),
+            ),
+        )
+    return tuple(relationships.values())
+
+
+def _solr_query_matches(
+    match: _MatchEvidence,
+    *,
+    source_ref: str,
+) -> tuple[QueryMatchEvidence, ...]:
+    raw_by_signal: dict[tuple[str, str], Mapping[str, object]] = {}
+    for raw in match.signal_matches:
+        raw_signal = raw.get("query_signal")
+        if not isinstance(raw_signal, Mapping):
+            continue
+        raw_by_signal[
+            (
+                str(raw_signal.get("type", "")),
+                str(raw_signal.get("value", "")).casefold(),
+            )
+        ] = raw
+    evidence: list[QueryMatchEvidence] = []
+    for signal in match.matched_signals:
+        match_data: Mapping[str, object] = raw_by_signal.get(
+            (signal.type, signal.value.casefold()), {}
+        )
+        raw_channels = match_data.get("channels", {})
+        if not isinstance(raw_channels, Mapping):
+            continue
+        channels: list[str] = []
+        matched_values: list[str] = []
+        for raw_channel, raw_values in raw_channels.items():
+            neutral = _NEUTRAL_MATCH_CHANNELS.get(str(raw_channel))
+            if neutral is None:
+                continue
+            channels.append(neutral)
+            matched_values.extend(_string_values(raw_values))
+        if not channels or not matched_values:
+            continue
+        structural = any(
+            item.startswith(("identifier_", "path_", "route_", "reference_", "dependency_"))
+            or item == "technical_role"
+            for item in channels
+        )
+        strength = 1.0 if structural and signal.type in {"exact", "reference"} else max(
+            0.0, min(1.0, signal.weight)
+        )
+        evidence.append(
+            QueryMatchEvidence(
+                signal=signal,
+                match_type=(
+                    "exact_structural"
+                    if structural and signal.type in {"exact", "reference"}
+                    else "structural"
+                    if structural
+                    else "semantic"
+                ),
+                channels=tuple(dict.fromkeys(channels)),
+                matched_values=tuple(dict.fromkeys(matched_values)),
+                source_ref=source_ref,
+                strength=strength,
+                normalized_contribution=strength,
+                provenance="solr_projection_v3_match",
+                derivation=("canonical_repository_projection_v3",),
+            )
+        )
+    return tuple(evidence)
 
 
 def _matches(

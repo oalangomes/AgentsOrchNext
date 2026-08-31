@@ -432,7 +432,7 @@ def test_fallback_cause_schema_matches_python_membership_contract() -> None:
     matching = plan.to_mapping()
 
     validate_canonical_contract(
-        "context-query-plan.schema.json", matching, version=1
+        "context-query-plan.schema.json", matching, version=plan.schema_version
     )
     restored = ContextQueryPlan.from_mapping(matching)
     assert restored.strategy == strategy
@@ -445,7 +445,9 @@ def test_fallback_cause_schema_matches_python_membership_contract() -> None:
 
     with pytest.raises(ValidationError):
         validate_canonical_contract(
-            "context-query-plan.schema.json", mismatching, version=1
+            "context-query-plan.schema.json",
+            mismatching,
+            version=plan.schema_version,
         )
     with pytest.raises(ValueError, match="fallback cause must be allowed"):
         QueryPlanningStrategySelection.from_mapping(mapped_strategy)

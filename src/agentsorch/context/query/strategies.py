@@ -23,6 +23,7 @@ from agentsorch.context.resolution import (
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
+    QuerySignalGroup,
 )
 
 
@@ -127,6 +128,11 @@ class DeterministicQueryPlanningStrategy:
             replace(item.provenance, signal_index=index)
             for index, item in enumerate(accepted)
         )
+        signal_groups = _signal_groups(
+            planning_input,
+            signals=signals,
+            provenance=signal_provenance,
+        )
         query = ContextQuery(
             exact_terms=tuple(item.value for item in signals if item.type == "exact"),
             semantic_terms=tuple(
@@ -159,6 +165,8 @@ class DeterministicQueryPlanningStrategy:
                 ),
             ),
             input_digest=digest,
+            signal_groups=signal_groups,
+            schema_version=2,
         )
 
     def _accepted_signals(
@@ -344,6 +352,58 @@ class DeterministicQueryPlanningStrategy:
 
 def _accepted_signal_identity(item: _AcceptedSignal) -> tuple[str, str]:
     return item.signal.value.casefold(), item.signal.type
+
+
+def _signal_groups(
+    planning_input: QueryPlanningInput,
+    *,
+    signals: tuple[QuerySignal, ...],
+    provenance: tuple[ContextQuerySignalProvenance, ...],
+) -> tuple[QuerySignalGroup, ...]:
+    """Persist alternative observed branches without inventing legacy semantics."""
+
+    claimed: set[int] = set()
+    groups: list[QuerySignalGroup] = []
+    for branch_index, observed in enumerate(planning_input.observed_signals):
+        indexes = tuple(
+            index
+            for index, (signal, item) in enumerate(
+                zip(signals, provenance, strict=True)
+            )
+            if index not in claimed
+            and signal.value.casefold() == observed.value.casefold()
+            and item.grounding_evidence_ref == observed.source_ref
+        )
+        if not indexes:
+            continue
+        claimed.update(indexes)
+        groups.append(
+            QuerySignalGroup(
+                id=(
+                    f"observed-branch:{planning_input.pass_index}:"
+                    f"{branch_index}:{indexes[0]}"
+                ),
+                operator="any",
+                signal_indexes=indexes,
+                source_refs=(observed.source_ref,),
+                pass_index=observed.pass_index,
+                derived_from=(observed.value,),
+            )
+        )
+    remaining = tuple(index for index in range(len(signals)) if index not in claimed)
+    if remaining:
+        groups.append(
+            QuerySignalGroup(
+                id=f"need-branch:{planning_input.pass_index}",
+                operator="any",
+                signal_indexes=remaining,
+                source_refs=tuple(
+                    dict.fromkeys(provenance[index].source_ref for index in remaining)
+                ),
+                pass_index=planning_input.pass_index,
+            )
+        )
+    return tuple(groups)
 
 
 def _need_source_ref(context_need_ref: str) -> str:

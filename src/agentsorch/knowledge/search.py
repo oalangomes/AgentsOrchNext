@@ -13,7 +13,9 @@ from agentsorch.context.resolution import (
     ContextProviderResult,
     ContextResolutionRequest,
     EvidenceCandidate,
+    EvidenceObservation,
     EvidenceRelationship,
+    QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
 
@@ -142,7 +144,9 @@ class SearchResult:
     trust_level: str = "reviewed"
     source_type: str = "repository_file"
     authority_hints: tuple[str, ...] = ()
+    observations: tuple[EvidenceObservation, ...] = ()
     relationships: tuple[SearchRelationship, ...] = ()
+    query_matches: tuple[QueryMatchEvidence, ...] = ()
     metadata: dict[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -160,6 +164,8 @@ class SearchResult:
         data["capabilities"] = list(self.capabilities)
         data["matched_terms"] = list(self.matched_terms)
         data["matched_signals"] = [item.to_mapping() for item in self.matched_signals]
+        data["observations"] = [item.to_mapping() for item in self.observations]
+        data["query_matches"] = [item.to_mapping() for item in self.query_matches]
         data["reasons"] = list(self.reasons)
         return {key: value for key, value in data.items() if value not in (None, (), {}, [])}
 
@@ -361,6 +367,7 @@ def _normalize_search_result(
         trust_level=result.trust_level,
         source_type=result.source_type,
         authority_hints=result.authority_hints,
+        observations=result.observations,
         relationships=tuple(
             EvidenceRelationship(
                 type=item.type,
@@ -371,6 +378,7 @@ def _normalize_search_result(
             )
             for item in result.relationships
         ),
+        query_matches=result.query_matches,
         metadata=metadata,
     )
 

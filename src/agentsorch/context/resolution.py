@@ -144,6 +144,215 @@ class EvidenceRelationship:
         }
 
 
+EvidenceObservationCategory = Literal[
+    "identifier",
+    "path",
+    "technical_role",
+    "route",
+    "reference",
+    "dependency",
+]
+EvidenceObservationSubtype = Literal[
+    "symbol",
+    "lexical_identifier",
+    "content_identifier",
+    "filename_identifier",
+    "file",
+    "filename",
+    "segment",
+    "technical_role",
+    "method",
+    "path",
+    "mechanism",
+    "import",
+    "direct_reference",
+    "relation_target",
+    "dependency_target",
+]
+_OBSERVATION_SUBTYPES: dict[str, frozenset[str]] = {
+    "identifier": frozenset(
+        {"symbol", "lexical_identifier", "content_identifier", "filename_identifier"}
+    ),
+    "path": frozenset({"file", "filename", "segment"}),
+    "technical_role": frozenset({"technical_role"}),
+    "route": frozenset({"method", "path", "mechanism"}),
+    "reference": frozenset({"import", "direct_reference", "relation_target"}),
+    "dependency": frozenset({"dependency_target"}),
+}
+
+
+@dataclass(frozen=True)
+class EvidenceObservation:
+    """Provider-neutral source fact; it grants neither authority nor satisfaction."""
+
+    category: EvidenceObservationCategory
+    subtype: EvidenceObservationSubtype
+    value: str
+    source_ref: str
+    slice_ref: str | None = None
+    revision: str | None = None
+    checksum: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    provenance: str = "provider_normalized"
+    attributes: dict[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.category not in _OBSERVATION_SUBTYPES:
+            raise ValueError("EvidenceObservation category is invalid")
+        if self.subtype not in _OBSERVATION_SUBTYPES[self.category]:
+            raise ValueError("EvidenceObservation subtype is incompatible with category")
+        if not self.value.strip() or not self.source_ref.strip():
+            raise ValueError("EvidenceObservation value/source_ref must not be empty")
+        if not self.provenance.strip():
+            raise ValueError("EvidenceObservation provenance must not be empty")
+        if self.line_start is not None and self.line_start < 1:
+            raise ValueError("EvidenceObservation line_start must be positive")
+        if self.line_end is not None and self.line_end < 1:
+            raise ValueError("EvidenceObservation line_end must be positive")
+        if (
+            self.line_start is not None
+            and self.line_end is not None
+            and self.line_end < self.line_start
+        ):
+            raise ValueError("EvidenceObservation line range is invalid")
+        if len(self.attributes) > 16 or any(
+            not str(key).strip() or len(str(key)) > 64
+            for key in self.attributes
+        ):
+            raise ValueError("EvidenceObservation attributes must be bounded and named")
+        if any(
+            not isinstance(value, (str, int, float, bool, type(None)))
+            or isinstance(value, str)
+            and len(value) > 256
+            for value in self.attributes.values()
+        ):
+            raise ValueError("EvidenceObservation attributes must contain bounded scalars")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> EvidenceObservation:
+        if not isinstance(data, Mapping):
+            raise ValueError("EvidenceObservation must be an object")
+        raw_attributes = data.get("attributes", {})
+        if not isinstance(raw_attributes, Mapping):
+            raise ValueError("EvidenceObservation attributes must be an object")
+        return cls(
+            category=str(data.get("category", "")),  # type: ignore[arg-type]
+            subtype=str(data.get("subtype", "")),  # type: ignore[arg-type]
+            value=str(data.get("value", "")),
+            source_ref=str(data.get("source_ref", "")),
+            slice_ref=(
+                str(data["slice_ref"]) if data.get("slice_ref") is not None else None
+            ),
+            revision=(
+                str(data["revision"]) if data.get("revision") is not None else None
+            ),
+            checksum=(
+                str(data["checksum"]) if data.get("checksum") is not None else None
+            ),
+            line_start=(
+                int(str(data["line_start"]))
+                if data.get("line_start") is not None
+                else None
+            ),
+            line_end=(
+                int(str(data["line_end"]))
+                if data.get("line_end") is not None
+                else None
+            ),
+            provenance=str(data.get("provenance", "provider_normalized")),
+            attributes={str(key): value for key, value in raw_attributes.items()},
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        data = asdict(self)
+        return {
+            key: value
+            for key, value in data.items()
+            if value not in (None, "", (), {}, [])
+        }
+
+
+@dataclass(frozen=True)
+class QueryMatchEvidence:
+    """Explain how one query signal matched without granting evidence authority."""
+
+    signal: QuerySignal
+    match_type: str
+    channels: tuple[str, ...]
+    matched_values: tuple[str, ...]
+    source_ref: str
+    strength: float | None = None
+    normalized_contribution: float | None = None
+    provenance: str = "provider_normalized"
+    derivation: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.match_type.strip() or not self.source_ref.strip():
+            raise ValueError("QueryMatchEvidence match_type/source_ref must not be empty")
+        if not self.channels or any(not item.strip() for item in self.channels):
+            raise ValueError("QueryMatchEvidence requires named neutral channels")
+        if not self.matched_values or any(
+            not item.strip() for item in self.matched_values
+        ):
+            raise ValueError("QueryMatchEvidence requires matched structural values")
+        for field_name, value in (
+            ("strength", self.strength),
+            ("normalized_contribution", self.normalized_contribution),
+        ):
+            if value is not None and not 0.0 <= value <= 1.0:
+                raise ValueError(f"QueryMatchEvidence {field_name} must be between 0 and 1")
+        if not self.provenance.strip():
+            raise ValueError("QueryMatchEvidence provenance must not be empty")
+        if (
+            len(self.channels) > 32
+            or len(self.matched_values) > 64
+            or len(self.derivation) > 32
+            or any(
+                len(item) > 256
+                for item in (*self.channels, *self.matched_values, *self.derivation)
+            )
+        ):
+            raise ValueError("QueryMatchEvidence audit details must be bounded")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> QueryMatchEvidence:
+        if not isinstance(data, Mapping):
+            raise ValueError("QueryMatchEvidence must be an object")
+        return cls(
+            signal=QuerySignal.from_mapping(data.get("signal")),
+            match_type=str(data.get("match_type", "")),
+            channels=_need_string_tuple(data.get("channels", [])),
+            matched_values=_need_string_tuple(data.get("matched_values", [])),
+            source_ref=str(data.get("source_ref", "")),
+            strength=(
+                float(str(data["strength"]))
+                if data.get("strength") is not None
+                else None
+            ),
+            normalized_contribution=(
+                float(str(data["normalized_contribution"]))
+                if data.get("normalized_contribution") is not None
+                else None
+            ),
+            provenance=str(data.get("provenance", "provider_normalized")),
+            derivation=_need_string_tuple(data.get("derivation", [])),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "signal": self.signal.to_mapping(),
+            "match_type": self.match_type,
+            "channels": list(self.channels),
+            "matched_values": list(self.matched_values),
+            "source_ref": self.source_ref,
+            "strength": self.strength,
+            "normalized_contribution": self.normalized_contribution,
+            "provenance": self.provenance,
+            "derivation": list(self.derivation),
+        }
+
+
 @dataclass(frozen=True)
 class ContextQuery:
     """Weighted query intent; exact identifiers never become an untyped token bag."""
@@ -440,6 +649,65 @@ class ContextQuerySignalProvenance:
         }
 
 
+QuerySignalGroupOperator = Literal["all", "any"]
+
+
+@dataclass(frozen=True)
+class QuerySignalGroup:
+    """Explicitly combine related signals; plan-level groups are alternatives."""
+
+    id: str
+    operator: QuerySignalGroupOperator
+    signal_indexes: tuple[int, ...]
+    source_refs: tuple[str, ...]
+    pass_index: int | None = None
+    derived_from: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.id.strip() or self.operator not in {"all", "any"}:
+            raise ValueError("QuerySignalGroup identity/operator is invalid")
+        if not self.signal_indexes or any(item < 0 for item in self.signal_indexes):
+            raise ValueError("QuerySignalGroup requires non-negative signal indexes")
+        if len(self.signal_indexes) != len(set(self.signal_indexes)):
+            raise ValueError("QuerySignalGroup signal indexes must be unique")
+        if not self.source_refs or any(not item.strip() for item in self.source_refs):
+            raise ValueError("QuerySignalGroup requires source refs")
+        if len(self.source_refs) != len(set(self.source_refs)):
+            raise ValueError("QuerySignalGroup source refs must be unique")
+        if self.pass_index is not None and self.pass_index < 0:
+            raise ValueError("QuerySignalGroup pass_index must not be negative")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> QuerySignalGroup:
+        if not isinstance(data, Mapping):
+            raise ValueError("QuerySignalGroup must be an object")
+        raw_indexes = data.get("signal_indexes", [])
+        if not isinstance(raw_indexes, (list, tuple)):
+            raise ValueError("QuerySignalGroup signal_indexes must be a list")
+        return cls(
+            id=str(data.get("id", "")),
+            operator=str(data.get("operator", "")),  # type: ignore[arg-type]
+            signal_indexes=tuple(int(str(item)) for item in raw_indexes),
+            source_refs=_need_string_tuple(data.get("source_refs", [])),
+            pass_index=(
+                int(str(data["pass_index"]))
+                if data.get("pass_index") is not None
+                else None
+            ),
+            derived_from=_need_string_tuple(data.get("derived_from", [])),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "operator": self.operator,
+            "signal_indexes": list(self.signal_indexes),
+            "source_refs": list(self.source_refs),
+            "pass_index": self.pass_index,
+            "derived_from": list(self.derived_from),
+        }
+
+
 @dataclass(frozen=True)
 class ContextQueryPlan:
     """Accepted provider-independent plan for one lifecycle-owned ContextNeed."""
@@ -451,10 +719,11 @@ class ContextQueryPlan:
     signal_provenance: tuple[ContextQuerySignalProvenance, ...]
     provenance: ContextQueryPlanProvenance
     input_digest: str
+    signal_groups: tuple[QuerySignalGroup, ...] = ()
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
+        if self.schema_version not in {1, 2}:
             raise ValueError("unsupported ContextQueryPlan schema_version")
         if any(
             not item.strip()
@@ -471,6 +740,18 @@ class ContextQueryPlan:
             raise ValueError(
                 "ContextQueryPlan requires ordered provenance for every QuerySignal"
             )
+        if self.schema_version == 1 and self.signal_groups:
+            raise ValueError("ContextQueryPlan v1 cannot claim signal grouping semantics")
+        if self.schema_version == 2:
+            grouped_indices = tuple(
+                index for group in self.signal_groups for index in group.signal_indexes
+            )
+            if self.query.signals and not self.signal_groups:
+                raise ValueError("ContextQueryPlan v2 requires explicit signal groups")
+            if tuple(sorted(grouped_indices)) != expected_indices:
+                raise ValueError(
+                    "ContextQueryPlan v2 groups must partition every QuerySignal exactly once"
+                )
         for signal, signal_provenance in zip(
             self.query.signals, self.signal_provenance, strict=True
         ):
@@ -510,8 +791,9 @@ class ContextQueryPlan:
     def from_mapping(cls, data: object) -> ContextQueryPlan:
         if not isinstance(data, dict):
             raise ValueError("ContextQueryPlan must be an object")
-        if "schema_version" not in data or int(str(data["schema_version"])) != 1:
+        if "schema_version" not in data or int(str(data["schema_version"])) not in {1, 2}:
             raise ValueError("unsupported ContextQueryPlan schema_version")
+        schema_version = int(str(data["schema_version"]))
         return cls(
             id=str(data.get("id", "")),
             context_need_ref=str(data.get("context_need_ref", "")),
@@ -525,7 +807,11 @@ class ContextQueryPlan:
                 data.get("provenance")
             ),
             input_digest=str(data.get("input_digest", "")),
-            schema_version=int(str(data.get("schema_version", 1))),
+            signal_groups=tuple(
+                QuerySignalGroup.from_mapping(item)
+                for item in _need_mapping_list(data.get("signal_groups", []))
+            ),
+            schema_version=schema_version,
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -540,6 +826,15 @@ class ContextQueryPlan:
             ],
             "provenance": self.provenance.to_mapping(),
             "input_digest": self.input_digest,
+            **(
+                {
+                    "signal_groups": [
+                        item.to_mapping() for item in self.signal_groups
+                    ]
+                }
+                if self.schema_version >= 2
+                else {}
+            ),
         }
 
 
@@ -1240,6 +1535,7 @@ class _ResolutionBudget:
     max_targeted_passes: int
     relationship_max_nodes: int
     initial_need_count: int = 1
+    request_wide_targeted_rounds: bool = False
     provider_calls_used: int = 0
     retrieval_calls_used: int = 0
     relationship_calls_used: int = 0
@@ -1254,9 +1550,12 @@ class _ResolutionBudget:
 
     @property
     def retrieval_call_limit(self) -> int:
-        return len(self.provider_ids) * (
-            (2 * self.initial_need_count) + self.max_targeted_passes
+        per_provider = (
+            self.initial_need_count * (2 + self.max_targeted_passes)
+            if self.request_wide_targeted_rounds
+            else (2 * self.initial_need_count) + self.max_targeted_passes
         )
+        return len(self.provider_ids) * per_provider
 
     @property
     def relationship_call_limit(self) -> int:
@@ -1301,7 +1600,11 @@ class _ResolutionBudget:
                 self.exhausted_reasons.add("relationship_provider_call_budget")
                 return False
         else:
-            per_provider_limit = (2 * self.initial_need_count) + self.max_targeted_passes
+            per_provider_limit = (
+                self.initial_need_count * (2 + self.max_targeted_passes)
+                if self.request_wide_targeted_rounds
+                else (2 * self.initial_need_count) + self.max_targeted_passes
+            )
             if self.retrieval_calls_used >= self.retrieval_call_limit:
                 self.exhausted_reasons.add("provider_call_budget")
                 return False
@@ -1474,7 +1777,37 @@ class _NeedBudgetAllocator:
 
     budget: _ResolutionBudget
     max_targeted_passes: int
+    follow_up_enabled: bool = False
     opportunities: list[dict[str, object]] = field(default_factory=list)
+    initial_request_used: int = 0
+    initial_provider_used: dict[str, int] = field(default_factory=dict)
+    initial_request_hard_remaining: int | None = None
+    initial_provider_hard_remaining: dict[str, int] = field(default_factory=dict)
+
+    def _initial_stage_limit(self, hard_limit: int) -> int:
+        if not self.follow_up_enabled or self.max_targeted_passes == 0:
+            return hard_limit
+        stages = self.max_targeted_passes + 1
+        return max(1, (hard_limit + stages - 1) // stages)
+
+    @property
+    def initial_request_limit(self) -> int:
+        return self._initial_stage_limit(self.budget.max_candidates)
+
+    @property
+    def initial_request_remaining(self) -> int:
+        return max(0, self.initial_request_limit - self.initial_request_used)
+
+    def initial_provider_limit(self, provider_id: str) -> int:
+        del provider_id
+        return self._initial_stage_limit(self.budget.max_candidates_per_provider)
+
+    def initial_provider_remaining(self, provider_id: str) -> int:
+        return max(
+            0,
+            self.initial_provider_limit(provider_id)
+            - self.initial_provider_used.get(provider_id, 0),
+        )
 
     @staticmethod
     def requirement_weight(requirement: EvidenceRequirement) -> int:
@@ -1539,18 +1872,27 @@ class _NeedBudgetAllocator:
         request_waiting: tuple[EvidenceRequirement, ...],
     ) -> _ResolutionBudgetLease:
         provider_allowed = self._weighted_share(
-            remaining=self.budget.provider_candidates_remaining(provider_id),
+            remaining=min(
+                self.budget.provider_candidates_remaining(provider_id),
+                self.initial_provider_remaining(provider_id),
+            ),
             requirement=requirement,
             waiting=provider_waiting,
         )
         request_allowed = self._weighted_share(
-            remaining=self.budget.request_candidates_remaining,
+            remaining=min(
+                self.budget.request_candidates_remaining,
+                self.initial_request_remaining,
+            ),
             requirement=requirement,
             waiting=request_waiting,
         )
         provider_allowed = self._protect_waiting_minimum(
             allowed=provider_allowed,
-            remaining=self.budget.provider_candidates_remaining(provider_id),
+            remaining=min(
+                self.budget.provider_candidates_remaining(provider_id),
+                self.initial_provider_remaining(provider_id),
+            ),
             requirement=requirement,
             waiting=provider_waiting,
             current_already_attempted=self._initial_attempted(
@@ -1559,7 +1901,10 @@ class _NeedBudgetAllocator:
         )
         request_allowed = self._protect_waiting_minimum(
             allowed=request_allowed,
-            remaining=self.budget.request_candidates_remaining,
+            remaining=min(
+                self.budget.request_candidates_remaining,
+                self.initial_request_remaining,
+            ),
             requirement=requirement,
             waiting=request_waiting,
             current_already_attempted=self._initial_attempted(requirement),
@@ -1579,6 +1924,17 @@ class _NeedBudgetAllocator:
                 "provider_waiting": [item.id for item in provider_waiting],
                 "request_waiting": [item.id for item in request_waiting],
                 "follow_up_units_protected": 0,
+                "progressive_stage_enabled": self.follow_up_enabled,
+                "initial_request_stage_limit": self.initial_request_limit,
+                "initial_request_stage_remaining_before": (
+                    self.initial_request_remaining
+                ),
+                "initial_provider_stage_limit": self.initial_provider_limit(
+                    provider_id
+                ),
+                "initial_provider_stage_remaining_before": (
+                    self.initial_provider_remaining(provider_id)
+                ),
                 "provider_remaining_before": self.budget.provider_candidates_remaining(
                     provider_id
                 ),
@@ -1591,8 +1947,39 @@ class _NeedBudgetAllocator:
         *,
         requirement: EvidenceRequirement,
         provider_id: str,
+        provider_waiting: tuple[EvidenceRequirement, ...] = (),
+        request_waiting: tuple[EvidenceRequirement, ...] = (),
+        round_index: int | None = None,
     ) -> _ResolutionBudgetLease:
-        allowed = self.budget.remaining_candidates(provider_id)
+        hard_remaining = self.budget.remaining_candidates(provider_id)
+        if self.follow_up_enabled and round_index is not None:
+            provider_allowed = self._weighted_share(
+                remaining=hard_remaining,
+                requirement=requirement,
+                waiting=provider_waiting or (requirement,),
+            )
+            request_allowed = self._weighted_share(
+                remaining=self.budget.request_candidates_remaining,
+                requirement=requirement,
+                waiting=request_waiting or (requirement,),
+            )
+            provider_allowed = self._protect_waiting_minimum(
+                allowed=provider_allowed,
+                remaining=hard_remaining,
+                requirement=requirement,
+                waiting=provider_waiting or (requirement,),
+                current_already_attempted=False,
+            )
+            request_allowed = self._protect_waiting_minimum(
+                allowed=request_allowed,
+                remaining=self.budget.request_candidates_remaining,
+                requirement=requirement,
+                waiting=request_waiting or (requirement,),
+                current_already_attempted=False,
+            )
+            allowed = min(provider_allowed, request_allowed)
+        else:
+            allowed = hard_remaining
         return _ResolutionBudgetLease(
             need_id=requirement.id,
             phase="follow_up",
@@ -1602,6 +1989,9 @@ class _NeedBudgetAllocator:
                 "required": requirement.required,
                 "priority": requirement.priority,
                 "remaining_targeted_passes": self.max_targeted_passes,
+                "refinement_round": round_index,
+                "provider_waiting": [item.id for item in provider_waiting],
+                "request_waiting": [item.id for item in request_waiting],
                 "provider_remaining_before": self.budget.provider_candidates_remaining(
                     provider_id
                 ),
@@ -1611,6 +2001,18 @@ class _NeedBudgetAllocator:
         )
 
     def release(self, lease: _ResolutionBudgetLease) -> None:
+        if lease.phase.startswith("initial_"):
+            self.initial_request_used += lease.actual_admitted
+            self.initial_provider_used[lease.provider_id] = (
+                self.initial_provider_used.get(lease.provider_id, 0)
+                + lease.actual_admitted
+            )
+            self.initial_request_hard_remaining = (
+                self.budget.request_candidates_remaining
+            )
+            self.initial_provider_hard_remaining[lease.provider_id] = (
+                self.budget.provider_candidates_remaining(lease.provider_id)
+            )
         self.opportunities.append(
             {
                 **lease.to_mapping(),
@@ -1627,10 +2029,43 @@ class _NeedBudgetAllocator:
             }
         )
 
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "policy": "deterministic_progressive_weighted_soft_share_v2",
+            "progressive_stage_enabled": self.follow_up_enabled,
+            "configured_refinement_rounds": self.max_targeted_passes,
+            "initial_request_stage": {
+                "limit": self.initial_request_limit,
+                "used": self.initial_request_used,
+                "unused_released": self.initial_request_remaining,
+                "hard_remaining_after_initial": (
+                    self.initial_request_hard_remaining
+                    if self.initial_request_hard_remaining is not None
+                    else self.budget.request_candidates_remaining
+                ),
+            },
+            "initial_provider_stages": [
+                {
+                    "provider": provider_id,
+                    "limit": self.initial_provider_limit(provider_id),
+                    "used": self.initial_provider_used.get(provider_id, 0),
+                    "unused_released": self.initial_provider_remaining(provider_id),
+                    "hard_remaining_after_initial": (
+                        self.initial_provider_hard_remaining.get(
+                            provider_id,
+                            self.budget.provider_candidates_remaining(provider_id),
+                        )
+                    ),
+                }
+                for provider_id in sorted(self.budget.provider_ids)
+            ],
+            "opportunities": self.opportunities,
+        }
+
 
 @dataclass
 class _FollowUpBudget:
-    """P6 allocations shared cumulatively by every Need in one request."""
+    """P6 rounds and work allocations shared cumulatively by one request."""
 
     max_passes: int
     max_observed_signals_per_pass: int
@@ -1640,6 +2075,9 @@ class _FollowUpBudget:
     observed_signals_used: int = 0
     planning_signals_used: int = 0
     inference_attempts_used: int = 0
+    need_attempts_used: int = 0
+    round_need_attempts: dict[int, list[str]] = field(default_factory=dict)
+    round_observed_signals: dict[int, int] = field(default_factory=dict)
 
     @property
     def remaining_passes(self) -> int:
@@ -1653,12 +2091,47 @@ class _FollowUpBudget:
     def inference_allowed(self) -> bool:
         return self.inference_attempts_used < self.max_inference_attempts
 
+    def remaining_observations(self, round_index: int) -> int:
+        return max(
+            0,
+            self.max_observed_signals_per_pass
+            - self.round_observed_signals.get(round_index, 0),
+        )
+
+    def record_observations(self, *, round_index: int, count: int) -> None:
+        if count < 0 or count > self.remaining_observations(round_index):
+            raise ValueError("observed signal count exceeds the refinement round bound")
+        self.round_observed_signals[round_index] = (
+            self.round_observed_signals.get(round_index, 0) + count
+        )
+        self.observed_signals_used += count
+
+    def record_need_attempt(self, *, round_index: int, need_id: str) -> None:
+        if not 1 <= round_index <= self.max_passes:
+            raise ValueError("refinement round exceeds the configured bound")
+        attempted = self.round_need_attempts.setdefault(round_index, [])
+        if need_id in attempted:
+            raise ValueError("a Need may be attempted only once per refinement round")
+        attempted.append(need_id)
+        self.need_attempts_used += 1
+        self.passes_used = max(self.passes_used, round_index)
+
     def to_mapping(self) -> dict[str, object]:
         return {
             "pass_limit": self.max_passes,
             "passes_used": self.passes_used,
+            "rounds_used": self.passes_used,
+            "need_attempts_used": self.need_attempts_used,
+            "round_need_attempts": {
+                str(index): list(need_ids)
+                for index, need_ids in sorted(self.round_need_attempts.items())
+            },
             "observed_signal_limit_per_pass": self.max_observed_signals_per_pass,
             "observed_signals_used": self.observed_signals_used,
+            "round_observed_signals": {
+                str(index): count
+                for index, count in sorted(self.round_observed_signals.items())
+            },
             "planning_signal_limit": self.max_planning_signals,
             "planning_signals_used": self.planning_signals_used,
             "inference_attempt_limit": self.max_inference_attempts,
@@ -1718,7 +2191,9 @@ class EvidenceCandidate:
     source_type: str = "repository_file"
     source_ref: str | None = None
     authority_hints: tuple[str, ...] = ()
+    observations: tuple[EvidenceObservation, ...] = ()
     relationships: tuple[EvidenceRelationship, ...] = ()
+    query_matches: tuple[QueryMatchEvidence, ...] = ()
     resolved_via_relationships: tuple[EvidenceRelationship, ...] = ()
     exact_reference: bool = False
     relationship_depth: int = 0
@@ -1738,6 +2213,15 @@ class EvidenceCandidate:
         }
         if not set(self.capability_sources.values()).issubset(allowed_sources):
             raise ValueError("capability_sources contains an unsupported provenance")
+        canonical_source = self.source_ref or self.source
+        if any(item.source_ref != canonical_source for item in self.observations):
+            raise ValueError(
+                "EvidenceCandidate observations must use its canonical source_ref"
+            )
+        if any(item.source_ref != canonical_source for item in self.query_matches):
+            raise ValueError(
+                "EvidenceCandidate query matches must use its canonical source_ref"
+            )
 
     @classmethod
     def from_mapping(cls, data: object) -> EvidenceCandidate:
@@ -1788,9 +2272,17 @@ class EvidenceCandidate:
                 str(data["source_ref"]) if data.get("source_ref") is not None else None
             ),
             authority_hints=_need_string_tuple(data.get("authority_hints", [])),
+            observations=tuple(
+                EvidenceObservation.from_mapping(item)
+                for item in _need_mapping_list(data.get("observations", []))
+            ),
             relationships=tuple(
                 EvidenceRelationship.from_mapping(item)
                 for item in _need_mapping_list(data.get("relationships", []))
+            ),
+            query_matches=tuple(
+                QueryMatchEvidence.from_mapping(item)
+                for item in _need_mapping_list(data.get("query_matches", []))
             ),
             resolved_via_relationships=tuple(
                 EvidenceRelationship.from_mapping(item)
@@ -1806,7 +2298,9 @@ class EvidenceCandidate:
     def to_mapping(self) -> dict[str, object]:
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
+        data["observations"] = [item.to_mapping() for item in self.observations]
         data["relationships"] = [item.to_mapping() for item in self.relationships]
+        data["query_matches"] = [item.to_mapping() for item in self.query_matches]
         data["resolved_via_relationships"] = [
             item.to_mapping() for item in self.resolved_via_relationships
         ]
@@ -1852,7 +2346,7 @@ def _follow_up_planning_input(
     evidence_pass_index: int,
     limit: int,
 ) -> tuple[QueryPlanningInput | None, tuple[str, ...]]:
-    """Admit only source-native identifiers carried by actual, causal evidence."""
+    """Admit only typed source-native identifiers from actual causal evidence."""
 
     already_observed = {
         item.value.casefold() for item in prior_input.observed_signals
@@ -1863,13 +2357,20 @@ def _follow_up_planning_input(
         key = _candidate_composition_key(candidate)
         if need_id not in causal_need_refs.get(key, set()):
             continue
-        raw_values: list[object] = []
-        symbols = candidate.metadata.get("symbols", ())
-        if isinstance(symbols, (list, tuple)):
-            raw_values.extend(symbols)
         source_ref = candidate.source_identity
-        for raw_value in raw_values:
-            value = str(raw_value).strip()
+        observations = sorted(
+            (
+                item
+                for item in candidate.observations
+                if item.category == "identifier"
+                and item.subtype
+                in {"symbol", "lexical_identifier", "content_identifier"}
+                and item.source_ref == source_ref
+            ),
+            key=lambda item: (item.subtype, item.value.casefold(), item.value),
+        )
+        for observation in observations:
+            value = observation.value.strip()
             if (
                 not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
                 or not _candidate_source_contains_identifier(candidate, value)
@@ -2133,9 +2634,11 @@ class ContextResolutionReport:
             if item.source_type in {"repository_file", "code", "test", "configuration"}
         )
         symbols = _unique(
-            symbol
+            observation.value
             for item in self.selected
-            for symbol in _string_values(item.metadata.get("symbols", []))
+            for observation in item.observations
+            if observation.category == "identifier"
+            and observation.subtype == "symbol"
         )
         business_rules = _unique(
             _source_ref(item)
@@ -2860,10 +3363,12 @@ class ContextResolver:
             max_targeted_passes=self.policy.max_targeted_passes,
             relationship_max_nodes=self.policy.relationship_max_nodes,
             initial_need_count=len(requirements),
+            request_wide_targeted_rounds=resolution_input.follow_up_policy.enabled,
         )
         allocator = _NeedBudgetAllocator(
             budget=budget,
             max_targeted_passes=self.policy.max_targeted_passes,
+            follow_up_enabled=resolution_input.follow_up_policy.enabled,
         )
         follow_up_policy = resolution_input.follow_up_policy
         follow_up_budget = _FollowUpBudget(
@@ -3020,12 +3525,25 @@ class ContextResolver:
         )
         required_gaps = tuple(item for item in ordered_gaps if item.required)
         optional_gaps = tuple(item for item in ordered_gaps if not item.required)
-        scheduled_phases = (
-            *(("initial_required", item.id) for item in required_gaps),
-            *(("follow_up", item.id) for item in required_gaps),
-            *(("initial_optional", item.id) for item in optional_gaps),
-            *(("follow_up", item.id) for item in optional_gaps),
-        )
+        if follow_up_policy.enabled:
+            scheduled_phases = (
+                *(("initial_required", item.id) for item in required_gaps),
+                *(("initial_optional", item.id) for item in optional_gaps),
+                *(
+                    (f"follow_up_round_{round_index}", item.id)
+                    for round_index in range(
+                        1, self.policy.max_targeted_passes + 1
+                    )
+                    for item in (*required_gaps, *optional_gaps)
+                ),
+            )
+        else:
+            scheduled_phases = (
+                *(("initial_required", item.id) for item in required_gaps),
+                *(("follow_up", item.id) for item in required_gaps),
+                *(("initial_optional", item.id) for item in optional_gaps),
+                *(("follow_up", item.id) for item in optional_gaps),
+            )
 
         def eligible_for_initial(
             candidate_requirement: EvidenceRequirement,
@@ -3064,6 +3582,51 @@ class ContextResolver:
                     if provider_id is not None
                     else any(
                         eligible_for_initial(item, candidate_provider_id)
+                        for candidate_provider_id in provider_ids
+                    )
+                )
+            )
+            if current not in waiting:
+                return (current, *waiting)
+            return waiting
+
+        def eligible_for_follow_up(
+            candidate_requirement: EvidenceRequirement,
+            provider_id: str,
+        ) -> bool:
+            definition = self.providers[provider_id]
+            return (
+                definition.enabled
+                and definition.supports("targeted")
+                and _provider_supports_requirement(
+                    definition, candidate_requirement
+                )
+                and (
+                    not definition.requires_network
+                    or self.policy.allow_network
+                )
+            )
+
+        def waiting_follow_up_requirements(
+            current: EvidenceRequirement,
+            *,
+            round_index: int,
+            provider_id: str | None = None,
+        ) -> tuple[EvidenceRequirement, ...]:
+            attempted = set(
+                follow_up_budget.round_need_attempts.get(round_index, [])
+            ) - {current.id}
+            waiting = tuple(
+                item
+                for item in (*required_gaps, *optional_gaps)
+                if item.id not in attempted
+                and item.id in plan_by_need
+                and _coverage_has_gap(coverage, item.id)
+                and (
+                    eligible_for_follow_up(item, provider_id)
+                    if provider_id is not None
+                    else any(
+                        eligible_for_follow_up(item, candidate_provider_id)
                         for candidate_provider_id in provider_ids
                     )
                 )
@@ -3406,6 +3969,11 @@ class ContextResolver:
                 scheduling_audit.append(
                     {
                         "phase": "follow_up",
+                        "round": (
+                            int(resolution_phase.rsplit("_", 1)[1])
+                            if resolution_phase.startswith("follow_up_round_")
+                            else None
+                        ),
                         "need": requirement.id,
                         "required": requirement.required,
                         "unresolved_missing": _coverage_missing(
@@ -3425,6 +3993,11 @@ class ContextResolver:
                     ),
                 )
                 if follow_up_policy.enabled:
+                    refinement_round = int(resolution_phase.rsplit("_", 1)[1])
+                    follow_up_budget.record_need_attempt(
+                        round_index=refinement_round,
+                        need_id=requirement.id,
+                    )
                     current_planning_input = planning_input_by_need.get(requirement.id)
                     planner = resolution_input.follow_up_planner
                     if current_planning_input is None:
@@ -3436,21 +4009,25 @@ class ContextResolver:
                     else:
                         current_persisted = persisted_plan_by_need[requirement.id]
                         while _coverage_has_gap(coverage, requirement.id):
-                            if follow_up_budget.remaining_passes == 0:
-                                skipped_need_reasons[requirement.id] = (
-                                    "targeted_pass_budget_exhausted"
-                                )
-                                budget.exhausted_reasons.add(
-                                    "targeted_pass_budget_exhausted"
-                                )
-                                break
                             if follow_up_budget.remaining_planning_signals == 0:
                                 skipped_need_reasons[requirement.id] = (
                                     "planning_signal_budget_exhausted"
                                 )
                                 break
+                            if (
+                                follow_up_budget.remaining_observations(
+                                    refinement_round
+                                )
+                                == 0
+                            ):
+                                skipped_need_reasons[requirement.id] = (
+                                    "observed_signal_budget_exhausted"
+                                )
+                                break
                             observed_limit = min(
-                                follow_up_budget.max_observed_signals_per_pass,
+                                follow_up_budget.remaining_observations(
+                                    refinement_round
+                                ),
                                 follow_up_budget.remaining_planning_signals,
                             )
                             next_input, observed_refs = _follow_up_planning_input(
@@ -3469,8 +4046,10 @@ class ContextResolver:
                             newly_observed = len(next_input.observed_signals) - len(
                                 current_planning_input.observed_signals
                             )
-                            follow_up_budget.observed_signals_used += newly_observed
-                            follow_up_budget.passes_used += 1
+                            follow_up_budget.record_observations(
+                                round_index=refinement_round,
+                                count=newly_observed,
+                            )
                             pass_index = next_input.pass_index
                             try:
                                 planning_outcome = planner.plan_follow_up(
@@ -3662,6 +4241,16 @@ class ContextResolver:
                                 lease = allocator.follow_up_opportunity(
                                     requirement=requirement,
                                     provider_id=provider_id,
+                                    provider_waiting=waiting_follow_up_requirements(
+                                        requirement,
+                                        round_index=refinement_round,
+                                        provider_id=provider_id,
+                                    ),
+                                    request_waiting=waiting_follow_up_requirements(
+                                        requirement,
+                                        round_index=refinement_round,
+                                    ),
+                                    round_index=refinement_round,
                                 )
                                 result = self._invoke_need_provider(
                                     adapter=get_context_provider_adapter(
@@ -3763,6 +4352,7 @@ class ContextResolver:
                                     "provider_call_budget_exhausted",
                                 )
                                 break
+                            break
                 else:
                     if follow_up_budget.remaining_passes == 0:
                         skipped_need_reasons[requirement.id] = (
@@ -3888,6 +4478,21 @@ class ContextResolver:
         else:
             followed, not_followed = (), ()
 
+        if follow_up_policy.enabled and follow_up_budget.passes_used >= follow_up_budget.max_passes:
+            for unresolved in coverage.gaps:
+                if unresolved.requirement_id in {
+                    need_id
+                    for need_ids in follow_up_budget.round_need_attempts.values()
+                    for need_id in need_ids
+                }:
+                    skipped_need_reasons.setdefault(
+                        unresolved.requirement_id,
+                        "targeted_pass_budget_exhausted",
+                    )
+                    budget.exhausted_reasons.add(
+                        "targeted_pass_budget_exhausted"
+                    )
+
         all_references = tuple(
             (requirement_id, reference)
             for requirement_id, plan in plan_by_need.items()
@@ -4005,10 +4610,7 @@ class ContextResolver:
             "candidate_need_evaluations": matrix,
             "candidate_need_associations": candidate_need_associations,
             "budget": budget.to_mapping(selected_count=len(selected)),
-            "allocator": {
-                "policy": "deterministic_weighted_soft_share_v1",
-                "opportunities": allocator.opportunities,
-            },
+            "allocator": allocator.to_mapping(),
             "scheduling": {
                 "required_initial_order": [item.id for item in required_gaps],
                 "optional_initial_order": [item.id for item in optional_gaps],
@@ -5677,19 +6279,12 @@ def _evaluate_query_intent_support(
     if not structural_anchors and not concepts:
         return QueryIntentSupport(False, True, False, 0, 0, 1.0)
 
-    matched_values = {item.casefold() for item in candidate.query_terms}
-    matched_values.update(
-        item.casefold() for item in _string_values(candidate.metadata.get("symbols", []))
-    )
-    raw_signals = candidate.metadata.get("matched_query_signals", [])
-    if isinstance(raw_signals, list):
-        matched_values.update(
-            str(item.get("value", "")).casefold()
-            for item in raw_signals
-            if isinstance(item, dict) and str(item.get("value", "")).strip()
-        )
+    matched_values = _candidate_matched_values(candidate)
+    identifier_support_values = _candidate_identifier_support_values(candidate)
     matched_identifiers = tuple(
-        signal.value for signal in identifiers if signal.value.casefold() in matched_values
+        signal.value
+        for signal in identifiers
+        if signal.value.casefold() in identifier_support_values
     )
     candidate_paths = {
         _query_support_path(candidate.source),
@@ -5720,9 +6315,8 @@ def _evaluate_query_intent_support(
     )
     total = len(concepts)
     coverage = len(matched) / total if total else 0.0
-    telemetry_available = bool(candidate.query_terms) or any(
-        key in candidate.metadata
-        for key in ("matched_query_signals", "matched_terms_by_type", "symbols")
+    telemetry_available = bool(
+        candidate.query_terms or candidate.observations or candidate.query_matches
     )
     if not telemetry_available and not explicit_path_match:
         return QueryIntentSupport(
@@ -5741,24 +6335,21 @@ def _evaluate_query_intent_support(
             reason="provider_match_telemetry_unavailable",
         )
     complete_concept_coverage = total >= 2 and len(matched) == total
-    typed_matches = candidate.metadata.get("matched_terms_by_type")
     structural_co_location: bool | None = None
-    if isinstance(typed_matches, dict):
-        filename_values = {
-            item.casefold() for item in _string_values(typed_matches.get("filename", []))
-        }
-        semantic_phrases = tuple(
-            item.casefold()
-            for item in _string_values(typed_matches.get("semantic_phrases", []))
-        )
+    if candidate.query_matches:
         concept_values = {signal.value.casefold() for signal in concepts}
-        structural_co_location = concept_values <= filename_values or any(
-            concept_values <= {part.casefold() for part in _split_identifier(phrase)}
-            for phrase in semantic_phrases
-        )
+        structurally_matched = {
+            item.signal.value.casefold()
+            for item in candidate.query_matches
+            if any(
+                channel.startswith(("identifier_", "path_"))
+                or channel == "technical_role"
+                for channel in item.channels
+            )
+        }
+        structural_co_location = concept_values <= structurally_matched
     sufficient = exact_match or (
-        complete_concept_coverage
-        and (structural_co_location is not False)
+        complete_concept_coverage and structural_co_location is True
     )
     reason = (
         "exact_structural_match"
@@ -5774,7 +6365,7 @@ def _evaluate_query_intent_support(
         else "single_concept_requires_exact_match"
         if total < 2
         else "protected_concepts_not_structurally_co_located"
-        if complete_concept_coverage and structural_co_location is False
+        if complete_concept_coverage and structural_co_location is not True
         else "protected_concepts_missing"
     )
     return QueryIntentSupport(
@@ -5848,6 +6439,10 @@ def _effective_requirement_alignment(
             key=lambda item: (item.confidence, item.type, item.target),
         )
         return min(1.0, max(0.0, relationship.confidence)), f"relationship:{relationship.type}"
+    if query_plan is not None and query_plan.schema_version >= 2:
+        grouped_alignment = _grouped_query_alignment(candidate, query_plan)
+        if grouped_alignment is not None:
+            return grouped_alignment, "query_signal_groups"
     if query_plan is not None and not retrieved_for_need:
         overlap = _query_overlap_score(candidate, query_plan.query)
         if overlap > 0.0:
@@ -5865,17 +6460,132 @@ def _effective_requirement_alignment(
 
 def _candidate_matched_values(candidate: EvidenceCandidate) -> set[str]:
     values = {item.casefold() for item in candidate.query_terms}
+    values.update(item.value.casefold() for item in candidate.observations)
+    values.update(item.signal.value.casefold() for item in candidate.query_matches)
     values.update(
-        item.casefold() for item in _string_values(candidate.metadata.get("symbols", []))
+        value.casefold()
+        for item in candidate.query_matches
+        for value in item.matched_values
     )
-    raw_signals = candidate.metadata.get("matched_query_signals", [])
-    if isinstance(raw_signals, list):
-        values.update(
-            str(item.get("value", "")).casefold()
-            for item in raw_signals
-            if isinstance(item, dict) and str(item.get("value", "")).strip()
-        )
     return values
+
+
+def _candidate_identifier_support_values(candidate: EvidenceCandidate) -> set[str]:
+    values = {item.casefold() for item in candidate.query_terms}
+    values.update(
+        item.value.casefold()
+        for item in candidate.observations
+        if item.category == "identifier"
+    )
+    for query_match in candidate.query_matches:
+        if not any(channel.startswith("identifier_") for channel in query_match.channels):
+            continue
+        values.add(query_match.signal.value.casefold())
+        values.update(item.casefold() for item in query_match.matched_values)
+    return values
+
+
+def _candidate_signal_support_values(
+    candidate: EvidenceCandidate,
+    signal: QuerySignal,
+) -> set[str]:
+    if signal.classification == "exact_identifier":
+        return _candidate_identifier_support_values(candidate)
+    if signal.classification == "path":
+        values = {
+            item.value.casefold()
+            for item in candidate.observations
+            if item.category == "path"
+        }
+        values.update(
+            item.casefold()
+            for query_match in candidate.query_matches
+            if any(channel.startswith("path_") for channel in query_match.channels)
+            for item in (
+                query_match.signal.value,
+                *query_match.matched_values,
+            )
+        )
+        return values
+    if signal.classification == "direct_reference":
+        values = {
+            item.value.casefold()
+            for item in candidate.observations
+            if item.category == "reference"
+        }
+        values.update(
+            item.casefold()
+            for query_match in candidate.query_matches
+            if any(channel.startswith("reference_") for channel in query_match.channels)
+            for item in (
+                query_match.signal.value,
+                *query_match.matched_values,
+            )
+        )
+        return values
+    return _candidate_matched_values(candidate)
+
+
+def _candidate_observed_identifier_values(candidate: EvidenceCandidate) -> set[str]:
+    return {
+        item.value.casefold()
+        for item in candidate.observations
+        if item.category == "identifier"
+        and item.subtype
+        in {"symbol", "lexical_identifier", "content_identifier"}
+        and item.source_ref == candidate.source_identity
+    }
+
+
+def _query_signal_match_strength(
+    candidate: EvidenceCandidate,
+    signal: QuerySignal,
+) -> float:
+    matches = tuple(
+        item
+        for item in candidate.query_matches
+        if item.signal.type == signal.type
+        and item.signal.value.casefold() == signal.value.casefold()
+    )
+    if matches:
+        normalized = tuple(
+            item.normalized_contribution
+            if item.normalized_contribution is not None
+            else item.strength
+            for item in matches
+            if item.normalized_contribution is not None or item.strength is not None
+        )
+        if normalized:
+            return max(normalized)
+    if signal.value.casefold() not in _candidate_signal_support_values(
+        candidate, signal
+    ):
+        return 0.0
+    if signal.type in {"exact", "reference"}:
+        return 1.0
+    if candidate.query_alignment_score is not None:
+        return candidate.query_alignment_score
+    return max(0.0, min(1.0, signal.weight))
+
+
+def _grouped_query_alignment(
+    candidate: EvidenceCandidate,
+    plan: ContextQueryPlan,
+) -> float | None:
+    """Evaluate explicit branches; groups are alternatives, never an implicit AND."""
+
+    if not plan.signal_groups:
+        return None
+    group_scores: list[float] = []
+    for group in plan.signal_groups:
+        strengths = tuple(
+            _query_signal_match_strength(candidate, plan.query.signals[index])
+            for index in group.signal_indexes
+        )
+        group_scores.append(
+            min(strengths) if group.operator == "all" else max(strengths)
+        )
+    return max(group_scores) if group_scores else None
 
 
 def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> float:
@@ -5946,6 +6656,7 @@ def _evaluate_need_grounding(
     if _candidate_resolves_plan_reference(candidate, query_plan):
         return True, (candidate.source_identity,), "explicit_reference_resolution"
     matched_values = _candidate_matched_values(candidate)
+    observed_identifier_values = _candidate_observed_identifier_values(candidate)
     grounded_signal_sources: list[str] = []
     self_originated_repository_observation = False
     for signal, provenance in zip(
@@ -5953,10 +6664,12 @@ def _evaluate_need_grounding(
         query_plan.signal_provenance,
         strict=True,
     ):
-        if (
-            provenance.grounding != "grounded"
-            or signal.value.casefold() not in matched_values
-        ):
+        candidate_values = (
+            observed_identifier_values
+            if provenance.knowledge_kind == "observed_repository"
+            else matched_values
+        )
+        if provenance.grounding != "grounded" or signal.value.casefold() not in candidate_values:
             continue
         grounding_source = (
             provenance.grounding_evidence_ref or provenance.source_ref
@@ -5987,7 +6700,9 @@ def _evaluate_need_grounding(
     )
     if requested_identifiers:
         observed = tuple(
-            item for item in requested_identifiers if item.casefold() in matched_values
+            item
+            for item in requested_identifiers
+            if item.casefold() in observed_identifier_values
         )
         if observed:
             return True, (candidate.source_identity,), "requested_identifier_observed"

@@ -28,6 +28,7 @@ from agentsorch.context.resolution import (
     ContextResolutionRequirement,
     ContextResolver,
     EvidenceCandidate,
+    EvidenceObservation,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
@@ -243,6 +244,14 @@ def _candidate(
         if symbol
         else f"bounded repository evidence for {candidate_id}"
     )
+    canonical_source = source_ref or f"repository-source:{candidate_id}"
+    observation_values = tuple(
+        dict.fromkeys(
+            item
+            for item in ((symbol,) if symbol else ()) + query_terms
+            if item.isidentifier()
+        )
+    )
     return EvidenceCandidate(
         id=candidate_id,
         provider=provider,
@@ -254,7 +263,17 @@ def _candidate(
         capabilities=(capability,),
         capability_sources={capability: "provider_classification"},
         query_terms=query_terms,
-        source_ref=source_ref or f"repository-source:{candidate_id}",
+        source_ref=canonical_source,
+        observations=tuple(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol" if value == symbol else "content_identifier",
+                value=value,
+                source_ref=canonical_source,
+                provenance="test_source_fact",
+            )
+            for value in observation_values
+        ),
         metadata=(
             metadata
             if metadata is not None
@@ -499,7 +518,7 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     validate_canonical_contract(
         "context-query-plan.schema.json",
         persisted.plan.to_mapping(),
-        version=1,
+        version=persisted.plan.schema_version,
     )
     validate("context-resolution.schema.json", report.to_mapping())
 
@@ -804,7 +823,7 @@ def test_follow_up_input_cannot_replace_lifecycle_owned_need_semantics(
     assert provider.calls == []
 
 
-def test_global_pass_budget_has_no_planner_or_provider_n_plus_one(
+def test_refinement_round_bound_has_no_planner_or_provider_n_plus_one(
     tmp_path: Path,
 ) -> None:
     planning_input = _planning_input("need-bounded-passes")
@@ -879,7 +898,7 @@ def test_already_satisfied_reuse_has_zero_follow_up_effects(tmp_path: Path) -> N
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 0
 
 
-def test_global_pass_budget_is_allocated_deterministically_across_needs(
+def test_single_refinement_round_visits_each_unresolved_need_deterministically(
     tmp_path: Path,
 ) -> None:
     first = _planning_input("need-alpha")
@@ -904,11 +923,188 @@ def test_global_pass_budget_is_allocated_deterministically_across_needs(
     report = resolver.resolve_input(resolution_input)
 
     targeted = [item for item in provider.calls if item.mode == "targeted"]
-    assert len(targeted) == 1
-    assert targeted[0].evidence_requirements[0].id == "need-alpha"
+    assert [item.evidence_requirements[0].id for item in targeted] == [
+        "need-alpha",
+        "need-beta",
+    ]
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 1
-    assert report.need_resolution["skipped_need_reasons"]["need-beta"] == (
-        "targeted_pass_budget_exhausted"
+    assert report.need_resolution["follow_up"]["budget"][
+        "round_need_attempts"
+    ] == {"1": ["need-alpha", "need-beta"]}
+    assert report.need_resolution["skipped_need_reasons"] == {
+        "need-alpha": "targeted_pass_budget_exhausted",
+        "need-beta": "targeted_pass_budget_exhausted",
+    }
+
+
+def test_progressive_candidate_staging_preserves_refinement_without_budget_reset(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-progressive-retrieval")
+    discovery = tuple(
+        _candidate(
+            f"discovery-{index}",
+            symbol=f"RepositorySignal{index}",
+            capability="tests",
+        )
+        for index in range(80)
+    )
+    targeted = tuple(
+        _candidate(
+            f"targeted-{index}",
+            query_terms=("RepositorySignal0",),
+        )
+        for index in range(80)
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): discovery,
+            (planning_input.context_need_ref, "targeted", 0): targeted,
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        max_targeted_passes=1,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [(item.mode, item.max_candidates) for item in provider.calls] == [
+        ("discovery", 40),
+        ("targeted", 40),
+    ]
+    budget = report.need_resolution["budget"]
+    assert budget["candidates_admitted"] == 80
+    assert budget["candidates_by_provider"] == {"fixture": 80}
+    assert budget["request_candidate_limit"] == 100
+    assert budget["provider_candidate_budgets"] == [
+        {"provider": "fixture", "limit": 80, "used": 80, "remaining": 0}
+    ]
+    allocator = report.need_resolution["allocator"]
+    assert allocator["progressive_stage_enabled"] is True
+    assert allocator["initial_provider_stages"] == [
+        {
+            "provider": "fixture",
+            "limit": 40,
+            "used": 40,
+            "unused_released": 0,
+            "hard_remaining_after_initial": 40,
+        }
+    ]
+    assert [item["phase"] for item in allocator["opportunities"]] == [
+        "initial_required",
+        "follow_up",
+    ]
+
+
+def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
+    tmp_path: Path,
+) -> None:
+    first = _planning_input("need-alpha")
+    second = _planning_input("need-beta")
+    provider = _EvidenceProvider(
+        {
+            (first.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "alpha-lead",
+                    symbol="AlphaRepositorySignal",
+                    capability="tests",
+                ),
+            ),
+            (second.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "beta-lead",
+                    symbol="BetaRepositorySignal",
+                    capability="tests",
+                ),
+            ),
+            (first.context_need_ref, "targeted", 0): tuple(
+                _candidate(
+                    f"alpha-targeted-{index}",
+                    capability="tests",
+                    query_terms=("AlphaRepositorySignal",),
+                )
+                for index in range(80)
+            ),
+            (second.context_need_ref, "targeted", 0): tuple(
+                _candidate(
+                    f"beta-targeted-{index}",
+                    capability="tests",
+                    query_terms=("BetaRepositorySignal",),
+                )
+                for index in range(80)
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (first, second),
+        provider,
+        max_targeted_passes=1,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    targeted = [item for item in provider.calls if item.mode == "targeted"]
+    assert [item.evidence_requirements[0].id for item in targeted] == [
+        first.context_need_ref,
+        second.context_need_ref,
+    ]
+    assert [item.max_candidates for item in targeted] == [39, 39]
+    assert report.need_resolution["budget"]["candidates_by_provider"] == {
+        "fixture": 80
+    }
+
+
+def test_observation_bound_is_cumulative_across_needs_in_one_round(
+    tmp_path: Path,
+) -> None:
+    first = _planning_input("need-alpha")
+    second = _planning_input("need-beta")
+    provider = _EvidenceProvider(
+        {
+            (first.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "alpha-lead-one",
+                    symbol="AlphaRepositorySignal",
+                    capability="tests",
+                ),
+                _candidate(
+                    "alpha-lead-two",
+                    symbol="AlphaSecondarySignal",
+                    capability="tests",
+                ),
+            ),
+            (second.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "beta-lead",
+                    symbol="BetaRepositorySignal",
+                    capability="tests",
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (first, second),
+        provider,
+        max_targeted_passes=1,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    follow_up_budget = report.need_resolution["follow_up"]["budget"]
+    assert follow_up_budget["observed_signals_used"] == 2
+    assert follow_up_budget["round_observed_signals"] == {"1": 2}
+    assert [
+        item.evidence_requirements[0].id
+        for item in provider.calls
+        if item.mode == "targeted"
+    ] == [first.context_need_ref]
+    assert report.need_resolution["skipped_need_reasons"][second.context_need_ref] == (
+        "observed_signal_budget_exhausted"
     )
 
 

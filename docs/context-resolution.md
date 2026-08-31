@@ -98,15 +98,18 @@ explicit `(-priority, id)` order before any required Need may enter follow-up.
 Each initial opportunity is a deterministic weighted share of the provider and
 request capacity still available. Its weight is
 `max(target, minimum_relevant, 1)` and the calculation protects eligible
-required Needs still waiting. Future follow-up passes do not reserve candidate
-capacity or participate in the initial-share denominator. Priority controls
-order and residual redistribution, not monopoly. A provider returning fewer
-candidates than its opportunity uses only the actual admitted count, so unused
-capacity is released immediately. Follow-up may use only the provider/request
-hard-budget residual left after initial work. Optional work is scheduled only
-after required initial/follow-up work and cannot starve it. Provider eligibility
-is evaluated independently, so a disabled, incapable, unavailable or exhausted
-provider does not prevent another eligible provider from continuing.
+required Needs still waiting. With typed follow-up disabled, the initial stage
+retains the full legacy hard-cap opportunity. When it is enabled, the initial
+stage is bounded by
+`ceil(hard_limit / (max_targeted_passes + 1))` independently for the request and
+each provider. This is a generic progressive window, not a fixed candidate
+reservation: only actual admission consumes the hard ledger, unused capacity is
+released immediately, and every refinement round shares the full remaining
+residual deterministically among its still-eligible Needs. Priority controls
+order and residual redistribution, not monopoly. Optional work participates in
+the same cumulative ledger. Provider eligibility is evaluated independently, so
+a disabled, incapable, unavailable or exhausted provider does not prevent
+another eligible provider from continuing.
 
 Governed reusable evidence retains its original provenance and is not modeled
 as a synthetic provider. Processing more Needs increases only the bounded number
@@ -228,8 +231,43 @@ Runtime telemetry also includes requested/unique terms, cache hits and misses,
 session reuse, configured workers, whether parallel execution or warm-up
 occurred, and translation duration.
 `query_plan.considered[*].source` distinguishes original input (`user`),
-repository aliases, identifier-derived terms, and `translation_expansion`. The
-persisted query-plan schema remains at version 1 for compatibility.
+repository aliases, identifier-derived terms, and `translation_expansion`.
+
+New deterministic and inference-assisted plans use persisted query-plan schema
+v2. Every signal belongs to an explicit `QuerySignalGroup`: `all` means the
+signals in that group are conjunctive, `any` means any member can support the
+group, and plan-level groups are alternative investigation branches. Group
+provenance retains source refs, derivation and pass index. Version 1 flat plans
+remain readable with their historical semantics; readers never invent grouping
+while upcasting them.
+
+## Neutral structural evidence contract
+
+`EvidenceCandidate` keeps four responsibilities separate:
+
+- `observations`: typed facts proven by the canonical source, including
+  identifier, path, technical-role, route, reference and dependency categories;
+- `relationships`: typed edges between sources/entities, without automatic
+  satisfaction or authority;
+- `query_matches`: provider-neutral evidence explaining which `QuerySignal`
+  matched through which normalized channels and with what valid contribution;
+- `metadata`: bounded backend-native diagnostics used only for audit/debug.
+
+An `EvidenceObservation` preserves category/subtype, value, canonical
+`source_ref`, optional slice, revision/checksum, line range, provenance and
+bounded attributes. Identifier subtypes distinguish symbol, lexical/content and
+filename evidence; path/import/dependency/relationship facts are not silently
+promoted to exact identifiers. `QueryMatchEvidence` explains retrieval but does
+not grant grounding, authority, trust, capability or satisfaction. Providers may
+retain safe native scoring diagnostics, but Resolver policy consumes only the
+neutral contracts.
+
+Solr Projection v3 is a derived transport of canonical Repository Knowledge.
+Its content identifiers, symbols/kinds, filename/path segments, technical role,
+routes, imports, dependencies and relation targets are normalized into the
+contracts above; relation tokens remain typed relationships and matched channels
+become `QueryMatchEvidence`. Documentation stays semantic support, while BM25
+and raw backend scores stay diagnostics/provider relevance.
 
 ## Repository Knowledge Manifest
 
@@ -351,18 +389,23 @@ needed. Provider capabilities are never copied automatically to candidates.
 
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
 Need-causal evidence already admitted by the Resolver. Bounded source-native
-identifiers nominated by the supported `symbols` metadata become pass-indexed
-`observed_repository` signals only when the identifier is also present in the
-bounded candidate source content. Their candidate `source_ref` is preserved.
-Uncontracted `observed_identifiers` metadata is ignored; Demand or query text,
-semantic overlap, planner output, model echoes and generic provider capability
-never become observations. The same lifecycle-owned
+identifiers from typed `EvidenceObservation` values may become pass-indexed
+`observed_repository` signals only when their subtype is symbol,
+lexical-identifier or content-identifier, their canonical `source_ref` matches
+the candidate, and the identifier also occurs in the bounded candidate source
+content. Uncontracted metadata, path/route/import/dependency facts,
+documentation prose, Demand/query text, semantic overlap, planner output, model
+echoes and generic provider capability never become exact repository
+observations. The same lifecycle-owned
 `QueryPlanningInput` is copied for pass N+1; its Need semantics, requested
 identifiers, explicit references and governed scope remain unchanged.
 
-`max_targeted_passes` is allocated globally across all Needs in the request.
-Observed signals per pass, total new planning signals and inference attempts
-have additional request-global bounds. A follow-up plan must add a useful
+`max_targeted_passes=N` means at most N request-wide refinement rounds. In each
+round every still-unresolved eligible Need is visited once in deterministic
+priority/id order. Observation capacity is shared across all Needs in that
+round; total new planning signals, inference attempts and candidate/provider
+budgets remain cumulative for the whole request. No counter resets between
+Needs or rounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
 with the same digest before any targeted provider call. Once that durable plan
 updates the Need's active plan, the Resolver first re-evaluates the already
@@ -376,6 +419,10 @@ targeted retrieval remains bounded and its results are re-evaluated normally,
 stopping on satisfaction, pass/budget exhaustion, no new grounded observation,
 no useful signal or a typed policy/planning failure. The old same-query targeted
 behavior remains isolated behind the disabled-P6 bootstrap compatibility path.
+
+Ownership of `requested_identifiers` remains upstream:
+Lifecycle/ContextNeed derivation produces governed identifiers, the Query
+Planner consumes them, and neither Resolver nor provider invents them.
 
 Inference fallback is caller-policy-owned through the reason-specific
 `inference_fallback_on` allowlist. Stable operational/validation causes include

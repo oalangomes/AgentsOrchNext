@@ -28,6 +28,7 @@ from agentsorch.context.resolution import (
     ContextQuerySignalProvenance,
     QueryPlanningInput,
     QueryPlanningStrategySelection,
+    QuerySignalGroup,
 )
 from agentsorch.contracts import content_checksum, stable_id
 from agentsorch.execution.governed import (
@@ -570,7 +571,7 @@ def _inference_plan(
         prior_plan=prior_plan,
         max_new_signals=max_new_signals,
     )
-    query, provenance = _query_from_pairs(deterministic, pairs)
+    query, provenance, signal_groups = _query_from_pairs(deterministic, pairs)
     input_digest = content_checksum(
         {
             "planning_input": planning_input.to_mapping(),
@@ -600,6 +601,8 @@ def _inference_plan(
             validation_ref=execution_ref,
         ),
         input_digest=input_digest,
+        signal_groups=signal_groups,
+        schema_version=2,
     )
 
 
@@ -614,8 +617,14 @@ def _bounded_plan(
         prior_plan=prior_plan,
         max_new_signals=max_new_signals,
     )
-    query, provenance = _query_from_pairs(plan, pairs)
-    return replace(plan, query=query, signal_provenance=provenance)
+    query, provenance, signal_groups = _query_from_pairs(plan, pairs)
+    return replace(
+        plan,
+        query=query,
+        signal_provenance=provenance,
+        signal_groups=signal_groups,
+        schema_version=2,
+    )
 
 
 def _bounded_pairs(
@@ -644,7 +653,11 @@ def _bounded_pairs(
 def _query_from_pairs(
     source_plan: ContextQueryPlan,
     pairs: list[tuple[QuerySignal, ContextQuerySignalProvenance]],
-) -> tuple[ContextQuery, tuple[ContextQuerySignalProvenance, ...]]:
+) -> tuple[
+    ContextQuery,
+    tuple[ContextQuerySignalProvenance, ...],
+    tuple[QuerySignalGroup, ...],
+]:
     signals = tuple(pair[0] for pair in pairs)
     provenance = tuple(
         replace(pair[1], signal_index=index) for index, pair in enumerate(pairs)
@@ -665,7 +678,72 @@ def _query_from_pairs(
         hints=tuple(item.value for item in signals if item.type == "hint"),
         signals=signals,
     )
-    return query, provenance
+    return query, provenance, _remap_signal_groups(source_plan, signals, provenance)
+
+
+def _remap_signal_groups(
+    source_plan: ContextQueryPlan,
+    signals: tuple[QuerySignal, ...],
+    provenance: tuple[ContextQuerySignalProvenance, ...],
+) -> tuple[QuerySignalGroup, ...]:
+    if source_plan.schema_version < 2:
+        if not signals:
+            return ()
+        return (
+            QuerySignalGroup(
+                id="legacy-successor-branch",
+                operator="all",
+                signal_indexes=tuple(range(len(signals))),
+                source_refs=tuple(dict.fromkeys(item.source_ref for item in provenance)),
+            ),
+        )
+    old_identities = [
+        (
+            signal.value.casefold(),
+            signal.type,
+            item.knowledge_kind,
+            item.source_ref,
+        )
+        for signal, item in zip(
+            source_plan.query.signals, source_plan.signal_provenance, strict=True
+        )
+    ]
+    new_identities = [
+        (signal.value.casefold(), signal.type, item.knowledge_kind, item.source_ref)
+        for signal, item in zip(signals, provenance, strict=True)
+    ]
+    claimed: set[int] = set()
+    groups: list[QuerySignalGroup] = []
+    for group in source_plan.signal_groups:
+        identities = {old_identities[index] for index in group.signal_indexes}
+        indexes = tuple(
+            index
+            for index, identity in enumerate(new_identities)
+            if index not in claimed and identity in identities
+        )
+        if not indexes:
+            continue
+        claimed.update(indexes)
+        groups.append(replace(group, signal_indexes=indexes))
+    unmatched = tuple(index for index in range(len(signals)) if index not in claimed)
+    if unmatched:
+        pass_indexes = [
+            pass_index
+            for index in unmatched
+            if (pass_index := provenance[index].pass_index) is not None
+        ]
+        groups.append(
+            QuerySignalGroup(
+                id="inference-branch",
+                operator="any",
+                signal_indexes=unmatched,
+                source_refs=tuple(
+                    dict.fromkeys(provenance[index].source_ref for index in unmatched)
+                ),
+                pass_index=max(pass_indexes, default=None),
+            )
+        )
+    return tuple(groups)
 
 
 def _governed_execution_fallback_cause(

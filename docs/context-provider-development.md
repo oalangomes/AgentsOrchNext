@@ -66,9 +66,28 @@ When one document yields multiple chunks, every candidate keeps the same
 canonical `source_ref` while using a distinct candidate/slice identity and
 stable checksum. Provider relevance is a retrieval signal, not authority.
 
-Relationships must have a typed target and confidence. Do not follow them
-inside the provider: the Resolver owns authorization, cycle protection, limits,
-deduplication, and audit.
+Structural semantics use three separate neutral contracts:
+
+- `EvidenceObservation` describes what the canonical source proves. Select a
+  typed category/subtype and preserve canonical source, slice, revision,
+  checksum, line range, provenance and only bounded attributes. Symbols,
+  lexical/content identifiers, paths, roles, routes, imports, references and
+  dependencies remain distinguishable. Do not promote documentation prose,
+  paths or relationship targets into exact identifiers.
+- `EvidenceRelationship` describes a typed edge. It must have a typed target and
+  confidence. Do not follow it inside the provider: the Resolver owns
+  authorization, cycle protection, limits, deduplication and audit.
+- `QueryMatchEvidence` explains which typed `QuerySignal` matched through which
+  normalized channels. It may carry a semantically valid normalized
+  contribution, provenance and derivation, but never authority, grounding,
+  capability, coverage or satisfaction.
+
+Backend-native field names, raw scores and safe bounded diagnostics may remain
+in metadata for audit. Resolver policy must not depend on them. For search
+backends, populate `SearchResult.observations`, `relationships` and
+`query_matches`; `KnowledgeSearchProvider` transports them to the universal
+candidate contract. Compatible backends must produce equivalent neutral
+semantics even when their native indexes and scoring diagnostics differ.
 
 ## Query signals
 
