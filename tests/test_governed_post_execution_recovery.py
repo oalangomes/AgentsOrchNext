@@ -335,7 +335,7 @@ def test_activation_member_types_fail_closed_before_idempotent_noop(
         set_ref="typed-members-set",
         scope="typed member",
     )
-    materialized = _HARNESS._append_identified_unit(
+    _HARNESS._append_identified_unit(
         repository,
         state,
         unit,

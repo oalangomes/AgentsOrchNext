@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/query-planning-input.schema.json",
+  "title": "QueryPlanningInput v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "context_need_ref",
+    "need_semantics",
+    "allowed_governed_context_refs",
+    "requested_identifiers",
+    "explicit_references",
+    "observed_signals",
+    "prior_pass_evidence_refs",
+    "pass_index"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "context_need_ref": {"type": "string", "minLength": 1},
+    "need_semantics": {"$ref": "#/$defs/need_semantics"},
+    "allowed_governed_context_refs": {"$ref": "#/$defs/non_empty_strings"},
+    "requested_identifiers": {"$ref": "#/$defs/non_empty_strings"},
+    "explicit_references": {"$ref": "#/$defs/non_empty_strings"},
+    "observed_signals": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/observed_signal"}
+    },
+    "prior_pass_evidence_refs": {"$ref": "#/$defs/non_empty_strings"},
+    "pass_index": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "non_empty_strings": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "need_semantics": {
+      "type": "object",
+      "required": ["subject", "question", "objective", "scope", "satisfaction"],
+      "properties": {
+        "subject": {"type": "string", "minLength": 1},
+        "question": {"type": "string"},
+        "objective": {"type": "string"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "satisfaction": {"$ref": "#/$defs/satisfaction"}
+      },
+      "anyOf": [
+        {"properties": {"question": {"minLength": 1}}},
+        {"properties": {"objective": {"minLength": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "required": ["scope_ref", "repository_refs", "path_refs"],
+      "properties": {
+        "scope_ref": {"type": "string"},
+        "repository_refs": {"$ref": "#/$defs/non_empty_strings"},
+        "path_refs": {"$ref": "#/$defs/non_empty_strings"}
+      },
+      "anyOf": [
+        {"properties": {"scope_ref": {"minLength": 1}}},
+        {"properties": {"repository_refs": {"minItems": 1}}},
+        {"properties": {"path_refs": {"minItems": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "satisfaction": {
+      "type": "object",
+      "required": [
+        "minimum_relevant",
+        "target",
+        "priority",
+        "min_alignment_score",
+        "required_capabilities"
+      ],
+      "properties": {
+        "minimum_relevant": {"type": "integer", "minimum": 0},
+        "target": {"type": "integer", "minimum": 0},
+        "priority": {"type": "integer"},
+        "min_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "required_capabilities": {"$ref": "#/$defs/non_empty_strings"}
+      },
+      "additionalProperties": false
+    },
+    "observed_signal": {
+      "type": "object",
+      "required": ["value", "kind", "source_ref", "pass_index"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["governed_artifact", "observed_repository"]},
+        "source_ref": {"type": "string", "minLength": 1},
+        "pass_index": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"prior_pass_evidence_refs": {"minItems": 1}},
+        "required": ["prior_pass_evidence_refs"]
+      },
+      "then": {"properties": {"pass_index": {"minimum": 1}}}
+    }
+  ],
+  "additionalProperties": false
+}

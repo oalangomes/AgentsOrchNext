@@ -1,116 +1,87 @@
-# Architecture Guardian — Repository Knowledge Part 10.1/10.2
+# Architecture Guardian — Issue #77 Phase 7 final REVIEW
 
-- mode: `AUDIT`
-- status: `READY_FOR_FINAL_AUDIT`
-- evidence updated at: `2026-08-24`
-- rules to recheck before merge: `AG-03`, `AG-04`, `AG-09`, `AG-12`, `AG-16`, `AG-19`, `AG-20`
+Reviewed head: `8a3d2199ae2cf68004c42e71e61b7642907a7374`
 
-This file no longer represents the superseded first multi-repository run. The
-corrected full-corpus validation has now been executed and the previously exposed
-structural and stale-snapshot defects are covered by current evidence. A final
-Architecture Guardian rule audit against the final PR head is still required
-before this status may become `PASS`.
+Mode: `REVIEW`
 
-## Superseded findings and remediation
+Verdict: **PASS**
 
-The first local multi-repository corpus run exposed two source-invalid failures:
+## Scope reviewed
 
-- `oalangomes/NeuroTrack_Web` failed on a partially overlapping `NeuroButton`
-  span caused by an incorrect multiline TypeScript `interface` span;
-- `oalangomes/open-notebook` failed on a partially overlapping
-  `convertReferencesToMarkdownLinks` span caused by a preceding multiline
-  TypeScript function consuming the following declaration.
+The committed Projection v3 Tier A determinism evidence, the completed
+35-repository corpus artifacts, the P7-discovered polymorphic staged-snapshot
+hardening, and the bounded literal-v2 validation-harness remediation were
+reviewed against the actual branch head. P1–P6 were not reopened or deeply
+reaudited. P8 and Benchmark 006 were not started.
 
-That run also mixed stale persisted snapshots into aggregate current-run totals.
-Those defects invalidated the former aggregate and required revalidation.
+The corpus validated AgentsOrchNext at
+`b648f7660b7fe502dbd3e0f4267e1c9840254cff`. The subsequent changes through the
+reviewed head contain only the published corpus evidence under this validation
+directory; no production, test, schema, query, ranking, Resolver, satisfaction,
+candidate-budget or canonical-contract file changed after that validated
+revision.
 
-The branch now contains bounded fail-closed declaration/callable span resolution,
-real-corpus regressions for both failures, explicit stale-snapshot exclusion, and
-runtime validation isolation outside the indexed AgentsOrchNext worktree.
+## Invariants checked
 
-## Current full-corpus evidence
+- AG-02: providers/projectors do not acquire Resolver governance authority;
+- AG-03 and AG-04: canonical authority and provenance survive projection;
+- AG-09: retrieval/projection behavior promised as deterministic is diagnosable;
+- AG-12 and AG-17: stale, incomplete and unsafe repository observations remain
+  explicit and fail closed;
+- AG-16: validation hardening does not encode benchmark answers;
+- AG-19: the corpus classifier remains development tooling outside product
+  semantics;
+- AG-20: snapshot/projection compatibility is explicit and fingerprinted.
 
-The corrected 35-repository validation completed with:
+## Findings
 
-- catalog repositories: `35`
-- materialized: `34`
-- `CURRENT_RUN_VALIDATED`: `33`
-- `EXPECTED_SAFETY_REJECTION`: `1`
-- `EMPTY_NO_CORPUS`: `1`
-- current validated documents: `45,558`
-- materialization failures: `0`
-- unexpected rebuild failures: `0`
-- invalid current snapshots: `0`
-- stale documents counted as current: `0`
-- objective violation occurrences: `0`
-- `final_gate_ready=true`
+None.
 
-Both repositories that originally exposed overlapping-span defects now rebuild
-successfully. Sheffield remains intentionally fail-closed on `max_files`; its
-unvisited sources remain explicit and no partial snapshot is accepted.
+The persisted evidence supports the following conclusions:
 
-Coverage diagnostics now use the same source-kind normalization as safe scan.
-False dotfile/Dockerfile/Makefile read-without-index observations were removed as a
-reporting defect without changing persisted corpus evidence.
+- all five Tier A same-revision syncs are incremental no-ops with zero
+  add/update/delete mutations, unchanged canonical and projection digests, and
+  zero projection mismatches;
+- the corpus run is complete with process exit `0`, 35 catalog repositories,
+  34 materialized repositories, 33 current validated repositories, one expected
+  safety rejection and one empty repository;
+- the 33 current snapshots are ready Projection v3 snapshots with the same
+  projection fingerprint; their counts sum to `45,954` validated documents;
+- there are zero unexpected rebuild failures, invalid current snapshots, stale
+  documents counted as current, projection violations and objective findings;
+- the Sheffield rebuild is a typed `unsafe_snapshot` rejection for incomplete
+  `max_files` traversal/removal detection. The active snapshot was not changed,
+  no partial snapshot was activated, and the result is correctly classified as
+  `EXPECTED_SAFETY_REJECTION`;
+- compared with the preceding persisted v2 corpus, 30 repository document counts
+  are unchanged and the only three changes are increases at newer revisions
+  (`+24`, `+129`, `+243`), yielding `+396` documents overall. No unexplained
+  systemic loss is present.
 
-`NeuroTrack_Integrations` also proves `.mts` coverage in the real corpus. `.mts`
-no longer appears as not included and the repository gained the expected
-TypeScript documents. `.cts` follows the same configured TypeScript module path
-and is covered by synthetic regression tests.
+The post-P6 staged-reader defect failed closed before activation. Its bounded
+polymorphic reconstruction fix preserves the expected snapshot subtype and
+indexing fingerprint; it neither invents canonical fields nor bypasses staged
+comparison. No safety breach occurred.
 
-## Additional persistence and safety evidence
+The literal-v2 classifier defect was confined to the validation harness. Its
+bounded remediation consumes the runtime projection version and fingerprint,
+retains incompatible-record violations as blocking evidence, and preserves
+current/stale/safety/empty classification. It is validation-harness hardening,
+not a production semantic change.
 
-Beyond the full-corpus harness, the branch has current local evidence for:
+## Missing regression proof
 
-- live Solr integration tests: PASS;
-- same-revision rebuild→sync determinism across AgentsOrchNext, NeuroTrack_MS,
-  neurotrack-app, Scripts-Sinistros, and open-notebook: PASS with zero document
-  mutations on the immediate sync;
-- opt-in XLSX ingestion: PASS;
-- legitimate XLSX removal after complete observation: PASS;
-- invalid XLSX extraction: fail-closed with `document:invalid_document`, preserving
-  the previous valid Solr snapshot and persisted evidence;
-- textual PDF ingestion: PASS, producing one canonical document per textual page.
+None for P7 closure. The focused harness and staged-snapshot regressions pass,
+and the required operational proof is committed. Benchmark evidence belongs to
+P8 and is intentionally absent from this review.
 
-These results are summarized in `foundation-checkpoint.md`.
+## Scope drift
 
-## Projection v2 benchmark boundary
+None. No P8 work, Benchmark 006 execution, ranking tuning, query mapping,
+candidate-budget, Context Resolver, RequirementSatisfaction or canonical
+contract change is present in P7 closure.
 
-Benchmark 006 was executed with the Solr backend as a pre-Projection-v3 baseline.
-It remains red and must not be represented as retrieval/governance PASS:
+## Minimal next action
 
-- recall at candidate budget 80: `0.3333333333333333`;
-- implementation retrieval: FAIL;
-- tests retrieval: PASS;
-- false coverage: `1`;
-- executor called: `false`.
-
-The false implementation satisfaction is intentionally retained as a known
-Projection v2 / retrieval-coverage baseline for comparison after Part 10.3.
-This PR does not tune ranking or weaken the benchmark to manufacture a PASS.
-
-## Invariants that remain intentional
-
-1. `KnowledgeDocument.metadata` remains operational only.
-2. `KnowledgeEvidence` remains first-class canonical evidence.
-3. Solr remains a rebuildable projection; projection version stays `2` in this PR.
-4. `RepositoryIndexer` remains backend-neutral.
-5. the chunker still rejects partially overlapping structural spans; producers
-   must prove safe spans rather than weakening that guard.
-6. Part 10.3 evidence projection/ranking/schema changes remain out of scope.
-7. `.mts`/`.cts`, Dart and Groovy baseline coverage do not imply Flutter- or
-   SAP-Commerce-specific semantics.
-8. CommonJS semantic export promotion remains deferred.
-9. documentation cardinality is measured separately from code structural quality;
-   `.md` remains eligible repository knowledge unless repository policy excludes a
-   specific generated path.
-10. PDF/XLSX ingestion remains opt-in and separate from default text-source policy.
-
-## Required next action
-
-Perform the final Architecture Guardian rule audit against the final PR head and
-confirm repository CI. If those checks pass, this delivery may move from
-`READY_FOR_FINAL_AUDIT` to `PASS` and merge as the Part 10.1/10.2 foundation.
-
-Part 10.3 / Evidence Projection v3 and SAP Commerce specialization should then
-branch from that frozen foundation rather than extend this PR.
+None for P7. Keep P8 and Benchmark 006 outside this closure unless separately
+authorized.

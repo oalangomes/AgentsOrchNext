@@ -2,56 +2,64 @@
   "repository_count": 34,
   "repositories": {
     "oalangomes/actions-runners": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__actions-runners",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__actions-runners",
       "branch": null,
-      "revision": "d106b55ad60cf374cbff3981bf7a1130851de4c1",
-      "files_discovered": 22,
-      "files_evaluated": 22,
-      "files_eligible": 21,
-      "files_read": 21,
+      "revision": "f69c48b128600970d79d861a2bfce66ca01b9971",
+      "files_discovered": 27,
+      "files_evaluated": 27,
+      "files_eligible": 25,
+      "files_read": 25,
       "files_unvisited": 0,
-      "bytes_read": 140718,
+      "bytes_read": 147598,
       "skipped": {
-        "not_included": 1
+        "not_included": 2
       },
       "truncated": false,
       "truncation_reasons": [],
       "coverage": {
         "discovered_by_source_kind": {
           ".conf": 1,
+          ".dockerignore": 1,
           ".gitignore": 1,
           ".json": 2,
           ".md": 6,
+          ".ps1": 1,
           ".py": 1,
-          ".sh": 7,
-          ".yml": 4
+          ".sh": 8,
+          ".yml": 5,
+          "Dockerfile": 1
         },
         "eligible_by_source_kind": {
+          ".dockerignore": 1,
           ".gitignore": 1,
           ".json": 2,
           ".md": 6,
           ".py": 1,
-          ".sh": 7,
-          ".yml": 4
+          ".sh": 8,
+          ".yml": 5,
+          "Dockerfile": 1
         },
         "read_by_source_kind": {
+          ".dockerignore": 1,
           ".gitignore": 1,
           ".json": 2,
           ".md": 6,
           ".py": 1,
-          ".sh": 7,
-          ".yml": 4
+          ".sh": 8,
+          ".yml": 5,
+          "Dockerfile": 1
         },
         "unvisited_by_source_kind": {},
         "skipped_by_reason_and_source_kind": {
           "not_included": {
-            ".conf": 1
+            ".conf": 1,
+            ".ps1": 1
           }
         }
       }
     },
     "oalangomes/agentsorch": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__agentsorch",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__agentsorch",
       "branch": null,
       "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
       "files_discovered": 795,
@@ -141,16 +149,16 @@
     },
     "oalangomes/AgentsOrchNext": {
       "workspace": "/home/alangomes/projetos/GitHub/agentsorch-next",
-      "branch": "feat/repository-indexing-evolution-10-1-10-2",
-      "revision": "4e097717188766ae8d81e4c8f61d8d0524592d7a",
-      "files_discovered": 486,
-      "files_evaluated": 486,
-      "files_eligible": 429,
-      "files_read": 429,
+      "branch": "feat/repository-knowledge-projection-v3",
+      "revision": "b648f7660b7fe502dbd3e0f4267e1c9840254cff",
+      "files_discovered": 518,
+      "files_evaluated": 518,
+      "files_eligible": 436,
+      "files_read": 436,
       "files_unvisited": 0,
-      "bytes_read": 3594592,
+      "bytes_read": 3820188,
       "skipped": {
-        "excluded": 48,
+        "excluded": 73,
         "not_included": 9
       },
       "truncated": false,
@@ -159,17 +167,17 @@
         "discovered_by_source_kind": {
           ".exit-code": 1,
           ".gitignore": 5,
-          ".json": 84,
+          ".json": 107,
           ".log": 7,
-          ".md": 127,
+          ".md": 133,
           ".puml": 7,
-          ".py": 189,
+          ".py": 194,
           ".rego": 1,
           ".rules": 1,
           ".sh": 2,
           ".toml": 3,
           ".tsv": 3,
-          ".txt": 5,
+          ".txt": 3,
           ".xml": 2,
           ".yaml": 44,
           ".yml": 5
@@ -177,8 +185,8 @@
         "eligible_by_source_kind": {
           ".gitignore": 3,
           ".json": 61,
-          ".md": 123,
-          ".py": 189,
+          ".md": 125,
+          ".py": 194,
           ".sh": 2,
           ".toml": 3,
           ".txt": 1,
@@ -189,8 +197,8 @@
         "read_by_source_kind": {
           ".gitignore": 3,
           ".json": 61,
-          ".md": 123,
-          ".py": 189,
+          ".md": 125,
+          ".py": 194,
           ".sh": 2,
           ".toml": 3,
           ".txt": 1,
@@ -203,11 +211,11 @@
           "excluded": {
             ".exit-code": 1,
             ".gitignore": 2,
-            ".json": 23,
+            ".json": 46,
             ".log": 7,
-            ".md": 4,
+            ".md": 8,
             ".tsv": 3,
-            ".txt": 4,
+            ".txt": 2,
             ".yaml": 4
           },
           "not_included": {
@@ -219,7 +227,7 @@
       }
     },
     "oalangomes/alan-portfolio": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__alan-portfolio",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alan-portfolio",
       "branch": null,
       "revision": "352fbd146ced4f2b95cd92125b448bf82b385a5a",
       "files_discovered": 60,
@@ -282,7 +290,7 @@
       }
     },
     "oalangomes/alangomessilva.github.io": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__alangomessilva.github.io",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alangomessilva.github.io",
       "branch": null,
       "revision": "2f743676d6a0e2234268dc8468b6700d8e4cfd12",
       "files_discovered": 1,
@@ -309,7 +317,7 @@
       }
     },
     "oalangomes/bjj-treino-app": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__bjj-treino-app",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__bjj-treino-app",
       "branch": null,
       "revision": "9b1e3dc487eb053262ce7c016d69d8141dd0378c",
       "files_discovered": 8,
@@ -356,7 +364,7 @@
       }
     },
     "oalangomes/c4Gen": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__c4Gen",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__c4Gen",
       "branch": null,
       "revision": "dd1f0c81cd689dae2f6cbb46224f86bc473dca33",
       "files_discovered": 131,
@@ -432,7 +440,7 @@
       }
     },
     "oalangomes/caverna-cortes": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__caverna-cortes",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__caverna-cortes",
       "branch": null,
       "revision": "40d358a2553a9fddf48bac25951847232d1350fc",
       "files_discovered": 28,
@@ -481,7 +489,7 @@
       }
     },
     "oalangomes/cavernaBJJ": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cavernaBJJ",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cavernaBJJ",
       "branch": null,
       "revision": "ba5f35a8599edc6e219f4de4e01a25ff7c9ad9aa",
       "files_discovered": 24,
@@ -538,7 +546,7 @@
       }
     },
     "oalangomes/cotacao-frete-internacional": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cotacao-frete-internacional",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao-frete-internacional",
       "branch": null,
       "revision": "b5146036459516ff980a5bf9de61426db0222624",
       "files_discovered": 49,
@@ -599,7 +607,7 @@
       }
     },
     "oalangomes/cotacao.frete.api": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__cotacao.frete.api",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao.frete.api",
       "branch": null,
       "revision": "872c34c32f0949ce02095f957bb69a0cb18ce245",
       "files_discovered": 60,
@@ -648,7 +656,7 @@
       }
     },
     "oalangomes/default_node_repo": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__default_node_repo",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__default_node_repo",
       "branch": null,
       "revision": "02b731374910fdb23559706f58de8188e8d6b3c5",
       "files_discovered": 46,
@@ -758,7 +766,7 @@
       }
     },
     "oalangomes/ea-fc-sheffield-hub": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__ea-fc-sheffield-hub",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ea-fc-sheffield-hub",
       "branch": null,
       "revision": "b47c90cd4495fad45972e0b304f6ec96bfdfcc23",
       "files_discovered": 2095,
@@ -821,7 +829,7 @@
       }
     },
     "oalangomes/flowgrammers-skills": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__flowgrammers-skills",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__flowgrammers-skills",
       "branch": null,
       "revision": "9ba1c9c9735ba359eeed2813671a2c62f49369a7",
       "files_discovered": 289,
@@ -870,7 +878,7 @@
       }
     },
     "oalangomes/frontroboapostas": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__frontroboapostas",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__frontroboapostas",
       "branch": null,
       "revision": "bc698e0b396f44cd08933209dbb191f31faa88c8",
       "files_discovered": 1,
@@ -897,7 +905,7 @@
       }
     },
     "oalangomes/me_passa_a_cola": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__me_passa_a_cola",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__me_passa_a_cola",
       "branch": null,
       "revision": "7be469b2f5b41d6b4ffeda40692c7db6249e1f0f",
       "files_discovered": 35,
@@ -939,7 +947,7 @@
       }
     },
     "oalangomes/mockerGeneral": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__mockerGeneral",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__mockerGeneral",
       "branch": null,
       "revision": "8896308157a198ec859b51cdfa85afddb6a1c023",
       "files_discovered": 638,
@@ -1003,7 +1011,7 @@
       }
     },
     "oalangomes/neurotrack-app": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__neurotrack-app",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__neurotrack-app",
       "branch": null,
       "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
       "files_discovered": 322,
@@ -1105,7 +1113,7 @@
       }
     },
     "oalangomes/NeuroTrack_Integrations": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__NeuroTrack_Integrations",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Integrations",
       "branch": null,
       "revision": "995ed24c9efd4f17973ce06e2a4a1a064b6733af",
       "files_discovered": 62,
@@ -1177,15 +1185,15 @@
       }
     },
     "oalangomes/NeuroTrack_MS": {
-      "workspace": "/home/alangomes/projetos/GitHub/NeuroTrack_MS",
-      "branch": "main",
-      "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-      "files_discovered": 1189,
-      "files_evaluated": 1189,
-      "files_eligible": 894,
-      "files_read": 894,
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_MS",
+      "branch": null,
+      "revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+      "files_discovered": 1204,
+      "files_evaluated": 1204,
+      "files_eligible": 909,
+      "files_read": 909,
       "files_unvisited": 0,
-      "bytes_read": 9207364,
+      "bytes_read": 9395642,
       "skipped": {
         "not_included": 295
       },
@@ -1204,8 +1212,8 @@
           ".gitignore": 2,
           ".gitkeep": 113,
           ".html": 3,
-          ".js": 665,
-          ".json": 24,
+          ".js": 675,
+          ".json": 29,
           ".md": 156,
           ".mjs": 2,
           ".nvmrc": 1,
@@ -1226,8 +1234,8 @@
           ".dockerignore": 1,
           ".gitignore": 2,
           ".html": 3,
-          ".js": 665,
-          ".json": 24,
+          ".js": 675,
+          ".json": 29,
           ".md": 156,
           ".mjs": 2,
           ".properties": 2,
@@ -1241,8 +1249,8 @@
           ".dockerignore": 1,
           ".gitignore": 2,
           ".html": 3,
-          ".js": 665,
-          ".json": 24,
+          ".js": 675,
+          ".json": 29,
           ".md": 156,
           ".mjs": 2,
           ".properties": 2,
@@ -1273,7 +1281,7 @@
       }
     },
     "oalangomes/NeuroTrack_Web": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__NeuroTrack_Web",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Web",
       "branch": null,
       "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
       "files_discovered": 220,
@@ -1345,7 +1353,7 @@
       }
     },
     "oalangomes/Neurotrackmobile": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Neurotrackmobile",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Neurotrackmobile",
       "branch": null,
       "revision": "d370cbeb1dc65141b8d5a469b7f466c78b1a2330",
       "files_discovered": 4655,
@@ -1397,7 +1405,7 @@
       }
     },
     "oalangomes/O-Sangue-Prospero": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__O-Sangue-Prospero",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__O-Sangue-Prospero",
       "branch": null,
       "revision": "15d48ccf9197ab486d8c63166c0be6d0aeb8e101",
       "files_discovered": 22,
@@ -1427,7 +1435,7 @@
       }
     },
     "oalangomes/oalangomes": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__oalangomes",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__oalangomes",
       "branch": null,
       "revision": "1a40289047a078252aa5ed33476a569e9604830c",
       "files_discovered": 4,
@@ -1464,7 +1472,7 @@
       }
     },
     "oalangomes/open-notebook": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__open-notebook",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__open-notebook",
       "branch": null,
       "revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
       "files_discovered": 469,
@@ -1568,7 +1576,7 @@
       }
     },
     "oalangomes/outfit-store": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__outfit-store",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__outfit-store",
       "branch": null,
       "revision": "c46b117765706f24eef103dd9a6316d300465fd2",
       "files_discovered": 68,
@@ -1632,7 +1640,7 @@
       }
     },
     "oalangomes/poc-api-ecomm": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__poc-api-ecomm",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__poc-api-ecomm",
       "branch": null,
       "revision": "c47b5594cf97e507be4acd18440467b2d8dae372",
       "files_discovered": 10,
@@ -1682,7 +1690,7 @@
       }
     },
     "oalangomes/ponto-inteligente-api": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__ponto-inteligente-api",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ponto-inteligente-api",
       "branch": null,
       "revision": "59b8ea853264c3aedc57eeead1d30707ea48b99a",
       "files_discovered": 157,
@@ -1759,7 +1767,7 @@
       }
     },
     "oalangomes/raiz-ou-nutella-api": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__raiz-ou-nutella-api",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__raiz-ou-nutella-api",
       "branch": null,
       "revision": "be4b23919deb105f5f03807cf3ce47b75ee09b26",
       "files_discovered": 1,
@@ -1786,7 +1794,7 @@
       }
     },
     "oalangomes/roboapostas": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__roboapostas",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__roboapostas",
       "branch": null,
       "revision": "4e17b2e12ebe42ac59c2dee8c86614b2ed958d93",
       "files_discovered": 266,
@@ -1879,8 +1887,8 @@
       }
     },
     "oalangomes/Scripts-Sinistros": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Scripts-Sinistros",
-      "branch": null,
+      "workspace": "/home/alangomes/projetos/GitHub/Scripts-Sinistros",
+      "branch": "main",
       "revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
       "files_discovered": 78,
       "files_evaluated": 78,
@@ -1939,7 +1947,7 @@
       }
     },
     "oalangomes/springstudy": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__springstudy",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__springstudy",
       "branch": null,
       "revision": "f52acfe555465ea81de4b35c1af43194e91723ca",
       "files_discovered": 1,
@@ -1966,7 +1974,7 @@
       }
     },
     "oalangomes/Teste-Amaro-": {
-      "workspace": "/tmp/agentsorch-part10-runtime.FVqXqw/repositories/oalangomes__Teste-Amaro-",
+      "workspace": "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Teste-Amaro-",
       "branch": null,
       "revision": "e04d0f2ee5b19c397ad157c3157c401e181cfeb0",
       "files_discovered": 22,

@@ -74,8 +74,9 @@ def test_expired_reservation_is_fenced_before_executor_call(
         execute_with_heartbeat(
             store=store,
             attempt=attempt,
-            executor=executor,
-            envelope=cast(ExecutionContextEnvelope, object()),
+            invoke=lambda: executor.execute(
+                cast(ExecutionContextEnvelope, object())
+            ),
         )
 
     assert executor.calls == 0
@@ -213,6 +214,41 @@ def test_negative_logical_cycle_is_rejected_by_operational_store(
             owner_run_id="invalid-cycle-owner",
             policy=policy,
         )
+
+
+def test_execution_attempt_invokes_executor_once_through_governed_runtime(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, resolver, executor, repository, stage, _ = _technical_stage(tmp_path)
+    governed_calls = 0
+    original_execute_lifecycle = runtime.execution_runtime.execute_lifecycle
+
+    def recorded_execute_lifecycle(**kwargs: object) -> ExecutionResult:
+        nonlocal governed_calls
+        governed_calls += 1
+        return original_execute_lifecycle(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        runtime.execution_runtime,
+        "execute_lifecycle",
+        recorded_execute_lifecycle,
+    )
+    concrete_calls_before = executor.calls
+
+    result = _HARNESS._advance(
+        runtime,
+        resolver,
+        executor,
+        "run-governed-attempt-once",
+    )
+
+    assert result.state is not None
+    assert governed_calls == 1
+    assert executor.calls == concrete_calls_before + 1
+    attempt = ExecutionAttemptStore(repository.directory).latest(stage.id)
+    assert attempt is not None
+    assert attempt.status == "completed"
 
 
 def test_correction_event_crash_does_not_consume_second_correction(

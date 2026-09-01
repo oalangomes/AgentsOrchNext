@@ -1,0 +1,22 @@
+{
+  "added": 4798,
+  "deleted": 0,
+  "duration_ms": 150849,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": null,
+    "corpus_checksum": "2d42586e1bfa9a05ef5245bd115fffab0fb2e442fc1f36f26fd35c3e816ef1a4",
+    "document_count": 4798,
+    "id": "snapshot:6702515fa62586247d82085fd86a4d7fc5d059315a6117b8ef12203e5c54ba4e",
+    "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "projection_version": "3",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/open-notebook",
+    "snapshot_indexed_at": "2026-08-26T02:14:05.154348+00:00",
+    "snapshot_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

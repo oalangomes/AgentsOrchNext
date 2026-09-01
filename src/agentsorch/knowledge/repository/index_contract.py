@@ -24,7 +24,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "21"
+INDEXING_CONTRACT_VERSION = "22"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
@@ -117,6 +117,7 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
             projection_version=base.projection_version,
             indexed_at=base.indexed_at,
             status=base.status,
+            projection_fingerprint=base.projection_fingerprint,
             indexing_fingerprint=fingerprint,
         )
 
@@ -150,15 +151,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
                 metadata={"repository": repository, "snapshot_count": len(docs)},
             )
         snapshot = IndexContractSolrSnapshot.from_solr(docs[0])
-        if snapshot.projection_version != self.settings.projection_version:
-            raise KnowledgeSearchError(
-                "Solr snapshot projection version is incompatible",
-                category="schema_mismatch",
-                metadata={
-                    "expected_projection_version": self.settings.projection_version,
-                    "actual_projection_version": snapshot.projection_version,
-                },
-            )
+        self._ensure_snapshot_compatible(snapshot)
         if snapshot.status != "ready":
             raise KnowledgeSearchError(
                 "Solr snapshot is not ready",
@@ -176,6 +169,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            projection_fingerprint=self.projection_fingerprint,
             indexing_fingerprint=self.indexing_fingerprint,
         )
 

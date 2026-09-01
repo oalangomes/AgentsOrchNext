@@ -1,4 +1,4 @@
-# Context Resolution V2 + P1 governance
+# Context Resolution V2
 
 ## Purpose
 
@@ -6,25 +6,33 @@ Context Resolution compiles evidence from repository and organizational sources
 before the bounded `ContextView` is projected to an executor.
 
 ```text
-Demand + CanonicalContextState
+governed lifecycle work
         ↓
-Reference Detector + Governed Query Planner
+lifecycle-owned ContextNeed[]
         ↓
-Repository Knowledge Manifest + Provider Router (reference / discovery / targeted)
+QueryPlanningInput
         ↓
-EvidenceCandidate[]
+ContextQueryPlan
         ↓
-bounded relationship expansion
+durable write + read-back verification
         ↓
-relevance eligibility
+ContextResolver
         ↓
-structural authority / trust / penalties + deduplication
+EvidenceCandidate × Need evaluation
         ↓
-Evidence Requirements + Coverage
+bounded evidence-grounded follow-up when still unmet
         ↓
-CanonicalContextState
+durable ContextResolutionReport
         ↓
-ContextComposer / Projector → ContextView → Executor
+bounded projection
+        ↓
+post-projection satisfaction
+        ↓
+ContextView
+        ↓
+ExecutionContextEnvelope
+        ↓
+existing governed Execution runtime
 ```
 
 Providers retrieve and normalize evidence. They do not decide final authority,
@@ -50,13 +58,85 @@ from lifecycle-neutral `resolve_input(...)` always expose `step=None` and
 `state=None`; current providers use query signals, evidence requirements,
 references, workspace/revision, modes and limits instead.
 
+The configured lifecycle selects the native path automatically for persisted
+`ContextNeed` v3 records and consumes their typed semantics exactly as stored.
+Persisted v2 Needs and fresh legacy lifecycle configuration that provides only
+`context_need_kinds` remain on the isolated v2 compatibility path; neither the
+lifecycle adapter nor Resolver policy defaults fabricate v3 subject, objective,
+scope, association or satisfaction semantics. Mixed persisted v2/v3 Need state
+fails closed instead of silently migrating either version.
+
+Issue #43/Slice 03 may later derive richer lifecycle-owned v3 Needs from Stage,
+scope, state and contract semantics. Context Resolution consumes those richer
+Needs through the same native boundary and does not require a new Resolver.
+Issue #3 does not claim that the richer #43 derivation is already implemented.
+
+The P5/P6 native path is selected explicitly when `ContextResolutionInput`
+carries precomputed provider-independent `query_plans`, planning inputs and/or
+`reusable_evidence`.
+Lifecycle/context ownership still derives `ContextNeed` semantics and query
+planning remains outside the Resolver. The Resolver first normalizes and
+evaluates reusable `EvidenceCandidate` values with its ordinary ranking and
+requirement-satisfaction semantics. Only requirements still missing coverage
+are sent to their corresponding plan. Provider consumption additionally
+requires the canonical P4 `PersistedContextQueryPlan` downstream-eligibility
+proof. Raw/transient plans remain diagnostic-only: they influence neither reuse
+satisfaction nor provider calls. The Demand-wide query builder remains
+isolated to bootstrap compatibility.
+
+Reuse, reference, discovery, targeted compatibility retrieval and relationship
+expansion share one request-global `_ResolutionBudget` ledger. This ledger is
+the sole hard-accounting authority: candidate admission is bounded cumulatively
+for the request, retrieval candidates are also bounded cumulatively per
+provider, counters never reset between Needs or passes, and selected output and
+relationship nodes retain their existing global bounds.
+
+The native multi-Need path schedules consumption through a separate need-aware
+allocator. It grants soft retrieval opportunities; it never admits a candidate
+or decides satisfaction. Required Needs receive their initial opportunities in
+explicit `(-priority, id)` order before any required Need may enter follow-up.
+Each initial opportunity is a deterministic weighted share of the provider and
+request capacity still available. Its weight is
+`max(target, minimum_relevant, 1)` and the calculation protects eligible
+required Needs still waiting. With typed follow-up disabled, the initial stage
+retains the full legacy hard-cap opportunity. When it is enabled, the initial
+stage is bounded by
+`ceil(hard_limit / (max_targeted_passes + 1))` independently for the request and
+each provider. This is a generic progressive window, not a fixed candidate
+reservation: only actual admission consumes the hard ledger, unused capacity is
+released immediately, and every refinement round shares the full remaining
+residual deterministically among its still-eligible Needs. Priority controls
+order and residual redistribution, not monopoly. Optional work participates in
+the same cumulative ledger. Provider eligibility is evaluated independently, so
+a disabled, incapable, unavailable or exhausted provider does not prevent
+another eligible provider from continuing.
+
+Governed reusable evidence retains its original provenance and is not modeled
+as a synthetic provider. Processing more Needs increases only the bounded number
+of opportunities required to visit them; it never multiplies the hard request
+or provider candidate ceilings. Exhaustion remains an unresolved Need with
+explicit diagnostics; it never becomes satisfaction.
+
 ## Governed query planning
 
-Query planning is deterministic and does not call an LLM, embeddings, or an
-external service. The planner classifies and ranks direct references, exact
-identifiers, paths, architecture/domain concepts, semantic phrases, ordinary
-terms, and scope hints before applying `max_query_terms`. Repository identity
-terms remain hints instead of becoming ubiquitous lexical terms.
+Initial query planning and deterministic follow-up do not call an LLM,
+embeddings, or an external service. The deterministic strategy classifies and
+ranks direct references, exact identifiers, paths, architecture/domain
+concepts, semantic phrases, ordinary terms, and scope hints before applying
+`max_query_terms`. Repository identity terms remain hints instead of becoming
+ubiquitous lexical terms.
+
+[ADR 0028](adr/0028-governed-internal-inference-existing-execution-runtime.md)
+governs optional LLM-assisted and hybrid follow-up. Both submit a distinct
+`InferenceRequest` through the existing governed Execution runtime with an
+explicit binding, executor, model, permission projection, timeout, single
+attempt and output-byte limit. Schema, caller policy and provenance validation
+must pass and the inference audit must be durable before the proposal can be
+mapped to a `ContextQueryPlan`. The hybrid strategy is a deterministic base plus
+an optional accepted proposal and deterministic merge; it is not an agent loop.
+Model-created aliases remain semantic and ungrounded. Only identifiers selected
+from independently observed repository evidence retain
+`observed_repository`/grounded provenance.
 
 The retrieval boundary receives first-class `QuerySignal` values with `value`,
 `type`, `classification`, `priority`, normalized `weight`, `origin`, `source`,
@@ -88,8 +168,8 @@ lexical budget, while exact identifiers and explicit paths receive at most
 eight protected structural slots by default. Remaining slots may protect at
 most six useful derived concepts globally and two per protected identifier.
 The planner fills all other slots by priority and considers translations last.
-This guarantees survival for common forms such as `get_medication_history` →
-`medication` + `history` without allowing derived concepts to evict an explicit
+This guarantees survival for common forms such as `load_invoice_archive` →
+`invoice` + `archive` without allowing derived concepts to evict an explicit
 path or marking every possible fragment as required. The policy is configurable:
 
 ```yaml
@@ -151,8 +231,52 @@ Runtime telemetry also includes requested/unique terms, cache hits and misses,
 session reuse, configured workers, whether parallel execution or warm-up
 occurred, and translation duration.
 `query_plan.considered[*].source` distinguishes original input (`user`),
-repository aliases, identifier-derived terms, and `translation_expansion`. The
-persisted query-plan schema remains at version 1 for compatibility.
+repository aliases, identifier-derived terms, and `translation_expansion`.
+
+New deterministic and inference-assisted plans use persisted query-plan schema
+v2. Every signal belongs to an explicit `QuerySignalGroup`: `all` means the
+signals in that group are conjunctive, `any` means any member can support the
+group, and plan-level groups are alternative investigation branches. Protected
+concepts derived from the same structural identifier form one coherent `all`
+branch. Repository-observed pivots remain independent retrieval/grounding
+branches. Protection is a planning/retention property, not an authority grant:
+planner-inferred aliases, including protected identifier-derived concepts, may
+guide retrieval and ranking but cannot be combined with a grounded P6
+observation to fabricate Need alignment. Once observed-repository branches are
+present, grouped satisfaction remains fail-closed unless lifecycle-owned
+requested identifiers, explicit references, governed evidence, or compatible
+typed relationships provide the required authority through their normal
+contracts. Group provenance retains source refs, derivation and pass index.
+Version 1 flat plans remain readable with their historical semantics; readers
+never invent grouping while upcasting them.
+
+## Neutral structural evidence contract
+
+`EvidenceCandidate` keeps four responsibilities separate:
+
+- `observations`: typed facts proven by the canonical source, including
+  identifier, path, technical-role, route, reference and dependency categories;
+- `relationships`: typed edges between sources/entities, without automatic
+  satisfaction or authority;
+- `query_matches`: provider-neutral evidence explaining which `QuerySignal`
+  matched through which normalized channels and with what valid contribution;
+- `metadata`: bounded backend-native diagnostics used only for audit/debug.
+
+An `EvidenceObservation` preserves category/subtype, value, canonical
+`source_ref`, optional slice, revision/checksum, line range, provenance and
+bounded attributes. Identifier subtypes distinguish symbol, lexical/content and
+filename evidence; path/import/dependency/relationship facts are not silently
+promoted to exact identifiers. `QueryMatchEvidence` explains retrieval but does
+not grant grounding, authority, trust, capability or satisfaction. Providers may
+retain safe native scoring diagnostics, but Resolver policy consumes only the
+neutral contracts.
+
+Solr Projection v3 is a derived transport of canonical Repository Knowledge.
+Its content identifiers, symbols/kinds, filename/path segments, technical role,
+routes, imports, dependencies and relation targets are normalized into the
+contracts above; relation tokens remain typed relationships and matched channels
+become `QueryMatchEvidence`. Documentation stays semantic support, while BM25
+and raw backend scores stay diagnostics/provider relevance.
 
 ## Repository Knowledge Manifest
 
@@ -242,6 +366,19 @@ declared. `knowledge_type: code` therefore never proves `implementation` by
 itself. Every requirement records selected `satisfied_by` decisions and
 aggregate `rejected_by_reason` counts.
 
+For the native Need-driven path, every candidate × requirement decision also
+records Need-specific relevance, grounding, authority eligibility, trust
+eligibility, evidence/knowledge compatibility, capability compatibility and the
+final satisfaction decision. A provider alignment score is applicable only to
+the Need whose query produced the candidate, but retrieval membership is never
+grounding by itself. Reusable evidence must demonstrate bounded query support.
+An ungrounded requested identifier remains ungrounded unless candidate evidence
+actually observes it; its absence does not veto independent grounding from an
+observed governed repository signal. Compatible relationships may provide
+grounding only for the Need causally associated with the expansion, and never
+confer authority, trust or capability by themselves. Generic aligned or
+authoritative evidence for one Need cannot close another Need.
+
 Three scores have deliberately separate contracts. `EvidenceCandidate.score`
 is the provider-native retrieval score used by ranking.
 `EvidenceCandidate.query_alignment_score` is the provider-normalized `0..1`
@@ -259,14 +396,93 @@ evidence role and carry per-capability provenance: `provider_declared`,
 `inferred_compatibility`. Requirement capabilities declare which proven role is
 needed. Provider capabilities are never copied automatically to candidates.
 
-When gaps remain, `max_targeted_passes` bounds focused retrieval. Only providers
-that declare the needed capability are invoked; structured providers run first,
-then raw local retrieval can act as fallback. The final selection remains a
-global Resolver decision.
-Targeted results are evaluated with the same candidate × requirement decision
-used by preliminary coverage, selection, and final coverage. Each attempt
-records the gap before and after, satisfying candidate count, and rejection
-counts; weak or unproven results never close the gap.
+When gaps remain, native P6 follow-up is opt-in and only inspects actual,
+Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
+contract remains lossless, but not every structural fact is eligible to become
+an exact refinement pivot. Source-declared symbols and lexical identifiers are considered before
+content identifiers, but subtype alone is never enough to create an exact P6
+pivot. The candidate identifier must add information beyond the current query:
+query echoes and low-specificity simple names remain observations/search facts
+only. High-specificity identifiers may be recognized either from explicit
+camel/Pascal/snake/digit-bearing shape or, when canonical projection has
+case-folded the source spelling, from a compound identifier that extends a
+lifecycle-owned Need anchor with additional identifier content. Candidates are
+ranked deterministically by Need-anchor affinity, source affinity, typed subtype,
+normalized query alignment, candidate relevance and only then identifier
+specificity/length before the bounded observation limit is applied. The
+canonical `source_ref` must match the candidate and the identifier must occur
+in bounded source content. Source-occurrence proof is case-insensitive but keeps
+exact identifier boundaries so case-folded canonical observations can prove
+mixed-case source spelling without degrading into substring matching. Plain
+lowercase query terms and generic lexical/control-flow vocabulary do not become
+independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
+documentation prose, Demand/query text, semantic overlap, planner output, model
+echoes and generic provider capability never become exact repository
+observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
+N+1; its Need semantics, requested identifiers, explicit references and
+governed scope remain unchanged. Deterministic follow-up is a successor of the
+already durable query plan, not a fresh wider semantic replanning pass: prior
+Need-owned signals remain the semantic baseline, existing grounding may be
+upgraded, and only bounded observed-repository pivots are admitted as new
+structural branches. Under finite successor capacity, protected/required prior
+intent is retained before optional broad semantics.
+
+`max_targeted_passes=N` means at most N request-wide refinement rounds. After
+initial Need-scoped discovery, but before broader P6 targeted refinement, the
+Resolver offers bounded Need-causal relationship navigation when admitted
+evidence exposes allowed, resolvable structural targets. That navigation uses
+the same cumulative request/provider candidate ledger and relationship
+call/node/depth limits; candidate and call opportunity are soft-shared across
+still-unresolved Needs. Within one Need, resolvable relationships are first
+canonicalized and equivalent targets are collapsed without losing their origin
+or causal Need associations. The remaining candidate capacity is then
+soft-shared across the deterministically ordered canonical targets, so chunk
+fan-out from one target cannot consume the opportunity of every later target;
+unused share is immediately available to the remaining targets and later
+refinement. Coverage is re-evaluated after each early structural opportunity,
+and navigation for that Need stops when the normal candidate evaluation and
+satisfaction matrix close its gap. Navigation ordering may prefer Need-affine
+canonical targets, but navigation facts do not gain satisfaction authority from
+that ordering. In each P6 round
+every still-unresolved eligible Need is visited once in deterministic
+priority/id order. Observation capacity is soft-shared across the still-waiting
+Needs in that round so an earlier Need cannot consume the whole round while
+later Needs remain eligible; unused share remains available to subsequent
+Needs. Total new planning signals, inference attempts and candidate/provider
+budgets remain cumulative for the whole request. No counter resets between
+Needs, navigation, or rounds. A follow-up plan must add a useful
+bounded signal, pass its strategy validation, be written durably and replay
+with the same digest before any targeted provider call. Once that durable plan
+updates the Need's active plan, the Resolver first re-evaluates the already
+admitted causal `EvidenceCandidate` values with the same native candidate × Need
+and `RequirementSatisfaction` machinery. If the new independently grounded plan
+makes existing evidence sufficient, follow-up stops with zero targeted provider
+calls. Semantic overlap, provider membership or the plan alone still cannot
+fabricate grounding, capability, trust or authority. Invalid, rejected,
+unpersisted or replay-mismatched plans cause zero targeted calls. Otherwise
+targeted retrieval remains bounded and its results are re-evaluated normally,
+stopping on satisfaction, pass/budget exhaustion, no new grounded observation,
+no useful signal or a typed policy/planning failure. The old same-query targeted
+behavior remains isolated behind the disabled-P6 bootstrap compatibility path.
+
+Ownership of `requested_identifiers` remains upstream:
+Lifecycle/ContextNeed derivation produces governed identifiers, the Query
+Planner consumes them, and neither Resolver nor provider invents them.
+
+Inference fallback is caller-policy-owned through the reason-specific
+`inference_fallback_on` allowlist. Stable operational/validation causes include
+disabled or unavailable inference, caller-owned inference-attempt budget
+exhaustion, incompatible adapters, timeout, cancellation, execution failure and
+each ordered validation family. Attempt-budget exhaustion is reported as
+`inference_attempt_budget_exhausted`, never as runtime/model/binding
+unavailability; it cannot start another inference and reaches deterministic
+fallback only when that exact cause is allowed. Selection,
+permission, invocation, workspace/environment isolation and other security or
+configuration invariant failures stay fail-closed and retain their original
+error. Timeout/cancellation classification reads the normalized
+`InferenceResult` status before validation stages. Accepted inference proposals
+also obey one aggregate `max_new_signals` bound across observed terms and
+semantic aliases; post-acceptance truncation is not the acceptance policy.
 
 ## Resolution modes
 
@@ -275,13 +491,22 @@ counts; weak or unproven results never close the gap.
 `CONFLUENCE:123456`. Only a configured provider declaring the `reference`
 capability may receive a compatible reference.
 
+`repository_source` resolves an exact canonical path inside one governed
+repository snapshot. The Resolver creates `RepositorySourceReference` only by
+normalizing an explicit relative relationship target (`./` or `../`) against
+the origin candidate's canonical repository source. The reference preserves
+repository, revision, raw target and origin source. It is never synthesized by
+`detect_references()` and never becomes a query identifier.
+
 `discovery` receives a weighted query with first-class `signals` plus separate
 legacy `exact_terms`, `semantic_terms`, `references`, and `hints`. Identifiers such as
-`get_medication_history` remain intact; generic verbs and stopwords are not
+`load_invoice_archive` remain intact; generic verbs and stopwords are not
 allowed to dominate retrieval.
 
-Providers declare either or both modes in their `capabilities`. Definitions
-without an explicit mode remain discovery-only for V1 compatibility.
+Providers declare the modes they implement in their `capabilities`.
+Definitions without an explicit mode remain discovery-only for V1
+compatibility. `repository_source` is additive and must be declared explicitly;
+providers without it are not invoked for repository path navigation.
 
 When a provider receives a compatible explicit reference, direct resolution is
 authoritative for routing: a complete direct result suppresses discovery in
@@ -477,6 +702,26 @@ types above the configured confidence threshold. It enforces maximum depth and
 node count, detects cycles by canonical source identity, and records every
 followed or rejected relationship and its reason.
 
+For an allowed repository-relative target, the Resolver normalizes separators
+and redundant segments against the origin source directory, rejects empty or
+absolute targets and paths that escape the repository root, and keeps the
+origin repository/revision scope. It then routes the exact
+`RepositorySourceReference` only to an authorized provider declaring
+`repository_source`. Knowledge Search carries this as a neutral exact-path
+scope: LocalSemantic uses its bounded safe scan and Solr translates it to a
+backend path filter, then both return only exact path/revision matches. Provider
+results are revalidated by the Resolver before admission.
+Case-insensitive path recovery is accepted only when it identifies one
+canonical repository path; colliding case variants fail closed as
+`ambiguous_repository_source`.
+
+Navigation remains causally associated with the originating Need and shares
+the cumulative request/provider candidate, call, depth and node ledgers.
+`depends_on`, `imports`, `calls`, `references`, `related_to` and other
+navigation edges grant no grounding, authority, trust, capability or
+satisfaction. Existing compatible `implements`, `tests` and `tested_by`
+semantics continue through their normal requirement-compatibility checks.
+
 The evidence graph is an in-memory resolution artifact. No graph database is
 required.
 
@@ -536,6 +781,57 @@ skips, normalized candidates, separate evaluations, unresolved references,
 discards, relationship decisions, coverage and targeted passes, latency,
 counts, and estimated context tokens by source type. Additive P1 fields preserve
 the V2 compatibility version.
+
+Native P5 reports add `need_resolution` with Needs considered, reusable evidence,
+pre-retrieval satisfaction, Needs sent to retrieval, the complete candidate ×
+Need matrix, global budget consumption/exhaustion, unresolved required versus
+optional Needs, provider skip/block reasons and whether the unchanged targeted
+compatibility path was used. This report makes no lifecycle decision.
+
+`report.selected` and the persisted selected-evidence receipt describe bounded
+global composition, not which candidates satisfied a particular Need. A
+selected candidate may remain diagnostically or structurally useful even when
+every applicable row in `candidate_need_evaluations` is rejected. Need coverage
+is derived only from satisfying rows and is recorded separately through each
+coverage requirement's `satisfied_by`, `found`, `missing` and rejection counts.
+Consequently, retrieval success, offline ground-truth recovery and global
+selection never imply resolution satisfaction. When a required Need remains
+unresolved, the configured lifecycle blocks before projection; post-projection
+satisfaction, ContextView and ExecutionContextEnvelope do not exist for that
+attempt.
+
+Need-aware reports also record the hard request and per-provider candidate
+limits/used/remaining values, every allocator opportunity and derivation basis,
+actual returned/admitted and unused/released capacity, required/optional initial
+order, completed initial opportunities, unresolved follow-up entries and
+redistribution decisions. Exhaustion distinguishes
+`request_candidate_budget_exhausted`,
+`provider_candidate_budget_exhausted`,
+`allocation_opportunity_exhausted` and
+`targeted_pass_budget_exhausted`; compatibility booleans remain additive reader
+support rather than collapsing these reasons.
+
+Native P6 reports add the configured strategy, cumulative pass/observation/
+planning/inference budgets and one record per follow-up decision. A provider
+record identifies the pass, Need, prior durable plan, observed evidence refs,
+accepted durable follow-up plan, strategy/fallback, provider, gap before/after,
+whether existing evidence was re-evaluated, satisfaction before/after that
+reevaluation, whether provider retrieval remained necessary, targeted call
+count, budget consumption and normalized stop reason. Durable fallback plans retain
+the allowed reason policy and the actual `fallback_cause`; both the Python
+contract and JSON Schema require that cause to be a member of the policy.
+Legacy boolean-only mappings remain readable with an empty reason policy.
+Replay reads the committed P4 inference, query-plan and resolution records; it
+does not rerun planning, selection, allocation, reevaluation, model, adapter,
+fallback or provider work.
+
+Projection v3 from issue #77 remains provider/backend infrastructure. It may
+retrieve and normalize candidates, but it does not derive Needs, determine
+grounding, grant authority or decide satisfaction. The frozen red Benchmark 006
+result from #77 motivated generic regressions for query grounding and false
+coverage; the benchmark remains a separately controlled measurement and is not
+architecture authority, a production rule source or a completion gate for
+Context Resolution V2.
 
 Precision, recall, and Context Escape Rate require benchmark ground truth and
 are therefore calculated with `evaluate_context_quality(...)`; the runtime does

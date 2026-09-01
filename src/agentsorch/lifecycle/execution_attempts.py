@@ -45,17 +45,17 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Event, Thread
-from typing import Protocol
+from typing import Self
 
 from agentsorch.contracts import ExecutionResult, content_checksum, stable_id, utc_now
 from agentsorch.file_lock import ProcessFileLock
-from agentsorch.lifecycle.definitions import ExecutionContextEnvelope, StageInstance
+from agentsorch.lifecycle.definitions import StageInstance
 from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
 from agentsorch.state import StateConflictError
 
@@ -403,12 +403,6 @@ class ExecutionAttempt:
         return _timestamp(now or utc_now()) >= _timestamp(
             self.lease_expires_at
         )
-
-
-class _LifecycleExecutor(Protocol):
-    def execute(
-        self, envelope: ExecutionContextEnvelope
-    ) -> ExecutionResult: ...
 
 
 class ExecutionAttemptStore:
@@ -1133,7 +1127,7 @@ class ExecutionAttemptHeartbeat:
             daemon=True,
         )
 
-    def __enter__(self) -> ExecutionAttemptHeartbeat:
+    def __enter__(self) -> Self:
         self.attempt = self.store.begin_execution(
             self.attempt.id,
             owner_run_id=self.attempt.owner_run_id,
@@ -1166,10 +1160,9 @@ def execute_with_heartbeat(
     *,
     store: ExecutionAttemptStore,
     attempt: ExecutionAttempt,
-    executor: _LifecycleExecutor,
-    envelope: ExecutionContextEnvelope,
+    invoke: Callable[[], ExecutionResult],
 ) -> ExecutionResult:
     with ExecutionAttemptHeartbeat(store=store, attempt=attempt):
-        result = executor.execute(envelope)
+        result = invoke()
         store.stage_result(attempt.id, result)
         return result

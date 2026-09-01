@@ -97,18 +97,22 @@ class _RecoveryRuntimeDependencies(Protocol):
         causation_id: str,
     ) -> CanonicalDemandState: ...
 
+    def _current_stage_candidates(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage_instance_id: str,
+        definition: StageDefinition,
+    ) -> tuple[ArtifactCandidate, ...]: ...
 
-class _DeriveUnitCandidates(Protocol):
-    def __call__(
+    def _derive_implementation_unit_candidates(
         self,
         stage: StageInstance,
         definition: StageDefinition,
         artifacts: tuple[ArtifactCandidate, ...],
     ) -> tuple[tuple[object, ...], tuple[str, ...], tuple[str, ...]]: ...
 
-
-class _CanonicalizeUnits(Protocol):
-    def __call__(
+    def _canonicalize_implementation_units(
         self,
         *,
         repository: DemandRepository,
@@ -122,16 +126,6 @@ class _CanonicalizeUnits(Protocol):
         run_id: str,
         execution_id: str,
     ) -> CanonicalDemandState: ...
-
-
-class _CurrentStageCandidates(Protocol):
-    def __call__(
-        self,
-        repository: DemandRepository,
-        state: CanonicalDemandState,
-        stage_instance_id: str,
-        definition: StageDefinition,
-    ) -> tuple[ArtifactCandidate, ...]: ...
 
 
 class ConfiguredLifecycleRecoveryMixin:
@@ -153,10 +147,7 @@ class ConfiguredLifecycleRecoveryMixin:
         stage: StageInstance,
         definition: StageDefinition,
     ) -> tuple[ArtifactCandidate, ...]:
-        current = cast(
-            _CurrentStageCandidates,
-            getattr(self, "_current_stage_candidates"),
-        )
+        current = self._recovery_runtime()._current_stage_candidates
         return current(repository, state, stage.id, definition)
 
     def _derive_unit_candidates_for_recovery(
@@ -165,10 +156,7 @@ class ConfiguredLifecycleRecoveryMixin:
         definition: StageDefinition,
         artifacts: tuple[ArtifactCandidate, ...],
     ) -> tuple[tuple[object, ...], tuple[str, ...], tuple[str, ...]]:
-        derive = cast(
-            _DeriveUnitCandidates,
-            getattr(self, "_derive_implementation_unit_candidates"),
-        )
+        derive = self._recovery_runtime()._derive_implementation_unit_candidates
         return derive(stage, definition, artifacts)
 
     def _canonicalize_units_for_recovery(
@@ -185,10 +173,7 @@ class ConfiguredLifecycleRecoveryMixin:
         run_id: str,
         execution_id: str,
     ) -> CanonicalDemandState:
-        canonicalize = cast(
-            _CanonicalizeUnits,
-            getattr(self, "_canonicalize_implementation_units"),
-        )
+        canonicalize = self._recovery_runtime()._canonicalize_implementation_units
         return canonicalize(
             repository=repository,
             state=state,

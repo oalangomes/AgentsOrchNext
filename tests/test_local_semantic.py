@@ -11,6 +11,7 @@ from agentsorch.context.resolution import (
     ContextProviderResult,
     ContextQuery,
     ContextResolutionRequest,
+    RepositorySourceReference,
 )
 from agentsorch.contracts import Demand
 from agentsorch.knowledge.backends.local_semantic import LocalSemanticCodeProvider
@@ -90,6 +91,66 @@ def _write_benchmark_004_corpus(root: Path, *, noise_prefix: str) -> None:
         "tests/z-getMedicationHistoryTest.js",
         "it('checks medication history authorization', () => {});\n",
     )
+
+
+def test_exact_repository_source_resolution_is_case_insensitive_and_not_lexical_fallback(
+    tmp_path: Path,
+) -> None:
+    canonical_path = "src/domain/services/OrderHistoryService.js"
+    _write(
+        tmp_path,
+        canonical_path,
+        "export function listOrders() { return []; }\n",
+    )
+    request = replace(
+        _request(tmp_path, exact=("UnrelatedIdentifier",)),
+        mode="repository_source",
+        repository_sources=(
+            RepositorySourceReference(
+                repository="owner/repo",
+                source_ref=canonical_path.casefold(),
+                raw="../services/orderhistoryservice.js",
+                origin_source_ref="src/domain/controllers/orderController.js",
+                revision="fixture-revision",
+            ),
+        ),
+    )
+
+    result = LocalSemanticCodeProvider().resolve(_definition(), request)
+
+    assert result.status == "success"
+    assert len(result.candidates) == 1
+    assert result.candidates[0].source == canonical_path
+    assert result.candidates[0].metadata["repository_source_exact"] is True
+    assert result.candidates[0].query_alignment_score == 0.0
+
+
+def test_case_insensitive_exact_source_resolution_fails_closed_when_ambiguous(
+    tmp_path: Path,
+) -> None:
+    for path in (
+        "src/domain/services/OrderService.js",
+        "src/domain/services/ORDERSERVICE.js",
+    ):
+        _write(tmp_path, path, "export function loadOrder() { return {}; }\n")
+    request = replace(
+        _request(tmp_path, exact=("UnrelatedIdentifier",)),
+        mode="repository_source",
+        repository_sources=(
+            RepositorySourceReference(
+                repository="owner/repo",
+                source_ref="src/domain/services/orderservice.js",
+                raw="../services/orderservice.js",
+                origin_source_ref="src/domain/controllers/orderController.js",
+                revision="fixture-revision",
+            ),
+        ),
+    )
+
+    result = LocalSemanticCodeProvider().resolve(_definition(), request)
+
+    assert result.status == "not_found"
+    assert result.candidates == ()
 
 
 def test_corpus_wide_top_k_finds_late_best_match_and_ignores_scan_order(

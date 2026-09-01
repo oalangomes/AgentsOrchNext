@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from agentsorch.contracts import Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.contracts import Demand, ExecutionResult, content_checksum
+from agentsorch.execution.governed import GovernedExecutionRuntime, allocate_execution
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     CapabilityBinding,
@@ -90,6 +91,7 @@ class GovernedLifecycleRuntime:
         resolution_registry: StageResolutionRegistry | None = None,
     ) -> None:
         self.workspace = workspace.resolve()
+        self.execution_runtime = GovernedExecutionRuntime(self.workspace)
         self.transition_resolver = TransitionResolver()
         self.gate_evaluator = gate_evaluator or DefaultGateEvaluator()
         self.resolution_registry = resolution_registry
@@ -159,7 +161,11 @@ class GovernedLifecycleRuntime:
             envelope=envelope.to_mapping(),
             execution=execution,
         )
-        result = executor.execute(envelope)
+        result = self.execution_runtime.execute_lifecycle(
+            execution=execution,
+            envelope=envelope,
+            executor=executor,
+        )
         execution = self._record_execution_result(execution, result)
         repository.write_execution_result_audit(
             run_id=run_id,
@@ -367,18 +373,17 @@ class GovernedLifecycleRuntime:
         base_state_checksum: str,
         binding: CapabilityBinding,
     ) -> dict[str, object]:
-        canonical = {
-            "demand_id": demand_id,
-            "run_id": run_id,
-            "lifecycle_instance_id": lifecycle_instance_id,
-            "stage_instance_id": stage_instance_id,
-            "base_state_version": base_state_version,
-            "base_state_checksum": base_state_checksum,
-            "binding_id": binding.id,
-            "binding_capabilities": list(binding.capabilities),
-            "binding_implementation_kind": binding.implementation_kind,
-        }
-        return {"id": stable_id("execution", canonical), **canonical}
+        return allocate_execution(
+            scope={
+                "demand_id": demand_id,
+                "run_id": run_id,
+                "lifecycle_instance_id": lifecycle_instance_id,
+                "stage_instance_id": stage_instance_id,
+                "base_state_version": base_state_version,
+                "base_state_checksum": base_state_checksum,
+            },
+            binding=binding,
+        )
 
     @staticmethod
     def _record_execution_result(

@@ -134,6 +134,18 @@ def repository_index_status(
     bound = bind_indexing_contract_store(store, runtime.indexer)
     snapshot, snapshot_error = _load_snapshot_optional(bound, runtime.repository)
     payload = runtime.to_mapping()
+    payload["projection"] = (
+        bound.inspect_projection(runtime.repository)
+        if snapshot is None
+        else {
+            "expected_projection_version": bound.settings.projection_version,
+            "actual_projection_version": snapshot.projection_version,
+            "expected_projection_fingerprint": bound.projection_fingerprint,
+            "actual_projection_fingerprint": snapshot.projection_fingerprint,
+            "snapshot_status": snapshot.status,
+            "rebuild_required": False,
+        }
+    )
 
     if snapshot is None:
         reason = f"snapshot_{snapshot_error}"

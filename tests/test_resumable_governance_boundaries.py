@@ -18,7 +18,7 @@ _HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
 sys.modules[_HARNESS_NAME] = _HARNESS
 _HARNESS_SPEC.loader.exec_module(_HARNESS)
 
-from agentsorch.lifecycle.state import DemandRepository  # noqa: E402
+from agentsorch.lifecycle.state import DemandRepository
 
 
 def _imported_names(path: Path) -> set[str]:

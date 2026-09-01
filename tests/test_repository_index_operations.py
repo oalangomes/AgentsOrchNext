@@ -14,7 +14,7 @@ from agentsorch.knowledge.repository.index_operations import (
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
-from agentsorch.knowledge.backends.solr import SolrSettings
+from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrSettings
 
 
 class NoWriteTransport:
@@ -57,7 +57,26 @@ class FixtureStore(IndexContractSolrIndexStore):
                 metadata={"repository": repository},
             )
         assert repository == self.snapshot_fixture.repository
+        self._ensure_snapshot_compatible(self.snapshot_fixture)
         return self.snapshot_fixture
+
+    def inspect_projection(self, repository: str) -> dict[str, object]:
+        snapshot = self.snapshot_fixture
+        assert snapshot is not None
+        assert repository == snapshot.repository
+        compatible = (
+            snapshot.projection_version == self.settings.projection_version
+            and snapshot.projection_fingerprint == self.projection_fingerprint
+            and snapshot.status == "ready"
+        )
+        return {
+            "expected_projection_version": self.settings.projection_version,
+            "actual_projection_version": snapshot.projection_version,
+            "expected_projection_fingerprint": self.projection_fingerprint,
+            "actual_projection_fingerprint": snapshot.projection_fingerprint,
+            "snapshot_status": snapshot.status,
+            "rebuild_required": not compatible,
+        }
 
     def load_documents(self, repository: str) -> tuple[object, ...]:
         assert self.snapshot_fixture is not None
@@ -85,6 +104,7 @@ def _snapshot(
     fingerprint: str,
     revision: str,
     document_count: int,
+    projection_version: str = SOLR_PROJECTION_VERSION,
 ) -> IndexContractSolrSnapshot:
     return IndexContractSolrSnapshot(
         repository="acme/widgets",
@@ -92,7 +112,7 @@ def _snapshot(
         revision=revision,
         corpus_checksum="fixture",
         document_count=document_count,
-        projection_version="2",
+        projection_version=projection_version,
         indexed_at="2026-08-19T00:00:00+00:00",
         indexing_fingerprint=fingerprint,
     )
@@ -153,6 +173,14 @@ def test_status_is_cheap_and_reports_clean_same_snapshot(tmp_path: Path) -> None
     assert payload["reason"] == "up_to_date"
     assert payload["sync_mode"] == "incremental"
     assert payload["snapshot_fingerprint_matches"] is True
+    assert payload["projection"] == {
+        "expected_projection_version": SOLR_PROJECTION_VERSION,
+        "actual_projection_version": SOLR_PROJECTION_VERSION,
+        "expected_projection_fingerprint": store.projection_fingerprint,
+        "actual_projection_fingerprint": store.projection_fingerprint,
+        "snapshot_status": "ready",
+        "rebuild_required": False,
+    }
     assert payload["discovery"] == {
         "mode": "git-delta",
         "reason": "safe_git_delta",
@@ -164,6 +192,35 @@ def test_status_is_cheap_and_reports_clean_same_snapshot(tmp_path: Path) -> None
         "changed_path_values": [],
         "removed_path_values": [],
     }
+    assert store.transport_fixture.posts == 0
+
+
+def test_inspection_exposes_projection_mismatch_and_full_rebuild_requirement(
+    tmp_path: Path,
+) -> None:
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/widgets",
+        branch="main",
+        revision="rev-a",
+    )
+    snapshot = _snapshot(
+        fingerprint=runtime.fingerprint,
+        revision="rev-a",
+        document_count=4,
+        projection_version="2",
+    )
+    store = FixtureStore(snapshot)
+
+    payload = inspect_repository_index(store, runtime)  # type: ignore[arg-type]
+
+    assert payload["state"] == "rebuild_required"
+    assert payload["sync_mode"] == "full_rebuild"
+    assert payload["snapshot"] is None
+    assert payload["projection"]["expected_projection_version"] == SOLR_PROJECTION_VERSION  # type: ignore[index]
+    assert payload["projection"]["actual_projection_version"] == "2"  # type: ignore[index]
+    assert payload["projection"]["rebuild_required"] is True  # type: ignore[index]
+    assert payload["documents"]["persisted_count"] == 0  # type: ignore[index]
     assert store.transport_fixture.posts == 0
 
 

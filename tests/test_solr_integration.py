@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent, Sear
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.backends.solr import (
     SolrBackend,
+    SolrIndexSnapshot,
     SolrIndexStore,
     SolrKnowledgeIndex,
     SolrSettings,
@@ -204,3 +206,99 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
         assert equivalent.snapshot.document_count == synced.snapshot.document_count
     finally:
         store.reset(repository)
+
+
+def test_real_solr_v2_to_v3_activation_preserves_prior_ready_snapshot(
+    tmp_path: Path,
+) -> None:
+    settings = SolrSettings.from_mapping(
+        {
+            "url": os.environ.get("SOLR_URL", "http://localhost:8983/solr"),
+            "collection": os.environ.get("SOLR_COLLECTION", "agentsorch-knowledge"),
+            "timeout_seconds": 20,
+            "batch_size": 2,
+        }
+    )
+    transport = UrllibSolrTransport(settings)
+    repository = "integration/projection-migration"
+    current_store = SolrIndexStore(transport, settings)
+    current_store.reset(repository)
+    try:
+        (tmp_path / "neutral.py").write_text(
+            "def stable_value():\n    return 1\n",
+            encoding="utf-8",
+        )
+        indexer = RepositoryIndexer(
+            RepositoryIndexConfig(
+                repository=repository,
+                branch="main",
+                revision="migration-rev-a",
+            )
+        )
+        predecessor = f"{settings.projection_version}-synthetic-predecessor"
+        predecessor_store = SolrIndexStore(
+            transport,
+            replace(settings, projection_version=predecessor),
+        )
+        ready_v2 = SolrKnowledgeIndex(predecessor_store, indexer).sync(tmp_path).snapshot
+        assert predecessor_store.load_snapshot(repository) == ready_v2
+
+        class RejectingStagedStore(SolrIndexStore):
+            observed_prior_ready = False
+
+            def _validate_staged_projection(
+                self,
+                *,
+                expected_records: tuple[dict[str, object], ...],
+                previous_records: tuple[dict[str, object], ...],
+                expected_snapshot: SolrIndexSnapshot,
+            ) -> None:
+                del expected_records, previous_records, expected_snapshot
+                assert predecessor_store.load_snapshot(repository) == ready_v2
+                assert predecessor_store.load_documents(repository)
+                self.observed_prior_ready = True
+                raise KnowledgeSearchError(
+                    "injected staged validation failure",
+                    category="index_update_failure",
+                )
+
+        rejecting_store = RejectingStagedStore(transport, settings)
+        with pytest.raises(KnowledgeSearchError) as failed:
+            SolrKnowledgeIndex(rejecting_store, indexer).sync(tmp_path)
+
+        assert rejecting_store.observed_prior_ready is True
+        assert failed.value.metadata["activation"] == "not_attempted"
+        assert predecessor_store.load_snapshot(repository) == ready_v2
+        assert predecessor_store.load_documents(repository)
+
+        class ObservingStagedStore(SolrIndexStore):
+            observed_prior_ready = False
+
+            def _validate_staged_projection(
+                self,
+                *,
+                expected_records: tuple[dict[str, object], ...],
+                previous_records: tuple[dict[str, object], ...],
+                expected_snapshot: SolrIndexSnapshot,
+            ) -> None:
+                assert predecessor_store.load_snapshot(repository) == ready_v2
+                self.observed_prior_ready = True
+                super()._validate_staged_projection(
+                    expected_records=expected_records,
+                    previous_records=previous_records,
+                    expected_snapshot=expected_snapshot,
+                )
+
+        observing_store = ObservingStagedStore(transport, settings)
+        rebuilt = SolrKnowledgeIndex(observing_store, indexer).sync(tmp_path)
+
+        assert observing_store.observed_prior_ready is True
+        assert rebuilt.mode == "full_rebuild"
+        assert observing_store.load_snapshot(repository) == rebuilt.snapshot
+        assert observing_store.inspect_projection(repository)["rebuild_required"] is False
+
+        incremental = SolrKnowledgeIndex(observing_store, indexer).sync(tmp_path)
+        assert incremental.mode == "incremental"
+        assert incremental.unchanged == rebuilt.snapshot.document_count
+    finally:
+        current_store.reset(repository)

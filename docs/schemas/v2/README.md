@@ -21,6 +21,22 @@ CanonicalDemandState. It only declares how the runtime coordinates uncertain
 external execution. The operational attempt store is deliberately outside CDS
 so deterministic replay remains independent of time and process liveness.
 
+Issue #3 P4 adds independent v2 successors for:
+
+- `InferenceValidationOutcome`: ordered bounded-output, declared-schema, parse,
+  JSON Schema, caller-policy and provenance checks;
+- `InferenceAuditFacts`: runtime-issued Execution digest, safe
+  binding/executor/model and causation/correlation references, explicit caller
+  policy semantic fingerprint/version, and an exact deterministic-fallback
+  plan reference required by durable Execution/Receipt replay.
+
+Their frozen v1 predecessors remain readable and do not manufacture the P4
+checks or safe references that were absent from v1.
+
+Issue #3 residual refinement adds a v2 successor for `ContextQueryPlan`.
+Version 2 persists explicit alternative/conjunctive `signal_groups`; the v1
+reader remains available and does not invent grouping semantics for flat plans.
+
 `canonical-demand-state.schema.json` remains the historical v2 state
 projection. It is not the native lossless runtime state: Slice 0 uses v3 and
 Slice 01 uses [v4](../v4/README.md). The v2

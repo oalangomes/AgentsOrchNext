@@ -14,6 +14,7 @@ from agentsorch.context.resolution import (
     ContextResolutionRequest,
     ContextResolver,
     EvidenceCandidate,
+    EvidenceObservation,
     register_context_provider_adapter,
 )
 from agentsorch.contracts import Demand, ExecutionResult
@@ -34,6 +35,7 @@ from agentsorch.lifecycle.configured import (
     ConfiguredLifecycleRuntime,
     LifecycleConfigurationCatalog,
 )
+from agentsorch.lifecycle.execution_attempts import ExecutionAttemptStore
 from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.state import StateConflictError
 
@@ -60,17 +62,20 @@ def _demand() -> Demand:
 
 
 def _source(
-    *, knowledge_types: tuple[str, ...] = ("requirements",), scope_refs: tuple[str, ...] = ()
+    *,
+    knowledge_types: tuple[str, ...] = ("requirements",),
+    scope_refs: tuple[str, ...] = (),
+    identifier: str = "source-slice03",
 ) -> SourceArtifact:
     return SourceArtifact(
-        id="source-slice03",
+        id=identifier,
         type="requirement-gathering",
         contract_version=1,
         content={
             "requirements": [{"id": "req-1", "statement": "checkout is governed"}],
             "open_questions": [],
         },
-        source="fixture://slice03",
+        source=f"fixture://{identifier}",
         revision="r1",
         provenance={
             "origin": "slice03-harness",
@@ -78,7 +83,7 @@ def _source(
             **({"scope_refs": list(scope_refs)} if scope_refs else {}),
         },
         media_type="text/plain",
-        content_ref="source-store://slice03-r1",
+        content_ref=f"source-store://{identifier}-r1",
     ).with_checksum()
 
 
@@ -268,6 +273,15 @@ class Slice03Provider:
                 score=1.0,
                 query_alignment_score=1.0,
                 trust_level="trusted",
+                observations=tuple(
+                    EvidenceObservation(
+                        category="identifier",
+                        subtype="content_identifier",
+                        value=value,
+                        source_ref=f"fixture://{kind}",
+                    )
+                    for value in request.query.exact_terms
+                ),
                 metadata=(
                     {"scope_ref": self.evidence_scope_ref}
                     if self.evidence_scope_ref
@@ -300,7 +314,17 @@ def _resolver(
                 provider_id: ContextProviderDefinition(
                     id=provider_id,
                     adapter=provider.adapter_id,
-                    capabilities=("discovery",),
+                    capabilities=(
+                        "discovery",
+                        "targeted",
+                        "requirements",
+                        "architecture",
+                        "domain-rules",
+                        "source",
+                        "dependencies",
+                        "contracts",
+                        "tests",
+                    ),
                 )
             },
             policy=replace(config.context_resolution, providers=(provider_id,)),
@@ -329,11 +353,12 @@ def _advance(
     resolver: ContextResolver,
     executor: SequenceExecutor,
     run_id: str,
-    source: SourceArtifact | None = None,
+    source: SourceArtifact | tuple[SourceArtifact, ...] | None = None,
 ):
+    sources = source if isinstance(source, tuple) else (source or _source(),)
     return runtime.advance(
         demand=_demand(),
-        sources=(source or _source(),),
+        sources=sources,
         run_id=run_id,
         executor=executor,
         binding_availability=AVAILABILITY,
@@ -630,22 +655,45 @@ def test_07_unresolved_scoped_context_prevents_executor_call(tmp_path: Path) -> 
     assert result.state is not None
     assert executor.calls == before
     assert provider.calls >= 1
-    assert result.state.current_applicable_stage_instance("implementation-design", "A").status == "blocked"
+    stage = result.state.current_applicable_stage_instance("implementation-design", "A")
+    assert stage.status == "blocked"
+    repository = DemandRepository(tmp_path, _demand().id)
+    assert ExecutionAttemptStore(repository.directory).attempts_for_stage(stage.id) == ()
 
 
-def test_08_09_reuse_first_calls_provider_only_for_delta(tmp_path: Path) -> None:
+def test_scoped_implementation_unit_reuse_does_not_satisfy_context_need(
+    tmp_path: Path,
+) -> None:
     runtime, resolver, provider, executor = _through_technical(tmp_path, [_iuc_result("A")])
     before = provider.calls
-    _advance(runtime, resolver, executor, "run-a")
-    # dependencies is satisfied by the canonical unit; source/contracts/tests are deltas.
-    assert provider.calls - before == 3
+    result = _advance(runtime, resolver, executor, "run-a")
+    assert result.state is not None
+    assert provider.calls - before == 4
+    scoped_needs = tuple(
+        item
+        for item in result.state.context_need_refs
+        if item.get("stage_instance_id")
+        == result.state.current_applicable_stage_instance(
+            "implementation-design", "A"
+        ).id
+    )
+    assert {item["status"] for item in scoped_needs} == {"satisfied"}
+    assert all(
+        all(str(ref).startswith("evidence-") for ref in item["evidence_refs"])
+        for item in scoped_needs
+    )
 
 
 def test_08_approved_governed_scoped_knowledge_uses_zero_provider_calls(
     tmp_path: Path,
 ) -> None:
-    source = _source(
-        knowledge_types=(
+    sources = tuple(
+        _source(
+            knowledge_types=(kind,),
+            scope_refs=("A",),
+            identifier=f"source-{kind}",
+        )
+        for kind in (
             "requirements",
             "architecture",
             "domain-rules",
@@ -653,19 +701,18 @@ def test_08_approved_governed_scoped_knowledge_uses_zero_provider_calls(
             "dependencies",
             "contracts",
             "tests",
-        ),
-        scope_refs=("A",),
+        )
     )
     runtime = ConfiguredLifecycleRuntime(tmp_path, _catalog())
     resolver, provider = _resolver(tmp_path)
     executor = SequenceExecutor(
         [_solution_result(), _functional_result(), _technical_result(), _iuc_result("A")]
     )
-    _advance(runtime, resolver, executor, "run-solution", source)
-    _advance(runtime, resolver, executor, "run-functional", source)
-    _advance(runtime, resolver, executor, "run-technical", source)
+    _advance(runtime, resolver, executor, "run-solution", sources)
+    _advance(runtime, resolver, executor, "run-functional", sources)
+    _advance(runtime, resolver, executor, "run-technical", sources)
     before = provider.calls
-    result = _advance(runtime, resolver, executor, "run-a", source)
+    result = _advance(runtime, resolver, executor, "run-a", sources)
     assert result.state is not None
     assert provider.calls == before == 0
     view = next(
@@ -957,11 +1004,19 @@ def test_15_16_scopes_have_isolated_needs_and_distinct_query_inputs(tmp_path: Pa
     assert {item["scope_ref"] for item in views} == {"A", "B"}
     assert len({item["id"] for item in views}) == 2
     for view in views:
-        assert {
-            str(need["stage_instance_id"])
+        scoped_needs = tuple(
+            need
             for need in second.state.context_need_refs
             if need["id"] in view["context_need_refs"]
-        } == {view["stage_instance_ref"]}
+        )
+        assert {str(need["stage_instance_id"]) for need in scoped_needs} == {
+            view["stage_instance_ref"]
+        }
+        assert {int(str(need["schema_version"])) for need in scoped_needs} == {3}
+        assert {
+            str(need["semantics"]["scope"]["scope_ref"])
+            for need in scoped_needs
+        } == {view["scope_ref"]}
     query_terms = [request.query_terms for request in provider.requests]
     rendered = [" ".join(terms).lower() for terms in query_terms]
     assert any("api" in terms for terms in rendered)
@@ -975,7 +1030,7 @@ def test_15_evidence_exclusive_to_b_does_not_satisfy_a(tmp_path: Path) -> None:
     before = executor.calls
     result = _advance(runtime, resolver, executor, "run-a-with-b-evidence")
     assert result.state is not None
-    assert provider.calls == 3
+    assert provider.calls == 4
     assert executor.calls == before
     assert result.state.current_applicable_stage_instance(
         "implementation-design", "A"

@@ -1,0 +1,474 @@
+{
+  "repository": "oalangomes/neurotrack-app",
+  "collection": "agentsorch-p7-tier-a",
+  "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+  "documents": 1982,
+  "snapshot_documents": 1982,
+  "projection_version": "3",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "snapshot_status": "ready",
+  "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+  "snapshot_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+  "canonical_payload_digest": "b5279041b57c7410a19583261177212141bac8923d2e6fcc583539a54a8716b9",
+  "projection_digest": "acb7fde04c8f8d353452c4531026c76bff99ff066aa614c38cd7cde45635d93f",
+  "channel_document_counts": {
+    "content_identifiers_exact": 1926,
+    "identifiers_exact": 1982,
+    "technical_role": 616,
+    "path_segments": 1982,
+    "structural_tokens": 1982,
+    "symbols": 841,
+    "symbol_tokens": 841,
+    "import_targets": 829,
+    "relation_types": 903,
+    "relation_targets": 903,
+    "relation_tokens": 903,
+    "documentation_text": 1
+  },
+  "languages": {
+    "shell": 219,
+    "markdown": 643,
+    "javascript": 213,
+    "dart": 675,
+    "<none>": 27,
+    "yaml": 92,
+    "json": 70,
+    "xml": 27,
+    "properties": 3,
+    "kotlin": 1,
+    "python": 9,
+    "java": 2,
+    "typescript": 1
+  },
+  "projection_mismatch_count": 0,
+  "projection_mismatch_examples": [],
+  "fresh_observation_difference_fields": {
+    "indexed_at": 1982
+  },
+  "fresh_observation_clock": "2026-08-26T02:10:48.988655+00:00",
+  "fresh_canonical_documents": 1982,
+  "fresh_canonical_equal": true,
+  "document_policy": {
+    "enabled": false,
+    "include_patterns": [
+      "*.pdf",
+      "*.xlsx"
+    ],
+    "formats": [
+      "pdf",
+      "xlsx"
+    ],
+    "max_files": 200,
+    "max_file_bytes": 20000000,
+    "max_total_bytes": 64000000,
+    "source": null,
+    "version": 1
+  },
+  "diagnostic_probes": [
+    {
+      "field": "content_identifiers_exact",
+      "intent": {
+        "exact_terms": [
+          "$analyze_outcome"
+        ],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": []
+      },
+      "status": "found",
+      "returned": 1,
+      "found": 1,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 1,
+        "identifier_exact_content": 1
+      },
+      "sample": [
+        {
+          "id": "kdoc_48655b5b8ba356b2fa6fa39f763df93e6b382126cd304b1de9d411d2dc9c491d",
+          "source": ".github/workflows/flutter-quality.yml",
+          "source_ref": "repository://oalangomes/neurotrack-app/.github/workflows/flutter-quality.yml",
+          "pre_cutoff_rank": 1,
+          "raw_score": 45.033592,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "configuration",
+          "technical_role": "configuration",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "          set -euo pipefail\n          if [[ -f tool/apply_mobile_v2_issue_94.py ]]; then\n            python3 tool/apply_mobile_v2_issue_94.py\n          fi\n      - name: apply canonical mobile v2 formatting\n        id: format\n        continue-on-error: t..."
+            ],
+            "identifier_exact_content": [
+              "$analyze_outcome"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$analyze_outcome"
+              },
+              "channels": {
+                "content": [
+                  "          set -euo pipefail\n          if [[ -f tool/apply_mobile_v2_issue_94.py ]]; then\n            python3 tool/apply_mobile_v2_issue_94.py\n          fi\n      - name: apply canonical mobile v2 formatting\n        id: format\n        continue-on-error: t..."
+                ],
+                "identifier_exact_content": [
+                  "$analyze_outcome"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "relation_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "../scripts/chat-name.js",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 141,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 3,
+        "import_target": 80,
+        "relation_target": 80
+      },
+      "sample": [
+        {
+          "id": "kdoc_4848b3e30a1ddde19cdf0f5dcba649e0fc9b00baf03a1f8427671563d665df91",
+          "source": "agents/git-cmd.js",
+          "source_ref": "repository://oalangomes/neurotrack-app/agents/git-cmd.js",
+          "pre_cutoff_rank": 1,
+          "raw_score": 53.481796,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "#!/usr/bin/env node\nimport { execsync } from 'child_process';\nimport { writeagentlog } from '../scripts/logger.js';\nimport { resolvechatslug } from '../scripts/chat-name.js';\n\n"
+            ],
+            "import_target": [
+              "../scripts/chat-name.js"
+            ],
+            "relation_target": [
+              "../scripts/chat-name.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../scripts/chat-name.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "#!/usr/bin/env node\nimport { execsync } from 'child_process';\nimport { writeagentlog } from '../scripts/logger.js';\nimport { resolvechatslug } from '../scripts/chat-name.js';\n\n"
+                ],
+                "import_target": [
+                  "../scripts/chat-name.js"
+                ],
+                "relation_target": [
+                  "../scripts/chat-name.js"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../scripts/chat-name.js",
+                "depends_on:../scripts/chat-name.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../scripts/chat-name.js",
+            "depends_on:../scripts/chat-name.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_2d97ffe9b7a9f358cbe6e474879290dd4fd7d129260a54cf57a282d3f4483410",
+          "source": "agents/git-cmd.js",
+          "source_ref": "repository://oalangomes/neurotrack-app/agents/git-cmd.js",
+          "pre_cutoff_rank": 2,
+          "raw_score": 50.81228,
+          "normalized_diagnostic_score": 0.9500855206881983,
+          "provider_relevance_score": 0.9650598644817387,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "../scripts/chat-name.js"
+            ],
+            "relation_target": [
+              "../scripts/chat-name.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../scripts/chat-name.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "../scripts/chat-name.js"
+                ],
+                "relation_target": [
+                  "../scripts/chat-name.js"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../scripts/chat-name.js",
+                "depends_on:../scripts/chat-name.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../scripts/chat-name.js",
+            "depends_on:../scripts/chat-name.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "import_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "../scripts/chat-name.js",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 141,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 3,
+        "import_target": 80,
+        "relation_target": 80
+      },
+      "sample": [
+        {
+          "id": "kdoc_4848b3e30a1ddde19cdf0f5dcba649e0fc9b00baf03a1f8427671563d665df91",
+          "source": "agents/git-cmd.js",
+          "source_ref": "repository://oalangomes/neurotrack-app/agents/git-cmd.js",
+          "pre_cutoff_rank": 1,
+          "raw_score": 53.481796,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "#!/usr/bin/env node\nimport { execsync } from 'child_process';\nimport { writeagentlog } from '../scripts/logger.js';\nimport { resolvechatslug } from '../scripts/chat-name.js';\n\n"
+            ],
+            "import_target": [
+              "../scripts/chat-name.js"
+            ],
+            "relation_target": [
+              "../scripts/chat-name.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../scripts/chat-name.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "#!/usr/bin/env node\nimport { execsync } from 'child_process';\nimport { writeagentlog } from '../scripts/logger.js';\nimport { resolvechatslug } from '../scripts/chat-name.js';\n\n"
+                ],
+                "import_target": [
+                  "../scripts/chat-name.js"
+                ],
+                "relation_target": [
+                  "../scripts/chat-name.js"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../scripts/chat-name.js",
+                "depends_on:../scripts/chat-name.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../scripts/chat-name.js",
+            "depends_on:../scripts/chat-name.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_2d97ffe9b7a9f358cbe6e474879290dd4fd7d129260a54cf57a282d3f4483410",
+          "source": "agents/git-cmd.js",
+          "source_ref": "repository://oalangomes/neurotrack-app/agents/git-cmd.js",
+          "pre_cutoff_rank": 2,
+          "raw_score": 50.81228,
+          "normalized_diagnostic_score": 0.9500855206881983,
+          "provider_relevance_score": 0.9650598644817387,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "import_target": [
+              "../scripts/chat-name.js"
+            ],
+            "relation_target": [
+              "../scripts/chat-name.js"
+            ]
+          },
+          "matched_channel_boosts": {
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "../scripts/chat-name.js",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "import_target": [
+                  "../scripts/chat-name.js"
+                ],
+                "relation_target": [
+                  "../scripts/chat-name.js"
+                ]
+              },
+              "channel_boosts": {
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:../scripts/chat-name.js",
+                "depends_on:../scripts/chat-name.js"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:../scripts/chat-name.js",
+            "depends_on:../scripts/chat-name.js"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    }
+  ]
+}

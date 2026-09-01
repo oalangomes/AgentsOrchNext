@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "repository_count": 5,
+  "repositories": [
+    {
+      "repository": "oalangomes/NeuroTrack_MS",
+      "default_branch": "main",
+      "remote_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+      "validated_revision": "3584eae22969e41432533be85a0605c49dd7ec6d",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/Scripts-Sinistros",
+      "default_branch": "main",
+      "remote_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+      "validated_revision": "20cfb92e416e3bd236335506ca6ec8eff8b8e5ec",
+      "materialization_state": "LOCAL_REUSED"
+    },
+    {
+      "repository": "oalangomes/neurotrack-app",
+      "default_branch": "main",
+      "remote_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "validated_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/open-notebook",
+      "default_branch": "main",
+      "remote_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+      "validated_revision": "327d766e2ad2c86afe39eca5473b1441c6b2d749",
+      "materialization_state": "TEMP_CLONE"
+    },
+    {
+      "repository": "oalangomes/AgentsOrchNext",
+      "default_branch": "main",
+      "remote_revision": "cef74474f4422e5fc0ae014457c5db980b292f15",
+      "validated_revision": "0768be9f66bdd718343c13816032e89e8abdefa8",
+      "materialization_state": "CURRENT_WORKTREE"
+    }
+  ]
+}

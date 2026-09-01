@@ -2,7 +2,31 @@
 
 ## Definition
 
-`ExecutionContextEnvelope` is the immutable, executor-independent and auditable contract for one concrete `Execution`. It describes the authorized work, governed inputs, effective context, effective permissions, allowed capabilities, expected outputs, completion criteria, gap protocol and provenance required for that execution.
+`ExecutionContextEnvelope` is the immutable, executor-independent and auditable
+contract for one concrete lifecycle-native `Execution`. It describes the
+authorized work, governed inputs, effective context, effective permissions,
+allowed capabilities, expected outputs, completion criteria, gap protocol and
+provenance required for that execution.
+
+ADR 0028 partially refines this boundary only for non-lifecycle Internal
+Inference:
+
+```text
+Lifecycle-native:
+ExecutionContextEnvelope
+  -> Execution
+  -> ExecutionResult
+
+Internal inference:
+InferenceRequest
+  -> Execution
+  -> InferenceResult
+```
+
+Both paths reuse the same Execution identity, runtime and Receipt mechanics.
+`InferenceRequest` never replaces `ExecutionContextEnvelope` for
+lifecycle-native work. `InferenceResult` never replaces `ExecutionResult` for
+lifecycle-native work.
 
 `ContextView` and `ExecutionContextEnvelope` are intentionally distinct:
 
@@ -32,7 +56,9 @@ StageInstance
   -> Execution C -> Envelope C
 ```
 
-`StageDefinition` describes what a governed phase must achieve. `ExecutionContextEnvelope` describes the concrete work authorized for one execution that contributes to that phase.
+`StageDefinition` describes what a governed phase must achieve.
+`ExecutionContextEnvelope` describes the concrete work authorized for one
+lifecycle-native execution that contributes to that phase.
 
 ## Composition
 
@@ -106,10 +132,12 @@ An executable envelope is created only after context requirements are governed:
 
 ```text
 ContextNeed[]
+  -> durable query plans
   -> resolution
+  -> durable report + read-back verification
   -> required needs satisfied or explicitly waived
   -> projection
-  -> required coverage preserved
+  -> post-projection satisfaction and required coverage preserved
   -> valid ContextView
   -> ExecutionContextEnvelope
 ```
@@ -418,10 +446,12 @@ Compatibility duplication may exist temporarily during migration, but the new se
 
 ## Invariants
 
-1. ExecutionContextEnvelope belongs to one Execution.
-2. A StageInstance may create multiple envelopes through multiple Executions.
+1. ExecutionContextEnvelope belongs to one lifecycle-native Execution.
+2. A StageInstance may create multiple envelopes through multiple
+   lifecycle-native Executions.
 3. Envelope is immutable once execution starts.
-4. Semantic changes create a new Execution/envelope; pure infrastructure retry may reuse the same envelope.
+4. Semantic changes create a new lifecycle-native Execution/envelope; pure
+   infrastructure retry may reuse the same envelope.
 5. ContextView and Envelope are distinct contracts.
 6. Required ContextNeeds must be satisfied or explicitly waived before runnable execution.
 7. Envelope binds to exact CanonicalDemandState version/checksum.
@@ -444,7 +474,12 @@ Compatibility duplication may exist temporarily during migration, but the new se
 24. Complete envelopes need not be embedded in CanonicalDemandState snapshots.
 25. Canonical envelope payload should be reproducible from the same governed inputs.
 26. Current ContextView execution-oriented fields migrate incrementally to the envelope instead of through a big-bang rewrite.
+27. Non-lifecycle Internal Inference uses
+    `InferenceRequest -> Execution -> InferenceResult` under ADR 0028 while
+    reusing the same Execution identity/runtime/Receipt mechanics.
+28. `InferenceRequest` and `InferenceResult` never replace
+    `ExecutionContextEnvelope` and `ExecutionResult` for lifecycle-native work.
 
 ## Short definition
 
-> `ExecutionContextEnvelope` is the immutable, executor-independent snapshot of one Execution contract, combining objective, scope, governed inputs, ContextView, effective permissions, authorized capabilities, expected outputs, completion criteria, gap protocol and provenance without transferring lifecycle or canonical-state authority to the executor.
+> `ExecutionContextEnvelope` is the immutable, executor-independent snapshot of one lifecycle-native Execution contract, combining objective, scope, governed inputs, ContextView, effective permissions, authorized capabilities, expected outputs, completion criteria, gap protocol and provenance without transferring lifecycle or canonical-state authority to the executor.
