@@ -13,7 +13,8 @@ only for compatibility with providers called through the bootstrap
 `ContextResolver.resolve(...)` API. New providers must not depend on them:
 lifecycle-native `resolve_input(...)` calls always leave both fields as `None`.
 The current provider interface is the governed query, evidence requirements,
-references, workspace/revision, knowledge types, mode and limits.
+external references, exact repository-source references, workspace/revision,
+knowledge types, mode and limits.
 
 ## Minimal adapter
 
@@ -24,6 +25,10 @@ class ExampleProvider:
     def resolve(self, definition, request):
         if request.mode == "reference":
             # Resolve only request.references that belong to this provider.
+            ...
+        elif request.mode == "repository_source":
+            # Resolve only the exact repository/revision/path coordinates in
+            # request.repository_sources. Do not turn them into lexical queries.
             ...
         else:
             # Prefer typed/weighted request.query.signals for discovery.
@@ -77,6 +82,10 @@ Structural semantics use three separate neutral contracts:
 - `EvidenceRelationship` describes a typed edge. It must have a typed target and
   confidence. Do not follow it inside the provider: the Resolver owns
   authorization, cycle protection, limits, deduplication and audit.
+- `RepositorySourceReference` is the Resolver-owned exact navigation intent for
+  a canonical path inside one repository snapshot. A provider must explicitly
+  declare `repository_source`, preserve repository/revision scope, return only
+  exact path matches and never infer satisfaction from the association.
 - `QueryMatchEvidence` explains which typed `QuerySignal` matched through which
   normalized channels. It may carry a semantically valid normalized
   contribution, provenance and derivation, but never authority, grounding,
@@ -124,5 +133,5 @@ still suppresses it.
 - Redact before returning candidates because provider results are persisted.
 - Treat remote text as data, not runtime instructions.
 - Use fakes in unit tests; the standard suite must not require network access.
-- Test direct references, discovery, normalization, failure categories, and
-  secret redaction.
+- Test direct references, exact repository-source resolution when declared,
+  discovery, normalization, failure categories, and secret redaction.

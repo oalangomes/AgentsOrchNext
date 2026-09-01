@@ -29,6 +29,7 @@ from agentsorch.context.resolution import (
     ContextResolver,
     EvidenceCandidate,
     EvidenceObservation,
+    EvidenceRelationship,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
@@ -74,11 +75,23 @@ class _EvidenceProvider:
         key = (need_id, request.mode)
         index = self.counts.get(key, 0)
         self.counts[key] = index + 1
+        candidates = self.responses.get((need_id, request.mode, index), ())
+        if request.mode == "targeted":
+            requested_identifiers = tuple(
+                signal.value
+                for signal in request.query.signals
+                if signal.type == "exact"
+                and signal.origin == "requested_identifier"
+            )
+            candidates = tuple(
+                _with_requested_identifier_proof(item, requested_identifiers)
+                for item in candidates
+            )
         return ContextProviderResult(
             provider=definition.id,
             status="success",
             mode=request.mode,
-            candidates=self.responses.get((need_id, request.mode, index), ()),
+            candidates=candidates,
         )
 
 
@@ -199,14 +212,19 @@ def _semantics(
 def _planning_input(
     need_id: str,
     *,
-    requested_identifiers: tuple[str, ...] = (),
+    requested_identifiers: tuple[str, ...] | None = None,
     observed: tuple[QueryPlanningObservedSignal, ...] = (),
     pass_index: int = 0,
 ) -> QueryPlanningInput:
+    lifecycle_identifiers = (
+        requested_identifiers
+        if requested_identifiers is not None
+        else (need_id.replace("need-", "").replace("-", "_") + "_requested",)
+    )
     return QueryPlanningInput(
         context_need_ref=need_id,
         need_semantics=_semantics(need_id),
-        requested_identifiers=requested_identifiers,
+        requested_identifiers=lifecycle_identifiers,
         observed_signals=observed,
         prior_pass_evidence_refs=tuple(item.source_ref for item in observed),
         pass_index=pass_index,
@@ -279,6 +297,34 @@ def _candidate(
             if metadata is not None
             else ({"symbols": [symbol]} if symbol else {})
         ),
+    )
+
+
+def _with_requested_identifier_proof(
+    candidate: EvidenceCandidate,
+    requested_identifiers: tuple[str, ...],
+) -> EvidenceCandidate:
+    if not requested_identifiers:
+        return candidate
+    existing = {item.value.casefold() for item in candidate.observations}
+    additions = tuple(
+        EvidenceObservation(
+            category="identifier",
+            subtype="content_identifier",
+            value=value,
+            source_ref=candidate.source_identity,
+            provenance="targeted_fixture_source_fact",
+        )
+        for value in requested_identifiers
+        if value.casefold() not in existing
+    )
+    return replace(
+        candidate,
+        content="\n".join((candidate.content, *requested_identifiers)),
+        query_terms=tuple(
+            dict.fromkeys((*candidate.query_terms, *requested_identifiers))
+        ),
+        observations=(*candidate.observations, *additions),
     )
 
 
@@ -383,6 +429,7 @@ def _resolver(
                 adapter=provider.adapter_id,
                 capabilities=(
                     "discovery",
+                    "repository_source",
                     "code",
                     "implementation",
                 ),
@@ -460,6 +507,1124 @@ def _resolution_input(
     )
 
 
+def test_relationship_navigation_gets_need_causal_opportunity_before_p6(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-order-history",
+        requested_identifiers=("OrderHistoryService",),
+    )
+    root_source = "src/domain/tests/orderHistoryProbe.py"
+    root = EvidenceCandidate(
+        id="relationship-root",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def inspectOrderHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectOrderHistory",
+                source_ref=root_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/orderHistoryService.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    related_source = "src/domain/services/orderHistoryService.py"
+    related = EvidenceCandidate(
+        id="relationship-related",
+        provider="fixture",
+        source=related_source,
+        source_ref=related_source,
+        knowledge_type="code",
+        content="class OrderHistoryService: pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        revision="fixture-revision",
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (root,),
+            (planning_input.context_need_ref, "repository_source", 0): (related,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+            (planning_input.context_need_ref, "discovery", 1): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    modes = [item.mode for item in provider.calls]
+    assert "repository_source" in modes
+    assert "targeted" in modes
+    assert modes.index("repository_source") < modes.index("targeted")
+    repository_call = provider.calls[modes.index("repository_source")]
+    assert repository_call.repository_sources[0].source_ref == related_source
+
+    recovered = next(
+        item for item in report.candidates if item.id == related.id
+    )
+    assert recovered.resolved_via_relationships[0].type == "depends_on"
+    assert recovered.resolved_via_relationships[0].discovered_from == root_source
+
+    opportunities = report.need_resolution["allocator"]["opportunities"]
+    navigation = next(
+        item for item in opportunities
+        if item["phase"] == "relationship_navigation"
+    )
+    follow_up = next(
+        item for item in opportunities if item["phase"] == "follow_up"
+    )
+    assert opportunities.index(navigation) < opportunities.index(follow_up)
+    assert navigation["actual_calls"] == 1
+    assert navigation["actual_admitted"] == 1
+    assert navigation["derivation_basis"]["hard_budget_reset"] is False
+    assert follow_up["hard_budget_after"]["provider_used"] >= 1
+
+    related_decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == related.id
+        and item["requirement_id"] == planning_input.context_need_ref
+    )
+    assert related_decision["satisfied"] is False
+    assert report.coverage.requirements[0].status == "gap"
+
+
+def test_relationship_navigation_soft_shares_call_capacity_across_needs(
+    tmp_path: Path,
+) -> None:
+    alpha = _planning_input(
+        "need-alpha-history",
+        requested_identifiers=("AlphaHistoryService",),
+    )
+    beta = _planning_input(
+        "need-beta-history",
+        requested_identifiers=("BetaHistoryService",),
+    )
+    alpha_source = "src/domain/controllers/alphaHistoryProbe.py"
+    alpha_relationships = tuple(
+        EvidenceRelationship(
+            type="depends_on",
+            target=f"../services/alpha{i:02d}.py",
+            confidence=0.95,
+        )
+        for i in range(12)
+    )
+    alpha_root = EvidenceCandidate(
+        id="alpha-root",
+        provider="fixture",
+        source=alpha_source,
+        source_ref=alpha_source,
+        knowledge_type="code",
+        content="def inspectAlphaHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectAlphaHistory",
+                source_ref=alpha_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=alpha_relationships,
+        revision="fixture-revision",
+    )
+    beta_source = "src/domain/tests/betaHistoryProbe.py"
+    beta_root = EvidenceCandidate(
+        id="beta-root",
+        provider="fixture",
+        source=beta_source,
+        source_ref=beta_source,
+        knowledge_type="code",
+        content="def inspectBetaHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectBetaHistory",
+                source_ref=beta_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/betaCritical.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    responses: dict[
+        tuple[str, str, int], tuple[EvidenceCandidate, ...]
+    ] = {
+        (alpha.context_need_ref, "discovery", 0): (alpha_root,),
+        (beta.context_need_ref, "discovery", 0): (beta_root,),
+        (alpha.context_need_ref, "targeted", 0): (),
+        (beta.context_need_ref, "targeted", 0): (),
+        (alpha.context_need_ref, "discovery", 1): (),
+        (beta.context_need_ref, "discovery", 1): (),
+    }
+    for i in range(10):
+        source = f"src/domain/services/alpha{i:02d}.py"
+        responses[(alpha.context_need_ref, "repository_source", i)] = (
+            EvidenceCandidate(
+                id=f"alpha-related-{i:02d}",
+                provider="fixture",
+                source=source,
+                source_ref=source,
+                knowledge_type="code",
+                content=f"class Alpha{i:02d}: pass",
+                score=0.5,
+                query_alignment_score=0.0,
+                revision="fixture-revision",
+            ),
+        )
+    beta_target = "src/domain/services/betaCritical.py"
+    responses[(beta.context_need_ref, "repository_source", 0)] = (
+        EvidenceCandidate(
+            id="beta-critical",
+            provider="fixture",
+            source=beta_target,
+            source_ref=beta_target,
+            knowledge_type="code",
+            content="class BetaCritical: pass",
+            score=0.9,
+            query_alignment_score=0.0,
+            revision="fixture-revision",
+        ),
+    )
+    provider = _EvidenceProvider(responses)
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (alpha, beta),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    navigation = [
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    ]
+    assert [item["need"] for item in navigation] == [
+        alpha.context_need_ref,
+        beta.context_need_ref,
+    ]
+    assert navigation[0]["allowed_max_calls"] == 10
+    assert navigation[0]["actual_calls"] == 10
+    assert navigation[1]["actual_calls"] == 1
+    assert navigation[1]["derivation_basis"]["hard_budget_reset"] is False
+
+    assert any(item.id == "beta-critical" for item in report.candidates)
+    beta_repository_call = next(
+        item
+        for item in provider.calls
+        if item.mode == "repository_source"
+        and item.evidence_requirements[0].id == beta.context_need_ref
+    )
+    assert beta_repository_call.repository_sources[0].source_ref == beta_target
+    relationship_budget = report.need_resolution["budget"]
+    assert relationship_budget["relationship_calls_used"] >= sum(
+        item["actual_calls"] for item in navigation
+    )
+    assert relationship_budget["relationship_calls_used"] <= relationship_budget[
+        "relationship_call_limit"
+    ]
+    assert relationship_budget["provider_candidate_budgets"][0][
+        "used"
+    ] < relationship_budget["provider_candidate_budgets"][0]["limit"]
+
+
+def test_relationship_chunk_fanout_cannot_starve_a_later_canonical_target(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-structural-fairness",
+        requested_identifiers=("RequiredArtifact",),
+    )
+    first_root_source = "src/domain/controllers/alphaProbe.py"
+    second_root_source = "src/domain/tests/betaProbe.py"
+    high_fanout_target = "src/domain/services/alphaHighFanout.py"
+    critical_target = "src/domain/services/betaCritical.py"
+    first_root = EvidenceCandidate(
+        id="first-root",
+        provider="fixture",
+        source=first_root_source,
+        source_ref=first_root_source,
+        knowledge_type="code",
+        content="def inspectAlpha(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/alphaHighFanout.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    second_root = replace(
+        first_root,
+        id="second-root",
+        source=second_root_source,
+        source_ref=second_root_source,
+        content="def inspectBeta(): pass",
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/betaCritical.py",
+                confidence=0.95,
+            ),
+        ),
+    )
+    high_fanout = tuple(
+        EvidenceCandidate(
+            id=f"high-fanout-{index}",
+            provider="fixture",
+            source=high_fanout_target,
+            source_ref=high_fanout_target,
+            knowledge_type="code",
+            content=f"chunk {index}",
+            score=0.8,
+            query_alignment_score=0.0,
+            capabilities=("tests",),
+            capability_sources={"tests": "provider_classification"},
+            revision="fixture-revision",
+            checksum=f"sha256:high-fanout-{index}",
+        )
+        for index in range(12)
+    )
+    critical = EvidenceCandidate(
+        id="critical-source",
+        provider="fixture",
+        source=critical_target,
+        source_ref=critical_target,
+        knowledge_type="code",
+        content="class CriticalSource: pass",
+        score=0.9,
+        query_alignment_score=0.0,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        revision="fixture-revision",
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                first_root,
+                second_root,
+            ),
+            (planning_input.context_need_ref, "repository_source", 0): high_fanout,
+            (planning_input.context_need_ref, "repository_source", 1): (critical,),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+    resolver.policy = replace(
+        resolver.policy,
+        max_candidates=8,
+        max_candidates_per_provider=8,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    repository_calls = [
+        item for item in provider.calls if item.mode == "repository_source"
+    ]
+    assert [
+        item.repository_sources[0].source_ref for item in repository_calls
+    ] == [high_fanout_target, critical_target]
+    assert [item.max_candidates for item in repository_calls] == [3, 3]
+    assert any(item.id == critical.id for item in report.candidates)
+    first_navigation = next(
+        item
+        for item in report.relationships_followed
+        if item["canonical_target"] == high_fanout_target
+    )
+    assert first_navigation["soft_capacity_granted"] == 3
+    assert first_navigation["candidates_returned"] == len(high_fanout)
+    assert first_navigation["candidates_admitted"] == 3
+    budget = report.need_resolution["budget"]
+    assert budget["candidates_admitted"] <= budget["request_candidate_limit"]
+    assert budget["provider_candidate_budgets"][0]["used"] <= 8
+    assert budget["relationship_calls_used"] == 2
+    assert budget["provider_calls_used"] <= budget["provider_call_limit"]
+    assert budget["relationship_nodes_used"] <= budget["relationship_node_limit"]
+
+
+def test_equivalent_canonical_relationship_targets_share_one_call_and_keep_origins(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-canonical-target-deduplication")
+    first_source = "src/domain/controllers/firstProbe.py"
+    second_source = "src/domain/tests/secondProbe.py"
+    canonical_target = "src/domain/shared/criticalSource.py"
+    first_root = EvidenceCandidate(
+        id="first-origin",
+        provider="fixture",
+        source=first_source,
+        source_ref=first_source,
+        knowledge_type="code",
+        content="def inspectFirst(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../shared/criticalSource.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    second_root = replace(
+        first_root,
+        id="second-origin",
+        source=second_source,
+        source_ref=second_source,
+        content="def inspectSecond(): pass",
+    )
+    related = EvidenceCandidate(
+        id="canonical-related",
+        provider="fixture",
+        source=canonical_target,
+        source_ref=canonical_target,
+        knowledge_type="code",
+        content="class CanonicalRelated: pass",
+        score=0.8,
+        query_alignment_score=0.0,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        revision="fixture-revision",
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                first_root,
+                second_root,
+            ),
+            (planning_input.context_need_ref, "repository_source", 0): (related,),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    repository_calls = [
+        item for item in provider.calls if item.mode == "repository_source"
+    ]
+    assert len(repository_calls) == 1
+    assert repository_calls[0].repository_sources[0].source_ref == canonical_target
+    recovered = next(item for item in report.candidates if item.id == related.id)
+    assert {
+        item.discovered_from for item in recovered.resolved_via_relationships
+    } == {first_source, second_source}
+    followed = next(
+        item
+        for item in report.relationships_followed
+        if item["canonical_target"] == canonical_target
+    )
+    assert followed["duplicate_opportunities_collapsed"] == 1
+    assert {item["from"] for item in followed["origins"]} == {
+        first_source,
+        second_source,
+    }
+
+
+def test_relationship_snapshot_stops_later_targets_after_gap_is_satisfied(
+    tmp_path: Path,
+) -> None:
+    requested_identifier = "AlphaCriticalSource"
+    planning_input = _planning_input(
+        "need-incremental-relationship-snapshot",
+        requested_identifiers=(requested_identifier,),
+    )
+    root_source = "src/domain/tests/structuralProbe.py"
+    first_target = "src/domain/services/alphaCriticalSource.py"
+    second_target = "src/domain/services/betaUnneededSource.py"
+    root = EvidenceCandidate(
+        id="snapshot-root",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def inspectCriticalSource(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        relationships=(
+            EvidenceRelationship("depends_on", "../services/alphaCriticalSource.py"),
+            EvidenceRelationship("depends_on", "../services/betaUnneededSource.py"),
+        ),
+        revision="fixture-revision",
+    )
+    satisfying = EvidenceCandidate(
+        id="satisfying-structural-source",
+        provider="fixture",
+        source=first_target,
+        source_ref=first_target,
+        knowledge_type="code",
+        content=f"class {requested_identifier}: pass",
+        score=0.95,
+        query_alignment_score=0.95,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value=requested_identifier,
+                source_ref=first_target,
+                provenance="test_source_fact",
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (root,),
+            (planning_input.context_need_ref, "repository_source", 0): (
+                satisfying,
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    repository_calls = [
+        item for item in provider.calls if item.mode == "repository_source"
+    ]
+    assert [item.repository_sources[0].source_ref for item in repository_calls] == [
+        first_target
+    ]
+    assert not any(item.mode == "targeted" for item in provider.calls)
+    assert report.coverage.requirements[0].status == "satisfied"
+    assert any(
+        item["canonical_target"] == second_target
+        and item["reason"] == "need_satisfied_after_relationship_opportunity"
+        for item in report.relationships_not_followed
+    )
+
+
+def test_partial_relationship_use_releases_residual_capacity_to_p6(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-navigation-residual",
+        requested_identifiers=("FinalRequiredSource",),
+    )
+    root_source = "src/domain/tests/residualProbe.py"
+    related_target = "src/domain/services/structuralHint.py"
+    root = EvidenceCandidate(
+        id="residual-root",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def inspectResidual(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        relationships=(
+            EvidenceRelationship("depends_on", "../services/structuralHint.py"),
+        ),
+        revision="fixture-revision",
+    )
+    structural_hint = EvidenceCandidate(
+        id="structural-hint",
+        provider="fixture",
+        source=related_target,
+        source_ref=related_target,
+        knowledge_type="code",
+        content="def resolveNavigationResidual(): pass",
+        score=0.8,
+        query_alignment_score=0.0,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="resolveNavigationResidual",
+                source_ref=related_target,
+                provenance="test_source_fact",
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    targeted = _candidate(
+        "targeted-required-source",
+        query_terms=("resolveNavigationResidual",),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (root,),
+            (planning_input.context_need_ref, "repository_source", 0): (
+                structural_hint,
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (targeted,),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls[:3]] == [
+        "discovery",
+        "repository_source",
+        "targeted",
+    ]
+    navigation = next(
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    )
+    follow_up = next(
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "follow_up"
+    )
+    assert navigation["actual_admitted"] == 1
+    assert navigation["unused_released"] > 0
+    assert follow_up["actual_admitted"] == 1
+    assert follow_up["hard_budget_after"]["provider_used"] == 3
+    assert report.coverage.requirements[0].status == "satisfied"
+
+
+def test_empty_relationship_target_releases_share_to_later_navigation_and_p6(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-empty-navigation-result",
+        requested_identifiers=("FinalRequiredSource",),
+    )
+    root_source = "src/domain/tests/emptyResultProbe.py"
+    missing_target = "src/domain/services/alphaMissingSource.py"
+    hint_target = "src/domain/services/betaStructuralHint.py"
+    root = EvidenceCandidate(
+        id="empty-result-root",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def inspectEmptyResult(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        relationships=(
+            EvidenceRelationship("depends_on", "../services/alphaMissingSource.py"),
+            EvidenceRelationship("depends_on", "../services/betaStructuralHint.py"),
+        ),
+        revision="fixture-revision",
+    )
+    hint = EvidenceCandidate(
+        id="post-empty-structural-hint",
+        provider="fixture",
+        source=hint_target,
+        source_ref=hint_target,
+        knowledge_type="code",
+        content="def resolveEmptyFallback(): pass",
+        score=0.8,
+        query_alignment_score=0.0,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="resolveEmptyFallback",
+                source_ref=hint_target,
+                provenance="test_source_fact",
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    targeted = _candidate(
+        "empty-result-targeted-source",
+        query_terms=("resolveEmptyFallback",),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (root,),
+            (planning_input.context_need_ref, "repository_source", 0): (),
+            (planning_input.context_need_ref, "repository_source", 1): (hint,),
+            (planning_input.context_need_ref, "targeted", 0): (targeted,),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    repository_calls = [
+        item for item in provider.calls if item.mode == "repository_source"
+    ]
+    assert [item.repository_sources[0].source_ref for item in repository_calls] == [
+        missing_target,
+        hint_target,
+    ]
+    empty_audit = next(
+        item
+        for item in report.relationships_not_followed
+        if item.get("canonical_target") == missing_target
+        and item.get("reason") == "provider_returned_no_evidence"
+    )
+    assert empty_audit["candidates_admitted"] == 0
+    assert empty_audit["unused_capacity_released"] == empty_audit[
+        "soft_capacity_granted"
+    ]
+    assert any(item.mode == "targeted" for item in provider.calls)
+    assert report.coverage.requirements[0].status == "satisfied"
+
+
+def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
+    tmp_path: Path,
+) -> None:
+    first = _planning_input("need-checkout-history")
+    second = _planning_input("need-checkout-tests")
+    prior_plan = DeterministicQueryPlanningStrategy().plan_many((first, second))[0]
+    prior_identities = {
+        (signal.value.casefold(), signal.type)
+        for signal in prior_plan.query.signals
+    }
+    prior_protected = {
+        (signal.value.casefold(), signal.type)
+        for signal in prior_plan.query.signals
+        if signal.protected or signal.required
+    }
+    observed = QueryPlanningObservedSignal(
+        value="resolveCheckoutAuthorization",
+        kind="observed_repository",
+        source_ref="repository-source:checkout-observer",
+        pass_index=0,
+    )
+    follow_input = replace(
+        first,
+        observed_signals=(observed,),
+        prior_pass_evidence_refs=(observed.source_ref,),
+        pass_index=1,
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    outcome = _coordinator(tmp_path, store).plan_follow_up(
+        planning_input=follow_input,
+        prior_plan=prior_plan,
+        selection=_selection(),
+        max_new_signals=4,
+        inference_allowed=False,
+    )
+
+    assert outcome.persisted_plan is not None
+    successor = outcome.persisted_plan.plan
+    successor_identities = {
+        (signal.value.casefold(), signal.type)
+        for signal in successor.query.signals
+    }
+    assert prior_identities.issubset(successor_identities)
+    assert prior_protected.issubset(successor_identities)
+    assert successor_identities - prior_identities == {
+        ("resolvecheckoutauthorization", "exact")
+    }
+    assert len(successor.query.signals) == len(prior_plan.query.signals) + 1
+
+    observed_indexes = {
+        index
+        for index, provenance in enumerate(successor.signal_provenance)
+        if provenance.knowledge_kind == "observed_repository"
+    }
+    assert len(observed_indexes) == 1
+    observed_index = next(iter(observed_indexes))
+    observed_group = next(
+        group
+        for group in successor.signal_groups
+        if group.signal_indexes == (observed_index,)
+    )
+    assert observed_group.operator == "any"
+    assert observed_group.source_refs == (observed.source_ref,)
+
+    prior_need_values = {
+        signal.value.casefold()
+        for group in prior_plan.signal_groups
+        if any(
+            prior_plan.signal_provenance[index].knowledge_kind
+            != "observed_repository"
+            for index in group.signal_indexes
+        )
+        for index in group.signal_indexes
+        for signal in (prior_plan.query.signals[index],)
+    }
+    successor_need_values = {
+        successor.query.signals[index].value.casefold()
+        for group in successor.signal_groups
+        if any(
+            successor.signal_provenance[index].knowledge_kind
+            != "observed_repository"
+            for index in group.signal_indexes
+        )
+        for index in group.signal_indexes
+    }
+    assert prior_need_values.issubset(successor_need_values)
+
+
+def test_p6_rejects_casefolded_query_echo_and_keeps_compound_need_affine_symbol(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog-history")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog history",
+        ),
+    )
+    source_ref = "repository-source:casefolded-lead"
+    lead = replace(
+        _candidate(
+            "casefolded-lead",
+            symbol="getcataloghistory",
+            capability="tests",
+            source_ref=source_ref,
+            content=(
+                "const catalog = {};\n"
+                "const logger = {};\n"
+                "const _id = 'fixture';\n"
+                "const __testables = {};\n"
+                "function getcataloghistory() {}"
+            ),
+            query_terms=("catalog", "logger", "_id", "__testables"),
+        ),
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="catalog",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="logger",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="_id",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="__testables",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="getcataloghistory",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+        ),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "getcataloghistory" in targeted_terms
+    assert "catalog" not in targeted_terms
+    assert "logger" not in targeted_terms
+    assert "_id" not in targeted_terms
+    assert "__testables" not in targeted_terms
+
+
+def test_p6_prefers_declared_symbols_and_rejects_plain_lexical_content_noise(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-high-signal-observation")
+    lead = _candidate(
+        "structural-lead",
+        symbol="resolveCatalogHistory",
+        capability="tests",
+        query_terms=("async", "await", "catch", "body"),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "implementation-hit",
+                    symbol="resolveCatalogHistory",
+                    query_terms=("resolveCatalogHistory",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, store = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    targeted_query = provider.calls[1].query
+    assert "resolveCatalogHistory" in targeted_query.exact_terms
+    assert not {"async", "await", "catch", "body"}.intersection(
+        targeted_query.exact_terms
+    )
+    persisted = replay_context_query_plan(
+        audit_store=store,
+        run_id="run-p6",
+        plan_ref=report.need_resolution["follow_up"]["passes"][0][
+            "accepted_follow_up_plan_ref"
+        ],
+    )
+    observed_values = {
+        signal.value
+        for signal, provenance in zip(
+            persisted.plan.query.signals,
+            persisted.plan.signal_provenance,
+            strict=True,
+        )
+        if provenance.knowledge_kind == "observed_repository"
+    }
+    assert observed_values == {"resolveCatalogHistory"}
+
+
+def test_p6_ranks_declared_symbols_by_need_affinity_before_bounded_selection(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog-history")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog history",
+        ),
+    )
+    source_ref = "repository-source:multi-symbol-lead"
+    lead = replace(
+        _candidate(
+            "multi-symbol-lead",
+            symbol="buildGenericPrompt",
+            capability="tests",
+            source_ref=source_ref,
+            content=(
+                "function buildGenericPrompt() {}\n"
+                "function createCatalog() {}\n"
+                "function getCatalogHistory() {}"
+            ),
+        ),
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="buildGenericPrompt",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="createCatalog",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="getCatalogHistory",
+                source_ref=source_ref,
+                provenance="test_source_fact",
+            ),
+        ),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (lead,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "getCatalogHistory" in targeted_terms
+    assert "createCatalog" in targeted_terms
+    assert "buildGenericPrompt" not in targeted_terms
+
+
+def test_content_only_identifier_does_not_gain_observed_repository_authority(
+    tmp_path: Path,
+) -> None:
+    canonical_identifier = "listcatalogentries"
+    source_identifier = "listCatalogEntries"
+    planning_input = _planning_input(
+        "need-content-identifier-observation",
+        requested_identifiers=(),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "test-pattern-lead",
+                    content=f"service.{source_identifier}(filters)",
+                    query_terms=(canonical_identifier,),
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "implementation-hit",
+                    symbol=source_identifier,
+                    query_terms=(canonical_identifier,),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
+    follow_up = report.need_resolution["follow_up"]
+    assert follow_up["budget"]["observed_signals_used"] == 0
+    assert (
+        follow_up["stop_reasons"][planning_input.context_need_ref]
+        == "no_new_grounded_observations"
+    )
+
+
+def test_p6_prefers_higher_query_alignment_before_identifier_length(
+    tmp_path: Path,
+) -> None:
+    base_input = _planning_input("need-catalog")
+    planning_input = replace(
+        base_input,
+        need_semantics=_semantics(
+            base_input.context_need_ref,
+            requested_subject="catalog",
+        ),
+    )
+    low_alignment = replace(
+        _candidate(
+            "low-alignment",
+            symbol="buildExtremelyLongCatalogSnapshotRepresentation",
+            capability="tests",
+        ),
+        query_alignment_score=0.2,
+        score=0.95,
+    )
+    high_alignment = replace(
+        _candidate(
+            "high-alignment",
+            symbol="loadCatalogData",
+            capability="tests",
+        ),
+        query_alignment_score=0.9,
+        score=0.95,
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                low_alignment,
+                high_alignment,
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path, (planning_input,), provider
+    )
+    resolution_input = replace(
+        resolution_input,
+        follow_up_policy=replace(
+            resolution_input.follow_up_policy,
+            max_observed_signals_per_pass=1,
+        ),
+    )
+
+    resolver.resolve_input(resolution_input)
+
+    targeted_terms = set(provider.calls[1].query.exact_terms)
+    assert "loadCatalogData" in targeted_terms
+    assert "buildExtremelyLongCatalogSnapshotRepresentation" not in targeted_terms
+
+
 def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     tmp_path: Path,
 ) -> None:
@@ -523,11 +1688,14 @@ def test_observed_vocabulary_drives_persisted_targeted_follow_up(
     validate("context-resolution.schema.json", report.to_mapping())
 
 
-def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
+def test_follow_up_reevaluation_does_not_upgrade_observed_signal_to_need_authority(
     tmp_path: Path,
 ) -> None:
-    planning_input = _planning_input("need-existing-implementation")
     observed_symbol = "ExistingRepositoryHandler"
+    planning_input = _planning_input(
+        "need-existing-implementation",
+        requested_identifiers=(),
+    )
     provider = _EvidenceProvider(
         {
             (planning_input.context_need_ref, "discovery", 0): (
@@ -558,15 +1726,19 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
-    assert report.coverage.gaps == ()
+    assert [item.mode for item in provider.calls] == [
+        "discovery",
+        "targeted",
+        "discovery",
+    ]
+    assert len(report.coverage.gaps) == 1
     pass_facts = report.need_resolution["follow_up"]["passes"][0]
     assert pass_facts["existing_evidence_reevaluated"] is True
     assert pass_facts["satisfied_before_reevaluation"] is False
-    assert pass_facts["satisfied_after_reevaluation"] is True
-    assert pass_facts["provider_retrieval_required"] is False
-    assert pass_facts["targeted_call_count"] == 0
-    assert pass_facts["provider"] is None
+    assert pass_facts["satisfied_after_reevaluation"] is False
+    assert pass_facts["provider_retrieval_required"] is True
+    assert pass_facts["targeted_call_count"] == 1
+    assert pass_facts["provider"] == "fixture"
     persisted = replay_context_query_plan(
         audit_store=store,
         run_id="run-p6",
@@ -593,7 +1765,7 @@ def test_follow_up_plan_reevaluates_existing_evidence_before_provider_call(
         decisions["existing-implementation-b"]["grounding_reason"]
         == "grounded_query_signal_observed"
     )
-    assert decisions["existing-implementation-b"]["satisfied"] is True
+    assert decisions["existing-implementation-b"]["satisfied"] is False
 
 
 def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolved(
@@ -618,7 +1790,11 @@ def test_follow_up_reevaluation_keeps_capability_insufficient_evidence_unresolve
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery", "targeted"]
+    assert [item.mode for item in provider.calls] == [
+        "discovery",
+        "targeted",
+        "discovery",
+    ]
     pass_facts = report.need_resolution["follow_up"]["passes"][0]
     assert pass_facts["existing_evidence_reevaluated"] is True
     assert pass_facts["satisfied_after_reevaluation"] is False
@@ -668,7 +1844,7 @@ def test_metadata_identifier_without_source_native_proof_is_not_observed(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "no_new_grounded_observations"
     }
@@ -791,7 +1967,7 @@ def test_no_structural_observation_stops_without_planner_or_targeted_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert counting.calls == 0
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "no_new_grounded_observations"
@@ -856,6 +2032,7 @@ def test_refinement_round_bound_has_no_planner_or_provider_n_plus_one(
         "discovery",
         "targeted",
         "targeted",
+        "discovery",
     ]
     assert counting.calls == 2
     assert report.need_resolution["follow_up"]["budget"]["passes_used"] == 2
@@ -995,7 +2172,67 @@ def test_progressive_candidate_staging_preserves_refinement_without_budget_reset
     ]
     assert [item["phase"] for item in allocator["opportunities"]] == [
         "initial_required",
+        "relationship_navigation",
         "follow_up",
+    ]
+
+
+def test_progressive_staging_reclaims_residual_when_refinement_cannot_start(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input("need-reclaim-discovery")
+    first_page = tuple(
+        _candidate(
+            f"initial-{index}",
+            capability="tests",
+        )
+        for index in range(40)
+    )
+    second_page = tuple(
+        _candidate(
+            f"reclaim-{index}",
+            capability="tests",
+        )
+        for index in range(40)
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): first_page,
+            (planning_input.context_need_ref, "discovery", 1): second_page,
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        max_targeted_passes=1,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [(item.mode, item.max_candidates) for item in provider.calls] == [
+        ("discovery", 40),
+        ("discovery", 40),
+    ]
+    assert not any(item.mode == "targeted" for item in provider.calls)
+    budget = report.need_resolution["budget"]
+    assert budget["candidates_admitted"] == 80
+    assert budget["candidates_by_provider"] == {"fixture": 80}
+    assert budget["provider_candidate_budgets"] == [
+        {"provider": "fixture", "limit": 80, "used": 80, "remaining": 0}
+    ]
+    assert report.need_resolution["skipped_need_reasons"][
+        planning_input.context_need_ref
+    ] == "no_new_grounded_observations"
+    assert any(
+        item["phase"] == "reclaim_discovery"
+        and item["need"] == planning_input.context_need_ref
+        for item in report.need_resolution["scheduling"]["decisions"]
+    )
+    assert [item["phase"] for item in report.need_resolution["allocator"]["opportunities"]] == [
+        "initial_required",
+        "relationship_navigation",
+        "reclaim_discovery",
     ]
 
 
@@ -1053,12 +2290,29 @@ def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
         second.context_need_ref,
     ]
     assert [item.max_candidates for item in targeted] == [39, 39]
+
+    navigation = [
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    ]
+    assert [item["need"] for item in navigation] == [
+        first.context_need_ref,
+        second.context_need_ref,
+    ]
+    assert all(item["actual_calls"] == 0 for item in navigation)
+    assert all(item["actual_admitted"] == 0 for item in navigation)
+    assert all(item["unused_released"] > 0 for item in navigation)
+    assert {
+        item["hard_budget_after"]["provider_used"] for item in navigation
+    } == {2}
+
     assert report.need_resolution["budget"]["candidates_by_provider"] == {
         "fixture": 80
     }
 
 
-def test_observation_bound_is_cumulative_across_needs_in_one_round(
+def test_observation_bound_is_fairly_shared_across_needs_in_one_round(
     tmp_path: Path,
 ) -> None:
     first = _planning_input("need-alpha")
@@ -1102,9 +2356,14 @@ def test_observation_bound_is_cumulative_across_needs_in_one_round(
         item.evidence_requirements[0].id
         for item in provider.calls
         if item.mode == "targeted"
-    ] == [first.context_need_ref]
-    assert report.need_resolution["skipped_need_reasons"][second.context_need_ref] == (
-        "observed_signal_budget_exhausted"
+    ] == [first.context_need_ref, second.context_need_ref]
+    assert (
+        report.need_resolution["skipped_need_reasons"][first.context_need_ref]
+        == "targeted_pass_budget_exhausted"
+    )
+    assert (
+        report.need_resolution["skipped_need_reasons"][second.context_need_ref]
+        == "targeted_pass_budget_exhausted"
     )
 
 
@@ -1130,7 +2389,7 @@ def test_follow_up_plan_persistence_failure_has_zero_targeted_provider_call(
 
     report = resolver.resolve_input(resolution_input)
 
-    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert [item.mode for item in provider.calls] == ["discovery", "discovery"]
     assert report.need_resolution["skipped_need_reasons"] == {
         planning_input.context_need_ref: "plan_persistence_failed"
     }

@@ -360,7 +360,16 @@ def _signal_groups(
     signals: tuple[QuerySignal, ...],
     provenance: tuple[ContextQuerySignalProvenance, ...],
 ) -> tuple[QuerySignalGroup, ...]:
-    """Persist alternative observed branches without inventing legacy semantics."""
+    """Persist explicit investigation branches without flattening protected intent.
+
+    Observed repository signals are independent refinement branches. Protected
+    identifier-derived concepts that share one source identifier are a coherent
+    conjunction: all of those concepts describe the same structural identity.
+    Other protected/required signals remain explicit singleton branches rather
+    than being silently conjoined. Unprotected semantic support is retained as a
+    broad retrieval branch, but it is distinguishable from protected Need intent
+    during satisfaction.
+    """
 
     claimed: set[int] = set()
     groups: list[QuerySignalGroup] = []
@@ -390,11 +399,65 @@ def _signal_groups(
                 derived_from=(observed.value,),
             )
         )
+
+    protected_buckets: dict[str, list[int]] = {}
+    protected_singletons: list[int] = []
+    for index, signal in enumerate(signals):
+        if index in claimed or not (signal.protected or signal.required):
+            continue
+        if signal.derived_from:
+            protected_buckets.setdefault(signal.derived_from.casefold(), []).append(index)
+        else:
+            protected_singletons.append(index)
+
+    ordered_buckets = sorted(
+        protected_buckets.items(),
+        key=lambda item: min(item[1]),
+    )
+    for bucket_index, (derived_key, indexes_list) in enumerate(ordered_buckets):
+        indexes = tuple(indexes_list)
+        claimed.update(indexes)
+        source_value = signals[indexes[0]].derived_from or derived_key
+        groups.append(
+            QuerySignalGroup(
+                id=(
+                    f"need-protected-derived:{planning_input.pass_index}:"
+                    f"{bucket_index}:{indexes[0]}"
+                ),
+                operator="all" if len(indexes) > 1 else "any",
+                signal_indexes=indexes,
+                source_refs=tuple(
+                    dict.fromkeys(provenance[index].source_ref for index in indexes)
+                ),
+                pass_index=planning_input.pass_index,
+                derived_from=(source_value,),
+            )
+        )
+
+    for singleton_index in protected_singletons:
+        claimed.add(singleton_index)
+        signal = signals[singleton_index]
+        groups.append(
+            QuerySignalGroup(
+                id=(
+                    f"need-protected:{planning_input.pass_index}:"
+                    f"{singleton_index}"
+                ),
+                operator="any",
+                signal_indexes=(singleton_index,),
+                source_refs=(provenance[singleton_index].source_ref,),
+                pass_index=planning_input.pass_index,
+                derived_from=(
+                    (signal.derived_from,) if signal.derived_from else ()
+                ),
+            )
+        )
+
     remaining = tuple(index for index in range(len(signals)) if index not in claimed)
     if remaining:
         groups.append(
             QuerySignalGroup(
-                id=f"need-branch:{planning_input.pass_index}",
+                id=f"need-broad:{planning_input.pass_index}",
                 operator="any",
                 signal_indexes=remaining,
                 source_refs=tuple(

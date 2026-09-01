@@ -2,7 +2,7 @@
   "adapter": "knowledge-search",
   "enabled": true,
   "capabilities": [
-    "discovery", "lexical", "semantic-classification", "code", "implementation",
+    "discovery", "repository_source", "lexical", "semantic-classification", "code", "implementation",
     "tests", "documentation", "business_rules", "decisions", "architecture",
     "contract", "configuration"
   ],

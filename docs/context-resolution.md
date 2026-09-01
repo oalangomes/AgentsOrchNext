@@ -236,10 +236,19 @@ repository aliases, identifier-derived terms, and `translation_expansion`.
 New deterministic and inference-assisted plans use persisted query-plan schema
 v2. Every signal belongs to an explicit `QuerySignalGroup`: `all` means the
 signals in that group are conjunctive, `any` means any member can support the
-group, and plan-level groups are alternative investigation branches. Group
-provenance retains source refs, derivation and pass index. Version 1 flat plans
-remain readable with their historical semantics; readers never invent grouping
-while upcasting them.
+group, and plan-level groups are alternative investigation branches. Protected
+concepts derived from the same structural identifier form one coherent `all`
+branch. Repository-observed pivots remain independent retrieval/grounding
+branches. Protection is a planning/retention property, not an authority grant:
+planner-inferred aliases, including protected identifier-derived concepts, may
+guide retrieval and ranking but cannot be combined with a grounded P6
+observation to fabricate Need alignment. Once observed-repository branches are
+present, grouped satisfaction remains fail-closed unless lifecycle-owned
+requested identifiers, explicit references, governed evidence, or compatible
+typed relationships provide the required authority through their normal
+contracts. Group provenance retains source refs, derivation and pass index.
+Version 1 flat plans remain readable with their historical semantics; readers
+never invent grouping while upcasting them.
 
 ## Neutral structural evidence contract
 
@@ -388,24 +397,60 @@ evidence role and carry per-capability provenance: `provider_declared`,
 needed. Provider capabilities are never copied automatically to candidates.
 
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
-Need-causal evidence already admitted by the Resolver. Bounded source-native
-identifiers from typed `EvidenceObservation` values may become pass-indexed
-`observed_repository` signals only when their subtype is symbol,
-lexical-identifier or content-identifier, their canonical `source_ref` matches
-the candidate, and the identifier also occurs in the bounded candidate source
-content. Uncontracted metadata, path/route/import/dependency facts,
+Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
+contract remains lossless, but not every structural fact is eligible to become
+an exact refinement pivot. Source-declared symbols and lexical identifiers are considered before
+content identifiers, but subtype alone is never enough to create an exact P6
+pivot. The candidate identifier must add information beyond the current query:
+query echoes and low-specificity simple names remain observations/search facts
+only. High-specificity identifiers may be recognized either from explicit
+camel/Pascal/snake/digit-bearing shape or, when canonical projection has
+case-folded the source spelling, from a compound identifier that extends a
+lifecycle-owned Need anchor with additional identifier content. Candidates are
+ranked deterministically by Need-anchor affinity, source affinity, typed subtype,
+normalized query alignment, candidate relevance and only then identifier
+specificity/length before the bounded observation limit is applied. The
+canonical `source_ref` must match the candidate and the identifier must occur
+in bounded source content. Source-occurrence proof is case-insensitive but keeps
+exact identifier boundaries so case-folded canonical observations can prove
+mixed-case source spelling without degrading into substring matching. Plain
+lowercase query terms and generic lexical/control-flow vocabulary do not become
+independently grounded exact P6 signals. Uncontracted metadata, path/route/import/dependency facts,
 documentation prose, Demand/query text, semantic overlap, planner output, model
 echoes and generic provider capability never become exact repository
-observations. The same lifecycle-owned
-`QueryPlanningInput` is copied for pass N+1; its Need semantics, requested
-identifiers, explicit references and governed scope remain unchanged.
+observations. The same lifecycle-owned `QueryPlanningInput` is copied for pass
+N+1; its Need semantics, requested identifiers, explicit references and
+governed scope remain unchanged. Deterministic follow-up is a successor of the
+already durable query plan, not a fresh wider semantic replanning pass: prior
+Need-owned signals remain the semantic baseline, existing grounding may be
+upgraded, and only bounded observed-repository pivots are admitted as new
+structural branches. Under finite successor capacity, protected/required prior
+intent is retained before optional broad semantics.
 
-`max_targeted_passes=N` means at most N request-wide refinement rounds. In each
-round every still-unresolved eligible Need is visited once in deterministic
-priority/id order. Observation capacity is shared across all Needs in that
-round; total new planning signals, inference attempts and candidate/provider
+`max_targeted_passes=N` means at most N request-wide refinement rounds. After
+initial Need-scoped discovery, but before broader P6 targeted refinement, the
+Resolver offers bounded Need-causal relationship navigation when admitted
+evidence exposes allowed, resolvable structural targets. That navigation uses
+the same cumulative request/provider candidate ledger and relationship
+call/node/depth limits; candidate and call opportunity are soft-shared across
+still-unresolved Needs. Within one Need, resolvable relationships are first
+canonicalized and equivalent targets are collapsed without losing their origin
+or causal Need associations. The remaining candidate capacity is then
+soft-shared across the deterministically ordered canonical targets, so chunk
+fan-out from one target cannot consume the opportunity of every later target;
+unused share is immediately available to the remaining targets and later
+refinement. Coverage is re-evaluated after each early structural opportunity,
+and navigation for that Need stops when the normal candidate evaluation and
+satisfaction matrix close its gap. Navigation ordering may prefer Need-affine
+canonical targets, but navigation facts do not gain satisfaction authority from
+that ordering. In each P6 round
+every still-unresolved eligible Need is visited once in deterministic
+priority/id order. Observation capacity is soft-shared across the still-waiting
+Needs in that round so an earlier Need cannot consume the whole round while
+later Needs remain eligible; unused share remains available to subsequent
+Needs. Total new planning signals, inference attempts and candidate/provider
 budgets remain cumulative for the whole request. No counter resets between
-Needs or rounds. A follow-up plan must add a useful
+Needs, navigation, or rounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
 with the same digest before any targeted provider call. Once that durable plan
 updates the Need's active plan, the Resolver first re-evaluates the already
@@ -446,13 +491,22 @@ semantic aliases; post-acceptance truncation is not the acceptance policy.
 `CONFLUENCE:123456`. Only a configured provider declaring the `reference`
 capability may receive a compatible reference.
 
+`repository_source` resolves an exact canonical path inside one governed
+repository snapshot. The Resolver creates `RepositorySourceReference` only by
+normalizing an explicit relative relationship target (`./` or `../`) against
+the origin candidate's canonical repository source. The reference preserves
+repository, revision, raw target and origin source. It is never synthesized by
+`detect_references()` and never becomes a query identifier.
+
 `discovery` receives a weighted query with first-class `signals` plus separate
 legacy `exact_terms`, `semantic_terms`, `references`, and `hints`. Identifiers such as
 `load_invoice_archive` remain intact; generic verbs and stopwords are not
 allowed to dominate retrieval.
 
-Providers declare either or both modes in their `capabilities`. Definitions
-without an explicit mode remain discovery-only for V1 compatibility.
+Providers declare the modes they implement in their `capabilities`.
+Definitions without an explicit mode remain discovery-only for V1
+compatibility. `repository_source` is additive and must be declared explicitly;
+providers without it are not invoked for repository path navigation.
 
 When a provider receives a compatible explicit reference, direct resolution is
 authoritative for routing: a complete direct result suppresses discovery in
@@ -647,6 +701,26 @@ Candidates may expose typed relationships. The Resolver follows only allowed
 types above the configured confidence threshold. It enforces maximum depth and
 node count, detects cycles by canonical source identity, and records every
 followed or rejected relationship and its reason.
+
+For an allowed repository-relative target, the Resolver normalizes separators
+and redundant segments against the origin source directory, rejects empty or
+absolute targets and paths that escape the repository root, and keeps the
+origin repository/revision scope. It then routes the exact
+`RepositorySourceReference` only to an authorized provider declaring
+`repository_source`. Knowledge Search carries this as a neutral exact-path
+scope: LocalSemantic uses its bounded safe scan and Solr translates it to a
+backend path filter, then both return only exact path/revision matches. Provider
+results are revalidated by the Resolver before admission.
+Case-insensitive path recovery is accepted only when it identifies one
+canonical repository path; colliding case variants fail closed as
+`ambiguous_repository_source`.
+
+Navigation remains causally associated with the originating Need and shares
+the cumulative request/provider candidate, call, depth and node ledgers.
+`depends_on`, `imports`, `calls`, `references`, `related_to` and other
+navigation edges grant no grounding, authority, trust, capability or
+satisfaction. Existing compatible `implements`, `tests` and `tested_by`
+semantics continue through their normal requirement-compatibility checks.
 
 The evidence graph is an in-memory resolution artifact. No graph database is
 required.

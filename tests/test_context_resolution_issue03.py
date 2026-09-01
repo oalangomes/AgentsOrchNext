@@ -138,6 +138,9 @@ def _plan(
     reference: str | None = None,
 ) -> ContextQueryPlan:
     assert requirement.need_semantics is not None
+    lifecycle_identifier = identifier or (
+        requirement.id.replace("need-", "").replace("-", "_") + "_requested"
+    )
     observed = QueryPlanningObservedSignal(
         value=f"{requirement.id.replace('-', '_')}_anchor",
         kind="observed_repository",
@@ -148,7 +151,7 @@ def _plan(
         QueryPlanningInput(
             context_need_ref=requirement.id,
             need_semantics=requirement.need_semantics,
-            requested_identifiers=(identifier,) if identifier else (),
+            requested_identifiers=(lifecycle_identifier,),
             explicit_references=(reference,) if reference else (),
             observed_signals=(observed,),
             prior_pass_evidence_refs=(observed.source_ref,),
@@ -277,7 +280,14 @@ def _resolver(
             id=provider_id,
             adapter=provider.adapter_id,
             requires_network=requires_network,
-            capabilities=("reference", "discovery", "code", "implementation", "tests"),
+            capabilities=(
+                "reference",
+                "repository_source",
+                "discovery",
+                "code",
+                "implementation",
+                "tests",
+            ),
         )
         provider_ids = (provider_id,)
     return ContextResolver(
@@ -290,7 +300,12 @@ def _resolver(
             max_evidence=max_evidence,
             max_targeted_passes=max_targeted_passes,
             relationship_max_nodes=relationship_max_nodes,
-            allowed_relationship_types=("implements", "tests", "related_to"),
+            allowed_relationship_types=(
+                "depends_on",
+                "implements",
+                "tests",
+                "related_to",
+            ),
         ),
     )
 
@@ -1323,6 +1338,56 @@ def test_relationship_grounding_obeys_global_nodes_and_other_eligibility(tmp_pat
     assert related_decision["satisfied"] is False
 
 
+def test_repository_relationship_navigation_does_not_reset_native_candidate_budget(
+    tmp_path: Path,
+) -> None:
+    need = _requirement("need-repository-budget")
+    plan = _plan(need)
+    root = _candidate(
+        "repository-budget-root",
+        provider="fixture",
+        query_terms=_need_terms(plan),
+        capability="tests",
+        source_ref="src/domain/controllers/orderController.js",
+        relationships=(
+            EvidenceRelationship(
+                "depends_on",
+                "../services/orderService.js",
+                0.95,
+            ),
+        ),
+    )
+    related = replace(
+        _candidate(
+            "repository-budget-related",
+            provider="fixture",
+            source_ref="src/domain/services/orderService.js",
+        ),
+        revision="fixture-revision",
+    )
+    provider = NeedFixtureProvider(
+        {
+            (need.id, "discovery"): (root,),
+            (need.id, "repository_source"): (related,),
+        }
+    )
+
+    report = _resolver(
+        tmp_path,
+        provider,
+        max_candidates=1,
+        max_candidates_per_provider=1,
+    ).resolve_input(
+        _input(tmp_path, (need,), plans=(plan,))
+    )
+
+    assert [item.mode for item in provider.calls] == ["discovery"]
+    assert report.relationships_not_followed[0]["reason"] in {
+        "request_candidate_budget_exhausted",
+        "provider_candidate_budget_exhausted",
+    }
+
+
 def test_retrieval_membership_alone_does_not_ground_a_broad_candidate(
     tmp_path: Path,
 ) -> None:
@@ -1356,7 +1421,7 @@ def test_retrieval_membership_alone_does_not_ground_a_broad_candidate(
     assert report.coverage.requirements[0].status == "gap"
 
 
-def test_semantic_overlap_is_relevance_and_alignment_but_not_grounding(
+def test_semantic_overlap_and_observed_pivot_cannot_supply_need_alignment(
     tmp_path: Path,
 ) -> None:
     need = _requirement("need-semantic-overlap")
@@ -1410,13 +1475,14 @@ def test_semantic_overlap_is_relevance_and_alignment_but_not_grounding(
 
     semantic_only = decisions["semantic-only"]
     assert semantic_only["relevance_eligible"] is True
-    assert semantic_only["alignment_score"] >= 0.7
+    assert semantic_only["alignment_score"] == 0.0
     assert semantic_only["grounded"] is False
     assert semantic_only["satisfied"] is False
     grounded = decisions["structurally-grounded"]
     assert grounded["grounded"] is True
     assert grounded["grounding_reason"] == "grounded_query_signal_observed"
-    assert grounded["satisfied"] is True
+    assert grounded["alignment_score"] == 0.0
+    assert grounded["satisfied"] is False
 
 
 def test_observed_repository_signal_cannot_ground_its_originating_source(
@@ -1505,7 +1571,7 @@ def test_observed_repository_signal_cannot_ground_sibling_chunk_of_same_source(
     assert decision["satisfied"] is False
 
 
-def test_observed_repository_signal_can_ground_independent_canonical_source(
+def test_observed_repository_signal_can_ground_but_not_align_independent_source(
     tmp_path: Path,
 ) -> None:
     need = _requirement("need-independent-corroboration")
@@ -1539,7 +1605,8 @@ def test_observed_repository_signal_can_ground_independent_canonical_source(
     assert decision["grounded"] is True
     assert decision["grounding_sources"] == ["repository-source:observer-a"]
     assert decision["grounding_reason"] == "grounded_query_signal_observed"
-    assert decision["satisfied"] is True
+    assert decision["alignment_score"] == 0.0
+    assert decision["satisfied"] is False
 
 
 def test_explicit_reference_grounding_remains_valid_with_observation_independence(
@@ -1582,7 +1649,7 @@ def test_explicit_reference_grounding_remains_valid_with_observation_independenc
     assert decision["satisfied"] is True
 
 
-def test_grounded_repository_signal_can_support_an_unobserved_requested_identifier(
+def test_grounded_repository_signal_cannot_replace_unobserved_requested_identifier(
     tmp_path: Path,
 ) -> None:
     need = _requirement("need-shipment-audit")
@@ -1636,7 +1703,8 @@ def test_grounded_repository_signal_can_support_an_unobserved_requested_identifi
     assert "fetch_shipment_audit" not in returned_candidate.query_terms
     assert decision["grounded"] is True
     assert decision["grounding_reason"] == "grounded_query_signal_observed"
-    assert decision["satisfied"] is True
+    assert decision["alignment_score"] == 0.0
+    assert decision["satisfied"] is False
 
 
 def test_relationship_expansion_preserves_originating_need_causality(

@@ -21,6 +21,7 @@ from agentsorch.knowledge.backends.solr import (
     _solr_structural_observations,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
 
 
 def _planning_input() -> QueryPlanningInput:
@@ -63,8 +64,10 @@ def _candidate(
 def _follow_up(
     candidate: EvidenceCandidate,
 ) -> QueryPlanningInput | None:
+    prior_input = _planning_input()
     planned, _ = _follow_up_planning_input(
-        prior_input=_planning_input(),
+        prior_input=prior_input,
+        prior_plan=DeterministicQueryPlanningStrategy().plan(prior_input),
         candidates=(candidate,),
         causal_need_refs={
             _candidate_composition_key(candidate): {"need-implementation"}

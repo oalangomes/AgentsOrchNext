@@ -1632,6 +1632,72 @@ YES
 
 ## Completion record
 
+### Post-P8 structural-opportunity fairness PRECHECK — 2026-09-01
+
+A controlled native measurement exposed a generic scheduler defect after the
+P8 completion record: relationship navigation soft-shared residual capacity
+between unresolved Needs, but `_expand_relationships()` still spent each
+Need/provider lease in root-major order. One early canonical target could
+therefore return enough chunks to consume the lease or provider residual before
+later structural targets received a call.
+
+The bounded correction remains inside Context Resolution V2:
+
+- collect and canonicalize Need-causal relationship opportunities before calls;
+- collapse equivalent canonical targets while retaining every deterministic
+  origin, inbound relationship and causal Need association;
+- order opportunities by existing Need/query affinity, relationship confidence,
+  type, canonical target and stable source identity;
+- soft-share only the currently available hard candidate capacity across the
+  remaining eligible targets, releasing unused share immediately;
+- re-run the existing candidate evaluation/satisfaction/coverage snapshot after
+  each early structural opportunity and stop that Need's remaining navigation
+  when the gap closes;
+- retain `_ResolutionBudget` as the sole cumulative hard ledger for request,
+  provider, call, relationship-node and output limits.
+
+PRECHECK risks and required negative proof: deduplication must not lose
+provenance or Need causality; navigation must not grant authority, trust,
+capability, relevance or satisfaction; depth/node/cycle/repository boundaries
+must remain bounded; Need-level fairness, P6 residual use and reclaim must not
+regress. No benchmark corpus/configuration, provider cap, request cap, ranking
+weight, lifecycle behavior, provider contract or public canonical schema is in
+scope.
+
+#### Structural-opportunity fairness implementation and AUDIT — 2026-09-01
+
+The Resolver now represents a canonical relationship target as an internal
+`_RelationshipOpportunity`. Each bounded breadth frontier is canonicalized,
+deduplicated and sorted before provider effects. Candidate capacity is derived
+from current hard residual divided across the remaining eligible opportunities;
+the share is soft, actual admission remains owned by `_ResolutionBudget`, and
+unused share is immediately available to later targets/P6. Early Need-causal
+navigation commits each result/candidate batch to the existing candidate matrix
+and snapshots coverage before scheduling the next target.
+
+Acceptance evidence:
+
+| Behavior | Regression proof | Status |
+|---|---|---|
+| later canonical target survives earlier chunk fan-out; request/provider/call/node hard caps remain cumulative | `test_relationship_chunk_fanout_cannot_starve_a_later_canonical_target` | passed |
+| equivalent canonical targets use one call while retaining every origin/inbound relationship | `test_equivalent_canonical_relationship_targets_share_one_call_and_keep_origins` | passed |
+| a satisfying structural result stops later targets without targeted retrieval | `test_relationship_snapshot_stops_later_targets_after_gap_is_satisfied` | passed |
+| partial structural admission releases residual capacity to P6 | `test_partial_relationship_use_releases_residual_capacity_to_p6` | passed |
+| zero-result target releases its whole share to later navigation and P6 | `test_empty_relationship_target_releases_share_to_later_navigation_and_p6` | passed |
+| navigation remains distinct from satisfaction; Need fairness, depth, nodes, cycles, repository boundaries and reclaim remain intact | existing Context Resolution V2, P6 and repository-navigation regressions | passed |
+
+Validation: focused relationship/P6 modules `80 passed`; wider Context
+Resolution/query-signal/satisfaction matrix `233 passed`; full suite excluding
+exactly `tests/test_benchmark_006.py` `1130 passed, 2 skipped`; branch coverage
+`85.09%`; Ruff, mypy (`79` source files), build, repository guidance and
+`git diff --check` passed. Benchmark 006 was not executed.
+
+Architecture Guardian AUDIT: `PASS`. Checked `AG-01`, `AG-02`, `AG-03`,
+`AG-04`, `AG-09`, `AG-10`, `AG-12`, `AG-13`, `AG-14`, `AG-16`, `AG-17` and
+`AG-20`. No authority promotion, budget reset/parallel ledger, benchmark
+hardcode, provider/lifecycle scope drift, replay effect or unresolved finding
+was found.
+
 - branch: `codex/issue-3-internal-inference`
 - base: `adc1ad7193892fb4c8933a5f96059afcb4f505bd`
 - synchronized `origin/main` at P8: `41050922c2035638cf9299519c56e3991769b4a0`

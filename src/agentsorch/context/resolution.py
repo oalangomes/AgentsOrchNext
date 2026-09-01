@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import time
@@ -11,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal, Protocol, cast
 from collections.abc import Callable, Iterable, Mapping
+from urllib.parse import unquote
 
 from agentsorch.contracts import (
     CanonicalContextState,
@@ -59,7 +61,7 @@ class ContextProviderError(ContextResolutionError):
         self.metadata = dict(metadata or {})
 
 
-ResolutionMode = Literal["reference", "discovery", "targeted"]
+ResolutionMode = Literal["reference", "repository_source", "discovery", "targeted"]
 CapabilitySource = Literal[
     "provider_declared",
     "provider_classification",
@@ -107,6 +109,51 @@ class ContextReference:
     def to_mapping(self) -> dict[str, object]:
         return {
             key: value for key, value in asdict(self).items() if value not in (None, "", (), {}, [])
+        }
+
+
+@dataclass(frozen=True)
+class RepositorySourceReference:
+    """Exact repository-local source navigation intent.
+
+    This contract identifies a canonical path inside one repository snapshot. It
+    is intentionally distinct from external/issue-style ``ContextReference``
+    values and grants neither relevance nor requirement satisfaction.
+    """
+
+    repository: str
+    source_ref: str
+    raw: str
+    origin_source_ref: str
+    revision: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.repository.strip():
+            raise ValueError("RepositorySourceReference repository must not be empty")
+        if not _is_canonical_repository_path(self.source_ref):
+            raise ValueError("RepositorySourceReference source_ref must be a canonical path")
+        if not self.raw.strip() or not self.origin_source_ref.strip():
+            raise ValueError("RepositorySourceReference raw/origin_source_ref must not be empty")
+
+    @classmethod
+    def from_mapping(cls, data: object) -> RepositorySourceReference:
+        if not isinstance(data, Mapping):
+            raise ValueError("RepositorySourceReference must be an object")
+        return cls(
+            repository=str(data.get("repository", "")),
+            source_ref=str(data.get("source_ref", "")),
+            raw=str(data.get("raw", "")),
+            origin_source_ref=str(data.get("origin_source_ref", "")),
+            revision=(
+                str(data["revision"]) if data.get("revision") is not None else None
+            ),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in asdict(self).items()
+            if value not in (None, "", (), {}, [])
         }
 
 
@@ -1149,7 +1196,11 @@ class ContextProviderDefinition:
     settings: dict[str, object] = field(default_factory=dict)
 
     def supports(self, mode: ResolutionMode) -> bool:
-        declared_modes = {item for item in self.capabilities if item in {"reference", "discovery"}}
+        declared_modes = {
+            item
+            for item in self.capabilities
+            if item in {"reference", "repository_source", "discovery"}
+        }
         if mode == "targeted":
             mode = "discovery"
         return mode in declared_modes if declared_modes else mode == "discovery"
@@ -1319,6 +1370,7 @@ class ContextResolutionRequest:
     max_candidates: int
     mode: ResolutionMode = "discovery"
     references: tuple[ContextReference, ...] = ()
+    repository_sources: tuple[RepositorySourceReference, ...] = ()
     resolution_depth: int = 0
     required_knowledge_types: tuple[str, ...] = ()
     evidence_requirements: tuple[EvidenceRequirement, ...] = ()
@@ -1522,6 +1574,34 @@ class _ProviderCompatibility:
 
     step: PlanStep | None = None
     state: CanonicalContextState | None = None
+
+
+@dataclass(frozen=True)
+class _RelationshipOpportunityOrigin:
+    """One causal origin contributing to a canonical navigation opportunity."""
+
+    candidate: EvidenceCandidate
+    relationship: EvidenceRelationship
+    depth: int
+    canonical_target: str
+    unresolved_reference: Mapping[str, object]
+    mode: ResolutionMode
+    target_repository: str | None
+    references: tuple[ContextReference, ...] = ()
+    repository_sources: tuple[RepositorySourceReference, ...] = ()
+
+
+@dataclass(frozen=True)
+class _RelationshipOpportunity:
+    """One deterministically scheduled canonical structural target."""
+
+    identity: tuple[str, ...]
+    mode: ResolutionMode
+    target_repository: str | None
+    references: tuple[ContextReference, ...]
+    repository_sources: tuple[RepositorySourceReference, ...]
+    origins: tuple[_RelationshipOpportunityOrigin, ...]
+    priority: tuple[int, float, str, str, str]
 
 
 @dataclass
@@ -1740,13 +1820,24 @@ class _ResolutionBudgetLease:
     provider_id: str
     allowed_max_candidates: int
     derivation_basis: dict[str, object]
+    allowed_max_calls: int | None = None
     actual_returned: int = 0
     actual_admitted: int = 0
+    actual_calls: int = 0
     modes: list[str] = field(default_factory=list)
 
     @property
     def remaining(self) -> int:
         return max(0, self.allowed_max_candidates - self.actual_admitted)
+
+    @property
+    def remaining_calls(self) -> int | None:
+        if self.allowed_max_calls is None:
+            return None
+        return max(0, self.allowed_max_calls - self.actual_calls)
+
+    def record_call(self) -> None:
+        self.actual_calls += 1
 
     def record(self, result: ContextProviderResult) -> None:
         returned = result.metadata.get("candidates_returned")
@@ -1766,6 +1857,9 @@ class _ResolutionBudgetLease:
             "actual_returned": self.actual_returned,
             "actual_admitted": self.actual_admitted,
             "unused_released": self.remaining,
+            "allowed_max_calls": self.allowed_max_calls,
+            "actual_calls": self.actual_calls,
+            "unused_calls_released": self.remaining_calls,
             "modes": list(self.modes),
             "derivation_basis": self.derivation_basis,
         }
@@ -2000,6 +2094,146 @@ class _NeedBudgetAllocator:
             },
         )
 
+    def relationship_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+        provider_waiting: tuple[EvidenceRequirement, ...],
+        request_waiting: tuple[EvidenceRequirement, ...],
+    ) -> _ResolutionBudgetLease:
+        """Soft-share residual capacity for bounded Need-causal navigation."""
+
+        provider_remaining = self.budget.provider_candidates_remaining(provider_id)
+        request_remaining = self.budget.request_candidates_remaining
+        relationship_calls_remaining = max(
+            0,
+            self.budget.relationship_call_limit - self.budget.relationship_calls_used,
+        )
+        waiting_provider = provider_waiting or (requirement,)
+        waiting_request = request_waiting or (requirement,)
+        provider_allowed = self._weighted_share(
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=waiting_provider,
+        )
+        request_allowed = self._weighted_share(
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+        )
+        provider_allowed = self._protect_waiting_minimum(
+            allowed=provider_allowed,
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=waiting_provider,
+            current_already_attempted=False,
+        )
+        request_allowed = self._protect_waiting_minimum(
+            allowed=request_allowed,
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+            current_already_attempted=False,
+        )
+        call_allowed = self._weighted_share(
+            remaining=relationship_calls_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+        )
+        call_allowed = self._protect_waiting_minimum(
+            allowed=call_allowed,
+            remaining=relationship_calls_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+            current_already_attempted=False,
+        )
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase="relationship_navigation",
+            provider_id=provider_id,
+            allowed_max_candidates=min(provider_allowed, request_allowed),
+            allowed_max_calls=call_allowed,
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "minimum_relevant": requirement.minimum_relevant,
+                "target": requirement.target,
+                "requirement_weight": self.requirement_weight(requirement),
+                "provider_waiting": [item.id for item in waiting_provider],
+                "request_waiting": [item.id for item in waiting_request],
+                "provider_remaining_before": provider_remaining,
+                "request_remaining_before": request_remaining,
+                "relationship_calls_remaining_before": relationship_calls_remaining,
+                "structural_navigation_precedes_broader_refinement": True,
+                "hard_budget_reset": False,
+            },
+        )
+
+    @staticmethod
+    def structural_opportunity_share(*, remaining: int, waiting: int) -> int:
+        """Protect waiting canonical targets using only currently available capacity."""
+
+        if remaining <= 0 or waiting <= 0:
+            return 0
+        return max(1, remaining // waiting)
+
+    def reclaim_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+        provider_waiting: tuple[EvidenceRequirement, ...],
+        request_waiting: tuple[EvidenceRequirement, ...],
+    ) -> _ResolutionBudgetLease:
+        """Soft-share residual hard capacity for one bounded discovery continuation."""
+
+        provider_remaining = self.budget.provider_candidates_remaining(provider_id)
+        request_remaining = self.budget.request_candidates_remaining
+        provider_allowed = self._weighted_share(
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=provider_waiting or (requirement,),
+        )
+        request_allowed = self._weighted_share(
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=request_waiting or (requirement,),
+        )
+        provider_allowed = self._protect_waiting_minimum(
+            allowed=provider_allowed,
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=provider_waiting or (requirement,),
+            current_already_attempted=False,
+        )
+        request_allowed = self._protect_waiting_minimum(
+            allowed=request_allowed,
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=request_waiting or (requirement,),
+            current_already_attempted=False,
+        )
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase="reclaim_discovery",
+            provider_id=provider_id,
+            allowed_max_candidates=min(provider_allowed, request_allowed),
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "minimum_relevant": requirement.minimum_relevant,
+                "target": requirement.target,
+                "requirement_weight": self.requirement_weight(requirement),
+                "provider_waiting": [item.id for item in provider_waiting],
+                "request_waiting": [item.id for item in request_waiting],
+                "provider_remaining_before": provider_remaining,
+                "request_remaining_before": request_remaining,
+                "residual_reclaim": True,
+                "hard_budget_reset": False,
+            },
+        )
+
     def release(self, lease: _ResolutionBudgetLease) -> None:
         if lease.phase.startswith("initial_"):
             self.initial_request_used += lease.actual_admitted
@@ -2146,6 +2380,7 @@ def _provider_request(
     max_candidates: int,
     mode: ResolutionMode,
     references: tuple[ContextReference, ...] = (),
+    repository_sources: tuple[RepositorySourceReference, ...] = (),
     resolution_depth: int = 0,
     required_knowledge_types: tuple[str, ...] = (),
     evidence_requirements: tuple[EvidenceRequirement, ...] = (),
@@ -2161,6 +2396,7 @@ def _provider_request(
         max_candidates=max_candidates,
         mode=mode,
         references=references,
+        repository_sources=repository_sources,
         resolution_depth=resolution_depth,
         required_knowledge_types=required_knowledge_types,
         evidence_requirements=evidence_requirements,
@@ -2327,19 +2563,203 @@ def _candidate_source_contains_identifier(
     candidate: EvidenceCandidate,
     identifier: str,
 ) -> bool:
-    """Require the nominated symbol to occur in bounded source evidence."""
+    """Require the normalized identifier to occur in bounded source evidence.
+
+    Canonical repository projections may case-fold identifiers while source
+    excerpts preserve original spelling. Exact refinement proof therefore uses
+    case-insensitive lexical equality with the same identifier boundaries; it
+    does not fall back to substring matching.
+    """
 
     return bool(
         re.search(
             rf"(?<![A-Za-z0-9_]){re.escape(identifier)}(?![A-Za-z0-9_])",
             candidate.content,
+            flags=re.IGNORECASE,
         )
+    )
+
+
+def _identifier_has_explicit_shape(value: str) -> bool:
+    """Whether lexical form carries at least two meaningful identifier parts.
+
+    Separator presence alone is not structural specificity: names such as
+    _id or __testables are source-proven symbols but weak exact pivots.
+    Camel/Pascal/snake identifiers qualify only when their spelling exposes two
+    meaningful components; case-folded providers can still qualify through the
+    Need-anchor extension path in _refinement_identifier_is_specific.
+    """
+
+    if not value.isidentifier():
+        return False
+    normalized = re.sub(r"[_./:-]+", " ", value)
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
+    parts = tuple(
+        part
+        for part in normalized.split()
+        if len(part) >= 3
+    )
+    return len(parts) >= 2
+
+
+def _refinement_identifier_parts(value: str) -> tuple[str, ...]:
+    normalized = re.sub(r"[_./:-]+", " ", value)
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
+    return tuple(
+        part.casefold()
+        for part in normalized.split()
+        if len(part) >= 3
+    )
+
+
+def _refinement_anchor_terms(
+    planning_input: QueryPlanningInput,
+    prior_plan: ContextQueryPlan,
+) -> set[str]:
+    """Derive narrow Need anchors without promoting broad objective prose.
+
+    Prefer identifier-derived planner signals because they preserve the causal
+    identity of a compound lifecycle subject even when provider projections
+    case-fold source identifiers. Fall back to the lifecycle-owned subject only
+    when the plan contains no such derived anchors.
+    """
+
+    anchors = {
+        signal.value.casefold()
+        for signal in prior_plan.query.signals
+        if (
+            signal.source == "identifier_derived"
+            or signal.origin == "identifier_derived"
+        )
+        and signal.type in {"exact", "semantic"}
+        and len(signal.value.strip()) >= 3
+    }
+    if anchors:
+        return anchors
+    return {
+        part
+        for part in _refinement_identifier_parts(
+            planning_input.need_semantics.subject
+        )
+        if len(part) >= 3
+    }
+
+
+def _refinement_existing_signal_kinds(
+    prior_plan: ContextQueryPlan,
+) -> dict[str, set[str]]:
+    existing: dict[str, set[str]] = {}
+    provenance_by_index = {
+        item.signal_index: item
+        for item in prior_plan.signal_provenance
+    }
+    for index, signal in enumerate(prior_plan.query.signals):
+        provenance = provenance_by_index.get(index)
+        existing.setdefault(signal.value.casefold(), set()).add(
+            provenance.knowledge_kind if provenance is not None else "unknown"
+        )
+    return existing
+
+
+def _refinement_identifier_is_specific(
+    value: str,
+    *,
+    anchors: set[str],
+) -> bool:
+    """Require a novel compound identity that remains causally tied to the Need.
+
+    Canonical projections may case-fold source identifiers, so camel-case shape
+    alone is not required. A pivot must extend at least one lifecycle-owned
+    anchor with additional identifier information; echoing the anchor itself is
+    never enough for independent exact grounding.
+    """
+
+    normalized = value.strip().casefold()
+    if not normalized.isidentifier():
+        return False
+    if _identifier_has_explicit_shape(value.strip()):
+        return True
+    matched_anchors = {
+        anchor
+        for anchor in anchors
+        if anchor != normalized
+        and len(anchor) >= 3
+        and anchor in normalized
+    }
+    if not matched_anchors:
+        return False
+    residual = normalized
+    for anchor in sorted(matched_anchors, key=len, reverse=True):
+        residual = residual.replace(anchor, "", 1)
+    return len(residual.strip("_")) >= 3
+
+
+def _refinement_observation_priority(
+    observation: EvidenceObservation,
+    *,
+    candidate: EvidenceCandidate,
+    anchors: set[str],
+) -> tuple[int, int, int, float, float, int, str, str, str]:
+    subtype_priority = {
+        "symbol": 0,
+        "lexical_identifier": 1,
+        "content_identifier": 2,
+    }
+    normalized = observation.value.casefold()
+    matched_anchors = {
+        anchor
+        for anchor in anchors
+        if anchor == normalized or anchor in normalized
+    }
+    source_affinity = sum(
+        anchor in candidate.source.casefold()
+        for anchor in anchors
+    )
+    normalized_alignment = (
+        candidate.query_alignment_score
+        if candidate.query_alignment_score is not None
+        else 0.0
+    )
+    return (
+        -len(matched_anchors),
+        -source_affinity,
+        subtype_priority.get(observation.subtype, 99),
+        -normalized_alignment,
+        -candidate.score,
+        -len(normalized),
+        normalized,
+        candidate.source_identity,
+        candidate.id,
+    )
+
+
+def _refinement_observation_eligible(
+    observation: EvidenceObservation,
+    *,
+    anchors: set[str],
+    requested_identifiers: set[str],
+) -> bool:
+    if observation.category != "identifier":
+        return False
+    if observation.subtype not in {
+        "symbol",
+        "lexical_identifier",
+        "content_identifier",
+    }:
+        return False
+    normalized = observation.value.strip().casefold()
+    if normalized in requested_identifiers:
+        return True
+    return _refinement_identifier_is_specific(
+        observation.value,
+        anchors=anchors,
     )
 
 
 def _follow_up_planning_input(
     *,
     prior_input: QueryPlanningInput,
+    prior_plan: ContextQueryPlan,
     candidates: tuple[EvidenceCandidate, ...],
     causal_need_refs: dict[_CandidateCompositionKey, set[str]],
     need_id: str,
@@ -2353,42 +2773,63 @@ def _follow_up_planning_input(
     }
     admitted: list[QueryPlanningObservedSignal] = []
     evidence_refs: list[str] = []
-    for candidate in sorted(candidates, key=lambda item: (item.provider, item.id)):
+    anchors = _refinement_anchor_terms(prior_input, prior_plan)
+    requested_identifier_keys = {
+        item.casefold() for item in prior_input.requested_identifiers
+    }
+    existing_signal_kinds = _refinement_existing_signal_kinds(prior_plan)
+    ranked_observations: list[tuple[EvidenceCandidate, EvidenceObservation]] = []
+    for candidate in candidates:
         key = _candidate_composition_key(candidate)
         if need_id not in causal_need_refs.get(key, set()):
             continue
         source_ref = candidate.source_identity
-        observations = sorted(
-            (
-                item
-                for item in candidate.observations
-                if item.category == "identifier"
-                and item.subtype
-                in {"symbol", "lexical_identifier", "content_identifier"}
-                and item.source_ref == source_ref
-            ),
-            key=lambda item: (item.subtype, item.value.casefold(), item.value),
-        )
-        for observation in observations:
-            value = observation.value.strip()
-            if (
-                not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
-                or not _candidate_source_contains_identifier(candidate, value)
-                or value.casefold() in already_observed
-                or any(item.value.casefold() == value.casefold() for item in admitted)
-            ):
-                continue
-            admitted.append(
-                QueryPlanningObservedSignal(
-                    value=value,
-                    kind="observed_repository",
-                    source_ref=source_ref,
-                    pass_index=evidence_pass_index,
-                )
+        ranked_observations.extend(
+            (candidate, observation)
+            for observation in candidate.observations
+            if observation.source_ref == source_ref
+            and _refinement_observation_eligible(
+                observation,
+                anchors=anchors,
+                requested_identifiers=requested_identifier_keys,
             )
-            evidence_refs.append(source_ref)
-            if len(admitted) >= limit:
-                break
+        )
+    ranked_observations.sort(
+        key=lambda item: _refinement_observation_priority(
+            item[1],
+            candidate=item[0],
+            anchors=anchors,
+        )
+    )
+    for candidate, observation in ranked_observations:
+        source_ref = candidate.source_identity
+        value = observation.value.strip()
+        existing_kinds = existing_signal_kinds.get(value.casefold(), set())
+        existing_can_gain_grounding = bool(
+            existing_kinds.intersection(
+                {"requested_identifier", "explicit_reference"}
+            )
+        )
+        if (
+            not _OBSERVED_REPOSITORY_IDENTIFIER.fullmatch(value)
+            or not _candidate_source_contains_identifier(candidate, value)
+            or (
+                existing_kinds
+                and not existing_can_gain_grounding
+            )
+            or value.casefold() in already_observed
+            or any(item.value.casefold() == value.casefold() for item in admitted)
+        ):
+            continue
+        admitted.append(
+            QueryPlanningObservedSignal(
+                value=value,
+                kind="observed_repository",
+                source_ref=source_ref,
+                pass_index=evidence_pass_index,
+            )
+        )
+        evidence_refs.append(source_ref)
         if len(admitted) >= limit:
             break
     if not admitted:
@@ -3409,6 +3850,9 @@ class ContextResolver:
             need_id: persisted.plan
             for need_id, persisted in persisted_plan_by_need.items()
         }
+        # Keep the durable initial plan so staged-capacity reclaim can continue
+        # broad discovery without accidentally replaying a targeted P6 query.
+        initial_plan_by_need = dict(plan_by_need)
         query = _merge_need_queries(tuple(plan_by_need.values()))
         provider_results: list[ContextProviderResult] = []
         candidates: list[EvidenceCandidate] = []
@@ -3424,6 +3868,13 @@ class ContextResolver:
         skipped_need_reasons: dict[str, str] = {}
         scheduling_audit: list[dict[str, object]] = []
         initial_opportunity_completed: set[str] = set()
+        relationship_opportunity_completed: set[str] = set()
+        relationship_navigation_completed = False
+        relationship_followed_audit: list[dict[str, object]] = []
+        relationship_not_followed_audit: list[dict[str, object]] = []
+        relationship_attempted_by_need: dict[str, set[tuple[str, ...]]] = {
+            item.id: set() for item in requirements
+        }
 
         reusable = budget.admit_reusable(resolution_input.reusable_evidence)
         candidates.extend(reusable)
@@ -3965,6 +4416,154 @@ class ContextResolver:
                 )
                 continue
 
+            if (
+                not relationship_navigation_completed
+                and follow_up_policy.enabled
+                and coverage.gaps
+                and candidates
+            ):
+                relationship_navigation_completed = True
+                navigation_requirements = tuple(
+                    sorted(
+                        (
+                            requirement_by_id[item.requirement_id]
+                            for item in coverage.gaps
+                            if item.requirement_id in plan_by_need
+                        ),
+                        key=lambda item: (-item.priority, item.id),
+                    )
+                )
+                for navigation_requirement in navigation_requirements:
+                    if not _coverage_has_gap(
+                        coverage, navigation_requirement.id
+                    ):
+                        relationship_opportunity_completed.add(
+                            navigation_requirement.id
+                        )
+                        continue
+                    navigation_plan = plan_by_need[navigation_requirement.id]
+                    roots = tuple(
+                        item
+                        for item in candidates
+                        if navigation_requirement.id
+                        in candidate_causal_need_refs.get(
+                            _candidate_composition_key(item), set()
+                        )
+                    )
+                    if not roots:
+                        relationship_opportunity_completed.add(
+                            navigation_requirement.id
+                        )
+                        continue
+                    current_navigation_waiting = tuple(
+                        item
+                        for item in navigation_requirements
+                        if item.id not in relationship_opportunity_completed
+                        and _coverage_has_gap(coverage, item.id)
+                    )
+                    for navigation_provider_id in provider_ids:
+                        definition = self.providers[navigation_provider_id]
+                        if (
+                            not definition.enabled
+                            or not (
+                                definition.supports("repository_source")
+                                or definition.supports("reference")
+                            )
+                            or (
+                                definition.requires_network
+                                and not self.policy.allow_network
+                            )
+                        ):
+                            continue
+                        lease = allocator.relationship_opportunity(
+                            requirement=navigation_requirement,
+                            provider_id=navigation_provider_id,
+                            provider_waiting=current_navigation_waiting,
+                            request_waiting=current_navigation_waiting,
+                        )
+                        if (
+                            lease.remaining == 0
+                            or lease.remaining_calls == 0
+                        ):
+                            allocator.release(lease)
+                            continue
+
+                        def snapshot_after_relationship_opportunity(
+                            newly_expanded: tuple[EvidenceCandidate, ...],
+                            opportunity_result: ContextProviderResult,
+                            need_id: str = navigation_requirement.id,
+                        ) -> bool:
+                            nonlocal ranked, evaluations, satisfactions
+                            nonlocal selected, coverage, discarded
+                            provider_results.append(opportunity_result)
+                            candidates.extend(newly_expanded)
+                            (
+                                ranked,
+                                evaluations,
+                                satisfactions,
+                                selected,
+                                coverage,
+                                discarded,
+                            ) = snapshot()
+                            return not _coverage_has_gap(
+                                coverage, need_id
+                            )
+
+                        (
+                            expanded,
+                            _expansion_results,
+                            early_followed,
+                            early_not_followed,
+                        ) = self._expand_relationships(
+                            initial=roots,
+                            query=navigation_plan.query,
+                            resolution_input=resolution_input,
+                            evidence_requirements=(navigation_requirement,),
+                            provider_ids=(navigation_provider_id,),
+                            repository_hint=repository_hint,
+                            knowledge_manifest=active_manifest,
+                            compatibility=compatibility,
+                            budget=budget,
+                            candidate_causal_need_refs=candidate_causal_need_refs,
+                            lease=lease,
+                            on_opportunity=snapshot_after_relationship_opportunity,
+                            attempted_opportunities=relationship_attempted_by_need[
+                                navigation_requirement.id
+                            ],
+                        )
+                        allocator.release(lease)
+                        # The bounded callback commits each result/candidate batch
+                        # before its incremental coverage snapshot. The returned
+                        # collections remain the audit summary and must not be
+                        # appended a second time here.
+                        relationship_followed_audit.extend(early_followed)
+                        relationship_not_followed_audit.extend(
+                            early_not_followed
+                        )
+                        scheduling_audit.append(
+                            {
+                                "phase": "relationship_navigation",
+                                "need": navigation_requirement.id,
+                                "provider": navigation_provider_id,
+                                "candidate_count": len(expanded),
+                                "provider_calls": lease.actual_calls,
+                                "hard_request_remaining": (
+                                    budget.request_candidates_remaining
+                                ),
+                                "hard_provider_remaining": (
+                                    budget.provider_candidates_remaining(
+                                        navigation_provider_id
+                                    )
+                                ),
+                                "status": "completed",
+                            }
+                        )
+                        if expanded:
+                            break
+                    relationship_opportunity_completed.add(
+                        navigation_requirement.id
+                    )
+
             if _coverage_has_gap(coverage, requirement.id):
                 scheduling_audit.append(
                     {
@@ -4024,14 +4623,30 @@ class ContextResolver:
                                     "observed_signal_budget_exhausted"
                                 )
                                 break
-                            observed_limit = min(
+                            remaining_observations = (
                                 follow_up_budget.remaining_observations(
                                     refinement_round
-                                ),
+                                )
+                            )
+                            waiting_observation_needs = (
+                                waiting_follow_up_requirements(
+                                    requirement,
+                                    round_index=refinement_round,
+                                )
+                            )
+                            observation_share = max(
+                                1,
+                                remaining_observations
+                                // max(1, len(waiting_observation_needs)),
+                            )
+                            observed_limit = min(
+                                remaining_observations,
+                                observation_share,
                                 follow_up_budget.remaining_planning_signals,
                             )
                             next_input, observed_refs = _follow_up_planning_input(
                                 prior_input=current_planning_input,
+                                prior_plan=plan,
                                 candidates=tuple(candidates),
                                 causal_need_refs=candidate_causal_need_refs,
                                 need_id=requirement.id,
@@ -4449,24 +5064,156 @@ class ContextResolver:
                         if not _coverage_has_gap(coverage, requirement.id):
                             break
 
+        # Progressive initial staging protects bounded refinement opportunity.
+        # If refinement cannot consume that residual (for example because no
+        # source-proven observation or useful follow-up plan exists), reclaim the
+        # still-unused hard capacity with one bounded continuation of the
+        # ORIGINAL discovery plan. This is not a reset: _ResolutionBudget remains
+        # the sole cumulative request/provider ledger.
+        if (
+            follow_up_policy.enabled
+            and coverage.gaps
+            and budget.request_candidates_remaining > 0
+        ):
+            reclaim_requirements = tuple(
+                sorted(
+                    (
+                        requirement_by_id[item.requirement_id]
+                        for item in coverage.gaps
+                        if item.requirement_id in initial_plan_by_need
+                    ),
+                    key=lambda item: (-item.priority, item.id),
+                )
+            )
+            for requirement in reclaim_requirements:
+                if not _coverage_has_gap(coverage, requirement.id):
+                    continue
+                initial_plan = initial_plan_by_need[requirement.id]
+                repository_hint, active_manifest = retrieval_context()
+                current_reclaim_waiting = tuple(
+                    item
+                    for item in reclaim_requirements
+                    if _coverage_has_gap(coverage, item.id)
+                )
+                for provider_id in provider_ids:
+                    if not _coverage_has_gap(coverage, requirement.id):
+                        break
+                    definition = self.providers[provider_id]
+                    if (
+                        not definition.enabled
+                        or not definition.supports("discovery")
+                        or not _provider_supports_requirement(definition, requirement)
+                        or (
+                            definition.requires_network
+                            and not self.policy.allow_network
+                        )
+                    ):
+                        continue
+                    discovery_repository = _provider_repository(
+                        definition, repository_hint
+                    )
+                    if not _repository_allowed(
+                        discovery_repository,
+                        current_repository=repository_hint,
+                        policy=self.policy.cross_repository,
+                    ):
+                        continue
+                    provider_waiting = tuple(
+                        item
+                        for item in current_reclaim_waiting
+                        if _provider_supports_requirement(definition, item)
+                    )
+                    lease = allocator.reclaim_opportunity(
+                        requirement=requirement,
+                        provider_id=provider_id,
+                        provider_waiting=provider_waiting,
+                        request_waiting=current_reclaim_waiting,
+                    )
+                    if lease.remaining == 0:
+                        allocator.release(lease)
+                        continue
+                    result = self._invoke_need_provider(
+                        adapter=get_context_provider_adapter(definition.adapter),
+                        definition=definition,
+                        request=_provider_request(
+                            resolution_input=resolution_input,
+                            query=initial_plan.query,
+                            max_candidates=lease.remaining,
+                            mode="discovery",
+                            required_knowledge_types=(requirement.knowledge_type,),
+                            evidence_requirements=(requirement,),
+                            knowledge_manifest=active_manifest,
+                            compatibility=compatibility,
+                        ),
+                        need_id=requirement.id,
+                        budget=budget,
+                        lease=lease,
+                    )
+                    allocator.release(lease)
+                    if result is None:
+                        continue
+                    provider_results.append(result)
+                    candidates.extend(result.candidates)
+                    _associate_candidates(
+                        candidate_retrieval_need_refs,
+                        result.candidates,
+                        requirement.id,
+                    )
+                    _associate_candidates(
+                        candidate_causal_need_refs,
+                        result.candidates,
+                        requirement.id,
+                    )
+                    (
+                        ranked,
+                        evaluations,
+                        satisfactions,
+                        selected,
+                        coverage,
+                        discarded,
+                    ) = snapshot()
+                    scheduling_audit.append(
+                        {
+                            "phase": "reclaim_discovery",
+                            "need": requirement.id,
+                            "provider": provider_id,
+                            "candidate_count": len(result.candidates),
+                            "hard_request_remaining": (
+                                budget.request_candidates_remaining
+                            ),
+                            "hard_provider_remaining": (
+                                budget.provider_candidates_remaining(provider_id)
+                            ),
+                            "status": "completed",
+                        }
+                    )
+
         if coverage.gaps and candidates:
             repository_hint, active_manifest = retrieval_context()
-            expanded, expansion_results, followed, not_followed = (
-                self._expand_relationships(
-                    initial=tuple(candidates),
-                    query=query,
-                    resolution_input=resolution_input,
-                    evidence_requirements=requirements,
-                    provider_ids=provider_ids,
-                    repository_hint=repository_hint,
-                    knowledge_manifest=active_manifest,
-                    compatibility=compatibility,
-                    budget=budget,
-                    candidate_causal_need_refs=candidate_causal_need_refs,
-                )
+            (
+                expanded,
+                expansion_results,
+                final_followed,
+                final_not_followed,
+            ) = self._expand_relationships(
+                initial=tuple(candidates),
+                query=query,
+                resolution_input=resolution_input,
+                evidence_requirements=requirements,
+                provider_ids=provider_ids,
+                repository_hint=repository_hint,
+                knowledge_manifest=active_manifest,
+                compatibility=compatibility,
+                budget=budget,
+                candidate_causal_need_refs=candidate_causal_need_refs,
+                attempted_opportunities=set().union(
+                    *relationship_attempted_by_need.values()
+                ),
             )
             provider_results.extend(expansion_results)
             candidates.extend(expanded)
+            relationship_followed_audit.extend(final_followed)
+            relationship_not_followed_audit.extend(final_not_followed)
             (
                 ranked,
                 evaluations,
@@ -4475,8 +5222,8 @@ class ContextResolver:
                 coverage,
                 discarded,
             ) = snapshot()
-        else:
-            followed, not_followed = (), ()
+        followed = tuple(relationship_followed_audit)
+        not_followed = tuple(relationship_not_followed_audit)
 
         if follow_up_policy.enabled and follow_up_budget.passes_used >= follow_up_budget.max_passes:
             for unresolved in coverage.gaps:
@@ -5054,12 +5801,16 @@ class ContextResolver:
                 metadata={
                     **exc.metadata,
                     "failure_isolated": (
-                        request.mode == "reference" or exc.category in self.policy.fallback_on
+                        request.mode in {"reference", "repository_source"}
+                        or exc.category in self.policy.fallback_on
                     ),
                     "category": exc.category,
                 },
             )
-            if request.mode != "reference" and exc.category not in self.policy.fallback_on:
+            if (
+                request.mode not in {"reference", "repository_source"}
+                and exc.category not in self.policy.fallback_on
+            ):
                 raise
             return failed
         duration_ms = int((time.monotonic() - provider_started) * 1000)
@@ -5068,6 +5819,223 @@ class ContextResolver:
             provider=definition.id,
             mode=request.mode,
             duration_ms=max(result.duration_ms, duration_ms),
+        )
+
+    def _collect_relationship_opportunities(
+        self,
+        *,
+        frontier: tuple[tuple[EvidenceCandidate, int], ...],
+        query: ContextQuery,
+        resolution_input: ContextResolutionInput,
+        repository_hint: str | None,
+        visited: set[str],
+        visited_repository_paths: set[tuple[str, str]],
+        attempted: set[tuple[str, ...]],
+    ) -> tuple[
+        tuple[_RelationshipOpportunity, ...],
+        tuple[dict[str, object], ...],
+    ]:
+        grouped: dict[tuple[str, ...], list[_RelationshipOpportunityOrigin]] = {}
+        not_followed: list[dict[str, object]] = []
+        ordered_frontier = sorted(
+            frontier,
+            key=lambda item: (
+                item[1],
+                -(item[0].query_alignment_score or 0.0),
+                -item[0].score,
+                item[0].source_identity,
+                item[0].id,
+            ),
+        )
+        for candidate, depth in ordered_frontier:
+            for relationship in candidate.relationships:
+                audit: dict[str, object] = {
+                    "from": candidate.source_identity,
+                    "type": relationship.type,
+                    "target": relationship.target,
+                    "confidence": relationship.confidence,
+                    "depth": depth + 1,
+                }
+                if depth >= self.policy.relationship_max_depth:
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "max_depth"}
+                    )
+                    continue
+                if relationship.type not in self.policy.allowed_relationship_types:
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "relationship_type_not_allowed",
+                        }
+                    )
+                    continue
+                if relationship.confidence < self.policy.relationship_min_confidence:
+                    not_followed.append(
+                        {**audit, "action": "discarded", "reason": "low_confidence"}
+                    )
+                    continue
+
+                references = detect_references(
+                    relationship.target, repository=repository_hint
+                )
+                repository_sources: tuple[RepositorySourceReference, ...] = ()
+                navigation_mode: ResolutionMode = "reference"
+                identity: tuple[str, ...]
+                if references:
+                    reference = references[0]
+                    canonical_target = reference.source_ref
+                    unresolved_reference = reference.to_mapping()
+                    target_repository = reference.repository
+                    identity = (
+                        navigation_mode,
+                        reference.provider,
+                        _normalize_repository(reference.repository)
+                        if reference.repository
+                        else "",
+                        canonical_target.casefold(),
+                    )
+                    if reference.source_ref in visited:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": "already_resolved_or_cycle",
+                            }
+                        )
+                        continue
+                else:
+                    repository_source, failure_reason = (
+                        _resolve_repository_relationship_target(
+                            candidate,
+                            relationship.target,
+                            current_repository=repository_hint,
+                            current_revision=resolution_input.revision,
+                        )
+                    )
+                    if repository_source is None:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": failure_reason,
+                            }
+                        )
+                        continue
+                    repository_sources = (repository_source,)
+                    navigation_mode = "repository_source"
+                    canonical_target = repository_source.source_ref
+                    unresolved_reference = repository_source.to_mapping()
+                    target_repository = repository_source.repository
+                    repository_visit_key = (
+                        repository_source.repository.casefold(),
+                        repository_source.source_ref.casefold(),
+                    )
+                    audit.update(
+                        {
+                            "raw_target": relationship.target,
+                            "canonical_target": canonical_target,
+                            "target_resolution": "canonical_repository_target",
+                            "repository": repository_source.repository,
+                            "revision": repository_source.revision,
+                        }
+                    )
+                    if repository_visit_key in visited_repository_paths:
+                        not_followed.append(
+                            {
+                                **audit,
+                                "action": "discarded",
+                                "reason": "already_resolved_or_cycle",
+                            }
+                        )
+                        continue
+                    identity = (
+                        navigation_mode,
+                        _normalize_repository(repository_source.repository),
+                        canonical_target.casefold(),
+                        repository_source.revision or "",
+                    )
+                if identity in attempted:
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "already_resolved_or_cycle",
+                        }
+                    )
+                    continue
+                if not _repository_allowed(
+                    target_repository,
+                    current_repository=repository_hint,
+                    policy=self.policy.cross_repository,
+                ):
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "cross_repository_not_allowed",
+                            "unresolved_reference": unresolved_reference,
+                        }
+                    )
+                    continue
+                grouped.setdefault(identity, []).append(
+                    _RelationshipOpportunityOrigin(
+                        candidate=candidate,
+                        relationship=relationship,
+                        depth=depth,
+                        canonical_target=canonical_target,
+                        unresolved_reference=unresolved_reference,
+                        mode=navigation_mode,
+                        target_repository=target_repository,
+                        references=references[:1],
+                        repository_sources=repository_sources,
+                    )
+                )
+
+        opportunities: list[_RelationshipOpportunity] = []
+        for identity, raw_origins in grouped.items():
+            origins = tuple(
+                sorted(
+                    raw_origins,
+                    key=lambda item: (
+                        _relationship_navigation_priority(
+                            replace(
+                                item.relationship,
+                                target=item.canonical_target,
+                            ),
+                            query,
+                        ),
+                        item.candidate.source_identity,
+                        item.candidate.id,
+                        item.relationship.target.casefold(),
+                    ),
+                )
+            )
+            representative = origins[0]
+            priority = (
+                *_relationship_navigation_priority(
+                    replace(
+                        representative.relationship,
+                        target=representative.canonical_target,
+                    ),
+                    query,
+                ),
+                representative.candidate.source_identity,
+            )
+            opportunities.append(
+                _RelationshipOpportunity(
+                    identity=identity,
+                    mode=representative.mode,
+                    target_repository=representative.target_repository,
+                    references=representative.references,
+                    repository_sources=representative.repository_sources,
+                    origins=origins,
+                    priority=priority,
+                )
+            )
+        return (
+            tuple(sorted(opportunities, key=lambda item: (item.priority, item.identity))),
+            tuple(not_followed),
         )
 
     def _expand_relationships(
@@ -5085,6 +6053,12 @@ class ContextResolver:
         candidate_causal_need_refs: (
             dict[_CandidateCompositionKey, set[str]] | None
         ) = None,
+        lease: _ResolutionBudgetLease | None = None,
+        on_opportunity: Callable[
+            [tuple[EvidenceCandidate, ...], ContextProviderResult], bool
+        ]
+        | None = None,
+        attempted_opportunities: set[tuple[str, ...]] | None = None,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -5093,95 +6067,146 @@ class ContextResolver:
     ]:
         if self.policy.relationship_max_depth == 0:
             return [], [], (), ()
-        unique_initial = _aggregate_document_candidates(initial)
+        initial_candidates = tuple(_aggregate_document_candidates(initial).values())
         queue: deque[tuple[EvidenceCandidate, int]] = deque(
-            (item, 0) for item in unique_initial.values()
+            (item, 0) for item in initial_candidates
         )
         visited = {item.source_identity for item in initial}
+        visited_repository_paths = {
+            (repository.casefold(), path.casefold())
+            for item in initial
+            if (
+                coordinates := _candidate_repository_coordinates(
+                    item, current_repository=repository_hint
+                )
+            )
+            for repository, path in (coordinates,)
+        }
+        attempted = (
+            attempted_opportunities
+            if attempted_opportunities is not None
+            else set()
+        )
         expanded: list[EvidenceCandidate] = []
         expanded_sources = 0
         results: list[ContextProviderResult] = []
         followed: list[dict[str, object]] = []
         not_followed: list[dict[str, object]] = []
         while queue:
-            candidate, depth = queue.popleft()
-            for relationship in candidate.relationships:
+            current_depth = queue[0][1]
+            frontier: list[tuple[EvidenceCandidate, int]] = []
+            while queue and queue[0][1] == current_depth:
+                frontier.append(queue.popleft())
+            opportunities, collection_not_followed = (
+                self._collect_relationship_opportunities(
+                    frontier=tuple(frontier),
+                    query=query,
+                    resolution_input=resolution_input,
+                    repository_hint=repository_hint,
+                    visited=visited,
+                    visited_repository_paths=visited_repository_paths,
+                    attempted=attempted,
+                )
+            )
+            not_followed.extend(collection_not_followed)
+            for opportunity_index, opportunity in enumerate(opportunities):
+                primary = opportunity.origins[0]
                 audit: dict[str, object] = {
-                    "from": candidate.source_identity,
-                    "type": relationship.type,
-                    "target": relationship.target,
-                    "confidence": relationship.confidence,
-                    "depth": depth + 1,
+                    "from": primary.candidate.source_identity,
+                    "type": primary.relationship.type,
+                    "target": primary.relationship.target,
+                    "confidence": primary.relationship.confidence,
+                    "depth": primary.depth + 1,
+                    "canonical_target": primary.canonical_target,
+                    "canonical_opportunity": list(opportunity.identity),
+                    "origins": [
+                        {
+                            "from": origin.candidate.source_identity,
+                            "type": origin.relationship.type,
+                            "raw_target": origin.relationship.target,
+                            "canonical_target": origin.canonical_target,
+                            "confidence": origin.relationship.confidence,
+                            "depth": origin.depth + 1,
+                        }
+                        for origin in opportunity.origins
+                    ],
+                    "duplicate_opportunities_collapsed": len(opportunity.origins) - 1,
                 }
-                if depth >= self.policy.relationship_max_depth:
-                    not_followed.append({**audit, "action": "discarded", "reason": "max_depth"})
-                    continue
-                if expanded_sources >= self.policy.relationship_max_nodes:
-                    not_followed.append({**audit, "action": "discarded", "reason": "max_nodes"})
-                    continue
-                if relationship.type not in self.policy.allowed_relationship_types:
+                if opportunity.repository_sources:
+                    repository_source = opportunity.repository_sources[0]
+                    audit.update(
+                        {
+                            "raw_target": primary.relationship.target,
+                            "target_resolution": "canonical_repository_target",
+                            "repository": repository_source.repository,
+                            "revision": repository_source.revision,
+                        }
+                    )
+                nodes_used = (
+                    budget.relationship_nodes_used
+                    if budget is not None
+                    else expanded_sources
+                )
+                if nodes_used >= self.policy.relationship_max_nodes:
                     not_followed.append(
-                        {**audit, "action": "discarded", "reason": "relationship_type_not_allowed"}
+                        {**audit, "action": "discarded", "reason": "max_nodes"}
                     )
                     continue
-                if relationship.confidence < self.policy.relationship_min_confidence:
-                    not_followed.append(
-                        {**audit, "action": "discarded", "reason": "low_confidence"}
-                    )
-                    continue
-                references = detect_references(relationship.target, repository=repository_hint)
-                if not references:
-                    not_followed.append(
-                        {**audit, "action": "discarded", "reason": "target_not_resolvable"}
-                    )
-                    continue
-                reference = references[0]
-                if reference.source_ref in visited:
-                    not_followed.append(
-                        {**audit, "action": "discarded", "reason": "already_resolved_or_cycle"}
-                    )
-                    continue
-                if not _repository_allowed(
-                    reference.repository,
-                    current_repository=repository_hint,
-                    policy=self.policy.cross_repository,
-                ):
+                if lease is not None and lease.remaining_calls == 0:
                     not_followed.append(
                         {
                             **audit,
                             "action": "discarded",
-                            "reason": "cross_repository_not_allowed",
-                            "unresolved_reference": reference.to_mapping(),
+                            "reason": "relationship_allocation_call_exhausted",
                         }
                     )
                     continue
-                resolved_provider: tuple[ContextProviderDefinition, ContextProvider] | None = None
+
+                resolved_provider: (
+                    tuple[ContextProviderDefinition, ContextProvider] | None
+                ) = None
+                network_blocked = False
                 for provider_id in provider_ids:
                     definition = self.providers.get(provider_id)
                     if (
-                        definition is not None
-                        and definition.enabled
-                        and definition.supports("reference")
-                        and _provider_accepts_reference(definition, reference)
-                    ):
-                        if definition.requires_network and not self.policy.allow_network:
-                            not_followed.append(
-                                {
-                                    **audit,
-                                    "action": "discarded",
-                                    "reason": "network_not_allowed",
-                                    "unresolved_reference": reference.to_mapping(),
-                                }
+                        definition is None
+                        or not definition.enabled
+                        or not definition.supports(opportunity.mode)
+                        or (
+                            opportunity.mode == "reference"
+                            and not _provider_accepts_reference(
+                                definition, opportunity.references[0]
                             )
-                            resolved_provider = None
-                            break
-                        resolved_provider = (definition, get_context_provider_adapter(definition.adapter))
-                        break
-                if resolved_provider is None:
-                    if not not_followed or not_followed[-1].get("target") != relationship.target:
-                        not_followed.append(
-                            {**audit, "action": "discarded", "reason": "no_authorized_provider"}
                         )
+                    ):
+                        continue
+                    if definition.requires_network and not self.policy.allow_network:
+                        network_blocked = True
+                        break
+                    resolved_provider = (
+                        definition,
+                        get_context_provider_adapter(definition.adapter),
+                    )
+                    break
+                if resolved_provider is None:
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": (
+                                "network_not_allowed"
+                                if network_blocked
+                                else (
+                                    "no_capable_authorized_provider"
+                                    if opportunity.mode == "repository_source"
+                                    else "no_authorized_provider"
+                                )
+                            ),
+                            "unresolved_reference": dict(
+                                primary.unresolved_reference
+                            ),
+                        }
+                    )
                     continue
                 definition, adapter = resolved_provider
                 if budget is not None and not budget.allow_provider_call(
@@ -5199,109 +6224,242 @@ class ContextResolver:
                         }
                     )
                     continue
-                max_candidates = (
+
+                hard_remaining = (
                     budget.remaining_candidates(definition.id)
                     if budget is not None
                     else self.policy.max_candidates_per_provider
                 )
+                available = min(hard_remaining, lease.remaining) if lease else hard_remaining
+                waiting = len(opportunities) - opportunity_index
+                opportunity_limit = _NeedBudgetAllocator.structural_opportunity_share(
+                    remaining=available,
+                    waiting=waiting,
+                )
+                if opportunity_limit == 0:
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "relationship_allocation_candidate_exhausted",
+                        }
+                    )
+                    continue
+
+                attempted.add(opportunity.identity)
                 if budget is not None:
                     budget.record_provider_call(definition.id, relationship=True)
+                if lease is not None:
+                    lease.record_call()
                 result = self._invoke_provider(
                     adapter=adapter,
                     definition=definition,
                     request=_provider_request(
                         resolution_input=resolution_input,
                         query=query,
-                        max_candidates=max_candidates,
-                        mode="reference",
-                        references=(reference,),
-                        resolution_depth=depth + 1,
+                        max_candidates=opportunity_limit,
+                        mode=opportunity.mode,
+                        references=opportunity.references,
+                        repository_sources=opportunity.repository_sources,
+                        resolution_depth=primary.depth + 1,
                         evidence_requirements=evidence_requirements,
                         knowledge_manifest=knowledge_manifest,
                         compatibility=compatibility,
                     ),
                 )
-                if budget is not None:
-                    result = budget.admit_result(result)
-                results.append(result)
-                if not result.candidates:
-                    not_followed.append(
-                        {
-                            **audit,
-                            "action": "discarded",
-                            "reason": result.status if result.status != "success" else "not_found",
-                            "unresolved_reference": reference.to_mapping(),
-                        }
-                    )
-                    visited.add(reference.source_ref)
-                    continue
-                grouped = _group_candidates_by_source(result.candidates)
-                resolved_sources: list[str] = []
-                for source_identity, source_candidates in grouped.items():
-                    if source_identity in visited:
-                        continue
-                    enriched_candidates: list[EvidenceCandidate] = []
-                    originating_need_refs = (
-                        candidate_causal_need_refs.get(
-                            _candidate_composition_key(candidate), set()
+                if opportunity.repository_sources:
+                    exact_candidates, ambiguous_count = (
+                        _filter_repository_source_candidates(
+                            result.candidates,
+                            opportunity.repository_sources[0],
                         )
+                    )
+                    if len(exact_candidates) != len(result.candidates):
+                        result = replace(
+                            result,
+                            candidates=exact_candidates,
+                            metadata={
+                                **result.metadata,
+                                "repository_source_mismatch_count": (
+                                    len(result.candidates) - len(exact_candidates)
+                                ),
+                                "repository_source_ambiguous_count": ambiguous_count,
+                            },
+                        )
+                if budget is not None:
+                    result = budget.admit_result(
+                        result,
+                        opportunity_limit=opportunity_limit,
+                    )
+                if lease is not None:
+                    lease.record(result)
+                results.append(result)
+
+                opportunity_expanded: list[EvidenceCandidate] = []
+                resolved_sources: list[str] = []
+                if result.candidates:
+                    inbound_relationships = tuple(
+                        replace(
+                            origin.relationship,
+                            discovered_from=origin.candidate.source_identity,
+                        )
+                        for origin in opportunity.origins
+                    )
+                    originating_need_refs = (
+                        {
+                            need_id
+                            for origin in opportunity.origins
+                            for need_id in candidate_causal_need_refs.get(
+                                _candidate_composition_key(origin.candidate), set()
+                            )
+                        }
                         if candidate_causal_need_refs is not None
                         else set()
                     )
-                    for item in source_candidates:
-                        inbound_relationship = replace(
-                            relationship,
-                            discovered_from=candidate.source_identity,
+                    grouped_candidates = _group_candidates_by_source(result.candidates)
+                    for source_identity, source_candidates in grouped_candidates.items():
+                        nodes_used = (
+                            budget.relationship_nodes_used
+                            if budget is not None
+                            else expanded_sources
                         )
-                        enriched_candidates.append(
+                        if nodes_used >= self.policy.relationship_max_nodes:
+                            break
+                        if source_identity in visited:
+                            continue
+                        enriched_candidates = [
                             replace(
                                 item,
                                 exact_reference=False,
-                                relationship_depth=depth + 1,
+                                relationship_depth=primary.depth + 1,
                                 resolved_via_relationships=_dedupe_relationships(
                                     (
                                         *item.resolved_via_relationships,
-                                        inbound_relationship,
+                                        *inbound_relationships,
                                     )
                                 ),
                                 selection_reasons=tuple(
                                     _unique(
                                         [
                                             *item.selection_reasons,
-                                            f"relationship:{relationship.type}",
-                                            f"relationship_from:{candidate.source_identity}",
+                                            *(
+                                                f"relationship:{origin.relationship.type}"
+                                                for origin in opportunity.origins
+                                            ),
+                                            *(
+                                                "relationship_from:"
+                                                f"{origin.candidate.source_identity}"
+                                                for origin in opportunity.origins
+                                            ),
                                         ]
                                     )
                                 ),
                             )
+                            for item in source_candidates
+                        ]
+                        if candidate_causal_need_refs is not None:
+                            for need_id in sorted(originating_need_refs):
+                                _associate_candidates(
+                                    candidate_causal_need_refs,
+                                    enriched_candidates,
+                                    need_id,
+                                )
+                        visited.add(source_identity)
+                        expanded.extend(enriched_candidates)
+                        opportunity_expanded.extend(enriched_candidates)
+                        representative = _aggregate_document_candidates(
+                            tuple(enriched_candidates)
+                        )[source_identity]
+                        queue.append((representative, primary.depth + 1))
+                        expanded_sources += 1
+                        if budget is not None:
+                            budget.relationship_nodes_used += 1
+                        resolved_sources.append(source_identity)
+
+                if opportunity.references:
+                    visited.add(opportunity.references[0].source_ref)
+                else:
+                    repository_source = opportunity.repository_sources[0]
+                    visited_repository_paths.add(
+                        (
+                            repository_source.repository.casefold(),
+                            repository_source.source_ref.casefold(),
                         )
-                    if candidate_causal_need_refs is not None:
-                        for need_id in sorted(originating_need_refs):
-                            _associate_candidates(
-                                candidate_causal_need_refs,
-                                enriched_candidates,
-                                need_id,
-                            )
-                    visited.add(source_identity)
-                    expanded.extend(enriched_candidates)
-                    representative = _aggregate_document_candidates(tuple(enriched_candidates))[
-                        source_identity
-                    ]
-                    queue.append((representative, depth + 1))
-                    expanded_sources += 1
-                    if budget is not None:
-                        budget.relationship_nodes_used += 1
-                    resolved_sources.append(source_identity)
-                    if expanded_sources >= self.policy.relationship_max_nodes:
-                        break
-                followed.append(
-                    {
-                        **audit,
-                        "action": "followed",
-                        "provider": definition.id,
-                        "resolved": resolved_sources,
-                    }
-                )
+                    )
+
+                admitted = len(result.candidates)
+                opportunity_audit = {
+                    **audit,
+                    "provider": definition.id,
+                    "soft_capacity_granted": opportunity_limit,
+                    "candidates_returned": result.metadata.get(
+                        "candidates_returned", admitted
+                    ),
+                    "candidates_admitted": admitted,
+                    "unused_capacity_released": max(0, opportunity_limit - admitted),
+                    "hard_provider_remaining": (
+                        budget.provider_candidates_remaining(definition.id)
+                        if budget is not None
+                        else None
+                    ),
+                    "hard_request_remaining": (
+                        budget.request_candidates_remaining
+                        if budget is not None
+                        else None
+                    ),
+                }
+                if not result.candidates:
+                    not_followed.append(
+                        {
+                            **opportunity_audit,
+                            "action": "discarded",
+                            "reason": (
+                                result.status
+                                if result.status not in {"success", "found"}
+                                else (
+                                    "ambiguous_repository_source"
+                                    if result.metadata.get(
+                                        "repository_source_ambiguous_count", 0
+                                    )
+                                    else (
+                                        "provider_returned_no_evidence"
+                                        if opportunity.repository_sources
+                                        else "not_found"
+                                    )
+                                )
+                            ),
+                            "unresolved_reference": dict(
+                                primary.unresolved_reference
+                            ),
+                        }
+                    )
+                else:
+                    followed.append(
+                        {
+                            **opportunity_audit,
+                            "action": "followed",
+                            "resolved": resolved_sources,
+                        }
+                    )
+
+                if on_opportunity is not None and on_opportunity(
+                    tuple(opportunity_expanded), result
+                ):
+                    for waiting_opportunity in opportunities[opportunity_index + 1 :]:
+                        waiting_origin = waiting_opportunity.origins[0]
+                        not_followed.append(
+                            {
+                                "from": waiting_origin.candidate.source_identity,
+                                "type": waiting_origin.relationship.type,
+                                "target": waiting_origin.relationship.target,
+                                "canonical_target": waiting_origin.canonical_target,
+                                "confidence": waiting_origin.relationship.confidence,
+                                "depth": waiting_origin.depth + 1,
+                                "action": "discarded",
+                                "reason": "need_satisfied_after_relationship_opportunity",
+                            }
+                        )
+                    return expanded, results, tuple(followed), tuple(not_followed)
         return expanded, results, tuple(followed), tuple(not_followed)
 
     def _compose(
@@ -5642,6 +6800,171 @@ def _repository_hint(configured: str, workspace: Path) -> str | None:
         return None
     match = _GITHUB_REMOTE_RE.search(completed.stdout.strip())
     return match.group("repository").removesuffix(".git") if match else None
+
+
+def _is_canonical_repository_path(value: str) -> bool:
+    stripped = value.strip()
+    if (
+        not stripped
+        or stripped == "."
+        or "\x00" in stripped
+        or "\\" in stripped
+        or stripped.startswith(("/", "../"))
+        or re.match(r"^[A-Za-z]:", stripped)
+        or "://" in stripped
+    ):
+        return False
+    return posixpath.normpath(stripped) == stripped
+
+
+def _repository_coordinates_from_source_ref(
+    source_ref: str,
+    *,
+    current_repository: str | None,
+) -> tuple[str, str] | None:
+    value = unquote(source_ref.strip())
+    for scheme in ("repository://", "repo://"):
+        if not value.startswith(scheme):
+            continue
+        remainder = value.removeprefix(scheme).lstrip("/")
+        if current_repository:
+            prefix = current_repository.strip().removesuffix(".git").strip("/") + "/"
+            if remainder.casefold().startswith(prefix.casefold()):
+                path = remainder[len(prefix) :]
+                if _is_canonical_repository_path(path):
+                    return current_repository, path
+                return None
+        parts = remainder.split("/")
+        if len(parts) < 3:
+            return None
+        repository = "/".join(parts[:2])
+        path = "/".join(parts[2:])
+        return (repository, path) if _is_canonical_repository_path(path) else None
+    if current_repository and _is_canonical_repository_path(value):
+        return current_repository, value
+    return None
+
+
+def _candidate_repository_coordinates(
+    candidate: EvidenceCandidate,
+    *,
+    current_repository: str | None,
+) -> tuple[str, str] | None:
+    canonical = candidate.source_ref or candidate.source
+    return _repository_coordinates_from_source_ref(
+        canonical,
+        current_repository=current_repository,
+    )
+
+
+def _resolve_repository_relationship_target(
+    candidate: EvidenceCandidate,
+    raw_target: str,
+    *,
+    current_repository: str | None,
+    current_revision: str | None,
+) -> tuple[RepositorySourceReference | None, str]:
+    target = raw_target.strip().replace("\\", "/")
+    if not target:
+        return None, "invalid_relative_target"
+    if (
+        target.startswith("/")
+        or re.match(r"^[A-Za-z]:", target)
+        or "\x00" in target
+    ):
+        return None, "invalid_relative_target"
+    if not target.startswith(("./", "../")):
+        return None, "target_not_resolvable"
+    coordinates = _candidate_repository_coordinates(
+        candidate,
+        current_repository=current_repository,
+    )
+    if coordinates is None:
+        return None, "invalid_relative_target"
+    repository, origin_path = coordinates
+    if (
+        candidate.revision is not None
+        and current_revision is not None
+        and candidate.revision != current_revision
+    ):
+        return None, "origin_revision_mismatch"
+    canonical_target = posixpath.normpath(
+        posixpath.join(posixpath.dirname(origin_path), target)
+    )
+    if canonical_target == ".." or canonical_target.startswith("../"):
+        return None, "target_escapes_repository"
+    if not _is_canonical_repository_path(canonical_target):
+        return None, "invalid_relative_target"
+    return (
+        RepositorySourceReference(
+            repository=repository,
+            source_ref=canonical_target,
+            raw=raw_target,
+            origin_source_ref=candidate.source_identity,
+            revision=candidate.revision or current_revision,
+        ),
+        "canonical_repository_target",
+    )
+
+
+def _candidate_matches_repository_source(
+    candidate: EvidenceCandidate,
+    reference: RepositorySourceReference,
+) -> bool:
+    coordinates = _candidate_repository_coordinates(
+        candidate,
+        current_repository=reference.repository,
+    )
+    if coordinates is None:
+        return False
+    repository, source_ref = coordinates
+    if (
+        _normalize_repository(repository)
+        != _normalize_repository(reference.repository)
+        or source_ref.casefold() != reference.source_ref.casefold()
+    ):
+        return False
+    return (
+        reference.revision is None
+        or candidate.revision is not None
+        and candidate.revision == reference.revision
+    )
+
+
+def _filter_repository_source_candidates(
+    candidates: tuple[EvidenceCandidate, ...],
+    reference: RepositorySourceReference,
+) -> tuple[tuple[EvidenceCandidate, ...], int]:
+    matches = tuple(
+        item for item in candidates if _candidate_matches_repository_source(item, reference)
+    )
+    exact_case = tuple(
+        item
+        for item in matches
+        if (
+            coordinates := _candidate_repository_coordinates(
+                item,
+                current_repository=reference.repository,
+            )
+        )
+        is not None
+        and coordinates[1] == reference.source_ref
+    )
+    if exact_case:
+        return exact_case, 0
+    distinct_paths = {
+        coordinates[1]
+        for item in matches
+        if (
+            coordinates := _candidate_repository_coordinates(
+                item,
+                current_repository=reference.repository,
+            )
+        )
+    }
+    if len(distinct_paths) > 1:
+        return (), len(matches)
+    return matches, 0
 
 
 def _provider_accepts_reference(
@@ -6549,9 +7872,12 @@ def _query_signal_match_strength(
     )
     if matches:
         normalized = tuple(
-            item.normalized_contribution
-            if item.normalized_contribution is not None
-            else item.strength
+            cast(
+                float,
+                item.normalized_contribution
+                if item.normalized_contribution is not None
+                else item.strength,
+            )
             for item in matches
             if item.normalized_contribution is not None or item.strength is not None
         )
@@ -6572,20 +7898,51 @@ def _grouped_query_alignment(
     candidate: EvidenceCandidate,
     plan: ContextQueryPlan,
 ) -> float | None:
-    """Evaluate explicit branches; groups are alternatives, never an implicit AND."""
+    """Evaluate explicit Need branches without upgrading planner hints to authority.
+
+    QuerySignal.protected is a retention/planning property, not an evidence
+    authority grant. Planner-inferred semantic aliases may guide retrieval and
+    ranking, including conjunctive identifier-derived groups, but once a
+    follow-up plan contains grounded observed-repository pivots they cannot be
+    combined with those pivots to fabricate Need satisfaction.
+
+    Authority-bearing Need groups are limited to lifecycle-owned requested
+    identifiers (explicit references are handled before grouped alignment).
+    Relationship/governed evidence is also handled before this function. If a
+    follow-up has observed pivots but no authority-bearing Need group, grouped
+    alignment fails closed at 0.0 while the same signals remain available for
+    retrieval, diagnostics, and subsequent relationship-aware refinement.
+    """
 
     if not plan.signal_groups:
         return None
-    group_scores: list[float] = []
+    authority_need_scores: list[float] = []
+    planner_need_scores: list[float] = []
+    observed_only_scores: list[float] = []
     for group in plan.signal_groups:
         strengths = tuple(
             _query_signal_match_strength(candidate, plan.query.signals[index])
             for index in group.signal_indexes
         )
-        group_scores.append(
-            min(strengths) if group.operator == "all" else max(strengths)
-        )
-    return max(group_scores) if group_scores else None
+        score = min(strengths) if group.operator == "all" else max(strengths)
+        provenance_kinds = {
+            plan.signal_provenance[index].knowledge_kind
+            for index in group.signal_indexes
+        }
+        if provenance_kinds == {"observed_repository"}:
+            observed_only_scores.append(score)
+            continue
+        if provenance_kinds.intersection({"requested_identifier"}):
+            authority_need_scores.append(score)
+        else:
+            planner_need_scores.append(score)
+    if authority_need_scores:
+        return max(authority_need_scores)
+    if observed_only_scores:
+        return 0.0
+    if planner_need_scores:
+        return max(planner_need_scores)
+    return None
 
 
 def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> float:
@@ -6601,6 +7958,28 @@ def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> f
     if not expected:
         return 0.0
     return len(expected.intersection(_candidate_matched_values(candidate))) / len(expected)
+
+
+def _relationship_navigation_priority(
+    relationship: EvidenceRelationship,
+    query: ContextQuery,
+) -> tuple[int, float, str, str]:
+    """Prefer Need-affine structural targets without granting them authority."""
+
+    target = relationship.target.casefold()
+    affinity = sum(
+        1
+        for signal in query.signals
+        if signal.type in {"exact", "semantic"}
+        and len(signal.value.strip()) >= 3
+        and signal.value.casefold() in target
+    )
+    return (
+        -affinity,
+        -relationship.confidence,
+        relationship.type,
+        target,
+    )
 
 
 def _candidate_has_compatible_relationship(

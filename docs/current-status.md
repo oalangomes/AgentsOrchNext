@@ -118,6 +118,18 @@ Demand -> ExecutionPlan -> CanonicalContextState
   v2 persiste grupos `all`/`any`, tratando observations independentes como
   branches alternativas sem diluir alignment; planos v1 continuam legiveis sem
   upcast semantico;
+- relationship navigation repository-local agora usa o contrato neutro e
+  aditivo `RepositorySourceReference`: o Resolver canonicaliza apenas alvos
+  relativos explicitos contra o `source_ref` de origem, rejeita escape/target
+  invalido, preserva repository/revision e roteia somente para providers com
+  capability `repository_source`. LocalSemantic e Solr resolvem caminho exato
+  sob o mesmo boundary; o candidato retornado continua sujeito a relevance,
+  authority, trust, capability e satisfaction normais. O scheduler coleta e
+  deduplica targets canonicos antes das chamadas, preserva todas as origins e
+  associacoes causais, soft-shares a capacidade residual entre targets ainda
+  aguardando e reavalia coverage apos cada oportunidade estrutural precoce;
+  chunk fan-out de um target nao pode mais esgotar sozinho a oportunidade de
+  todos os targets posteriores;
 - o path native multi-Need separa `_ResolutionBudget` (ledger hard, cumulativo
   por request/provider e sem reset entre Need/pass) do allocator need-aware
   (oportunidades soft deterministicas). Todos os required Needs elegiveis recebem

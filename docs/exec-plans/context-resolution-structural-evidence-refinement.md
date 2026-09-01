@@ -160,6 +160,12 @@ knowledge type, repository, rank or benchmark constant.
 | AC-23 | disabled follow-up preserves bootstrap compatibility | compatibility regression | bootstrap + P5 suites | passed |
 | AC-24 | false-coverage and self-grounding regressions remain green | focused existing suites | P5/P6 tests | passed |
 | AC-25 | replay performs zero provider/planner/inference/allocator effects | replay spy regression | P6 durability/replay suite | passed |
+| AC-26 | repository-relative targets canonicalize from the origin source | relative/current/multi-level/separator regressions | `tests/test_repository_relationship_navigation.py` | passed |
+| AC-27 | invalid/escaping targets fail closed without provider effects | negative navigation regressions | `tests/test_repository_relationship_navigation.py` | passed |
+| AC-28 | repository navigation remains depth/node/cycle/policy bounded | traversal boundary regressions | `tests/test_repository_relationship_navigation.py` | passed |
+| AC-29 | navigation recovers evidence without granting Need satisfaction | satisfaction/provenance regression | `tests/test_repository_relationship_navigation.py` | passed |
+| AC-30 | repository/revision/path scope crosses a neutral capable-provider boundary | provider and backend contract regressions | `tests/test_knowledge_search.py`, `tests/test_local_semantic.py`, `tests/test_solr_query_channels.py` | passed |
+| AC-31 | providers without capability are not invoked and native budgets do not reset | capability/budget negative regressions | `tests/test_repository_relationship_navigation.py`, `tests/test_context_resolution_issue03.py` | passed |
 
 ## Negative assertions
 
@@ -187,24 +193,34 @@ reviewed against large first-Need responses: refinement residual is soft-shared
 inside each request-wide round, and observation capacity is accounted per round
 across Needs rather than per Need.
 
+Repository-relative relationship navigation adds an explicit
+`RepositorySourceReference` and `repository_source` provider mode rather than
+overloading external `ContextReference`/`detect_references()`. Canonicalization,
+authorization, revision/path validation, traversal bounds, causal provenance
+and audit remain Resolver-owned. LocalSemantic and Solr consume the same exact
+repository-path scope; neither relationship association nor exact retrieval
+grants requirement satisfaction.
+
 ## Validation
 
 ```bash
 git diff --check
-ruff check src tests
-mypy src/agentsorch
-pytest -q
-pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-python -m build
-python scripts/verify_repository_guidance.py
+.venv/bin/ruff check src tests
+.venv/bin/mypy src/agentsorch
+.venv/bin/pytest -q --ignore=tests/test_benchmark_006.py
+.venv/bin/pytest --cov=agentsorch --cov-branch --cov-report=term -q \
+  --ignore=tests/test_benchmark_006.py
+.venv/bin/python -m build
+.venv/bin/python scripts/verify_repository_guidance.py
 ```
 
 Benchmark 006 is explicitly excluded.
 
 ## Completion record
 
-- final status: pending
-- commits: pending
-- Architecture Guardian REVIEW: pending
+- final status: complete; 1,123 passed, 2 skipped, branch coverage 84.99%
+- commits: local implementation commit recorded in the final handoff
+- Architecture Guardian REVIEW: PASS; no remaining findings
 - Benchmark 006: NOT RUN
-- residual risks: pending
+- residual risks: the controlled benchmark remains the next offline validation;
+  no benchmark result is claimed by this implementation record

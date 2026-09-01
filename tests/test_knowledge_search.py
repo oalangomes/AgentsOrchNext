@@ -13,6 +13,7 @@ from agentsorch.context.resolution import (
     ContextResolver,
     EvidenceObservation,
     QueryMatchEvidence,
+    RepositorySourceReference,
 )
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
 from agentsorch.knowledge.search import (
@@ -215,6 +216,41 @@ def test_search_requirement_contains_only_retrieval_allocation_hints() -> None:
     assert not {"satisfied_requirements", "coverage"}.intersection(
         {item.name for item in fields(SearchResult)}
     )
+
+
+def test_knowledge_search_provider_routes_exact_repository_source_neutrally(
+    tmp_path: Path,
+) -> None:
+    backend = FixtureSearchBackend("fixture-repository-source")
+    register_knowledge_search_backend(backend, replace=True)
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "repository_source", "code"),
+        settings={"backend": backend.backend_id},
+    )
+    reference = RepositorySourceReference(
+        repository="owner/repo",
+        source_ref="src/needle.py",
+        raw="../needle.py",
+        origin_source_ref="src/controllers/controller.py",
+        revision="fixture-revision",
+    )
+    request = replace(
+        _request(tmp_path),
+        mode="repository_source",
+        repository_sources=(reference,),
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, request)
+
+    scope = backend.calls[0][1]
+    assert scope.mode == "repository_source"
+    assert scope.repository == "owner/repo"
+    assert scope.revision == "fixture-revision"
+    assert scope.repository_paths == ("src/needle.py",)
+    assert [item.source for item in result.candidates] == ["src/needle.py"]
+    assert result.metadata["repository_source_mismatch_count"] == 0
 
 
 def test_provider_passes_code_and_tests_as_distinct_allocation_hints(
@@ -439,6 +475,7 @@ def test_builtin_configuration_selects_local_backend_declaratively(
     ]
 
     assert definition.adapter == "knowledge-search"
+    assert "repository_source" in definition.capabilities
     assert definition.settings["backend"] == "local-semantic"
     assert "max_matches" not in definition.settings
     assert load_config(
