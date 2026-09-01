@@ -172,6 +172,26 @@ Initial semantic statuses may include:
 
 `waived != satisfied`.
 
+Candidate recovery is not satisfaction. A provider may retrieve a candidate,
+the Resolver may admit it, and bounded global composition may retain it as
+useful selected evidence while the candidate still fails the applicable
+candidate x Need decision for relevance, grounding, authority, trust,
+knowledge type, alignment, capability or structural query support. Only
+qualifying candidate x Need decisions count toward `minimum_relevant` and
+`target`; global selection alone grants neither coverage nor satisfaction.
+
+Offline ground-truth recovery is a quality measurement outside ordinary
+runtime authority. A benchmark label must not make a candidate satisfy a Need
+that its governed runtime evidence does not satisfy. Therefore:
+
+```text
+retrieval / candidate recovery
+!= global evidence selection
+!= resolution satisfaction
+!= projection satisfaction
+!= permission to execute
+```
+
 ## Sources that may satisfy a need
 
 A ContextNeed may be satisfied through one or more governed sources, including:
