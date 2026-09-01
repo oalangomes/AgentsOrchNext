@@ -788,6 +788,18 @@ Need matrix, global budget consumption/exhaustion, unresolved required versus
 optional Needs, provider skip/block reasons and whether the unchanged targeted
 compatibility path was used. This report makes no lifecycle decision.
 
+`report.selected` and the persisted selected-evidence receipt describe bounded
+global composition, not which candidates satisfied a particular Need. A
+selected candidate may remain diagnostically or structurally useful even when
+every applicable row in `candidate_need_evaluations` is rejected. Need coverage
+is derived only from satisfying rows and is recorded separately through each
+coverage requirement's `satisfied_by`, `found`, `missing` and rejection counts.
+Consequently, retrieval success, offline ground-truth recovery and global
+selection never imply resolution satisfaction. When a required Need remains
+unresolved, the configured lifecycle blocks before projection; post-projection
+satisfaction, ContextView and ExecutionContextEnvelope do not exist for that
+attempt.
+
 Need-aware reports also record the hard request and per-provider candidate
 limits/used/remaining values, every allocator opportunity and derivation basis,
 actual returned/admitted and unused/released capacity, required/optional initial

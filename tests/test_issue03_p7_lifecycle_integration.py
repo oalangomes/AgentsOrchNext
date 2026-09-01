@@ -1048,6 +1048,96 @@ def test_required_unresolved_is_durable_and_never_reaches_envelope(
     ]
 
 
+def test_retrieved_and_selected_evidence_without_need_grounding_blocks_before_projection(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    needs = _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", None),),
+        subjects=("export_shipment_status",),
+    )
+    candidate = EvidenceCandidate(
+        id="shipment-status-adapter",
+        provider="p7",
+        source="src/shipping/shipment_status_adapter.py",
+        source_ref="repository://warehouse/src/shipping/shipment_status_adapter.py",
+        knowledge_type="code",
+        content="def export_status(record): return record.status",
+        score=1.0,
+        query_alignment_score=1.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        trust_level="trusted",
+    )
+    resolver, provider = _resolver(
+        tmp_path,
+        kinds=("code",),
+        answers={"code": candidate},
+    )
+    projector = CountingProjector()
+    executor = DeterministicFakeExecutor(_valid_result())
+    run_id = "retrieval-does-not-imply-need-satisfaction"
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog, projector=projector),
+        resolver,
+        executor,
+        (_source(),),
+        run_id=run_id,
+    )
+
+    assert advanced.state is not None
+    assert provider.calls > 0
+    assert advanced.state.context_need_refs[0]["status"] == "unresolved"
+    assert advanced.state.context_need_refs[0]["evidence_refs"] == []
+    assert advanced.state.stage_instances[0].status == "blocked"
+    assert projector.calls == 0
+    assert advanced.state.context_view_refs == ()
+    assert advanced.state.execution_refs == ()
+    assert executor.calls == 0
+    assert _execution_audits(tmp_path, run_id) == ()
+
+    _, audit = _resolution_audit(tmp_path, run_id)
+    assert any(
+        item["id"] == candidate.id for item in audit["selected_evidence"]
+    )
+    report = audit["report"]
+    assert isinstance(report, dict)
+    coverage = report["coverage"]
+    assert coverage["satisfied"] is False
+    assert coverage["gaps"] == [needs[0].id]
+    coverage_fact = coverage["requirements"][0]
+    assert coverage_fact["selected"] == 0
+    assert coverage_fact["found"] == 0
+    assert coverage_fact["missing"] == 1
+    matrix_row = next(
+        item
+        for item in report["need_resolution"]["candidate_need_evaluations"]
+        if item["candidate_id"] == candidate.id
+        and item["requirement_id"] == needs[0].id
+    )
+    assert matrix_row["satisfied"] is False
+    assert matrix_row["grounded"] is False
+    assert matrix_row["rejection_reason"] == "insufficient_grounding"
+    assert report["need_resolution"]["unresolved_required"] == [needs[0].id]
+
+    events = DemandRepository(tmp_path, _demand().id).events.read_all()
+    assert any(
+        item.type == "stage.blocked"
+        and item.payload.get("reason") == "unresolved_context"
+        for item in events
+    )
+    forbidden = {
+        "context.view.recorded",
+        "execution.recorded",
+        "stage.outcome.recorded",
+        "transition.applied",
+    }
+    assert forbidden.isdisjoint(item.type for item in events)
+
+
 def test_optional_unresolved_remains_an_explicit_view_limitation(
     tmp_path: Path,
 ) -> None:

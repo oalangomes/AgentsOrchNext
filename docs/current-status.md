@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 28 de agosto de 2026.
+Data de referencia: 1 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
@@ -177,6 +177,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   matriz candidate x Need, enquanto candidatos realmente equivalentes da mesma
   fonte/slice e tipo continuam deduplicados. Associacoes Need-specific
   permanecem ligadas ao candidato tipado exato tambem apos a projecao;
+- retrieval/admissao e selecao global de evidencia permanecem distintas de
+  satisfaction candidate x Need: somente linhas satisfatorias contam para
+  coverage. Evidencia recuperada ou globalmente selecionada pode continuar sem
+  satisfazer qualquer Need; uma required Need unresolved bloqueia antes de
+  projection, ContextView, Envelope e executor, independentemente de metricas
+  offline de ground truth;
 - novas projecoes do lifecycle persistem LifecycleContextView v2 com refs de
   Demand/lifecycle/stage/scope/ContextNeed, evidencia selecionada/reutilizada,
   decisoes e budget de projecao e checksum deterministico; eventos historicos
