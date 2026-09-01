@@ -1704,6 +1704,7 @@ def test_progressive_candidate_staging_preserves_refinement_without_budget_reset
     ]
     assert [item["phase"] for item in allocator["opportunities"]] == [
         "initial_required",
+        "relationship_navigation",
         "follow_up",
     ]
 
@@ -1762,6 +1763,7 @@ def test_progressive_staging_reclaims_residual_when_refinement_cannot_start(
     )
     assert [item["phase"] for item in report.need_resolution["allocator"]["opportunities"]] == [
         "initial_required",
+        "relationship_navigation",
         "reclaim_discovery",
     ]
 
