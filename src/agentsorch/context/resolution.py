@@ -1792,13 +1792,24 @@ class _ResolutionBudgetLease:
     provider_id: str
     allowed_max_candidates: int
     derivation_basis: dict[str, object]
+    allowed_max_calls: int | None = None
     actual_returned: int = 0
     actual_admitted: int = 0
+    actual_calls: int = 0
     modes: list[str] = field(default_factory=list)
 
     @property
     def remaining(self) -> int:
         return max(0, self.allowed_max_candidates - self.actual_admitted)
+
+    @property
+    def remaining_calls(self) -> int | None:
+        if self.allowed_max_calls is None:
+            return None
+        return max(0, self.allowed_max_calls - self.actual_calls)
+
+    def record_call(self) -> None:
+        self.actual_calls += 1
 
     def record(self, result: ContextProviderResult) -> None:
         returned = result.metadata.get("candidates_returned")
@@ -1818,6 +1829,9 @@ class _ResolutionBudgetLease:
             "actual_returned": self.actual_returned,
             "actual_admitted": self.actual_admitted,
             "unused_released": self.remaining,
+            "allowed_max_calls": self.allowed_max_calls,
+            "actual_calls": self.actual_calls,
+            "unused_calls_released": self.remaining_calls,
             "modes": list(self.modes),
             "derivation_basis": self.derivation_basis,
         }
@@ -2049,6 +2063,82 @@ class _NeedBudgetAllocator:
                 ),
                 "request_remaining_before": self.budget.request_candidates_remaining,
                 "residual_redistribution": True,
+            },
+        )
+
+    def relationship_opportunity(
+        self,
+        *,
+        requirement: EvidenceRequirement,
+        provider_id: str,
+        provider_waiting: tuple[EvidenceRequirement, ...],
+        request_waiting: tuple[EvidenceRequirement, ...],
+    ) -> _ResolutionBudgetLease:
+        """Soft-share residual capacity for bounded Need-causal navigation."""
+
+        provider_remaining = self.budget.provider_candidates_remaining(provider_id)
+        request_remaining = self.budget.request_candidates_remaining
+        relationship_calls_remaining = max(
+            0,
+            self.budget.relationship_call_limit - self.budget.relationship_calls_used,
+        )
+        waiting_provider = provider_waiting or (requirement,)
+        waiting_request = request_waiting or (requirement,)
+        provider_allowed = self._weighted_share(
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=waiting_provider,
+        )
+        request_allowed = self._weighted_share(
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+        )
+        provider_allowed = self._protect_waiting_minimum(
+            allowed=provider_allowed,
+            remaining=provider_remaining,
+            requirement=requirement,
+            waiting=waiting_provider,
+            current_already_attempted=False,
+        )
+        request_allowed = self._protect_waiting_minimum(
+            allowed=request_allowed,
+            remaining=request_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+            current_already_attempted=False,
+        )
+        call_allowed = self._weighted_share(
+            remaining=relationship_calls_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+        )
+        call_allowed = self._protect_waiting_minimum(
+            allowed=call_allowed,
+            remaining=relationship_calls_remaining,
+            requirement=requirement,
+            waiting=waiting_request,
+            current_already_attempted=False,
+        )
+        return _ResolutionBudgetLease(
+            need_id=requirement.id,
+            phase="relationship_navigation",
+            provider_id=provider_id,
+            allowed_max_candidates=min(provider_allowed, request_allowed),
+            allowed_max_calls=call_allowed,
+            derivation_basis={
+                "required": requirement.required,
+                "priority": requirement.priority,
+                "minimum_relevant": requirement.minimum_relevant,
+                "target": requirement.target,
+                "requirement_weight": self.requirement_weight(requirement),
+                "provider_waiting": [item.id for item in waiting_provider],
+                "request_waiting": [item.id for item in waiting_request],
+                "provider_remaining_before": provider_remaining,
+                "request_remaining_before": request_remaining,
+                "relationship_calls_remaining_before": relationship_calls_remaining,
+                "structural_navigation_precedes_broader_refinement": True,
+                "hard_budget_reset": False,
             },
         )
 
@@ -3742,6 +3832,10 @@ class ContextResolver:
         skipped_need_reasons: dict[str, str] = {}
         scheduling_audit: list[dict[str, object]] = []
         initial_opportunity_completed: set[str] = set()
+        relationship_opportunity_completed: set[str] = set()
+        relationship_navigation_completed = False
+        relationship_followed_audit: list[dict[str, object]] = []
+        relationship_not_followed_audit: list[dict[str, object]] = []
 
         reusable = budget.admit_reusable(resolution_input.reusable_evidence)
         candidates.extend(reusable)
@@ -4282,6 +4376,134 @@ class ContextResolver:
                     }
                 )
                 continue
+
+            if (
+                not relationship_navigation_completed
+                and follow_up_policy.enabled
+                and coverage.gaps
+                and candidates
+            ):
+                relationship_navigation_completed = True
+                navigation_requirements = tuple(
+                    sorted(
+                        (
+                            requirement_by_id[item.requirement_id]
+                            for item in coverage.gaps
+                            if item.requirement_id in plan_by_need
+                        ),
+                        key=lambda item: (-item.priority, item.id),
+                    )
+                )
+                for navigation_requirement in navigation_requirements:
+                    if not _coverage_has_gap(
+                        coverage, navigation_requirement.id
+                    ):
+                        relationship_opportunity_completed.add(
+                            navigation_requirement.id
+                        )
+                        continue
+                    navigation_plan = plan_by_need[navigation_requirement.id]
+                    roots = tuple(
+                        item
+                        for item in candidates
+                        if navigation_requirement.id
+                        in candidate_causal_need_refs.get(
+                            _candidate_composition_key(item), set()
+                        )
+                    )
+                    if not roots:
+                        relationship_opportunity_completed.add(
+                            navigation_requirement.id
+                        )
+                        continue
+                    current_navigation_waiting = tuple(
+                        item
+                        for item in navigation_requirements
+                        if item.id not in relationship_opportunity_completed
+                        and _coverage_has_gap(coverage, item.id)
+                    )
+                    for navigation_provider_id in provider_ids:
+                        definition = self.providers[navigation_provider_id]
+                        if (
+                            not definition.enabled
+                            or not (
+                                definition.supports("repository_source")
+                                or definition.supports("reference")
+                            )
+                            or (
+                                definition.requires_network
+                                and not self.policy.allow_network
+                            )
+                        ):
+                            continue
+                        lease = allocator.relationship_opportunity(
+                            requirement=navigation_requirement,
+                            provider_id=navigation_provider_id,
+                            provider_waiting=current_navigation_waiting,
+                            request_waiting=current_navigation_waiting,
+                        )
+                        if (
+                            lease.remaining == 0
+                            or lease.remaining_calls == 0
+                        ):
+                            allocator.release(lease)
+                            continue
+                        (
+                            expanded,
+                            expansion_results,
+                            early_followed,
+                            early_not_followed,
+                        ) = self._expand_relationships(
+                            initial=roots,
+                            query=navigation_plan.query,
+                            resolution_input=resolution_input,
+                            evidence_requirements=requirements,
+                            provider_ids=(navigation_provider_id,),
+                            repository_hint=repository_hint,
+                            knowledge_manifest=active_manifest,
+                            compatibility=compatibility,
+                            budget=budget,
+                            candidate_causal_need_refs=candidate_causal_need_refs,
+                            lease=lease,
+                        )
+                        allocator.release(lease)
+                        provider_results.extend(expansion_results)
+                        candidates.extend(expanded)
+                        relationship_followed_audit.extend(early_followed)
+                        relationship_not_followed_audit.extend(
+                            early_not_followed
+                        )
+                        (
+                            ranked,
+                            evaluations,
+                            satisfactions,
+                            selected,
+                            coverage,
+                            discarded,
+                        ) = snapshot()
+                        scheduling_audit.append(
+                            {
+                                "phase": "relationship_navigation",
+                                "need": navigation_requirement.id,
+                                "provider": navigation_provider_id,
+                                "candidate_count": len(expanded),
+                                "provider_calls": lease.actual_calls,
+                                "hard_request_remaining": (
+                                    budget.request_candidates_remaining
+                                ),
+                                "hard_provider_remaining": (
+                                    budget.provider_candidates_remaining(
+                                        navigation_provider_id
+                                    )
+                                ),
+                                "status": "completed",
+                            }
+                        )
+                        if expanded:
+                            break
+                    relationship_opportunity_completed.add(
+                        navigation_requirement.id
+                    )
 
             if _coverage_has_gap(coverage, requirement.id):
                 scheduling_audit.append(
@@ -4909,22 +5131,27 @@ class ContextResolver:
 
         if coverage.gaps and candidates:
             repository_hint, active_manifest = retrieval_context()
-            expanded, expansion_results, followed, not_followed = (
-                self._expand_relationships(
-                    initial=tuple(candidates),
-                    query=query,
-                    resolution_input=resolution_input,
-                    evidence_requirements=requirements,
-                    provider_ids=provider_ids,
-                    repository_hint=repository_hint,
-                    knowledge_manifest=active_manifest,
-                    compatibility=compatibility,
-                    budget=budget,
-                    candidate_causal_need_refs=candidate_causal_need_refs,
-                )
+            (
+                expanded,
+                expansion_results,
+                final_followed,
+                final_not_followed,
+            ) = self._expand_relationships(
+                initial=tuple(candidates),
+                query=query,
+                resolution_input=resolution_input,
+                evidence_requirements=requirements,
+                provider_ids=provider_ids,
+                repository_hint=repository_hint,
+                knowledge_manifest=active_manifest,
+                compatibility=compatibility,
+                budget=budget,
+                candidate_causal_need_refs=candidate_causal_need_refs,
             )
             provider_results.extend(expansion_results)
             candidates.extend(expanded)
+            relationship_followed_audit.extend(final_followed)
+            relationship_not_followed_audit.extend(final_not_followed)
             (
                 ranked,
                 evaluations,
@@ -4933,8 +5160,8 @@ class ContextResolver:
                 coverage,
                 discarded,
             ) = snapshot()
-        else:
-            followed, not_followed = (), ()
+        followed = tuple(relationship_followed_audit)
+        not_followed = tuple(relationship_not_followed_audit)
 
         if follow_up_policy.enabled and follow_up_budget.passes_used >= follow_up_budget.max_passes:
             for unresolved in coverage.gaps:
@@ -5547,6 +5774,7 @@ class ContextResolver:
         candidate_causal_need_refs: (
             dict[_CandidateCompositionKey, set[str]] | None
         ) = None,
+        lease: _ResolutionBudgetLease | None = None,
     ) -> tuple[
         list[EvidenceCandidate],
         list[ContextProviderResult],
@@ -5556,8 +5784,21 @@ class ContextResolver:
         if self.policy.relationship_max_depth == 0:
             return [], [], (), ()
         unique_initial = _aggregate_document_candidates(initial)
+        initial_candidates = tuple(unique_initial.values())
+        if lease is not None:
+            initial_candidates = tuple(
+                sorted(
+                    initial_candidates,
+                    key=lambda item: (
+                        -(item.query_alignment_score or 0.0),
+                        -item.score,
+                        item.source_identity,
+                        item.id,
+                    ),
+                )
+            )
         queue: deque[tuple[EvidenceCandidate, int]] = deque(
-            (item, 0) for item in unique_initial.values()
+            (item, 0) for item in initial_candidates
         )
         visited = {item.source_identity for item in initial}
         visited_repository_paths = {
@@ -5577,7 +5818,17 @@ class ContextResolver:
         not_followed: list[dict[str, object]] = []
         while queue:
             candidate, depth = queue.popleft()
-            for relationship in candidate.relationships:
+            relationships = candidate.relationships
+            if lease is not None:
+                relationships = tuple(
+                    sorted(
+                        relationships,
+                        key=lambda item: _relationship_navigation_priority(
+                            item, query
+                        ),
+                    )
+                )
+            for relationship in relationships:
                 audit: dict[str, object] = {
                     "from": candidate.source_identity,
                     "type": relationship.type,
@@ -5585,6 +5836,28 @@ class ContextResolver:
                     "confidence": relationship.confidence,
                     "depth": depth + 1,
                 }
+                if lease is not None and lease.remaining <= 0:
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "relationship_allocation_candidate_exhausted",
+                        }
+                    )
+                    return expanded, results, tuple(followed), tuple(not_followed)
+                if (
+                    lease is not None
+                    and lease.remaining_calls is not None
+                    and lease.remaining_calls <= 0
+                ):
+                    not_followed.append(
+                        {
+                            **audit,
+                            "action": "discarded",
+                            "reason": "relationship_allocation_call_exhausted",
+                        }
+                    )
+                    return expanded, results, tuple(followed), tuple(not_followed)
                 if depth >= self.policy.relationship_max_depth:
                     not_followed.append({**audit, "action": "discarded", "reason": "max_depth"})
                     continue
@@ -5738,8 +6011,12 @@ class ContextResolver:
                     if budget is not None
                     else self.policy.max_candidates_per_provider
                 )
+                if lease is not None:
+                    max_candidates = min(max_candidates, lease.remaining)
                 if budget is not None:
                     budget.record_provider_call(definition.id, relationship=True)
+                if lease is not None:
+                    lease.record_call()
                 result = self._invoke_provider(
                     adapter=adapter,
                     definition=definition,
@@ -5776,7 +6053,14 @@ class ContextResolver:
                             },
                         )
                 if budget is not None:
-                    result = budget.admit_result(result)
+                    result = budget.admit_result(
+                        result,
+                        opportunity_limit=(
+                            lease.remaining if lease is not None else None
+                        ),
+                    )
+                if lease is not None:
+                    lease.record(result)
                 results.append(result)
                 if not result.candidates:
                     not_followed.append(
@@ -7373,6 +7657,28 @@ def _query_overlap_score(candidate: EvidenceCandidate, query: ContextQuery) -> f
     if not expected:
         return 0.0
     return len(expected.intersection(_candidate_matched_values(candidate))) / len(expected)
+
+
+def _relationship_navigation_priority(
+    relationship: EvidenceRelationship,
+    query: ContextQuery,
+) -> tuple[int, float, str, str]:
+    """Prefer Need-affine structural targets without granting them authority."""
+
+    target = relationship.target.casefold()
+    affinity = sum(
+        1
+        for signal in query.signals
+        if signal.type in {"exact", "semantic"}
+        and len(signal.value.strip()) >= 3
+        and signal.value.casefold() in target
+    )
+    return (
+        -affinity,
+        -relationship.confidence,
+        relationship.type,
+        target,
+    )
 
 
 def _candidate_has_compatible_relationship(
