@@ -7,6 +7,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from agentsorch.lifecycle.state import DemandRepository
+
 
 ROOT = Path(__file__).parents[1]
 PRODUCT = ROOT / "src" / "agentsorch" / "lifecycle"
@@ -17,8 +19,6 @@ assert _HARNESS_SPEC is not None and _HARNESS_SPEC.loader is not None
 _HARNESS = importlib.util.module_from_spec(_HARNESS_SPEC)
 sys.modules[_HARNESS_NAME] = _HARNESS
 _HARNESS_SPEC.loader.exec_module(_HARNESS)
-
-from agentsorch.lifecycle.state import DemandRepository
 
 
 def _imported_names(path: Path) -> set[str]:
