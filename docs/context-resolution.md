@@ -427,14 +427,22 @@ upgraded, and only bounded observed-repository pivots are admitted as new
 structural branches. Under finite successor capacity, protected/required prior
 intent is retained before optional broad semantics.
 
-`max_targeted_passes=N` means at most N request-wide refinement rounds. In each
-round every still-unresolved eligible Need is visited once in deterministic
+`max_targeted_passes=N` means at most N request-wide refinement rounds. After
+initial Need-scoped discovery, but before broader P6 targeted refinement, the
+Resolver offers bounded Need-causal relationship navigation when admitted
+evidence exposes allowed, resolvable structural targets. That navigation uses
+the same cumulative request/provider candidate ledger and relationship
+call/node/depth limits; candidate and call opportunity are soft-shared across
+still-unresolved Needs, and unused opportunity is released to later refinement.
+Navigation ordering may prefer Need-affine canonical targets, but navigation
+facts do not gain satisfaction authority from that ordering. In each P6 round
+every still-unresolved eligible Need is visited once in deterministic
 priority/id order. Observation capacity is soft-shared across the still-waiting
 Needs in that round so an earlier Need cannot consume the whole round while
 later Needs remain eligible; unused share remains available to subsequent
 Needs. Total new planning signals, inference attempts and candidate/provider
 budgets remain cumulative for the whole request. No counter resets between
-Needs or rounds. A follow-up plan must add a useful
+Needs, navigation, or rounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
 with the same digest before any targeted provider call. Once that durable plan
 updates the Need's active plan, the Resolver first re-evaluates the already
