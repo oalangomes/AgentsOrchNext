@@ -11,6 +11,9 @@ from agentsorch.context.resolution import (
     ContextQuery,
     ContextResolutionRequest,
     ContextResolver,
+    EvidenceObservation,
+    QueryMatchEvidence,
+    RepositorySourceReference,
 )
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
 from agentsorch.knowledge.search import (
@@ -59,6 +62,29 @@ class FixtureSearchBackend:
             capability_sources={"implementation": "provider_classification"},
             matched_terms=intent.terms,
             matched_signals=intent.signals,
+            observations=(
+                EvidenceObservation(
+                    category="identifier",
+                    subtype="symbol",
+                    value="NeedleIdentifier",
+                    source_ref="src/needle.py",
+                    revision=scope.revision,
+                    checksum="sha256:fixture",
+                    provenance="canonical_repository_knowledge",
+                ),
+            ),
+            query_matches=tuple(
+                QueryMatchEvidence(
+                    signal=signal,
+                    match_type="exact_structural",
+                    channels=("identifier_symbol",),
+                    matched_values=("NeedleIdentifier",),
+                    source_ref="src/needle.py",
+                    strength=1.0,
+                    normalized_contribution=1.0,
+                )
+                for signal in intent.signals
+            ),
             reasons=("symbol:NeedleIdentifier",),
             revision=scope.revision,
             checksum="sha256:fixture",
@@ -161,6 +187,10 @@ def test_knowledge_search_provider_normalizes_backend_results(tmp_path: Path) ->
     assert result.candidates[0].metadata["matched_query_signal_channels"]
     assert result.candidates[0].metadata["pre_cutoff_rank"] == 1
     assert result.candidates[0].metadata["returned"] is True
+    assert result.candidates[0].observations[0].subtype == "symbol"
+    assert result.candidates[0].query_matches[0].channels == (
+        "identifier_symbol",
+    )
     search_requirement = backend.calls[0][2][0]
     assert search_requirement.id == "implementation"
     assert search_requirement.knowledge_type == "code"
@@ -186,6 +216,41 @@ def test_search_requirement_contains_only_retrieval_allocation_hints() -> None:
     assert not {"satisfied_requirements", "coverage"}.intersection(
         {item.name for item in fields(SearchResult)}
     )
+
+
+def test_knowledge_search_provider_routes_exact_repository_source_neutrally(
+    tmp_path: Path,
+) -> None:
+    backend = FixtureSearchBackend("fixture-repository-source")
+    register_knowledge_search_backend(backend, replace=True)
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "repository_source", "code"),
+        settings={"backend": backend.backend_id},
+    )
+    reference = RepositorySourceReference(
+        repository="owner/repo",
+        source_ref="src/needle.py",
+        raw="../needle.py",
+        origin_source_ref="src/controllers/controller.py",
+        revision="fixture-revision",
+    )
+    request = replace(
+        _request(tmp_path),
+        mode="repository_source",
+        repository_sources=(reference,),
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, request)
+
+    scope = backend.calls[0][1]
+    assert scope.mode == "repository_source"
+    assert scope.repository == "owner/repo"
+    assert scope.revision == "fixture-revision"
+    assert scope.repository_paths == ("src/needle.py",)
+    assert [item.source for item in result.candidates] == ["src/needle.py"]
+    assert result.metadata["repository_source_mismatch_count"] == 0
 
 
 def test_provider_passes_code_and_tests_as_distinct_allocation_hints(
@@ -250,6 +315,34 @@ def test_same_search_intent_can_be_sent_to_multiple_backends(tmp_path: Path) -> 
     assert left.calls[0][0] is intent
     assert right.calls[0][0] is intent
     assert left_result.results == right_result.results
+
+
+def test_compatible_backend_swap_preserves_neutral_structural_evidence(
+    tmp_path: Path,
+) -> None:
+    left = FixtureSearchBackend("structural-left")
+    right = FixtureSearchBackend("structural-right")
+    register_knowledge_search_backend(left, replace=True)
+    register_knowledge_search_backend(right, replace=True)
+    provider = KnowledgeSearchProvider()
+    request = _request(tmp_path)
+
+    candidates = []
+    for backend in (left, right):
+        result = provider.resolve(
+            ContextProviderDefinition(
+                id="search",
+                adapter="knowledge-search",
+                capabilities=("discovery", "code", "implementation"),
+                settings={"backend": backend.backend_id},
+            ),
+            request,
+        )
+        candidates.append(result.candidates[0])
+
+    assert candidates[0].observations == candidates[1].observations
+    assert candidates[0].query_matches == candidates[1].query_matches
+    assert candidates[0].relationships == candidates[1].relationships
 
 
 def test_local_semantic_implements_backend_contract_without_legacy_provider(
@@ -382,6 +475,7 @@ def test_builtin_configuration_selects_local_backend_declaratively(
     ]
 
     assert definition.adapter == "knowledge-search"
+    assert "repository_source" in definition.capabilities
     assert definition.settings["backend"] == "local-semantic"
     assert "max_matches" not in definition.settings
     assert load_config(

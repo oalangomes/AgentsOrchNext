@@ -13,9 +13,9 @@ from agentsorch import context, lifecycle
 
 ROOT = Path(__file__).parents[1]
 PRODUCT_ROOT = ROOT / "src" / "agentsorch"
-PUBLIC_API_SIZE_AFTER_CONTEXT_CONVERGENCE = 151
-PUBLIC_API_SHA256_AFTER_CONTEXT_CONVERGENCE = (
-    "8eb8bdcb9c3ed7b0d9ceb2dc4a41f5332c4c44059bde7b4226ccbac4a81805d3"
+PUBLIC_API_SIZE_WITH_REPOSITORY_SOURCE_NAVIGATION = 170
+PUBLIC_API_SHA256_WITH_REPOSITORY_SOURCE_NAVIGATION = (
+    "09cfb383ec5105a61385a89d79bf470efc91cb1d78f8899a260f17431a958def"
 )
 LEGACY_CONTEXT_RESOLUTION_API = (
     "BootstrapContextResolutionAdapter",
@@ -41,6 +41,7 @@ LEGACY_CONTEXT_RESOLUTION_API = (
     "EvidenceCoverage",
     "EvidenceRelationship",
     "QueryIntentSupport",
+    "RepositorySourceReference",
     "RequirementSatisfaction",
     "RequirementSatisfactionMatrix",
     "ResolutionMode",
@@ -64,8 +65,12 @@ def test_public_api_export_set_and_facade_identity_are_preserved() -> None:
     exports = set(agentsorch.__all__)
     digest = hashlib.sha256("\n".join(sorted(exports)).encode()).hexdigest()
 
-    assert len(agentsorch.__all__) == len(exports) == PUBLIC_API_SIZE_AFTER_CONTEXT_CONVERGENCE
-    assert digest == PUBLIC_API_SHA256_AFTER_CONTEXT_CONVERGENCE
+    assert (
+        len(agentsorch.__all__)
+        == len(exports)
+        == PUBLIC_API_SIZE_WITH_REPOSITORY_SOURCE_NAVIGATION
+    )
+    assert digest == PUBLIC_API_SHA256_WITH_REPOSITORY_SOURCE_NAVIGATION
     assert agentsorch.StageDefinition is lifecycle.StageDefinition
     assert agentsorch.ContextView is context.ContextView
     assert agentsorch.ContextProjectionPolicy is context.ContextProjectionPolicy

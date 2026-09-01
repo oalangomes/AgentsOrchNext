@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/inference-audit-facts.schema.json",
+  "title": "InferenceAuditFacts v1",
+  "type": "object",
+  "required": [
+    "schema_version", "request_id", "execution_id", "receipt_ref", "request_digest",
+    "effective_config_digest", "result_digest", "validation", "accepted_proposal_ref",
+    "attempt", "fallback"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 1},
+    "execution_id": {"type": "string", "minLength": 1},
+    "receipt_ref": {"type": "string", "minLength": 1},
+    "request_digest": {"type": "string", "minLength": 1},
+    "effective_config_digest": {"type": "string", "minLength": 1},
+    "result_digest": {"type": "string", "minLength": 1},
+    "validation": {"$ref": "#/$defs/validation"},
+    "accepted_proposal_ref": {"type": "string"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "fallback": {"enum": ["not_used", "deterministic", "failed", "skipped"]}
+  },
+  "$defs": {
+    "status": {"enum": ["passed", "failed", "not_run"]},
+    "validation": {
+      "type": "object",
+      "required": [
+        "schema_version", "request_id", "execution_id", "result_digest", "parse",
+        "schema", "policy", "provenance", "accepted", "rejection_reasons"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "request_id": {"type": "string", "minLength": 1},
+        "execution_id": {"type": "string", "minLength": 1},
+        "result_digest": {"type": "string", "minLength": 1},
+        "parse": {"$ref": "#/$defs/status"},
+        "schema": {"$ref": "#/$defs/status"},
+        "policy": {"$ref": "#/$defs/status"},
+        "provenance": {"$ref": "#/$defs/status"},
+        "accepted": {"type": "boolean"},
+        "rejection_reasons": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

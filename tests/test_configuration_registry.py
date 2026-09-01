@@ -17,6 +17,33 @@ def test_builtin_configuration_contains_no_agent_or_flow_catalog(tmp_path: Path)
     assert config.default_executor == "codex"
 
 
+def test_available_provider_definitions_remain_distinct_from_provider_policy(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        """context_resolution:
+  providers:
+    - solr-knowledge
+    - repository-knowledge
+    - github-issues
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(tmp_path, include_global=False)
+
+    assert {"local-semantic-code", "local"} <= set(config.context_providers)
+    assert config.context_resolution.providers == (
+        "solr-knowledge",
+        "repository-knowledge",
+        "github-issues",
+    )
+    assert "local-semantic-code" not in config.context_resolution.providers
+    assert "local" not in config.context_resolution.providers
+
+
 def test_repository_can_override_profile_and_executor_without_agents(tmp_path: Path) -> None:
     config_dir = tmp_path / ".agentsorch"
     config_dir.mkdir()

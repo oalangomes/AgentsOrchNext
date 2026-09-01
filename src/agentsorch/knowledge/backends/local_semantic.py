@@ -21,6 +21,7 @@ from agentsorch.knowledge.search import (
     SearchScope,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.context.resolution import EvidenceObservation, QueryMatchEvidence
 from agentsorch.knowledge.repository.safe_scan import SafeSource, scan_repository_text
 
 
@@ -180,7 +181,8 @@ class LocalSemanticBackend:
         duplicate_drops = 0
         files_with_matches = 0
         consolidated_candidates = 0
-        for source in scan.sources:
+        sources = _repository_sources(scan.sources, scope.repository_paths)
+        for source in sources:
             found = _search_file(
                 source=source,
                 query=query,
@@ -196,11 +198,21 @@ class LocalSemanticBackend:
             if found.candidates:
                 files_with_matches += 1
             consolidated_candidates += len(found.candidates)
-            candidates.extend(
+            eligible_candidates = tuple(
                 item
                 for item in found.candidates
                 if not allowed_types or item.knowledge_type in allowed_types
             )
+            if scope.repository_paths and not eligible_candidates:
+                direct_candidate = _repository_source_candidate(
+                    source=source,
+                    result_namespace=scope.result_namespace,
+                    revision=scope.revision,
+                    settings=settings,
+                )
+                if not allowed_types or direct_candidate.knowledge_type in allowed_types:
+                    eligible_candidates = (direct_candidate,)
+            candidates.extend(eligible_candidates)
 
         candidates.sort(key=_local_ordering_key)
         returned = tuple(candidates[:output_limit])
@@ -436,6 +448,62 @@ def _search_file(
     )
 
 
+def _repository_source_candidate(
+    *,
+    source: SafeSource,
+    result_namespace: str,
+    revision: str | None,
+    settings: dict[str, object],
+) -> SearchResult:
+    content = _redact(source.content)
+    candidate_id = hashlib.sha256(
+        f"{result_namespace}:repository-source:{source.relative}:{source.checksum}".encode()
+    ).hexdigest()[:20]
+    line_count = max(1, len(content.splitlines()))
+    return SearchResult(
+        id=f"candidate_{candidate_id}",
+        source=source.relative,
+        source_ref=source.relative,
+        knowledge_type=_knowledge_type(source.relative, settings),
+        content=content,
+        score=0.0,
+        query_alignment_score=0.0,
+        line_start=1,
+        line_end=line_count,
+        revision=revision,
+        checksum=source.checksum,
+        trust_level="reviewed",
+        reasons=("repository_source_exact",),
+        metadata={
+            "document_checksum": source.checksum,
+            "repository_source_exact": True,
+        },
+    )
+
+
+def _repository_sources(
+    sources: tuple[SafeSource, ...],
+    requested_paths: tuple[str, ...],
+) -> tuple[SafeSource, ...]:
+    if not requested_paths:
+        return sources
+    selected: dict[str, SafeSource] = {}
+    for requested in requested_paths:
+        canonical = requested.replace("\\", "/")
+        exact = tuple(item for item in sources if item.relative == canonical)
+        folded = tuple(
+            item
+            for item in sources
+            if item.relative.casefold() == canonical.casefold()
+        )
+        eligible = exact or folded
+        if not exact and len({item.relative for item in eligible}) > 1:
+            continue
+        for item in eligible:
+            selected[item.relative] = item
+    return tuple(selected[key] for key in sorted(selected))
+
+
 def _consolidate_overlaps(
     matches: list[_RawMatch], *, merge_adjacent_lines: int
 ) -> tuple[list[_Region], int]:
@@ -533,6 +601,29 @@ def _candidate_from_region(
     candidate_id = hashlib.sha256(
         f"{result_namespace}:{relative}:{region.start}:{region.end}:{checksum}".encode()
     ).hexdigest()[:20]
+    observations = tuple(
+        EvidenceObservation(
+            category="identifier",
+            subtype="symbol",
+            value=symbol,
+            source_ref=relative,
+            slice_ref=slice_ref,
+            revision=revision,
+            checksum=document_checksum,
+            line_start=region.start,
+            line_end=region.end,
+            provenance="bounded_source_scan",
+        )
+        for symbol in region.symbols
+    )
+    query_matches = tuple(
+        _local_query_match_evidence(
+            signal,
+            region=region,
+            source_ref=relative,
+        )
+        for signal in matched_query_signals
+    )
     return SearchResult(
         id=f"candidate_{candidate_id}",
         source=relative,
@@ -551,6 +642,8 @@ def _candidate_from_region(
         revision=revision,
         checksum=checksum,
         trust_level="reviewed",
+        observations=observations,
+        query_matches=query_matches,
         metadata={
             "categories": categories,
             "semantic_types": semantic_types,
@@ -573,6 +666,51 @@ def _candidate_from_region(
             "slice_checksum": checksum,
             "document_checksum": document_checksum,
         },
+    )
+
+
+def _local_query_match_evidence(
+    signal: QuerySignal,
+    *,
+    region: _Region,
+    source_ref: str,
+) -> QueryMatchEvidence:
+    value = signal.value.casefold()
+    symbol_values = {item.casefold(): item for item in region.symbols}
+    filename_values = {
+        item.casefold(): item
+        for item in (*region.filename_exact_terms, *region.filename_semantic_terms)
+    }
+    signal_strength = max(0.0, min(1.0, signal.weight))
+    if value in symbol_values:
+        channel = "identifier_symbol"
+        matched_value = symbol_values[value]
+        strength = signal_strength
+        match_type = "exact_structural"
+    elif value in filename_values:
+        channel = "path_filename"
+        matched_value = filename_values[value]
+        strength = 0.8 * signal_strength
+        match_type = "path_structural"
+    elif value in {item.casefold() for item in region.exact_terms}:
+        channel = "identifier_content"
+        matched_value = signal.value
+        strength = 0.9 * signal_strength
+        match_type = "exact_structural"
+    else:
+        channel = "semantic_content"
+        matched_value = signal.value
+        strength = signal_strength
+        match_type = "semantic"
+    return QueryMatchEvidence(
+        signal=signal,
+        match_type=match_type,
+        channels=(channel,),
+        matched_values=(matched_value,),
+        source_ref=source_ref,
+        strength=strength,
+        normalized_contribution=strength,
+        provenance="local_semantic_match",
     )
 
 

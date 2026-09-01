@@ -132,10 +132,12 @@ An executable envelope is created only after context requirements are governed:
 
 ```text
 ContextNeed[]
+  -> durable query plans
   -> resolution
+  -> durable report + read-back verification
   -> required needs satisfied or explicitly waived
   -> projection
-  -> required coverage preserved
+  -> post-projection satisfaction and required coverage preserved
   -> valid ContextView
   -> ExecutionContextEnvelope
 ```

@@ -11,13 +11,44 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from agentsorch.models import CoderDefinition, PlanStep
 
 
 class CoderAdapterError(ValueError):
     pass
+
+
+@runtime_checkable
+class MechanicalInvocation(Protocol):
+    """Internal process seam shared without lifecycle or caller authority."""
+
+    @property
+    def argv(self) -> tuple[str, ...]: ...
+
+    @property
+    def stdin(self) -> str: ...
+
+    @property
+    def workspace(self) -> Path: ...
+
+    @property
+    def timeout_seconds(self) -> int: ...
+
+    @property
+    def environment(self) -> dict[str, str]: ...
+
+    @property
+    def cancel_file(self) -> Path | None: ...
+
+
+@runtime_checkable
+class ProcessEnvironmentIsolation(Protocol):
+    """Optional process policy that preserves legacy ambient inheritance."""
+
+    @property
+    def inherit_ambient_environment(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -31,6 +62,7 @@ class CoderInvocation:
     expected_outputs: tuple[str, ...] = ()
     environment: dict[str, str] = field(default_factory=dict)
     cancel_file: Path | None = None
+    inherit_ambient_environment: bool = True
 
     @property
     def coder(self) -> str:
@@ -222,12 +254,18 @@ def _doctor(definition: CoderDefinition) -> dict[str, object]:
 
 
 def _run_process(
-    invocation: CoderInvocation,
+    invocation: MechanicalInvocation,
     normalize: Callable[[int | None, str, str], CoderResult],
 ) -> CoderResult:
     executable = shutil.which(invocation.argv[0])
     if executable is None:
         raise CoderAdapterError(f"executor_cli_command_not_found:{invocation.argv[0]}")
+    environment = dict(invocation.environment)
+    if (
+        not isinstance(invocation, ProcessEnvironmentIsolation)
+        or invocation.inherit_ambient_environment
+    ):
+        environment = {**os.environ, **environment}
     process = subprocess.Popen(
         [executable, *invocation.argv[1:]],
         stdin=subprocess.PIPE,
@@ -235,7 +273,7 @@ def _run_process(
         stderr=subprocess.PIPE,
         text=True,
         cwd=invocation.workspace,
-        env={**os.environ, **invocation.environment},
+        env=environment,
         start_new_session=True,
     )
     deadline = time.monotonic() + invocation.timeout_seconds

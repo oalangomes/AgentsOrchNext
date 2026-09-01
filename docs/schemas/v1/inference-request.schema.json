@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v1/inference-request.schema.json",
+  "title": "InferenceRequest v1",
+  "type": "object",
+  "required": [
+    "schema_version", "id", "purpose", "caller", "output_schema_id",
+    "output_schema_version", "max_output_bytes", "timeout_seconds", "max_attempts",
+    "input_refs", "bounded_inputs", "demand_ref", "run_ref", "stage_ref",
+    "context_need_ref", "causation_ref", "correlation_ref", "binding_ref",
+    "executor_ref", "model", "permissions", "audit_metadata"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "purpose": {"type": "string", "minLength": 1},
+    "caller": {"type": "string", "minLength": 1},
+    "output_schema_id": {"type": "string", "minLength": 1},
+    "output_schema_version": {"type": "integer", "minimum": 1},
+    "max_output_bytes": {"type": "integer", "minimum": 1},
+    "timeout_seconds": {"type": "integer", "minimum": 1},
+    "max_attempts": {"type": "integer", "minimum": 1},
+    "input_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "bounded_inputs": {"type": "object"},
+    "demand_ref": {"type": "string"},
+    "run_ref": {"type": "string"},
+    "stage_ref": {"type": "string"},
+    "context_need_ref": {"type": "string"},
+    "causation_ref": {"type": "string"},
+    "correlation_ref": {"type": "string"},
+    "binding_ref": {"type": "string"},
+    "executor_ref": {"type": "string"},
+    "model": {"type": "string"},
+    "permissions": {
+      "type": "object",
+      "required": ["requested", "denied"],
+      "properties": {
+        "requested": {"$ref": "#/$defs/permissions"},
+        "denied": {"$ref": "#/$defs/permissions"}
+      },
+      "additionalProperties": false
+    },
+    "audit_metadata": {"type": "object"}
+  },
+  "$defs": {
+    "permissions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "workspace_read", "workspace_write", "shell", "direct_web_tools",
+          "external_directories", "plugins", "mcp", "persistent_sessions", "subagents"
+        ]
+      },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}

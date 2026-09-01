@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Self
 
-from agentsorch.contracts import Decision, Demand, content_checksum, utc_now
+from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     Gap,
@@ -1673,6 +1673,686 @@ class DemandRepository:
             },
         )
 
+    def write_inference_execution_audit(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+        request_facts: Mapping[str, object],
+        execution_facts: Mapping[str, object],
+        result: Mapping[str, object],
+        validation: Mapping[str, object],
+        inference_audit: Mapping[str, object],
+        accepted_proposal_ref: str,
+        accepted_proposal: Mapping[str, object] | None,
+        fallback_plan_ref: str,
+        fallback_plan_digest: str,
+        fallback_plan: Mapping[str, object] | None,
+    ) -> None:
+        """Commit Internal Inference audit facts through the existing run Receipt path."""
+
+        with self._lock:
+            _safe_audit_ref(run_id, "run_id")
+            _safe_audit_ref(execution_id, "execution_id")
+            if str(request_facts.get("demand_ref", "")) != self.demand_id:
+                raise ValueError("inference audit demand_ref mismatch")
+            if str(request_facts.get("run_ref", "")) != run_id:
+                raise ValueError("inference audit run_ref mismatch")
+            if str(execution_facts.get("execution_id", "")) != execution_id:
+                raise ValueError("inference audit execution_id mismatch")
+            if str(inference_audit.get("execution_id", "")) != execution_id:
+                raise ValueError("inference audit facts execution_id mismatch")
+            if bool(accepted_proposal_ref) != (accepted_proposal is not None):
+                raise ValueError("inference accepted proposal correlation mismatch")
+            if accepted_proposal_ref:
+                _safe_audit_ref(accepted_proposal_ref, "accepted_proposal_ref")
+            audit_fallback_plan_ref = str(
+                inference_audit.get("fallback_plan_ref", "")
+            )
+            if audit_fallback_plan_ref:
+                _safe_audit_ref(audit_fallback_plan_ref, "fallback_plan_ref")
+                if (
+                    fallback_plan is None
+                    or fallback_plan_ref != audit_fallback_plan_ref
+                    or content_checksum(fallback_plan) != fallback_plan_digest
+                ):
+                    raise ValueError("inference fallback plan facts mismatch")
+                from agentsorch.context.resolution import ContextQueryPlan
+
+                fallback_contract = ContextQueryPlan.from_mapping(dict(fallback_plan))
+                expected_fallback_ref = stable_id(
+                    "context-query-plan-audit",
+                    {
+                        "run_id": run_id,
+                        "plan_id": fallback_contract.id,
+                        "plan_digest": fallback_plan_digest,
+                    },
+                )
+                fallback_provenance = fallback_contract.provenance
+                if (
+                    expected_fallback_ref != fallback_plan_ref
+                    or fallback_provenance.source != "deterministic_fallback"
+                    or fallback_provenance.inference_request_ref
+                    != inference_audit.get("request_id")
+                    or fallback_provenance.inference_result_ref != execution_id
+                    or fallback_provenance.validation_ref != execution_id
+                    or fallback_contract.context_need_ref
+                    != request_facts.get("context_need_ref")
+                ):
+                    raise ValueError("inference fallback plan provenance mismatch")
+            elif (
+                fallback_plan_ref
+                or fallback_plan_digest
+                or fallback_plan is not None
+            ):
+                raise ValueError("unexpected inference fallback plan facts")
+
+            run_directory = self.directory / "runs" / run_id
+            execution_path = run_directory / "executions" / f"{execution_id}.json"
+            result_path = run_directory / "results" / f"{execution_id}.json"
+            validation_path = run_directory / "validations" / f"{execution_id}.json"
+            proposal_path = (
+                run_directory / "proposals" / f"{accepted_proposal_ref}.json"
+                if accepted_proposal_ref
+                else None
+            )
+            receipt_path = run_directory / "receipts" / f"{execution_id}.json"
+            execution_record = {
+                "kind": "internal_inference",
+                "request": dict(request_facts),
+                "execution": dict(execution_facts),
+            }
+            if receipt_path.is_file():
+                committed = self.read_inference_execution_audit(
+                    run_id=run_id,
+                    execution_id=execution_id,
+                )
+                expected = {
+                    "execution": execution_record,
+                    "result": dict(result),
+                    "validation": dict(validation),
+                    "inference_audit": dict(inference_audit),
+                    "accepted_proposal": (
+                        dict(accepted_proposal)
+                        if accepted_proposal is not None
+                        else None
+                    ),
+                    "fallback_plan": (
+                        dict(fallback_plan) if fallback_plan is not None else None
+                    ),
+                }
+                if content_checksum(committed) != content_checksum(expected):
+                    raise ValueError(
+                        "inference Execution audit is already committed with different facts"
+                    )
+                return
+            _write_json_atomic(execution_path, execution_record)
+            _write_json_atomic(result_path, dict(result))
+            _write_json_atomic(validation_path, dict(validation))
+            if proposal_path is not None and accepted_proposal is not None:
+                _write_json_atomic(proposal_path, dict(accepted_proposal))
+            if fallback_plan is not None:
+                _write_json_atomic(
+                    run_directory
+                    / "context-query-plans"
+                    / f"{fallback_plan_ref}.json",
+                    {
+                        "schema_version": 1,
+                        "kind": "context_query_plan",
+                        "plan_ref": fallback_plan_ref,
+                        "plan_digest": fallback_plan_digest,
+                        "plan": dict(fallback_plan),
+                    },
+                )
+            receipt = {
+                "schema_version": 1,
+                "kind": "internal_inference",
+                "receipt_ref": inference_audit["receipt_ref"],
+                "execution_id": execution_id,
+                "run_id": run_id,
+                "demand_id": self.demand_id,
+                "refs": {
+                    "execution": f"executions/{execution_id}.json",
+                    "result": f"results/{execution_id}.json",
+                    "validation": f"validations/{execution_id}.json",
+                    "accepted_proposal": (
+                        f"proposals/{accepted_proposal_ref}.json"
+                        if accepted_proposal_ref
+                        else ""
+                    ),
+                    "fallback_plan": (
+                        f"context-query-plans/{fallback_plan_ref}.json"
+                        if fallback_plan_ref
+                        else ""
+                    ),
+                },
+                "digests": {
+                    "execution": content_checksum(execution_record),
+                    "result": content_checksum(result),
+                    "validation": content_checksum(validation),
+                    "accepted_proposal": (
+                        content_checksum(accepted_proposal)
+                        if accepted_proposal is not None
+                        else ""
+                    ),
+                    "fallback_plan": fallback_plan_digest,
+                },
+                "inference_audit": dict(inference_audit),
+            }
+            # The Receipt is the commit marker and is intentionally written last.
+            _write_json_atomic(receipt_path, receipt)
+
+    def read_inference_execution_audit(
+        self,
+        *,
+        run_id: str,
+        execution_id: str,
+    ) -> dict[str, object]:
+        """Read one committed inference Receipt and its referenced immutable facts."""
+
+        _safe_audit_ref(run_id, "run_id")
+        _safe_audit_ref(execution_id, "execution_id")
+        run_directory = self.directory / "runs" / run_id
+        receipt = _read_json_mapping(
+            run_directory / "receipts" / f"{execution_id}.json"
+        )
+        if (
+            receipt.get("kind") != "internal_inference"
+            or receipt.get("execution_id") != execution_id
+            or receipt.get("run_id") != run_id
+            or receipt.get("demand_id") != self.demand_id
+        ):
+            raise ValueError("inference Receipt correlation mismatch")
+        refs = _mapping(receipt.get("refs", {}))
+        digests = _mapping(receipt.get("digests", {}))
+        expected_refs = {
+            "execution": f"executions/{execution_id}.json",
+            "result": f"results/{execution_id}.json",
+            "validation": f"validations/{execution_id}.json",
+        }
+        if any(refs.get(key) != value for key, value in expected_refs.items()):
+            raise ValueError("inference Receipt component ref mismatch")
+        execution = _read_json_mapping(run_directory / expected_refs["execution"])
+        result = _read_json_mapping(run_directory / expected_refs["result"])
+        validation = _read_json_mapping(run_directory / expected_refs["validation"])
+        inference_audit = _mapping(receipt.get("inference_audit", {}))
+        if receipt.get("receipt_ref") != inference_audit.get("receipt_ref"):
+            raise ValueError("inference Receipt identity mismatch")
+        proposal_ref = str(refs.get("accepted_proposal", ""))
+        accepted_proposal = None
+        if proposal_ref:
+            prefix = "proposals/"
+            if not proposal_ref.startswith(prefix) or not proposal_ref.endswith(".json"):
+                raise ValueError("inference Receipt proposal ref is invalid")
+            proposal_id = proposal_ref[len(prefix) : -len(".json")]
+            _safe_audit_ref(proposal_id, "accepted_proposal_ref")
+            accepted_proposal = _read_json_mapping(run_directory / proposal_ref)
+            if inference_audit.get("accepted_proposal_ref") != proposal_id:
+                raise ValueError("inference Receipt accepted proposal mismatch")
+        elif inference_audit.get("accepted_proposal_ref"):
+            raise ValueError("inference Receipt accepted proposal is missing")
+        fallback_plan = None
+        fallback_plan_file_ref = str(refs.get("fallback_plan", ""))
+        fallback_plan_ref = str(inference_audit.get("fallback_plan_ref", ""))
+        if fallback_plan_file_ref:
+            expected_fallback_file_ref = (
+                f"context-query-plans/{fallback_plan_ref}.json"
+            )
+            if (
+                not fallback_plan_ref
+                or fallback_plan_file_ref != expected_fallback_file_ref
+            ):
+                raise ValueError("inference Receipt fallback plan ref is invalid")
+            fallback_record = self.read_context_query_plan_audit(
+                run_id=run_id,
+                plan_ref=fallback_plan_ref,
+            )
+            fallback_plan = _mapping(fallback_record.get("plan", {}))
+        elif fallback_plan_ref:
+            raise ValueError("inference Receipt fallback plan is missing")
+        components: tuple[tuple[str, Mapping[str, object] | None], ...] = (
+            ("execution", execution),
+            ("result", result),
+            ("validation", validation),
+            ("accepted_proposal", accepted_proposal),
+            ("fallback_plan", fallback_plan),
+        )
+        for name, component in components:
+            expected_digest = str(digests.get(name, ""))
+            actual_digest = content_checksum(component) if component is not None else ""
+            if expected_digest != actual_digest:
+                raise ValueError(f"inference Receipt {name} digest mismatch")
+        request_facts = _mapping(execution.get("request", {}))
+        execution_facts = _mapping(execution.get("execution", {}))
+        if request_facts.get("request_digest") != inference_audit.get("request_digest"):
+            raise ValueError("inference Receipt request digest mismatch")
+        if execution_facts.get("effective_config_digest") != inference_audit.get(
+            "effective_config_digest"
+        ):
+            raise ValueError("inference Receipt config digest mismatch")
+        if execution_facts.get("execution_digest") != inference_audit.get(
+            "execution_digest"
+        ):
+            raise ValueError("inference Receipt Execution proof mismatch")
+        acceptance_policy = _mapping(execution_facts.get("acceptance_policy", {}))
+        if (
+            acceptance_policy.get("id")
+            != inference_audit.get("acceptance_policy_ref")
+            or acceptance_policy.get("version")
+            != inference_audit.get("acceptance_policy_version")
+            or acceptance_policy.get("fingerprint")
+            != inference_audit.get("acceptance_policy_fingerprint")
+        ):
+            raise ValueError("inference Receipt acceptance policy mismatch")
+        return {
+            "execution": execution,
+            "result": result,
+            "validation": validation,
+            "inference_audit": inference_audit,
+            "accepted_proposal": accepted_proposal,
+            "fallback_plan": fallback_plan,
+        }
+
+    def write_context_query_plan_audit(
+        self,
+        *,
+        run_id: str,
+        plan_ref: str,
+        plan_digest: str,
+        plan: Mapping[str, object],
+    ) -> None:
+        """Atomically make one caller-owned query plan downstream-eligible."""
+
+        _safe_audit_ref(run_id, "run_id")
+        _safe_audit_ref(plan_ref, "plan_ref")
+        record = {
+            "schema_version": 1,
+            "kind": "context_query_plan",
+            "plan_ref": plan_ref,
+            "plan_digest": plan_digest,
+            "plan": dict(plan),
+        }
+        if content_checksum(plan) != plan_digest:
+            raise ValueError("ContextQueryPlan persistence digest mismatch")
+        with self._lock:
+            _write_json_atomic(
+                self.directory
+                / "runs"
+                / run_id
+                / "context-query-plans"
+                / f"{plan_ref}.json",
+                record,
+            )
+
+    def read_context_query_plan_audit(
+        self,
+        *,
+        run_id: str,
+        plan_ref: str,
+    ) -> dict[str, object]:
+        _safe_audit_ref(run_id, "run_id")
+        _safe_audit_ref(plan_ref, "plan_ref")
+        record = _read_json_mapping(
+            self.directory
+            / "runs"
+            / run_id
+            / "context-query-plans"
+            / f"{plan_ref}.json"
+        )
+        if record.get("kind") != "context_query_plan" or record.get("plan_ref") != plan_ref:
+            raise ValueError("persisted ContextQueryPlan correlation mismatch")
+        plan = _mapping(record.get("plan", {}))
+        if record.get("plan_digest") != content_checksum(plan):
+            raise ValueError("persisted ContextQueryPlan digest mismatch")
+        return record
+
+    def write_context_resolution_audit(
+        self,
+        *,
+        run_id: str,
+        lifecycle_instance_ref: str,
+        stage_instance_ref: str,
+        stage_ref: str,
+        scope_ref: str,
+        report: Mapping[str, object],
+    ) -> str:
+        """Commit a lifecycle resolution report and exact selected evidence first."""
+
+        _safe_audit_ref(run_id, "run_id")
+        report_record = dict(report)
+        if int(str(report_record.get("schema_version", 0))) != 2:
+            raise ValueError("unsupported ContextResolutionReport schema version")
+        request = _mapping(report_record.get("request", {}))
+        if request.get("demand_id") != self.demand_id:
+            raise ValueError("ContextResolutionReport demand correlation mismatch")
+        request_ref = str(report_record.get("step_id", ""))
+        if not request_ref.strip():
+            raise ValueError("ContextResolutionReport request ref is required")
+        selected = report_record.get("selected", [])
+        if not isinstance(selected, list) or not all(
+            isinstance(item, Mapping) for item in selected
+        ):
+            raise ValueError("ContextResolutionReport selected evidence must be an array")
+        selected_evidence = [dict(item) for item in selected]
+        report_checksum = content_checksum(report_record)
+        resolution_ref = stable_id(
+            "context-resolution-audit",
+            {
+                "run_id": run_id,
+                "request_ref": request_ref,
+                "stage_instance_ref": stage_instance_ref,
+                "report_checksum": report_checksum,
+            },
+        )
+        evidence_checksum = content_checksum(selected_evidence)
+        need_resolution = _mapping(report_record.get("need_resolution", {}))
+        raw_needs = need_resolution.get("needs_considered", [])
+        if not isinstance(raw_needs, list) or not all(
+            isinstance(item, Mapping) for item in raw_needs
+        ):
+            raise ValueError("ContextResolutionReport Needs must be an array")
+        need_refs = tuple(str(item.get("id", "")) for item in raw_needs)
+        if (
+            not need_refs
+            or any(not item.strip() for item in need_refs)
+            or len(need_refs) != len(set(need_refs))
+        ):
+            raise ValueError("ContextResolutionReport Need refs are invalid")
+        coverage = _mapping(report_record.get("coverage", {}))
+        raw_coverage = coverage.get("requirements", [])
+        if not isinstance(raw_coverage, list) or not all(
+            isinstance(item, Mapping) for item in raw_coverage
+        ):
+            raise ValueError("ContextResolutionReport coverage must be an array")
+        coverage_refs = tuple(
+            str(item.get("requirement_id", "")) for item in raw_coverage
+        )
+        if len(coverage_refs) != len(set(coverage_refs)) or set(coverage_refs) != set(
+            need_refs
+        ):
+            raise ValueError("ContextResolutionReport Need coverage mismatch")
+        raw_plan_refs = need_resolution.get("durable_query_plan_refs_used", [])
+        if not isinstance(raw_plan_refs, list):
+            raise ValueError("ContextResolutionReport durable plan refs must be an array")
+        plan_refs = tuple(str(item) for item in raw_plan_refs)
+        if any(not item.strip() for item in plan_refs) or len(plan_refs) != len(
+            set(plan_refs)
+        ):
+            raise ValueError("ContextResolutionReport durable plan refs are invalid")
+        raw_initial_plan_refs = need_resolution.get(
+            "persisted_query_plan_refs", []
+        )
+        raw_query_plans = need_resolution.get("query_plans", [])
+        if not isinstance(raw_initial_plan_refs, list) or not isinstance(
+            raw_query_plans, list
+        ):
+            raise ValueError("ContextResolutionReport initial plans are invalid")
+        initial_plan_refs = tuple(str(item) for item in raw_initial_plan_refs)
+        if (
+            len(initial_plan_refs) != len(raw_query_plans)
+            or len(initial_plan_refs) != len(set(initial_plan_refs))
+            or not set(initial_plan_refs).issubset(plan_refs)
+            or not all(isinstance(item, Mapping) for item in raw_query_plans)
+        ):
+            raise ValueError("ContextResolutionReport initial plan refs mismatch")
+        correlation = {
+            "demand_ref": self.demand_id,
+            "lifecycle_instance_ref": lifecycle_instance_ref,
+            "stage_instance_ref": stage_instance_ref,
+            "stage_ref": stage_ref,
+            "scope_ref": scope_ref,
+            "request_ref": request_ref,
+        }
+        if any(
+            not str(correlation[field]).strip()
+            for field in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+            )
+        ):
+            raise ValueError("ContextResolution lifecycle correlation is incomplete")
+        lifecycle_refs = _mapping(need_resolution.get("lifecycle_refs", {}))
+        if lifecycle_refs != {
+            key: correlation[key]
+            for key in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+                "scope_ref",
+            )
+        }:
+            raise ValueError("ContextResolution report lifecycle correlation mismatch")
+        evidence_facts = [
+            {
+                "id": str(item.get("id", "")),
+                "source": str(item.get("source", "")),
+                "source_ref": str(item.get("source_ref", item.get("source", ""))),
+                "candidate_checksum": content_checksum(item),
+            }
+            for item in selected_evidence
+        ]
+        if any(not item["id"] or not item["source_ref"] for item in evidence_facts):
+            raise ValueError("selected evidence identity and source ref are required")
+        component_refs = {
+            "report": f"context-resolutions/{resolution_ref}.report.json",
+            "selected_evidence": f"context-resolutions/{resolution_ref}.evidence.json",
+        }
+        receipt = {
+            "schema_version": 1,
+            "kind": "context_resolution",
+            "resolution_ref": resolution_ref,
+            "run_id": run_id,
+            "correlation": correlation,
+            "report_schema_version": 2,
+            "report_checksum": report_checksum,
+            "selected_evidence_checksum": evidence_checksum,
+            "selected_evidence": evidence_facts,
+            "context_need_refs": list(need_refs),
+            "durable_query_plan_refs_used": list(plan_refs),
+            "refs": component_refs,
+        }
+        run_directory = self.directory / "runs" / run_id
+        receipt_path = run_directory / "receipts" / f"{resolution_ref}.json"
+        with self._lock:
+            for plan_ref, plan in zip(
+                initial_plan_refs, raw_query_plans, strict=True
+            ):
+                persisted = self.read_context_query_plan_audit(
+                    run_id=run_id, plan_ref=plan_ref
+                )
+                if _mapping(persisted.get("plan", {})) != dict(plan):
+                    raise ValueError(
+                        "ContextResolutionReport initial plan facts mismatch"
+                    )
+            for plan_ref in plan_refs:
+                self.read_context_query_plan_audit(
+                    run_id=run_id, plan_ref=plan_ref
+                )
+            if receipt_path.is_file():
+                committed = self.read_context_resolution_audit(
+                    run_id=run_id,
+                    resolution_ref=resolution_ref,
+                )
+                expected = {
+                    "receipt": receipt,
+                    "report": report_record,
+                    "selected_evidence": selected_evidence,
+                }
+                if content_checksum(committed) != content_checksum(expected):
+                    raise ValueError(
+                        "ContextResolution audit is already committed with different facts"
+                    )
+                return resolution_ref
+            _write_json_atomic(
+                run_directory / component_refs["report"], report_record
+            )
+            _write_json_atomic(
+                run_directory / component_refs["selected_evidence"],
+                selected_evidence,
+            )
+            # The Receipt is the commit marker and is intentionally written last.
+            _write_json_atomic(receipt_path, receipt)
+        return resolution_ref
+
+    def read_context_resolution_audit(
+        self,
+        *,
+        run_id: str,
+        resolution_ref: str,
+    ) -> dict[str, object]:
+        """Verify committed resolution facts without planning, retrieval, or mutation."""
+
+        _safe_audit_ref(run_id, "run_id")
+        _safe_audit_ref(resolution_ref, "resolution_ref")
+        run_directory = self.directory / "runs" / run_id
+        receipt = _read_json_mapping(
+            run_directory / "receipts" / f"{resolution_ref}.json"
+        )
+        if (
+            receipt.get("kind") != "context_resolution"
+            or receipt.get("resolution_ref") != resolution_ref
+            or receipt.get("run_id") != run_id
+            or int(str(receipt.get("report_schema_version", 0))) != 2
+        ):
+            raise ValueError("ContextResolution Receipt correlation mismatch")
+        correlation = _mapping(receipt.get("correlation", {}))
+        if correlation.get("demand_ref") != self.demand_id:
+            raise ValueError("ContextResolution Receipt demand mismatch")
+        if any(
+            not str(correlation.get(field, "")).strip()
+            for field in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+            )
+        ):
+            raise ValueError("ContextResolution Receipt lifecycle correlation mismatch")
+        refs = _mapping(receipt.get("refs", {}))
+        expected_refs = {
+            "report": f"context-resolutions/{resolution_ref}.report.json",
+            "selected_evidence": f"context-resolutions/{resolution_ref}.evidence.json",
+        }
+        if refs != expected_refs:
+            raise ValueError("ContextResolution Receipt component ref mismatch")
+        report = _read_json_mapping(run_directory / expected_refs["report"])
+        if int(str(report.get("schema_version", 0))) != int(
+            str(receipt["report_schema_version"])
+        ):
+            raise ValueError("ContextResolution report schema mismatch")
+        raw_selected = json.loads(
+            (run_directory / expected_refs["selected_evidence"]).read_text(
+                encoding="utf-8"
+            )
+        )
+        if not isinstance(raw_selected, list) or not all(
+            isinstance(item, Mapping) for item in raw_selected
+        ):
+            raise ValueError("persisted selected evidence must be an array")
+        selected_evidence = [dict(item) for item in raw_selected]
+        if receipt.get("report_checksum") != content_checksum(report):
+            raise ValueError("ContextResolution report checksum mismatch")
+        if receipt.get("selected_evidence_checksum") != content_checksum(
+            selected_evidence
+        ):
+            raise ValueError("ContextResolution selected evidence checksum mismatch")
+        if report.get("selected") != selected_evidence:
+            raise ValueError("ContextResolution report/evidence selection mismatch")
+        if (
+            report.get("step_id") != correlation.get("request_ref")
+            or _mapping(report.get("request", {})).get("demand_id") != self.demand_id
+        ):
+            raise ValueError("ContextResolution report correlation mismatch")
+        expected_evidence_facts = [
+            {
+                "id": str(item.get("id", "")),
+                "source": str(item.get("source", "")),
+                "source_ref": str(item.get("source_ref", item.get("source", ""))),
+                "candidate_checksum": content_checksum(item),
+            }
+            for item in selected_evidence
+        ]
+        if receipt.get("selected_evidence") != expected_evidence_facts:
+            raise ValueError("ContextResolution selected evidence facts mismatch")
+        need_resolution = _mapping(report.get("need_resolution", {}))
+        lifecycle_refs = _mapping(need_resolution.get("lifecycle_refs", {}))
+        if lifecycle_refs != {
+            key: correlation.get(key, "")
+            for key in (
+                "lifecycle_instance_ref",
+                "stage_instance_ref",
+                "stage_ref",
+                "scope_ref",
+            )
+        }:
+            raise ValueError("ContextResolution report lifecycle correlation mismatch")
+        raw_needs = need_resolution.get("needs_considered", [])
+        if not isinstance(raw_needs, list) or not all(
+            isinstance(item, Mapping) for item in raw_needs
+        ):
+            raise ValueError("persisted ContextResolution Needs must be an array")
+        need_refs = tuple(str(item.get("id", "")) for item in raw_needs)
+        if (
+            not need_refs
+            or any(not item.strip() for item in need_refs)
+            or len(need_refs) != len(set(need_refs))
+            or receipt.get("context_need_refs") != list(need_refs)
+        ):
+            raise ValueError("ContextResolution Need refs mismatch")
+        coverage = _mapping(report.get("coverage", {}))
+        raw_coverage = coverage.get("requirements", [])
+        if not isinstance(raw_coverage, list) or not all(
+            isinstance(item, Mapping) for item in raw_coverage
+        ):
+            raise ValueError("persisted ContextResolution coverage must be an array")
+        coverage_refs = tuple(
+            str(item.get("requirement_id", "")) for item in raw_coverage
+        )
+        if len(coverage_refs) != len(set(coverage_refs)) or set(coverage_refs) != set(
+            need_refs
+        ):
+            raise ValueError("ContextResolution Need coverage mismatch")
+        raw_plan_refs = receipt.get("durable_query_plan_refs_used", [])
+        if not isinstance(raw_plan_refs, list):
+            raise ValueError("ContextResolution durable plan refs must be an array")
+        plan_refs = tuple(str(item) for item in raw_plan_refs)
+        report_plan_refs = _mapping(report.get("need_resolution", {})).get(
+            "durable_query_plan_refs_used", []
+        )
+        if list(plan_refs) != report_plan_refs:
+            raise ValueError("ContextResolution durable plan refs mismatch")
+        raw_initial_plan_refs = need_resolution.get(
+            "persisted_query_plan_refs", []
+        )
+        raw_query_plans = need_resolution.get("query_plans", [])
+        if not isinstance(raw_initial_plan_refs, list) or not isinstance(
+            raw_query_plans, list
+        ):
+            raise ValueError("persisted ContextResolution initial plans are invalid")
+        initial_plan_refs = tuple(str(item) for item in raw_initial_plan_refs)
+        if (
+            len(initial_plan_refs) != len(raw_query_plans)
+            or len(initial_plan_refs) != len(set(initial_plan_refs))
+            or not set(initial_plan_refs).issubset(plan_refs)
+            or not all(isinstance(item, Mapping) for item in raw_query_plans)
+        ):
+            raise ValueError("ContextResolution initial plan refs mismatch")
+        for plan_ref, plan in zip(
+            initial_plan_refs, raw_query_plans, strict=True
+        ):
+            persisted = self.read_context_query_plan_audit(
+                run_id=run_id, plan_ref=plan_ref
+            )
+            if _mapping(persisted.get("plan", {})) != dict(plan):
+                raise ValueError("ContextResolution initial plan facts mismatch")
+        for plan_ref in plan_refs:
+            self.read_context_query_plan_audit(run_id=run_id, plan_ref=plan_ref)
+        return {
+            "receipt": receipt,
+            "report": report,
+            "selected_evidence": selected_evidence,
+        }
+
     def replay(self) -> CanonicalDemandState:
         with self._lock:
             return self._replay_locked()
@@ -1893,3 +2573,23 @@ def _render_json(data: object) -> str:
 def _write_json(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_render_json(data), encoding="utf-8")
+
+
+def _write_json_atomic(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(_render_json(data), encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _safe_audit_ref(value: str, field_name: str) -> None:
+    if (
+        not value.strip()
+        or value in {".", ".."}
+        or "/" in value
+        or "\\" in value
+    ):
+        raise ValueError(f"{field_name} is not a safe audit reference")

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v3/context-need.schema.json",
+  "title": "ContextNeed v3",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "demand_id",
+    "lifecycle_instance_id",
+    "stage_instance_id",
+    "kind",
+    "requirement",
+    "status",
+    "evidence_refs",
+    "derivation",
+    "provenance",
+    "semantics"
+  ],
+  "properties": {
+    "schema_version": {"const": 3},
+    "id": {"type": "string", "minLength": 1},
+    "demand_id": {"type": "string", "minLength": 1},
+    "lifecycle_instance_id": {"type": "string", "minLength": 1},
+    "stage_instance_id": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "minLength": 1},
+    "requirement": {"enum": ["required", "optional"]},
+    "status": {
+      "enum": ["pending", "satisfied", "partially_satisfied", "unresolved", "waived"]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "derivation": {"type": "object"},
+    "provenance": {"type": "object"},
+    "semantics": {"$ref": "#/$defs/semantics"}
+  },
+  "$defs": {
+    "semantics": {
+      "type": "object",
+      "required": ["subject", "question", "objective", "scope", "satisfaction"],
+      "properties": {
+        "subject": {"type": "string", "minLength": 1},
+        "question": {"type": "string"},
+        "objective": {"type": "string"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "satisfaction": {"$ref": "#/$defs/satisfaction"}
+      },
+      "anyOf": [
+        {"properties": {"question": {"minLength": 1}}},
+        {"properties": {"objective": {"minLength": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "required": ["scope_ref", "repository_refs", "path_refs"],
+      "properties": {
+        "scope_ref": {"type": "string"},
+        "repository_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
+        "path_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      },
+      "anyOf": [
+        {"properties": {"scope_ref": {"minLength": 1}}},
+        {"properties": {"repository_refs": {"minItems": 1}}},
+        {"properties": {"path_refs": {"minItems": 1}}}
+      ],
+      "additionalProperties": false
+    },
+    "satisfaction": {
+      "type": "object",
+      "required": [
+        "minimum_relevant",
+        "target",
+        "priority",
+        "min_alignment_score",
+        "required_capabilities"
+      ],
+      "properties": {
+        "minimum_relevant": {"type": "integer", "minimum": 0},
+        "target": {"type": "integer", "minimum": 0},
+        "priority": {"type": "integer"},
+        "min_alignment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "required_capabilities": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

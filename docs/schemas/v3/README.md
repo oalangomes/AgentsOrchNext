@@ -16,3 +16,10 @@ the Slice 01 immutable envelope that carries exact RoleProfile version,
 projected ContextView references, effective policy and all expected output
 contracts without leaking provider or invocation details into its semantic
 checksum.
+
+The directory also freezes `context-need.schema.json` v3. It adds required,
+lifecycle-owned `semantics` (`subject`, question/objective, governed scope and
+satisfaction requirements) while excluding pass-specific observed evidence and
+planner-inferred signals. Those dynamic inputs belong to `QueryPlanningInput`
+v1. ContextNeed v2 remains readable losslessly and is never upcast by inferring
+v3 semantics from opaque metadata.

@@ -10,20 +10,35 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import yaml
 
 from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProjector
 from agentsorch.context.resolution import (
+    ContextFollowUpPlanner,
+    ContextFollowUpPolicy,
+    ContextNeedSemantics,
+    ContextQueryPlan,
     ContextResolutionInput,
     ContextResolutionReport,
     ContextResolutionRequirement,
     ContextResolver,
     EvidenceCandidate,
+    QueryPlanningInput,
+    ReusableEvidenceNeedAssociation,
+)
+from agentsorch.context.query.durability import (
+    PersistedContextQueryPlan,
+    persist_context_query_plan,
+)
+from agentsorch.context.query.strategies import (
+    DeterministicQueryPlanningStrategy,
+    QueryPlanningStrategyProtocol,
 )
 from agentsorch.contracts import Decision, Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.execution.governed import GovernedExecutionRuntime, allocate_execution
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ArtifactContract,
@@ -63,6 +78,21 @@ def _mapping(value: object) -> dict[str, object]:
 
 def _strings(value: object) -> tuple[str, ...]:
     return tuple(str(item) for item in value) if isinstance(value, (list, tuple)) else ()
+
+
+def _explicit_context_need_refs(provenance: Mapping[str, object]) -> tuple[str, ...]:
+    """Read only explicit governed Need refs; never infer them from evidence facts."""
+
+    refs: list[str] = []
+    singular = provenance.get("context_need_ref")
+    if isinstance(singular, str) and singular.strip():
+        refs.append(singular)
+    plural = provenance.get("context_need_refs")
+    if isinstance(plural, (list, tuple)):
+        refs.extend(
+            item for item in plural if isinstance(item, str) and item.strip()
+        )
+    return tuple(dict.fromkeys(refs))
 
 
 def _mappings(value: object) -> tuple[dict[str, object], ...]:
@@ -180,26 +210,52 @@ class ContextNeed:
     evidence_refs: tuple[str, ...] = ()
     derivation: dict[str, object] = field(default_factory=dict)
     provenance: dict[str, object] = field(default_factory=dict)
+    schema_version: int = 2
+    semantics: ContextNeedSemantics | None = None
 
     def __post_init__(self) -> None:
+        if self.schema_version not in {2, 3}:
+            raise ValueError("ContextNeed schema_version must be 2 or 3")
         if self.requirement not in {"required", "optional"}:
             raise ValueError("ContextNeed requirement must be required or optional")
         if self.status not in CONTEXT_NEED_STATUSES:
             raise ValueError("ContextNeed status is not canonical")
+        if self.schema_version == 2 and self.semantics is not None:
+            raise ValueError("ContextNeed v2 cannot carry typed semantics")
+        if self.schema_version == 3 and self.semantics is None:
+            raise ValueError("ContextNeed v3 requires typed semantics")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
+        explicit = (
+            self.semantics.satisfaction.evidence_requirement(
+                requirement_id=self.id,
+                knowledge_type=self.kind,
+                required=self.requirement == "required",
+            )
+            if self.semantics is not None
+            else None
+        )
         return ContextResolutionRequirement(
             id=self.id,
             knowledge_type=self.kind,
             required=self.requirement == "required",
             stage_instance_ref=self.stage_instance_id,
-            scope_ref=scope_ref,
+            scope_ref=(
+                self.semantics.scope.scope_ref
+                if self.semantics is not None
+                and self.semantics.scope.scope_ref
+                else scope_ref
+            ),
             derivation=self.derivation,
             provenance=self.provenance,
+            need_semantics=self.semantics,
+            resolution_requirement=explicit,
         )
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ContextNeed:
+        schema_version = int(str(data.get("schema_version", 2)))
+        raw_semantics = data.get("semantics")
         return cls(
             id=str(data["id"]),
             demand_id=str(data["demand_id"]),
@@ -211,11 +267,17 @@ class ContextNeed:
             evidence_refs=_strings(data.get("evidence_refs", [])),
             derivation=_mapping(data.get("derivation", {})),
             provenance=_mapping(data.get("provenance", {})),
+            schema_version=schema_version,
+            semantics=(
+                ContextNeedSemantics.from_mapping(raw_semantics)
+                if raw_semantics is not None
+                else None
+            ),
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return {
-            "schema_version": 2,
+        mapping: dict[str, object] = {
+            "schema_version": self.schema_version,
             "id": self.id,
             "demand_id": self.demand_id,
             "lifecycle_instance_id": self.lifecycle_instance_id,
@@ -227,6 +289,10 @@ class ContextNeed:
             "derivation": self.derivation,
             "provenance": self.provenance,
         }
+        if self.schema_version == 3:
+            assert self.semantics is not None
+            mapping["semantics"] = self.semantics.to_mapping()
+        return mapping
 
 @dataclass(frozen=True)
 class HumanInput:
@@ -729,13 +795,53 @@ class Slice01AdvanceResult:
     state: CanonicalDemandState | None
 
 
+@dataclass(frozen=True)
+class _ResolvedLifecycleContext:
+    """Verified lifecycle-owned resolution output; never a canonical aggregate."""
+
+    state: CanonicalDemandState
+    needs: tuple[ContextNeed, ...]
+    evidence: tuple[EvidenceCandidate, ...]
+    query_plans: tuple[ContextQueryPlan, ...] = ()
+    evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
+    resolution_ref: str = ""
+    resolution_checksum: str = ""
+
+
+@dataclass(frozen=True)
+class _ProjectedLifecycleContext:
+    view: LifecycleContextView
+    needs: tuple[ContextNeed, ...]
+    required_lost: tuple[str, ...]
+    optional_lost: tuple[str, ...]
+
+
+class _ContextResolutionBoundaryFailure(RuntimeError):
+    pass
+
+
 class ConfiguredLifecycleRuntime:
     """Admission-first runtime for a configured lifecycle's first executable Stage."""
 
-    def __init__(self, workspace: Path, catalog: LifecycleConfigurationCatalog, *, projector: ContextProjector | None = None) -> None:
+    def __init__(
+        self,
+        workspace: Path,
+        catalog: LifecycleConfigurationCatalog,
+        *,
+        projector: ContextProjector | None = None,
+        query_planning_strategy: QueryPlanningStrategyProtocol | None = None,
+        follow_up_policy: ContextFollowUpPolicy | None = None,
+        follow_up_planner: ContextFollowUpPlanner | None = None,
+    ) -> None:
         self.workspace = workspace.resolve()
         self.catalog = catalog
         self.projector = projector or ContextProjector()
+        self.query_planning_strategy = (
+            query_planning_strategy or DeterministicQueryPlanningStrategy()
+        )
+        self.follow_up_policy = follow_up_policy or ContextFollowUpPolicy()
+        self.follow_up_planner = follow_up_planner
+        self.execution_runtime = GovernedExecutionRuntime(self.workspace)
         self.transition_resolver = TransitionResolver()
 
     def admit(self, *, demand: Demand, sources: tuple[SourceArtifact, ...]) -> AdmissionEvaluation:
@@ -872,17 +978,34 @@ class ConfiguredLifecycleRuntime:
                     stage_instance_id=stage.id,
                 )
                 stage = state.stage(stage.id)
-        state, needs, evidence = self._resolve_context(
-            repository=repository,
-            state=state,
-            demand=demand,
-            stage=stage,
-            definition=definition,
-            role=role,
-            sources=sources,
-            run_id=run_id,
-            context_resolver=context_resolver,
-        )
+        try:
+            resolved_context = self._resolve_context(
+                repository=repository,
+                state=state,
+                demand=demand,
+                stage=stage,
+                definition=definition,
+                role=role,
+                sources=sources,
+                run_id=run_id,
+                context_resolver=context_resolver,
+            )
+        except _ContextResolutionBoundaryFailure:
+            state = repository.current()
+            state = repository.append(
+                event_type="stage.blocked",
+                payload={
+                    "stage_instance_id": stage.id,
+                    "reason": "context_resolution_boundary_failed",
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
+        state = resolved_context.state
+        needs = resolved_context.needs
+        evidence = resolved_context.evidence
         required_unresolved = tuple(
             item
             for item in needs
@@ -961,16 +1084,53 @@ class ConfiguredLifecycleRuntime:
                 causation_id=resolved_by,
             )
             stage = state.stage(stage.id)
-        context_view = self._project_context(
+        projected_context = self._project_context(
             state=state,
             stage=stage,
             role=role,
             needs=needs,
             evidence=evidence,
             context_resolver=context_resolver,
+            query_plans=resolved_context.query_plans,
+            evidence_associations=resolved_context.evidence_associations,
+            resolution_ref=resolved_context.resolution_ref,
+            resolution_checksum=resolved_context.resolution_checksum,
         )
-        if context_view.coverage_lost:
-            state = repository.append(event_type="stage.blocked", payload={"stage_instance_id": stage.id, "reason": "projection_coverage_lost"}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+        if isinstance(projected_context, LifecycleContextView):
+            projected_context = _ProjectedLifecycleContext(
+                view=projected_context,
+                needs=needs,
+                required_lost=projected_context.coverage_lost,
+                optional_lost=(),
+            )
+        for prior_need, projected_need in zip(
+            needs, projected_context.needs, strict=True
+        ):
+            state = self._record_context_need_status(
+                repository=repository,
+                state=state,
+                stage=stage,
+                run_id=run_id,
+                need=prior_need,
+                status=projected_need.status,
+                evidence_refs=projected_need.evidence_refs,
+                causation_id=resolved_context.resolution_ref or stage.id,
+            )
+        needs = projected_context.needs
+        context_view = projected_context.view
+        if projected_context.required_lost:
+            state = repository.append(
+                event_type="stage.blocked",
+                payload={
+                    "stage_instance_id": stage.id,
+                    "reason": "projection_coverage_lost",
+                    "context_need_refs": list(projected_context.required_lost),
+                    "context_resolution_ref": resolved_context.resolution_ref,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+            )
             return Slice01AdvanceResult(admission=admission, state=state)
         state = repository.append(event_type="context.view.recorded", payload={"context_view": context_view.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
         policy = self.catalog.policy(definition.execution_policy_ref)
@@ -1007,7 +1167,11 @@ class ConfiguredLifecycleRuntime:
         )
         execution.update({"envelope_id": envelope.id, "envelope_checksum": envelope.checksum, "role_profile_ref": role.ref, "selection_reason": selection.reason})
         repository.write_execution_envelope_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution)
-        result = executor.execute(envelope)
+        result = self.execution_runtime.execute_lifecycle(
+            execution=execution,
+            envelope=envelope,
+            executor=executor,
+        )
         execution.update({"status": result.status, "result_checksum": content_checksum(result.to_mapping())})
         repository.write_execution_result_audit(run_id=run_id, envelope=envelope.to_mapping(), execution=execution, result=result.to_mapping())
         state = repository.append_if_semantic_checksum(expected_semantic_checksum=envelope.base_state_checksum, event_type="execution.recorded", payload={"execution": execution}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, execution_id=str(execution["id"]), causation_id=context_view.id)
@@ -1376,48 +1540,537 @@ class ConfiguredLifecycleRuntime:
             },
         )
 
-    def _resolve_context(self, *, repository: DemandRepository, state: CanonicalDemandState, demand: Demand, stage: StageInstance, definition: StageDefinition, role: RoleProfile, sources: tuple[SourceArtifact, ...], run_id: str, context_resolver: ContextResolver) -> tuple[CanonicalDemandState, tuple[ContextNeed, ...], tuple[EvidenceCandidate, ...]]:
-        need_records = [item for item in state.context_need_refs if item.get("stage_instance_id") == stage.id]
+    def _resolve_context(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        demand: Demand,
+        stage: StageInstance,
+        definition: StageDefinition,
+        role: RoleProfile,
+        sources: tuple[SourceArtifact, ...],
+        run_id: str,
+        context_resolver: ContextResolver,
+    ) -> _ResolvedLifecycleContext:
+        need_records = [
+            item
+            for item in state.context_need_refs
+            if item.get("stage_instance_id") == stage.id
+        ]
+        need_schema_versions = {
+            int(str(item.get("schema_version", 2))) for item in need_records
+        }
+        if not need_records or need_schema_versions == {2}:
+            return self._resolve_context_v2_compatibility(
+                repository=repository,
+                state=state,
+                demand=demand,
+                stage=stage,
+                definition=definition,
+                role=role,
+                sources=sources,
+                run_id=run_id,
+                context_resolver=context_resolver,
+            )
+        if need_schema_versions == {2, 3}:
+            raise _ContextResolutionBoundaryFailure(
+                "mixed ContextNeed v2/v3 state cannot enter either resolution path"
+            )
+        native_need_kinds = tuple(
+            dict.fromkeys(str(item["kind"]) for item in need_records)
+        )
+        source_evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]] = {}
+        source_need_refs_by_candidate: dict[str, tuple[str, ...]] = {}
+        for kind in native_need_kinds:
+            candidates: list[EvidenceCandidate] = []
+            for source in sources:
+                if kind not in _strings(
+                    source.provenance.get("knowledge_types", [])
+                ):
+                    continue
+                explicit_need_refs = _explicit_context_need_refs(
+                    source.provenance
+                )
+                candidate = EvidenceCandidate(
+                    id=stable_id(
+                        "source-evidence", {"source_id": source.id, "kind": kind}
+                    ),
+                    content=json.dumps(source.content, sort_keys=True),
+                    provider="governed-source",
+                    source=source.content_ref or source.source,
+                    source_ref=source.content_ref or source.source,
+                    knowledge_type=kind,
+                    score=1.0,
+                    query_alignment_score=1.0,
+                    revision=source.revision,
+                    checksum=source.checksum,
+                    trust_level="trusted",
+                    source_type="source_artifact",
+                    exact_reference=True,
+                    metadata={
+                        "source_artifact_ref": source.id,
+                        "reused_governed_evidence": True,
+                        **(
+                            {"context_need_refs": list(explicit_need_refs)}
+                            if explicit_need_refs
+                            else {}
+                        ),
+                    },
+                )
+                candidates.append(candidate)
+                source_need_refs_by_candidate[candidate.id] = explicit_need_refs
+            source_evidence_by_kind[kind] = tuple(candidates)
+
+        needs = tuple(
+            ContextNeed.from_mapping(
+                {
+                    **record,
+                    "demand_id": state.demand_id,
+                    "lifecycle_instance_id": state.lifecycle_instance.id,
+                    "stage_instance_id": stage.id,
+                }
+            )
+            for record in need_records
+        )
+        human_by_need = {
+            str(item.get("context_need_id")): item for item in state.human_input_refs
+        }
+        native_needs = tuple(
+            sorted(
+                (
+                    item
+                    for item in needs
+                    if item.schema_version == 3 and item.status != "waived"
+                ),
+                key=lambda item: (
+                    -item.semantics.satisfaction.priority,
+                    item.id,
+                )
+                if item.semantics is not None
+                else (0, item.id),
+            )
+        )
+        resolved_by_id: dict[str, ContextNeed] = {
+            item.id: item for item in needs if item.status == "waived"
+        }
+        selected_evidence: list[EvidenceCandidate] = []
+        query_plans: tuple[ContextQueryPlan, ...] = ()
+        associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
+        resolution_ref = ""
+        resolution_checksum = ""
+
+        if native_needs:
+            reusable_by_id: dict[str, EvidenceCandidate] = {}
+            native_associations: list[ReusableEvidenceNeedAssociation] = []
+            candidate_priorities: dict[str, int] = {}
+            for need in native_needs:
+                source_candidates = source_evidence_by_kind.get(need.kind, ())
+                candidates = list(source_candidates)
+                human = human_by_need.get(need.id)
+                human_candidate: EvidenceCandidate | None = None
+                if human is not None:
+                    human_candidate = self._human_evidence(
+                        repository, human, need.kind
+                    )
+                    candidates.append(human_candidate)
+                for candidate in candidates:
+                    prior = reusable_by_id.setdefault(candidate.id, candidate)
+                    if prior != candidate:
+                        raise ValueError(
+                            "governed reusable evidence id refers to different candidates"
+                        )
+                    candidate_priorities[candidate.id] = max(
+                        candidate_priorities.get(candidate.id, 0),
+                        need.semantics.satisfaction.priority
+                        if need.semantics is not None
+                        else 0,
+                    )
+                    explicitly_associated = (
+                        human_candidate is not None
+                        and candidate.id == human_candidate.id
+                        or need.id
+                        in source_need_refs_by_candidate.get(candidate.id, ())
+                    )
+                    if explicitly_associated:
+                        native_associations.append(
+                            ReusableEvidenceNeedAssociation(
+                                candidate_id=candidate.id,
+                                context_need_ref=need.id,
+                                grounding_evidence_refs=(candidate.source_identity,),
+                            )
+                        )
+            reusable = tuple(
+                sorted(
+                    reusable_by_id.values(),
+                    key=lambda item: (-candidate_priorities[item.id], item.id),
+                )
+            )
+            planning_inputs = tuple(
+                QueryPlanningInput(
+                    context_need_ref=need.id,
+                    need_semantics=need.semantics,
+                    allowed_governed_context_refs=tuple(
+                        candidate.source_identity
+                        for candidate in reusable
+                        if any(
+                            association.candidate_id == candidate.id
+                            and association.context_need_ref == need.id
+                            for association in native_associations
+                        )
+                    ),
+                    explicit_references=need.semantics.scope.path_refs,
+                )
+                for need in native_needs
+                if need.semantics is not None
+            )
+            query_plans = self.query_planning_strategy.plan_many(planning_inputs)
+            try:
+                persisted_plans: tuple[PersistedContextQueryPlan, ...] = tuple(
+                    persist_context_query_plan(
+                        audit_store=repository,
+                        run_id=run_id,
+                        plan=plan,
+                    )
+                    for plan in query_plans
+                )
+            except (KeyError, OSError, TypeError, ValueError) as exc:
+                raise _ContextResolutionBoundaryFailure(
+                    "initial ContextQueryPlan persistence failed"
+                ) from exc
+            report = context_resolver.resolve_input(
+                ContextResolutionInput(
+                    demand=demand,
+                    request_ref=f"context-{stage.id}",
+                    workspace=self.workspace,
+                    revision=None,
+                    # No lifecycle override: the Resolver applies its governed policy.
+                    provider_ids=(),
+                    knowledge_types=tuple(
+                        dict.fromkeys(need.kind for need in native_needs)
+                    ),
+                    requirements=tuple(
+                        need.resolution_requirement(scope_ref=stage.scope_ref)
+                        for need in native_needs
+                    ),
+                    lifecycle_instance_ref=state.lifecycle_instance.id,
+                    stage_instance_ref=stage.id,
+                    stage_ref=stage.stage_id,
+                    scope_ref=stage.scope_ref,
+                    query_plans=query_plans,
+                    query_planning_inputs=planning_inputs,
+                    persisted_query_plans=persisted_plans,
+                    query_plan_audit_store=repository,
+                    query_plan_run_id=run_id,
+                    reusable_evidence=reusable,
+                    reusable_evidence_associations=tuple(native_associations),
+                    follow_up_policy=self.follow_up_policy,
+                    follow_up_planner=self.follow_up_planner,
+                    max_input_tokens=role.default_budget,
+                    provenance={
+                        "run_ref": run_id,
+                        "role_profile_ref": role.ref,
+                        "context_need_refs": [need.id for need in native_needs],
+                    },
+                )
+            )
+            try:
+                resolution_ref = repository.write_context_resolution_audit(
+                    run_id=run_id,
+                    lifecycle_instance_ref=state.lifecycle_instance.id,
+                    stage_instance_ref=stage.id,
+                    stage_ref=stage.stage_id,
+                    scope_ref=stage.scope_ref,
+                    report=report.to_mapping(),
+                )
+                committed = repository.read_context_resolution_audit(
+                    run_id=run_id,
+                    resolution_ref=resolution_ref,
+                )
+            except (KeyError, OSError, TypeError, ValueError) as exc:
+                raise _ContextResolutionBoundaryFailure(
+                    "ContextResolution persistence or verification failed"
+                ) from exc
+            receipt = _mapping(committed.get("receipt", {}))
+            resolution_checksum = str(receipt.get("report_checksum", ""))
+            committed_report = _mapping(committed.get("report", {}))
+            selected_evidence = [
+                EvidenceCandidate.from_mapping(item)
+                for item in _mappings(committed.get("selected_evidence", []))
+            ]
+            need_resolution = _mapping(committed_report.get("need_resolution", {}))
+            query_plans = tuple(
+                ContextQueryPlan.from_mapping(item)
+                for item in _mappings(need_resolution.get("query_plans", []))
+            )
+            associations = tuple(
+                ReusableEvidenceNeedAssociation(
+                    candidate_id=str(item["candidate_id"]),
+                    context_need_ref=str(item["context_need_ref"]),
+                    grounding_evidence_refs=_strings(
+                        item.get("grounding_evidence_refs", [])
+                    ),
+                )
+                for item in _mappings(
+                    need_resolution.get("candidate_need_associations", [])
+                )
+            )
+            selected_ids = {item.id for item in selected_evidence}
+            coverage_rows = {
+                str(item.get("requirement_id")): item
+                for item in _mappings(
+                    _mapping(committed_report.get("coverage", {})).get(
+                        "requirements", []
+                    )
+                )
+            }
+            for need in native_needs:
+                coverage_fact = coverage_rows.get(need.id)
+                if coverage_fact is None:
+                    raise _ContextResolutionBoundaryFailure(
+                        "verified resolution lacks one ContextNeed coverage fact"
+                    )
+                satisfied = int(str(coverage_fact.get("missing", 1))) == 0
+                satisfying_refs = tuple(
+                    dict.fromkeys(
+                        str(item.get("candidate_id", ""))
+                        for item in _mappings(
+                            coverage_fact.get("satisfied_by", [])
+                        )
+                        if str(item.get("candidate_id", "")) in selected_ids
+                    )
+                )
+                if satisfied and not satisfying_refs:
+                    raise _ContextResolutionBoundaryFailure(
+                        "verified satisfied ContextNeed lacks selected evidence"
+                    )
+                status = "satisfied" if satisfied else "unresolved"
+                evidence_refs = satisfying_refs if satisfied else ()
+                state = self._record_context_need_status(
+                    repository=repository,
+                    state=state,
+                    stage=stage,
+                    run_id=run_id,
+                    need=need,
+                    status=status,
+                    evidence_refs=evidence_refs,
+                    causation_id=resolution_ref,
+                )
+                resolved_by_id[need.id] = replace(
+                    need, status=status, evidence_refs=evidence_refs
+                )
+
+        for need in (item for item in needs if item.schema_version == 2):
+            resolved: tuple[EvidenceCandidate, ...]
+            human = human_by_need.get(need.id)
+            if human is not None:
+                resolved = (self._human_evidence(repository, human, need.kind),)
+                satisfied = self._satisfies(context_resolver, need, resolved)
+            elif need.status in {"satisfied", "waived"}:
+                resolved = source_evidence_by_kind.get(need.kind, ())
+                satisfied = need.status == "satisfied"
+            else:
+                resolved = source_evidence_by_kind.get(need.kind, ())
+                if resolved:
+                    satisfied = self._satisfies(context_resolver, need, resolved)
+                else:
+                    report = self._resolve_need_with_context_resolver(
+                        context_resolver=context_resolver,
+                        demand=demand,
+                        stage=stage,
+                        role=role,
+                        run_id=run_id,
+                        need=need,
+                    )
+                    resolved = report.selected
+                    legacy_coverage = next(
+                        (
+                            item
+                            for item in report.coverage.requirements
+                            if item.requirement_id == need.id
+                        ),
+                        None,
+                    )
+                    satisfied = (
+                        legacy_coverage is not None and legacy_coverage.missing == 0
+                    )
+            if need.status == "waived":
+                resolved_by_id[need.id] = need
+                selected_evidence.extend(resolved)
+                continue
+            supporting = tuple(
+                item
+                for item in resolved
+                if item.knowledge_type == need.kind
+                and self._satisfies(context_resolver, need, (item,))
+            )
+            status = "satisfied" if satisfied else "unresolved"
+            evidence_refs = tuple(item.id for item in supporting) if satisfied else ()
+            if satisfied and not evidence_refs:
+                raise RuntimeError(
+                    "satisfied ContextNeed lacks qualifying governed evidence"
+                )
+            state = self._record_context_need_status(
+                repository=repository,
+                state=state,
+                stage=stage,
+                run_id=run_id,
+                need=need,
+                status=status,
+                evidence_refs=evidence_refs,
+                causation_id=evidence_refs[0] if evidence_refs else stage.id,
+            )
+            resolved_by_id[need.id] = replace(
+                need, status=status, evidence_refs=evidence_refs
+            )
+            selected_evidence.extend(resolved)
+
+        evidence_by_id: dict[str, EvidenceCandidate] = {}
+        for candidate in selected_evidence:
+            prior = evidence_by_id.setdefault(candidate.id, candidate)
+            if prior != candidate:
+                raise ValueError("selected evidence id refers to different candidates")
+        return _ResolvedLifecycleContext(
+            state=state,
+            needs=tuple(resolved_by_id[item.id] for item in needs),
+            evidence=tuple(evidence_by_id.values()),
+            query_plans=query_plans,
+            evidence_associations=associations,
+            resolution_ref=resolution_ref,
+            resolution_checksum=resolution_checksum,
+        )
+
+    def _resolve_context_v2_compatibility(
+        self,
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        demand: Demand,
+        stage: StageInstance,
+        definition: StageDefinition,
+        role: RoleProfile,
+        sources: tuple[SourceArtifact, ...],
+        run_id: str,
+        context_resolver: ContextResolver,
+    ) -> _ResolvedLifecycleContext:
+        """Preserve the Slice01/02 v2 behavior without inventing typed semantics."""
+
+        need_records = [
+            item
+            for item in state.context_need_refs
+            if item.get("stage_instance_id") == stage.id
+        ]
         source_evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]] = {}
         for kind in definition.context_need_kinds:
             source_evidence_by_kind[kind] = tuple(
                 EvidenceCandidate(
-                    id=stable_id("source-evidence", {"source_id": source.id, "kind": kind}),
+                    id=stable_id(
+                        "source-evidence", {"source_id": source.id, "kind": kind}
+                    ),
                     content=json.dumps(source.content, sort_keys=True),
-                    provider="governed-source", source=source.content_ref or source.source,
-                    source_ref=source.content_ref or source.source, knowledge_type=kind,
-                    score=1.0, query_alignment_score=1.0, trust_level="trusted",
+                    provider="governed-source",
+                    source=source.content_ref or source.source,
+                    source_ref=source.content_ref or source.source,
+                    knowledge_type=kind,
+                    score=1.0,
+                    query_alignment_score=1.0,
+                    trust_level="trusted",
                     metadata={"reused_governed_evidence": True},
                 )
                 for source in sources
                 if kind in _strings(source.provenance.get("knowledge_types", []))
             )
             governed_delta_exists = bool(source_evidence_by_kind[kind]) or any(
-                item.get("status") == "approved" and kind in _strings(item.get("knowledge_types", []))
+                item.get("status") == "approved"
+                and kind in _strings(item.get("knowledge_types", []))
                 for item in state.artifact_refs
             )
-            if not governed_delta_exists and not any(item.get("kind") == kind for item in need_records):
-                need = ContextNeed(id=stable_id("context-need", {"stage": stage.id, "kind": kind}), demand_id=state.demand_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, kind=kind, requirement="required", derivation={"stage_definition": definition.id, "role_profile_ref": role.ref, "configured_context_requirement": kind}, provenance={"derived_from": "configured-stage-knowledge-delta"})
-                state = repository.append(event_type="context.need.recorded", payload={"context_need": need.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=stage.id)
+            if not governed_delta_exists and not any(
+                item.get("kind") == kind for item in need_records
+            ):
+                need = ContextNeed(
+                    id=stable_id(
+                        "context-need", {"stage": stage.id, "kind": kind}
+                    ),
+                    demand_id=state.demand_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    kind=kind,
+                    requirement="required",
+                    derivation={
+                        "stage_definition": definition.id,
+                        "role_profile_ref": role.ref,
+                        "configured_context_requirement": kind,
+                    },
+                    provenance={
+                        "derived_from": "configured-stage-knowledge-delta"
+                    },
+                )
+                state = repository.append(
+                    event_type="context.need.recorded",
+                    payload={"context_need": need.to_mapping()},
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=stage.id,
+                )
                 need_records.append(need.to_mapping())
         evidence: list[EvidenceCandidate] = []
         needs: list[ContextNeed] = []
-        human_by_need = {str(item.get("context_need_id")): item for item in state.human_input_refs}
+        human_by_need = {
+            str(item.get("context_need_id")): item for item in state.human_input_refs
+        }
         for record in need_records:
-            need = ContextNeed(id=str(record["id"]), demand_id=state.demand_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, kind=str(record["kind"]), requirement=str(record["requirement"]), status=str(record.get("status", "pending")), evidence_refs=_strings(record.get("evidence_refs", [])), derivation=_mapping(record.get("derivation", {})), provenance=_mapping(record.get("provenance", {})))
+            resolved: tuple[EvidenceCandidate, ...]
+            need = ContextNeed.from_mapping(
+                {
+                    **record,
+                    "demand_id": state.demand_id,
+                    "lifecycle_instance_id": state.lifecycle_instance.id,
+                    "stage_instance_id": stage.id,
+                }
+            )
             if need.id in human_by_need:
-                resolved: tuple[EvidenceCandidate, ...] = (
-                    self._human_evidence(repository, human_by_need[need.id], need.kind),
+                resolved = (
+                    self._human_evidence(
+                        repository, human_by_need[need.id], need.kind
+                    ),
                 )
                 satisfied = self._satisfies(context_resolver, need, resolved)
-                new_status = "satisfied" if satisfied else "unresolved"
+                status = "satisfied" if satisfied else "unresolved"
                 evidence_refs = tuple(item.id for item in resolved)
-                state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=evidence_refs[0])
+                state = repository.append(
+                    event_type="context.need.status.updated",
+                    payload={
+                        "context_need_id": need.id,
+                        "status": status,
+                        "evidence_refs": list(evidence_refs),
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                    causation_id=evidence_refs[0],
+                )
                 if satisfied:
                     for pending in state.pending_actions:
-                        if pending.get("context_need_id") == need.id and pending.get("status") != "resolved":
-                            state = repository.append(event_type="pending.action.resolved", payload={"pending_action_id": pending["id"], "resolved_by": resolved[0].id}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=resolved[0].id)
-                needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
+                        if (
+                            pending.get("context_need_id") == need.id
+                            and pending.get("status") != "resolved"
+                        ):
+                            state = repository.append(
+                                event_type="pending.action.resolved",
+                                payload={
+                                    "pending_action_id": pending["id"],
+                                    "resolved_by": resolved[0].id,
+                                },
+                                run_id=run_id,
+                                lifecycle_instance_id=state.lifecycle_instance.id,
+                                stage_instance_id=stage.id,
+                                causation_id=resolved[0].id,
+                            )
+                needs.append(
+                    replace(need, status=status, evidence_refs=evidence_refs)
+                )
                 evidence.extend(resolved)
                 continue
             if need.status in {"satisfied", "waived"}:
@@ -1439,11 +2092,15 @@ class ConfiguredLifecycleRuntime:
                 )
                 resolved = report.selected
                 coverage = next(
-                    (item for item in report.coverage.requirements if item.requirement_id == need.id),
+                    (
+                        item
+                        for item in report.coverage.requirements
+                        if item.requirement_id == need.id
+                    ),
                     None,
                 )
                 satisfied = coverage is not None and coverage.missing == 0
-            new_status = "satisfied" if satisfied else "unresolved"
+            status = "satisfied" if satisfied else "unresolved"
             supporting = tuple(
                 item
                 for item in resolved
@@ -1454,12 +2111,55 @@ class ConfiguredLifecycleRuntime:
                 item.id for item in (supporting if satisfied else resolved)
             )
             if satisfied and not evidence_refs:
-                raise RuntimeError("satisfied ContextNeed lacks qualifying governed evidence")
-            causation = evidence_refs[0] if evidence_refs else stage.id
-            state = repository.append(event_type="context.need.status.updated", payload={"context_need_id": need.id, "status": new_status, "evidence_refs": list(evidence_refs)}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id, causation_id=causation)
-            needs.append(ContextNeed(**{**asdict(need), "status": new_status, "evidence_refs": evidence_refs}))
+                raise RuntimeError(
+                    "satisfied ContextNeed lacks qualifying governed evidence"
+                )
+            state = repository.append(
+                event_type="context.need.status.updated",
+                payload={
+                    "context_need_id": need.id,
+                    "status": status,
+                    "evidence_refs": list(evidence_refs),
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                causation_id=evidence_refs[0] if evidence_refs else stage.id,
+            )
+            needs.append(replace(need, status=status, evidence_refs=evidence_refs))
             evidence.extend(resolved)
-        return state, tuple(needs), tuple(evidence)
+        return _ResolvedLifecycleContext(
+            state=state,
+            needs=tuple(needs),
+            evidence=tuple(evidence),
+        )
+
+    @staticmethod
+    def _record_context_need_status(
+        *,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        run_id: str,
+        need: ContextNeed,
+        status: str,
+        evidence_refs: tuple[str, ...],
+        causation_id: str,
+    ) -> CanonicalDemandState:
+        if need.status == status and need.evidence_refs == evidence_refs:
+            return state
+        return repository.append(
+            event_type="context.need.status.updated",
+            payload={
+                "context_need_id": need.id,
+                "status": status,
+                "evidence_refs": list(evidence_refs),
+            },
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id=causation_id,
+        )
 
     @staticmethod
     def _satisfies(
@@ -1493,7 +2193,8 @@ class ConfiguredLifecycleRuntime:
                 request_ref=f"context-{stage.id}",
                 workspace=self.workspace,
                 revision=None,
-                provider_ids=tuple(context_resolver.providers),
+                # No lifecycle override: the Resolver applies its governed policy.
+                provider_ids=(),
                 knowledge_types=(need.kind,),
                 requirements=(
                     need.resolution_requirement(scope_ref=stage.scope_ref),
@@ -1520,7 +2221,11 @@ class ConfiguredLifecycleRuntime:
         needs: tuple[ContextNeed, ...],
         evidence: tuple[EvidenceCandidate, ...],
         context_resolver: ContextResolver,
-    ) -> LifecycleContextView:
+        query_plans: tuple[ContextQueryPlan, ...] = (),
+        evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = (),
+        resolution_ref: str = "",
+        resolution_checksum: str = "",
+    ) -> _ProjectedLifecycleContext:
         requirements = tuple(
             context_resolver.evidence_requirement(
                 need.resolution_requirement(scope_ref=stage.scope_ref)
@@ -1545,7 +2250,7 @@ class ConfiguredLifecycleRuntime:
                     "satisfied_requirements": [
                         need.id
                         for need in needs
-                        if need.kind == item.knowledge_type and need.status == "satisfied"
+                        if need.status == "satisfied" and item.id in need.evidence_refs
                     ],
                     "reused_governed_evidence": bool(
                         item.metadata.get("reused_governed_evidence", False)
@@ -1557,36 +2262,208 @@ class ConfiguredLifecycleRuntime:
         projection = self.projector.compose(
             items=items, profile=policy, max_tokens=role.default_budget
         )
-        lost = _strings(projection.telemetry.get("coverage_requirements_lost", []))
+        native_context = bool(needs) and all(
+            need.schema_version == 3 for need in needs
+        )
+        if not native_context:
+            legacy_lost = _strings(
+                projection.telemetry.get("coverage_requirements_lost", [])
+            )
+            legacy_reusable = tuple(
+                item.id
+                for item in projection.items
+                if item.metadata.get("reused_governed_evidence") is True
+            )
+            legacy_view = LifecycleContextView.create(
+                demand_ref=state.demand_id,
+                lifecycle_instance_ref=state.lifecycle_instance.id,
+                stage_instance_ref=stage.id,
+                stage_ref=stage.stage_id,
+                scope_ref=stage.scope_ref,
+                context_need_refs=tuple(need.id for need in needs),
+                requirement_refs=tuple(
+                    requirement.id for requirement in requirements
+                ),
+                items=projection.items,
+                reusable_evidence_refs=legacy_reusable,
+                coverage_lost=legacy_lost,
+                projection=projection.telemetry,
+                budget_usage=projection.budget_usage,
+                limits={
+                    "max_items": policy.max_items,
+                    "max_input_tokens": role.default_budget,
+                },
+                provenance={
+                    "role_profile_ref": role.ref,
+                    "projection_owner": "configured-lifecycle",
+                    "context_needs": [
+                        {
+                            "id": need.id,
+                            "derivation": need.derivation,
+                            "provenance": need.provenance,
+                        }
+                        for need in needs
+                    ],
+                    "selected_evidence_sources": [
+                        {"id": item.id, "source": item.source}
+                        for item in projection.items
+                    ],
+                },
+            )
+            return _ProjectedLifecycleContext(
+                view=legacy_view,
+                needs=needs,
+                required_lost=legacy_lost,
+                optional_lost=(),
+            )
+        truncated_ids = {
+            str(item.get("item_id", ""))
+            for item in _mappings(projection.telemetry.get("actions", []))
+            if item.get("action") == "truncated"
+        }
+        retained_ids = {
+            item.id for item in projection.items if item.id not in truncated_ids
+        }
+        retained_evidence = tuple(
+            item for item in evidence if item.id in retained_ids
+        )
+        native_needs = tuple(
+            need
+            for need in needs
+            if need.schema_version == 3 and need.status == "satisfied"
+        )
+        native_need_ids = {need.id for need in native_needs}
+        retained_associations = tuple(
+            item
+            for item in evidence_associations
+            if item.candidate_id in retained_ids
+            and item.context_need_ref in native_need_ids
+        )
+        native_plan_by_need = {
+            item.context_need_ref: item
+            for item in query_plans
+            if item.context_need_ref in native_need_ids
+        }
+        native_satisfactions = (
+            context_resolver.evaluate_need_evidence(
+                candidates=retained_evidence,
+                requirements=tuple(
+                    need.resolution_requirement(scope_ref=stage.scope_ref)
+                    for need in native_needs
+                ),
+                query_plans=tuple(native_plan_by_need.values()),
+                associations=retained_associations,
+            )
+            if native_needs
+            else {}
+        )
+        projected_needs: list[ContextNeed] = []
+        required_lost: list[str] = []
+        optional_lost: list[str] = []
+        post_projection_facts: list[dict[str, object]] = []
+        for need in needs:
+            if need.status != "satisfied":
+                projected_needs.append(need)
+                if need.status == "unresolved":
+                    target = required_lost if need.requirement == "required" else optional_lost
+                    target.append(need.id)
+                post_projection_facts.append(
+                    {
+                        "context_need_ref": need.id,
+                        "required": need.requirement == "required",
+                        "status": need.status,
+                        "evidence_refs": list(need.evidence_refs),
+                    }
+                )
+                continue
+            if need.schema_version == 3:
+                requirement = context_resolver.evidence_requirement(
+                    need.resolution_requirement(scope_ref=stage.scope_ref)
+                )
+                qualifying = tuple(
+                    candidate.id
+                    for candidate in retained_evidence
+                    if (
+                        satisfaction := native_satisfactions.get(
+                            (candidate.id, need.id)
+                        )
+                    )
+                    is not None
+                    and satisfaction.satisfied
+                )
+                satisfied = len(qualifying) >= requirement.minimum_relevant
+            else:
+                qualifying_candidates = tuple(
+                    item
+                    for item in retained_evidence
+                    if item.knowledge_type == need.kind
+                    and self._satisfies(context_resolver, need, (item,))
+                )
+                qualifying = tuple(item.id for item in qualifying_candidates)
+                satisfied = self._satisfies(
+                    context_resolver, need, qualifying_candidates
+                )
+            status = "satisfied" if satisfied else "unresolved"
+            evidence_refs = qualifying if satisfied else ()
+            projected_need = replace(
+                need, status=status, evidence_refs=evidence_refs
+            )
+            projected_needs.append(projected_need)
+            if not satisfied:
+                target = required_lost if need.requirement == "required" else optional_lost
+                target.append(need.id)
+            post_projection_facts.append(
+                {
+                    "context_need_ref": need.id,
+                    "required": need.requirement == "required",
+                    "status": status,
+                    "evidence_refs": list(evidence_refs),
+                }
+            )
+        authoritative_lost = tuple(dict.fromkeys(required_lost))
+        optional_limitations = tuple(dict.fromkeys(optional_lost))
+        projection_facts = {
+            **projection.telemetry,
+            "post_projection_satisfaction": post_projection_facts,
+            "post_projection_required_lost": list(authoritative_lost),
+            "post_projection_optional_unresolved": list(optional_limitations),
+        }
         reusable = tuple(
             item.id
             for item in projection.items
             if item.metadata.get("reused_governed_evidence") is True
         )
-        return LifecycleContextView.create(
+        view = LifecycleContextView.create(
             demand_ref=state.demand_id,
             lifecycle_instance_ref=state.lifecycle_instance.id,
             stage_instance_ref=stage.id,
             stage_ref=stage.stage_id,
             scope_ref=stage.scope_ref,
-            context_need_refs=tuple(need.id for need in needs),
-            requirement_refs=tuple(requirement.id for requirement in requirements),
+            context_need_refs=tuple(need.id for need in projected_needs),
+            requirement_refs=tuple(
+                need.id for need in projected_needs if need.status == "satisfied"
+            ),
             items=projection.items,
             reusable_evidence_refs=reusable,
-            coverage_lost=lost,
-            projection=projection.telemetry,
+            coverage_lost=authoritative_lost,
+            projection=projection_facts,
             budget_usage=projection.budget_usage,
             limits={"max_items": policy.max_items, "max_input_tokens": role.default_budget},
             provenance={
                 "role_profile_ref": role.ref,
                 "projection_owner": "configured-lifecycle",
+                "context_resolution_ref": resolution_ref,
+                "context_resolution_checksum": resolution_checksum,
+                "optional_context_limitations": list(optional_limitations),
                 "context_needs": [
                     {
                         "id": need.id,
+                        "status": need.status,
+                        "evidence_refs": list(need.evidence_refs),
                         "derivation": need.derivation,
                         "provenance": need.provenance,
                     }
-                    for need in needs
+                    for need in projected_needs
                 ],
                 "selected_evidence_sources": [
                     {"id": item.id, "source": item.source}
@@ -1594,11 +2471,19 @@ class ConfiguredLifecycleRuntime:
                 ],
             },
         )
+        return _ProjectedLifecycleContext(
+            view=view,
+            needs=tuple(projected_needs),
+            required_lost=authoritative_lost,
+            optional_lost=optional_limitations,
+        )
 
     @staticmethod
     def _allocate_execution(*, state: CanonicalDemandState, stage: StageInstance, run_id: str, binding: CapabilityBinding) -> dict[str, object]:
-        canonical = {"demand_id": state.demand_id, "run_id": run_id, "lifecycle_instance_id": state.lifecycle_instance.id, "stage_instance_id": stage.id, "base_state_version": state.state_version, "base_state_checksum": state.semantic_checksum, "binding_id": binding.id, "binding_capabilities": list(binding.capabilities), "binding_implementation_kind": binding.implementation_kind}
-        return {"id": stable_id("execution", canonical), **canonical}
+        return allocate_execution(
+            scope={"demand_id": state.demand_id, "run_id": run_id, "lifecycle_instance_id": state.lifecycle_instance.id, "stage_instance_id": stage.id, "base_state_version": state.state_version, "base_state_checksum": state.semantic_checksum},
+            binding=binding,
+        )
 
     @staticmethod
     def _correction_count(state: CanonicalDemandState, stage_id: str) -> int:
