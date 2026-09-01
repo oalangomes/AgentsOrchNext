@@ -1822,6 +1822,23 @@ def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
         second.context_need_ref,
     ]
     assert [item.max_candidates for item in targeted] == [39, 39]
+
+    navigation = [
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    ]
+    assert [item["need"] for item in navigation] == [
+        first.context_need_ref,
+        second.context_need_ref,
+    ]
+    assert all(item["actual_calls"] == 0 for item in navigation)
+    assert all(item["actual_admitted"] == 0 for item in navigation)
+    assert all(item["unused_released"] > 0 for item in navigation)
+    assert {
+        item["hard_budget_after"]["provider_used"] for item in navigation
+    } == {2}
+
     assert report.need_resolution["budget"]["candidates_by_provider"] == {
         "fixture": 80
     }
