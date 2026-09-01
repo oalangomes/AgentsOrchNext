@@ -4457,7 +4457,7 @@ class ContextResolver:
                             initial=roots,
                             query=navigation_plan.query,
                             resolution_input=resolution_input,
-                            evidence_requirements=requirements,
+                            evidence_requirements=(navigation_requirement,),
                             provider_ids=(navigation_provider_id,),
                             repository_hint=repository_hint,
                             knowledge_manifest=active_manifest,
