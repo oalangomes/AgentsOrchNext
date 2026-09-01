@@ -611,6 +611,157 @@ def test_relationship_navigation_gets_need_causal_opportunity_before_p6(
     assert report.coverage.requirements[0].status == "gap"
 
 
+def test_relationship_navigation_soft_shares_call_capacity_across_needs(
+    tmp_path: Path,
+) -> None:
+    alpha = _planning_input(
+        "need-alpha-history",
+        requested_identifiers=("AlphaHistoryService",),
+    )
+    beta = _planning_input(
+        "need-beta-history",
+        requested_identifiers=("BetaHistoryService",),
+    )
+    alpha_source = "src/domain/controllers/alphaHistoryProbe.py"
+    alpha_relationships = tuple(
+        EvidenceRelationship(
+            type="depends_on",
+            target=f"../services/alpha{i:02d}.py",
+            confidence=0.95,
+        )
+        for i in range(12)
+    )
+    alpha_root = EvidenceCandidate(
+        id="alpha-root",
+        provider="fixture",
+        source=alpha_source,
+        source_ref=alpha_source,
+        knowledge_type="code",
+        content="def inspectAlphaHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectAlphaHistory",
+                source_ref=alpha_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=alpha_relationships,
+        revision="fixture-revision",
+    )
+    beta_source = "src/domain/tests/betaHistoryProbe.py"
+    beta_root = EvidenceCandidate(
+        id="beta-root",
+        provider="fixture",
+        source=beta_source,
+        source_ref=beta_source,
+        knowledge_type="code",
+        content="def inspectBetaHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectBetaHistory",
+                source_ref=beta_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/betaCritical.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    responses: dict[
+        tuple[str, str, int], tuple[EvidenceCandidate, ...]
+    ] = {
+        (alpha.context_need_ref, "discovery", 0): (alpha_root,),
+        (beta.context_need_ref, "discovery", 0): (beta_root,),
+        (alpha.context_need_ref, "targeted", 0): (),
+        (beta.context_need_ref, "targeted", 0): (),
+        (alpha.context_need_ref, "discovery", 1): (),
+        (beta.context_need_ref, "discovery", 1): (),
+    }
+    for i in range(10):
+        source = f"src/domain/services/alpha{i:02d}.py"
+        responses[(alpha.context_need_ref, "repository_source", i)] = (
+            EvidenceCandidate(
+                id=f"alpha-related-{i:02d}",
+                provider="fixture",
+                source=source,
+                source_ref=source,
+                knowledge_type="code",
+                content=f"class Alpha{i:02d}: pass",
+                score=0.5,
+                query_alignment_score=0.0,
+                revision="fixture-revision",
+            ),
+        )
+    beta_target = "src/domain/services/betaCritical.py"
+    responses[(beta.context_need_ref, "repository_source", 0)] = (
+        EvidenceCandidate(
+            id="beta-critical",
+            provider="fixture",
+            source=beta_target,
+            source_ref=beta_target,
+            knowledge_type="code",
+            content="class BetaCritical: pass",
+            score=0.9,
+            query_alignment_score=0.0,
+            revision="fixture-revision",
+        ),
+    )
+    provider = _EvidenceProvider(responses)
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (alpha, beta),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    navigation = [
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    ]
+    assert [item["need"] for item in navigation] == [
+        alpha.context_need_ref,
+        beta.context_need_ref,
+    ]
+    assert navigation[0]["allowed_max_calls"] == 10
+    assert navigation[0]["actual_calls"] == 10
+    assert navigation[1]["actual_calls"] == 1
+    assert navigation[1]["derivation_basis"]["hard_budget_reset"] is False
+
+    assert any(item.id == "beta-critical" for item in report.candidates)
+    beta_repository_call = next(
+        item
+        for item in provider.calls
+        if item.mode == "repository_source"
+        and item.evidence_requirements[0].id == beta.context_need_ref
+    )
+    assert beta_repository_call.repository_sources[0].source_ref == beta_target
+    assert report.need_resolution["budget"]["relationship_calls_used"] == 11
+    assert report.need_resolution["budget"]["provider_candidate_budgets"][0][
+        "used"
+    ] < report.need_resolution["budget"]["provider_candidate_budgets"][0][
+        "limit"
+    ]
+
+
 def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
     tmp_path: Path,
 ) -> None:
