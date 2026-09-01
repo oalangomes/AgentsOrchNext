@@ -29,6 +29,7 @@ from agentsorch.context.resolution import (
     ContextResolver,
     EvidenceCandidate,
     EvidenceObservation,
+    EvidenceRelationship,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
@@ -428,6 +429,7 @@ def _resolver(
                 adapter=provider.adapter_id,
                 capabilities=(
                     "discovery",
+                    "repository_source",
                     "code",
                     "implementation",
                 ),
@@ -503,6 +505,110 @@ def _resolution_input(
         ),
         store,
     )
+
+
+def test_relationship_navigation_gets_need_causal_opportunity_before_p6(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-order-history",
+        requested_identifiers=("OrderHistoryService",),
+    )
+    root_source = "src/domain/tests/orderHistoryProbe.py"
+    root = EvidenceCandidate(
+        id="relationship-root",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def inspectOrderHistory(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="inspectOrderHistory",
+                source_ref=root_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=(
+            EvidenceRelationship(
+                type="depends_on",
+                target="../services/orderHistoryService.py",
+                confidence=0.95,
+            ),
+        ),
+        revision="fixture-revision",
+    )
+    related_source = "src/domain/services/orderHistoryService.py"
+    related = EvidenceCandidate(
+        id="relationship-related",
+        provider="fixture",
+        source=related_source,
+        source_ref=related_source,
+        knowledge_type="code",
+        content="class OrderHistoryService: pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        revision="fixture-revision",
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (root,),
+            (planning_input.context_need_ref, "repository_source", 0): (related,),
+            (planning_input.context_need_ref, "targeted", 0): (),
+            (planning_input.context_need_ref, "discovery", 1): (),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    modes = [item.mode for item in provider.calls]
+    assert "repository_source" in modes
+    assert "targeted" in modes
+    assert modes.index("repository_source") < modes.index("targeted")
+    repository_call = provider.calls[modes.index("repository_source")]
+    assert repository_call.repository_sources[0].source_ref == related_source
+
+    recovered = next(
+        item for item in report.candidates if item.id == related.id
+    )
+    assert recovered.resolved_via_relationships[0].type == "depends_on"
+    assert recovered.resolved_via_relationships[0].discovered_from == root_source
+
+    opportunities = report.need_resolution["allocator"]["opportunities"]
+    navigation = next(
+        item for item in opportunities
+        if item["phase"] == "relationship_navigation"
+    )
+    follow_up = next(
+        item for item in opportunities if item["phase"] == "follow_up"
+    )
+    assert opportunities.index(navigation) < opportunities.index(follow_up)
+    assert navigation["actual_calls"] == 1
+    assert navigation["actual_admitted"] == 1
+    assert navigation["derivation_basis"]["hard_budget_reset"] is False
+    assert follow_up["hard_budget_after"]["provider_used"] >= 1
+
+    related_decision = next(
+        item
+        for item in report.need_resolution["candidate_need_evaluations"]
+        if item["candidate_id"] == related.id
+        and item["requirement_id"] == planning_input.context_need_ref
+    )
+    assert related_decision["satisfied"] is False
+    assert report.coverage.requirements[0].status == "gap"
 
 
 def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
