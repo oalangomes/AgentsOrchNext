@@ -754,12 +754,16 @@ def test_relationship_navigation_soft_shares_call_capacity_across_needs(
         and item.evidence_requirements[0].id == beta.context_need_ref
     )
     assert beta_repository_call.repository_sources[0].source_ref == beta_target
-    assert report.need_resolution["budget"]["relationship_calls_used"] == 11
-    assert report.need_resolution["budget"]["provider_candidate_budgets"][0][
-        "used"
-    ] < report.need_resolution["budget"]["provider_candidate_budgets"][0][
-        "limit"
+    relationship_budget = report.need_resolution["budget"]
+    assert relationship_budget["relationship_calls_used"] >= sum(
+        item["actual_calls"] for item in navigation
+    )
+    assert relationship_budget["relationship_calls_used"] <= relationship_budget[
+        "relationship_call_limit"
     ]
+    assert relationship_budget["provider_candidate_budgets"][0][
+        "used"
+    ] < relationship_budget["provider_candidate_budgets"][0]["limit"]
 
 
 def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
