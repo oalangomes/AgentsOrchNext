@@ -433,9 +433,17 @@ Resolver offers bounded Need-causal relationship navigation when admitted
 evidence exposes allowed, resolvable structural targets. That navigation uses
 the same cumulative request/provider candidate ledger and relationship
 call/node/depth limits; candidate and call opportunity are soft-shared across
-still-unresolved Needs, and unused opportunity is released to later refinement.
-Navigation ordering may prefer Need-affine canonical targets, but navigation
-facts do not gain satisfaction authority from that ordering. In each P6 round
+still-unresolved Needs. Within one Need, resolvable relationships are first
+canonicalized and equivalent targets are collapsed without losing their origin
+or causal Need associations. The remaining candidate capacity is then
+soft-shared across the deterministically ordered canonical targets, so chunk
+fan-out from one target cannot consume the opportunity of every later target;
+unused share is immediately available to the remaining targets and later
+refinement. Coverage is re-evaluated after each early structural opportunity,
+and navigation for that Need stops when the normal candidate evaluation and
+satisfaction matrix close its gap. Navigation ordering may prefer Need-affine
+canonical targets, but navigation facts do not gain satisfaction authority from
+that ordering. In each P6 round
 every still-unresolved eligible Need is visited once in deterministic
 priority/id order. Observation capacity is soft-shared across the still-waiting
 Needs in that round so an earlier Need cannot consume the whole round while
