@@ -38,6 +38,7 @@ translation = [
 [project.scripts]
 agentsorch = "agentsorch.cli:main"
 agentsorch-solr = "agentsorch.solr_cli:main"
+agentsorch-opensearch = "agentsorch.opensearch_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -8,7 +8,7 @@ selection.
 ```text
 RepositoryIndexer
     -> KnowledgeDocument[]
-        -> SolrProjectionCompiler
+        -> ProjectionV3Compiler
             -> SolrIndexStore
                 -> SolrBackend
                     -> SearchResult[]
@@ -185,15 +185,20 @@ Python function, Go function, or Rust function declaration. Match telemetry dist
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
-`SOLR_PROJECTION_VERSION` is v3 and canonical-to-Solr compilation is owned
-explicitly by `SolrProjectionCompiler`; canonical hydration remains a separate
-reader responsibility. Its only semantic input is the canonical
+`PROJECTION_VERSION` is v3 and canonical compilation is owned explicitly by the
+backend-neutral `ProjectionV3Compiler`; canonical hydration remains the separate
+responsibility of `ProjectionV3CanonicalDocumentReader`. The historical
+`SolrProjectionCompiler` and `SolrCanonicalDocumentReader` names are
+identity-preserving compatibility aliases over those neutral classes.
+`SOLR_PROJECTION_VERSION` and `ProjectedKnowledgeRecord.to_solr()` remain
+compatibility APIs. New backend code uses `ProjectedKnowledgeRecord.to_mapping()`.
+The compiler's only semantic input is the canonical
 `KnowledgeDocument` (plus immutable projection configuration owned by the
 compiler). It never consumes indexing observations, consults the workspace or
 re-lexes a non-initial chunk as an isolated source. Full-source lexical analysis
 is persisted first as typed canonical evidence by indexing contract v22, then
 compiled into the established P1 projected fields. The canonical indexing
-contract version and Solr projection version are intentionally independent.
+contract version and Projection v3 version are intentionally independent.
 
 Pre-v22 canonical payloads without lexical evidence remain readable as empty
 evidence and are never augmented with guessed facts. Their stale indexing
@@ -208,6 +213,10 @@ Solr realtime-get while the prior committed snapshot remains active, then uses
 one commit as the activation boundary. Failed staging rolls back the update log;
 status/inspect exposes expected/actual version and fingerprint plus the rebuild
 requirement. Schema validation continues to make every current field mandatory.
+The matching/alignment, query-channel, shared boost, capability classification,
+observation, relationship, score-normalization and diagnostic contracts are
+also backend-neutral. Solr retains its schema, query-string compiler, snapshot
+and incremental-store lifecycle, transport, raw-score provenance and telemetry.
 Phase 2 adds the non-relation lexical and structural channels
 listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
 compatible projected channels queryable through the existing typed Solr query
