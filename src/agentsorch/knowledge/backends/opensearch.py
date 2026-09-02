@@ -6,45 +6,44 @@ import hashlib
 import json
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from agentsorch.context.resolution import QueryMatchEvidence
-from agentsorch.knowledge.backends.solr import (
-    DEFAULT_SOLR_FIELD_BOOSTS,
-    DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS,
-    SolrSettings,
-    _V3_QUERY_FIELDS_BY_SIGNAL_TYPE,
-    _SIGNAL_FIELD_FACTORS,
-    _capabilities,
-    _diagnostic_metadata,
-    _distribution,
-    _float_value,
-    _matches,
-    _optional_int,
-    _optional_str,
-    _provider_relevance_scores,
-    _query_field_boost,
-    _query_type_counts,
-    _repository_source_documents,
-    _score_distribution,
-    _solr_query_matches,
-    _solr_relationships,
-    _solr_structural_observations,
-    _technical_role_value,
-    _typed_query_entries,
-    _typed_query_mapping_telemetry,
+from agentsorch.knowledge.projection import (
+    PROJECTION_VERSION,
+    ProjectionV3CanonicalDocumentReader,
+    ProjectionV3Compiler,
     corpus_checksum,
-)
-from agentsorch.knowledge.backends.solr_projection import (
-    SOLR_PROJECTION_VERSION,
-    SolrCanonicalDocumentReader,
-    SolrProjectionCompiler,
     projection_contract_fingerprint,
+)
+from agentsorch.knowledge.projection_semantics import (
+    DEFAULT_FIELD_BOOSTS,
+    DEFAULT_SIGNAL_TYPE_BOOSTS,
+    QUERY_FIELDS_BY_SIGNAL_TYPE,
+    SIGNAL_FIELD_FACTORS,
+    bounded_diagnostic_metadata,
+    classify_capabilities,
+    distribution,
+    float_value,
+    match_projection_record,
+    normalize_provider_scores,
+    optional_int,
+    optional_str,
+    query_field_boost,
+    query_match_evidence,
+    query_type_counts,
+    relationships,
+    repository_source_documents,
+    score_distribution,
+    structural_observations,
+    technical_role_value,
+    typed_query_entries,
+    typed_query_mapping_telemetry,
+    validate_projection_v3_controls,
 )
 from agentsorch.knowledge.repository.indexing import (
     RepositoryIndexer,
@@ -81,17 +80,17 @@ _TEXT_FIELDS = frozenset({"content", "path_text", "documentation_text"})
 
 @dataclass(frozen=True)
 class OpenSearchSettings:
-    """Validated OpenSearch settings with Solr-compatible ranking controls."""
+    """Validated OpenSearch settings with backend-neutral Projection v3 controls."""
 
     url: str = "http://localhost:9200"
     index: str = "agentsorch-knowledge"
     timeout_seconds: float = 10.0
-    projection_version: str = SOLR_PROJECTION_VERSION
+    projection_version: str = PROJECTION_VERSION
     field_boosts: dict[str, float] = field(
-        default_factory=lambda: dict(DEFAULT_SOLR_FIELD_BOOSTS)
+        default_factory=lambda: dict(DEFAULT_FIELD_BOOSTS)
     )
     signal_type_boosts: dict[str, float] = field(
-        default_factory=lambda: dict(DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS)
+        default_factory=lambda: dict(DEFAULT_SIGNAL_TYPE_BOOSTS)
     )
     batch_size: int = 200
     diagnostic_candidate_window: int | None = None
@@ -118,19 +117,38 @@ class OpenSearchSettings:
                 category="schema_mismatch",
             )
 
-        compat = dict(data)
-        compat["url"] = url
-        compat["collection"] = index
-        validated = SolrSettings.from_mapping(compat)
+        try:
+            timeout = float(
+                cast(float | int | str, data.get("timeout_seconds", cls.timeout_seconds))
+            )
+            batch_size = int(
+                cast(float | int | str, data.get("batch_size", cls.batch_size))
+            )
+        except (TypeError, ValueError) as exc:
+            raise KnowledgeSearchError(
+                "OpenSearch timeout_seconds and batch_size must be numeric",
+                category="schema_mismatch",
+            ) from exc
+        if not 0.05 <= timeout <= 300:
+            raise KnowledgeSearchError(
+                "OpenSearch timeout_seconds must be between 0.05 and 300",
+                category="schema_mismatch",
+            )
+        if not 1 <= batch_size <= 5_000:
+            raise KnowledgeSearchError(
+                "OpenSearch batch_size must be between 1 and 5000",
+                category="schema_mismatch",
+            )
+        controls = validate_projection_v3_controls(data, backend_name="OpenSearch")
         return cls(
             url=url,
             index=index,
-            timeout_seconds=validated.timeout_seconds,
-            projection_version=validated.projection_version,
-            field_boosts=validated.field_boosts,
-            signal_type_boosts=validated.signal_type_boosts,
-            batch_size=validated.batch_size,
-            diagnostic_candidate_window=validated.diagnostic_candidate_window,
+            timeout_seconds=timeout,
+            projection_version=controls.projection_version,
+            field_boosts=controls.field_boosts,
+            signal_type_boosts=controls.signal_type_boosts,
+            batch_size=batch_size,
+            diagnostic_candidate_window=controls.diagnostic_candidate_window,
         )
 
 
@@ -397,8 +415,8 @@ class OpenSearchIndexStore:
     ) -> None:
         self.transport = transport
         self.settings = settings
-        self.compiler = SolrProjectionCompiler(settings.projection_version)
-        self.reader = SolrCanonicalDocumentReader(settings.projection_version)
+        self.compiler = ProjectionV3Compiler(settings.projection_version)
+        self.reader = ProjectionV3CanonicalDocumentReader(settings.projection_version)
         self.projection_fingerprint = projection_contract_fingerprint(
             settings.projection_version
         )
@@ -468,7 +486,7 @@ class OpenSearchIndexStore:
         self._delete_index_if_present(concrete)
         self.transport.request("PUT", concrete, _index_mapping())
         projected = tuple(
-            self.compiler.compile(document).to_solr() for document in result.documents
+            self.compiler.compile(document).to_mapping() for document in result.documents
         )
         self._bulk_upsert(concrete, (*projected, snapshot.to_mapping()))
         self.transport.request("POST", f"{concrete}/_refresh", {})
@@ -733,15 +751,14 @@ class OpenSearchBackend:
         payload = transport.request("POST", f"{alias}/_search", body)
         docs, num_found = _search_documents(payload)
         if scope.repository_paths:
-            docs = _repository_source_documents(docs, scope.repository_paths)
+            docs = repository_source_documents(docs, scope.repository_paths)
 
         max_raw_score = max(
-            (_float_value(item.get("score")) for item in docs),
+            (float_value(item.get("score")) for item in docs),
             default=0.0,
         )
-        compat_settings = cast(Any, settings)
-        matches = tuple(_matches(intent, item, compat_settings) for item in docs)
-        provider_scores = _provider_relevance_scores(docs, matches, max_raw_score)
+        matches = tuple(match_projection_record(intent, item, settings) for item in docs)
+        provider_scores = normalize_provider_scores(docs, matches, max_raw_score)
         results: list[SearchResult] = []
         output_truncated = num_found > min(len(docs), scope.max_results)
 
@@ -754,9 +771,9 @@ class OpenSearchBackend:
             ),
             start=1,
         ):
-            raw_score = _float_value(item.get("score"))
+            raw_score = float_value(item.get("score"))
             knowledge_type = str(item.get("knowledge_type", "unknown"))
-            capabilities = _capabilities(knowledge_type, match)
+            capabilities = classify_capabilities(knowledge_type, match)
             source_ref = str(item.get("source_ref", ""))
             results.append(
                 SearchResult(
@@ -777,18 +794,22 @@ class OpenSearchBackend:
                     reasons=tuple(
                         f"opensearch_match:{channel}" for channel in match.channels
                     ),
-                    line_start=_optional_int(item.get("line_start")),
-                    line_end=_optional_int(item.get("line_end")),
+                    line_start=optional_int(item.get("line_start")),
+                    line_end=optional_int(item.get("line_end")),
                     revision=snapshot.revision,
-                    checksum=_optional_str(item.get("checksum")),
+                    checksum=optional_str(item.get("checksum")),
                     source_type=str(item.get("source_type", "repository")),
-                    observations=_solr_structural_observations(
+                    observations=structural_observations(
                         item,
                         source_ref=source_ref,
                         revision=snapshot.revision,
                     ),
-                    relationships=_solr_relationships(item),
-                    query_matches=_opensearch_query_matches(match, source_ref=source_ref),
+                    relationships=relationships(item),
+                    query_matches=query_match_evidence(
+                        match,
+                        source_ref=source_ref,
+                        provenance="opensearch_projection_v3_match",
+                    ),
                     metadata={
                         "raw_opensearch_score": raw_score,
                         "document_revision": item.get("document_revision"),
@@ -842,13 +863,13 @@ class OpenSearchBackend:
             )
 
         duration_ms = max(0, round((self.timer() - started) * 1_000))
-        diagnostic = _diagnostic_metadata(
+        diagnostic = bounded_diagnostic_metadata(
             docs=docs,
             matches=matches,
             provider_scores=provider_scores,
             output_limit=scope.max_results,
             max_raw_score=max_raw_score,
-            settings=compat_settings,
+            settings=settings,
             num_found=num_found,
         )
         return KnowledgeSearchResponse(
@@ -863,11 +884,11 @@ class OpenSearchBackend:
                 "snapshot_status": snapshot.status,
                 "projection_version": snapshot.projection_version,
                 "projection_fingerprint": snapshot.projection_fingerprint,
-                "query_type_counts": _query_type_counts(intent),
+                "query_type_counts": query_type_counts(intent),
                 "query_signals": [item.to_mapping() for item in intent.signals],
-                "typed_query_mapping": _typed_query_mapping_telemetry(
+                "typed_query_mapping": typed_query_mapping_telemetry(
                     intent,
-                    compat_settings,
+                    settings,
                 ),
                 "opensearch_query": body,
                 "candidates_found": num_found,
@@ -875,13 +896,13 @@ class OpenSearchBackend:
                 "candidates_returned": len(results),
                 "output_limit": scope.max_results,
                 "output_truncated": output_truncated,
-                "raw_score_distribution": _score_distribution(
-                    [_float_value(item.get("score")) for item in docs]
+                "raw_score_distribution": score_distribution(
+                    [float_value(item.get("score")) for item in docs]
                 ),
-                "normalized_score_distribution": _score_distribution(
+                "normalized_score_distribution": score_distribution(
                     [item.score for item in results]
                 ),
-                "matched_channels": _distribution(
+                "matched_channels": distribution(
                     channel
                     for result in results
                     for channel in cast(
@@ -889,16 +910,16 @@ class OpenSearchBackend:
                         result.metadata["matched_channels"],
                     )
                 ),
-                "knowledge_type_distribution": _distribution(
+                "knowledge_type_distribution": distribution(
                     item.knowledge_type for item in results
                 ),
                 "technical_role_distribution": {
-                    "observed": _distribution(
-                        _technical_role_value(item.get("technical_role"))
+                    "observed": distribution(
+                        technical_role_value(item.get("technical_role"))
                         for item in docs
                     ),
-                    "returned": _distribution(
-                        _technical_role_value(item.metadata.get("technical_role"))
+                    "returned": distribution(
+                        technical_role_value(item.metadata.get("technical_role"))
                         for item in results
                     ),
                 },
@@ -918,19 +939,18 @@ def _search_body(
     settings: OpenSearchSettings,
 ) -> dict[str, object]:
     clauses: list[dict[str, object]] = []
-    compat_settings = cast(Any, settings)
-    for signal_type, value, multiplier in _typed_query_entries(intent):
+    for signal_type, value, multiplier in typed_query_entries(intent):
         field_names = (
-            *tuple(_SIGNAL_FIELD_FACTORS[signal_type]),
-            *_V3_QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type],
+            *tuple(SIGNAL_FIELD_FACTORS[signal_type]),
+            *QUERY_FIELDS_BY_SIGNAL_TYPE[signal_type],
         )
         field_clauses: list[dict[str, object]] = []
         for field_name in field_names:
-            boost = _query_field_boost(
+            boost = query_field_boost(
                 signal_type,
                 field_name,
                 multiplier,
-                compat_settings,
+                settings,
             )
             query_value = value.casefold()
             if field_name in _EXACT_FIELDS:
@@ -1053,7 +1073,7 @@ def _search_documents(
             # Snapshot queries intentionally use this parser too; the caller
             # determines whether control records are expected.
             pass
-        document["score"] = _float_value(raw_item.get("_score"))
+        document["score"] = float_value(raw_item.get("_score"))
         docs.append(document)
 
     raw_total = raw_hits.get("total", len(docs))
@@ -1067,17 +1087,3 @@ def _search_documents(
             category="response_parsing_failure",
         ) from exc
     return docs, total
-
-
-def _opensearch_query_matches(
-    match: Any,
-    *,
-    source_ref: str,
-) -> tuple[QueryMatchEvidence, ...]:
-    return tuple(
-        replace(
-            item,
-            provenance="opensearch_projection_v3_match",
-        )
-        for item in _solr_query_matches(match, source_ref=source_ref)
-    )

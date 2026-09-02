@@ -41,6 +41,28 @@ Backend-native scores remain retrieval signals. The Context Resolver still
 owns normalization policies, ranking, trust, authority, relationship traversal,
 requirement satisfaction, coverage, and final evidence selection.
 
+## Provider, backend, projection, and dialect identity
+
+These identities are deliberately independent:
+
+```text
+provider identity (configured Context Provider and frozen evidence provenance)
+    -> backend identity (local-semantic, solr, opensearch)
+        -> Projection v3 semantics (shared fields, matching, alignment, scoring)
+            -> persistence/query dialect (Solr schema/query string or OpenSearch mapping/DSL)
+```
+
+Changing the selected backend does not rename the configured provider or grant
+new authority. Solr and OpenSearch consume the same backend-neutral Projection
+v3 compiler, canonical reader, query-channel mappings, alignment, score
+normalization, structural observations, relationships and bounded diagnostics.
+They retain separate settings, transports, persistence lifecycles, physical
+schemas/mappings, query compilers, backend IDs, raw-score metadata and telemetry.
+Query-match normalization receives explicit provenance so the established
+`solr_projection_v3_match` and `opensearch_projection_v3_match` identities remain
+distinct. Raw ranks and scores may differ while normalized semantics and Resolver
+policy remain shared.
+
 ## Declarative selection
 
 ```json
@@ -104,9 +126,10 @@ See [`solr-knowledge-search.md`](solr-knowledge-search.md) for schema, lifecycle
 Docker commands and integration tests.
 
 `OpenSearchBackend` is the first backend-parity implementation over the same
-Projection v3 contract. It preserves the typed exact/semantic/reference/hint
-channel boundaries while compiling them to OpenSearch Query DSL and uses
-repository-scoped blue/green aliases for safe full replacement. See
+backend-neutral Projection v3 contract. It preserves the typed
+exact/semantic/reference/hint channel boundaries while compiling them to
+OpenSearch Query DSL and uses repository-scoped blue/green aliases for safe full
+replacement. It has no dependency on the Solr backend module. See
 [`opensearch-knowledge-search.md`](opensearch-knowledge-search.md).
 
 Embeddings, vector search, LTR and GraphRAG remain outside these implementations.

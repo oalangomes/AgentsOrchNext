@@ -14,8 +14,8 @@ from agentsorch.knowledge.backends.opensearch import (
     _index_mapping,
     _search_body,
 )
-from agentsorch.knowledge.backends.solr_projection import (
-    SolrProjectionCompiler,
+from agentsorch.knowledge.projection import (
+    ProjectionV3Compiler,
     projection_contract_fingerprint,
 )
 from agentsorch.knowledge.search import (
@@ -143,7 +143,7 @@ def test_backend_is_registered_without_changing_provider_contract() -> None:
     assert get_knowledge_search_backend("opensearch").backend_id == "opensearch"
 
 
-def test_store_consumes_the_existing_projection_v3_compiler() -> None:
+def test_store_consumes_the_backend_neutral_projection_v3_compiler() -> None:
     settings = OpenSearchSettings.from_mapping(
         {
             "url": "http://opensearch.test:9200",
@@ -157,7 +157,7 @@ def test_store_consumes_the_existing_projection_v3_compiler() -> None:
         clock=lambda: "2026-09-01T00:00:00+00:00",
     )
 
-    assert isinstance(store.compiler, SolrProjectionCompiler)
+    assert isinstance(store.compiler, ProjectionV3Compiler)
     assert store.projection_fingerprint == projection_contract_fingerprint("3")
 
 
