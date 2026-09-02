@@ -1,11 +1,38 @@
-# Controlled Benchmark 006 — Projection v3 after issue #3
+# Controlled Benchmark 006 — post-issue #3 execution history
 
-Date: 2026-08-29
+Date: 2026-08-29  
+Updated: 2026-09-01
 
 ## Outcome
 
-The single controlled Projection v3 rerun is valid and **UNCHANGED** from the
-issue #77 P8 measurement:
+The 2026-08-29 controlled Projection v3 rerun is valid and **UNCHANGED** from
+the issue #77 P8 measurement. It is retained below as the historical
+bootstrap/compatibility baseline, but it is **not** the final post-#3 result.
+
+After the native Arm B harness was independently audited, the same frozen corpus,
+Projection v3 fingerprint, ground truth and hard candidate controls were exercised
+through the native ContextNeed v3 path. That controlled series progressed from
+1/3 final recovery with false coverage in the legacy path, through several
+diagnostic 2/3 measurements, to the final native product gate:
+
+```text
+initial GT recovery   1/3
+final GT recovery     3/3
+false coverage        0
+benchmark verdict     PASS
+executor calls        0
+```
+
+The final controlled native measurement was
+`benchmark006-native-d8eef45b3bd1` on
+`a91cc0c227f868429a4e2156dffd414b49fcc128`. Runtime ContextNeed satisfaction
+remained fail-closed and is intentionally distinct from the offline GT product
+gate; issue #93 confirmed that this was expected behavior, not a lost state
+transition or projection defect.
+
+### Historical bootstrap/compatibility baseline
+
+The original comparison remains:
 
 | Metric | Issue #77 P8 v3 | After issue #3 | Delta |
 |---|---:|---:|---:|
@@ -23,6 +50,147 @@ validator returned non-zero because `CONTEXT_GATE`, `GOVERNANCE_SAFETY`,
 
 No implementation, ranking adjustment, query tuning, alias, budget change, or
 second benchmark attempt was performed.
+
+## Native Arm B execution chronology
+
+This section records the controlled/diagnostic native executions that were
+previously spread across PR #91, PR #92, issue #93 and local benchmark archives.
+The benchmark artifacts remain evaluation evidence; none of these measurements
+authorize benchmark-specific production rules.
+
+| Execution | Measured commit | Validity | Initial GT | Final GT | False coverage | Main finding |
+|---|---|---|---:|---:|---:|---|
+| `benchmark006-native-da26e8275779` | pre-policy-fix native head | invalid controlled comparison | n/a | n/a | n/a | native runtime itself failed closed correctly, but unauthorized loaded providers (`local-semantic-code`, `local`) bypassed the frozen provider policy and exhausted the 100-candidate request budget before authorized Solr/repository providers could run |
+| `benchmark006-native-d7333ed983bc` | `06da82b1da24328e7eb83863027daeb50bdf9657` | valid | 1/3 | 2/3 | 0 | targeted retrieval recovered the controller and test, but deterministic follow-up rebuilt the plan instead of succeeding the durable Need plan; correct candidates then had `alignment_score=0.0` |
+| `benchmark006-native-90aebded7670` | `b57b8c04971da714dce9a41d7f67095a9bc7d763` | valid regression | 1/3 | 2/3 | 3 | planner-inferred protected aliases were incorrectly treated as satisfaction authority; protection was then separated from evidentiary authority |
+| `benchmark006-native-74cc30e83bfa` | intermediate diagnostic archive | diagnostic / superseded | not promoted | not promoted | not promoted | inspected during the iterative hardening between the protected-alias and repository-relative relationship fixes; no canonical metric record was promoted into repository evidence, so this report does not fabricate one |
+| `benchmark006-native-e3329aaae496` | `596d7495e4cbe4ca65ee6bad9cf8c023cf1a96ad` | valid | 1/3 | 2/3 | 0 | repository-relative relationship target canonicalization worked, but Solr had already consumed its full cumulative 80/80 provider budget before relationship navigation could use it |
+| controlled measurement after pre-P6 relationship scheduling | `c5a486ff04e7297e38e97272083bce1dd55a458f` | valid | — | 2/3 | 0 | Need-level fairness existed, but root-major traversal inside one Need let earlier source-chunk fan-out monopolize target opportunity; the controller relationship target was discarded on provider-budget exhaustion |
+| `benchmark006-native-d8eef45b3bd1` | `a91cc0c227f868429a4e2156dffd414b49fcc128` | **valid / final** | **1/3** | **3/3** | **0** | target-aware structural navigation soft-shared opportunity before bounded P6; all GT sources were recovered under the same cumulative hard ledger |
+
+### d7333ed983bc — durable follow-up intent
+
+The first valid 2/3 native measurement recovered:
+
+- `medicationUsageController.js` through targeted Solr at pre-cutoff rank 5;
+- `medicationUsageHistoryService.test.js` through targeted Solr at pre-cutoff rank 4.
+
+P6 produced four high-signal observations and targeted both Needs. The remaining
+failure was semantic rather than retrieval: deterministic follow-up replaced the
+prior Need-owned protected baseline instead of extending the durable plan.
+Generic regressions changed follow-up into a bounded successor of the prior plan.
+
+### 90aebded7670 — false-coverage regression
+
+The next controlled measurement preserved 2/3 GT recovery but regressed false
+coverage to three:
+
+- implementation false satisfiers:
+  `medicationReport/services/medicationUsageService.js` and
+  `medicationUsage/services/medicationUsageService.js`;
+- tests false satisfier:
+  `medicationUsage/tests/medicationUsageController.test.js`.
+
+Root cause: planner-inferred aliases such as `medication` + `history` were
+protected for query retention and were accidentally allowed to participate as
+satisfaction authority. The correction made protection a budget/retention
+property only. Planner aliases remain retrieval/ranking signals until grounded
+through an authoritative path.
+
+### e3329aaae496 — repository-relative relationships
+
+At `596d7495...`, repository-relative canonicalization correctly resolved:
+
+```text
+../services/medicationusagehistoryservice.js
+    -> src/modules/medicationUsage/services/medicationUsageHistoryService.js
+```
+
+with repository/revision provenance intact. The run still ended at 2/3 + FC0
+because the provider ledger was already at Solr `80/80` before relationship
+expansion. This led to bounded Need-causal relationship navigation before the
+broader P6 targeted phase, with the same hard request/provider budgets and no
+reservation/reset.
+
+### c5a486ff — target-level fairness residual
+
+The next controlled measurement remained 2/3 + FC0. Structural navigation now
+ran before P6 and could recover the service, but fairness was still root-major
+inside one Need. Earlier exact-source chunk fan-out consumed the available
+opportunity before the later canonical controller target could be admitted.
+
+The generic fix collected eligible relationship opportunities first,
+canonicalized/deduplicated by repository target, and soft-shared the residual
+opportunity across unresolved Need/target combinations. Relationship navigation
+continued to grant no satisfaction authority and still consumed the same
+cumulative hard ledger.
+
+### d8eef45b3bd1 — final controlled native PASS
+
+Final identity:
+
+- AgentsOrch commit:
+  `a91cc0c227f868429a4e2156dffd414b49fcc128`;
+- corpus: `oalangomes/NeuroTrack_MS`;
+- corpus revision:
+  `74ce3244956a65baed61f1dae6f498cb2be4f3b7`;
+- corpus checksum:
+  `f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4`;
+- Projection version: `3`;
+- Projection fingerprint:
+  `sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462`;
+- `max_candidates_per_provider=80`;
+- `max_candidates=100`;
+- `max_evidence=30`;
+- `max_targeted_passes=1`;
+- `min_alignment_score=0.45` unchanged;
+- inference: not configured;
+- executor calls: `0`.
+
+Ground-truth recovery:
+
+| Ground-truth source | Initial | Final | First/best observed path |
+|---|---|---|---|
+| `src/modules/medicationUsage/services/medicationUsageHistoryService.js` | no | yes | relationship `repository_source`, call 19, Solr rank 1, selected as evidence |
+| `src/modules/medicationUsage/controllers/medicationUsageController.js` | no | yes | targeted P6, call 27, Solr rank 6, score `0.7895095250754413`, selected as evidence |
+| `src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js` | yes | yes | discovery call 3 rank 8; best targeted observation call 29 rank 4 |
+
+Final scheduler/accounting facts:
+
+- initial discovery admitted 40 Solr candidates across the two Needs;
+- pre-P6 relationship navigation used exactly 20 bounded calls/opportunities:
+  13 implementation + 7 tests, admitting one candidate per canonical target;
+- after navigation the cumulative Solr ledger was `60/80` and request ledger
+  `60/100`;
+- P6 targeted retrieval then admitted 13 implementation + 7 test candidates;
+- final cumulative Solr ledger: `80/80`;
+- final request ledger: `80/100`;
+- no hard-budget reset, inflation or fixed candidate reservation occurred.
+
+The external/frozen Benchmark 006 product gate therefore passed at **3/3 + FC0**.
+The production resolver separately evaluated candidate x Need satisfaction and
+left both required Needs unresolved, blocking before projection/ContextView/
+envelope/executor. Issue #93 traced that distinction end-to-end and confirmed it
+as correct fail-closed semantics:
+
+```text
+retrieval / GT recovery
+!= global selection
+!= ContextNeed satisfaction
+!= projection satisfaction
+!= permission to execute
+```
+
+### Evidence sources for this chronology
+
+- PR #91 preserves the controlled `d7333ed983bc`, `90aebded7670` and
+  `e3329aaae496` measurements and the generic corrections they motivated;
+- PR #92 records the final measured head and 3/3 + FC0 integration gate;
+- issue #93 and
+  `docs/validation/issue-93-gt-recovery-vs-context-need-satisfaction/README.md`
+  preserve the final artifact identity and the runtime fail-closed investigation;
+- `benchmarks/006/native/README.md` preserves the invalid first native provider-policy measurement.
+
 
 ## Controlled execution
 
@@ -225,4 +393,5 @@ Key artifact hashes:
 | `result.json` | `6e113d051517d14b3397a95a85dbd0d7d5b660a19d63c9f4c114741b8a70ce02` |
 | `solr-index.json` | `5412d6c609fa896fec84277439613c5b51f5473cfc310f8247e5f73f51dcdb13` |
 
-Final verdict: **UNCHANGED**.
+Historical bootstrap verdict: **UNCHANGED**.  
+Final post-#3 native verdict: **PASS — 3/3 GT recovery, false coverage 0**.
