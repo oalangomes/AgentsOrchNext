@@ -461,6 +461,21 @@ veredito valido/PASS e zero executor calls em Solr
 (`benchmark006-native-ad746e26d269-opensearch`), com o mesmo corpus, provider ID,
 budgets e limite de targeted pass. Os artefatos historicos nao foram reescritos.
 
+A issue #106 adiciona ao braço Qdrant vector-only do Benchmark 006 uma ablation
+controlada de representação documental (`raw`, `path-content`, `structural` e
+`projection-v3`). Projection v3, query serialization, Resolver, ContextNeeds,
+P6, thresholds, K, provider policy, corpus e GT permanecem congelados; somente
+o texto documental enviado ao EmbeddingGemma varia. Modo, versão e fingerprint
+do serializer integram o snapshot fail-closed, e cada modo recebe collection,
+snapshot identity e sufixo de artefato distintos. Métricas de retrieval são
+produzidas offline em artefato separado, sem alterar o validator principal. O
+baseline Qdrant observado
+`benchmark006-native-4235cd0e7ab0-qdrant-vector` foi relido pelo novo cálculo:
+ranks iniciais 7/5/2, Recall@5 2/3, Recall@10-80 3/3, initial/final GT 3/3,
+false coverage 0 e ambos os ContextNeeds unresolved por grounding insuficiente.
+Os quatro braços novos ainda dependem de execução manual no ambiente com
+Qdrant, Ollama/EmbeddingGemma e NeuroTrack_MS.
+
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
 timestamps e demais metadados operacionais permanecem auditáveis sem alterar a
