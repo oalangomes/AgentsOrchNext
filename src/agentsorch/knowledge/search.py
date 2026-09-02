@@ -487,3 +487,7 @@ def _ensure_builtin_backends() -> None:
         from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
 
         register_knowledge_search_backend(OpenSearchBackend())
+    if "qdrant-vector" not in _SEARCH_BACKENDS:
+        from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
+
+        register_knowledge_search_backend(QdrantVectorBackend())
