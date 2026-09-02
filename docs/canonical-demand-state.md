@@ -125,6 +125,23 @@ A conceptual unit may carry identity and operational metadata such as type, repo
 
 `ImplementationUnit` does not embed its canonical technical handoff content.
 
+Identification and current-set activation are distinct governed facts. An
+`ImplementationUnitIdentified` event materializes a unit for one deterministic
+set without changing which set is current. After every declared member is
+materialized and validated, one `ImplementationUnitSetActivated` event records
+an immutable activation in `implementation_unit_sets` and switches
+`implementation_unit_set_ref` plus `implementation_unit_set_members` atomically.
+Partial materialization therefore remains replayable while the previous set (or
+no set) stays current.
+
+The activation registry is canonical state, not an event-store side lookup. It
+preserves every set that has ever become canonical, including exact membership,
+governing TechnicalDiscovery/producer provenance and checksum. Consequently the
+pure StateReducer can reject late membership or semantic mutation for both the
+current set and any historical activated set from `state N + event` alone.
+Historical units and activation records remain in state after a later set becomes
+current.
+
 ## ImplementationUnitContext
 
 `ImplementationUnitContext` is a governed Artifact, not mutable content embedded directly in `ImplementationUnit`.
@@ -321,6 +338,7 @@ StageStarted
 StageBlocked
 StageCompleted
 ImplementationUnitIdentified
+ImplementationUnitSetActivated
 ArtifactProposed
 ArtifactValidated
 ArtifactApproved
@@ -408,12 +426,14 @@ LifecycleMigrationRequested
 ## Versioned native state contracts
 
 Readers validate a state according to its declared schema version. Native v3
-payloads remain readable through the v3 reader and schemas; native v4 is the
-Slice-01 state contract and adds stricter nested records required by that
-slice. v4 preserves the governed semantics needed by the prior contract, but
-it does not claim that every native v3 JSON mapping is itself a valid v4
-mapping. No implicit, lossy v3-to-v4 coercion exists; any future migration
-must be explicit, versioned and proven lossless for the semantics it carries.
+payloads remain readable through the v3 reader and schemas; v4 adds the
+Slice-01 context records, and v5 adds governed Gap/Decision/transition-loop
+state plus explicit StageInstance and Artifact currentness. Native v6 is the
+Slice-03 successor: it persists complete first-class ImplementationUnits, every
+immutable activated unit-set record, the current deterministic unit-set
+reference/member identity, and scoped LifecycleContextView v2 records. Versions
+v1-v5 remain readable and are not reinterpreted. Promotion from v5 to v6 is an
+explicit persisted lifecycle migration event; no lossy coercion exists.
 
 ## Conceptual shape
 
@@ -476,6 +496,7 @@ The canonical state explicitly does not embed Artifact payloads, rendered repres
 25. Snapshots are optimizations rather than replacements for Event Log semantics.
 26. Lifecycle definition version never changes silently.
 27. Evolution from the existing CanonicalContextState is incremental, preserving proven runtime mechanisms rather than performing a big-bang rewrite.
+28. Activated ImplementationUnit-set membership and governing provenance are immutable for current and historical sets and are enforceable by the pure reducer without an event-store lookup.
 
 ## Short definition
 

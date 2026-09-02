@@ -14,11 +14,11 @@ transitions:
   - {from: functional-design, outcome: completed, to: technical-discovery}
   - {schema_version: 2, from: functional-design, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
   - {from: technical-discovery, outcome: completed, to: implementation-design}
-  - {from: technical-discovery, outcome: functional_gap, to: functional-design}
-  - {from: technical-discovery, outcome: architecture_gap, to: solution-definition}
+  - {schema_version: 2, from: technical-discovery, outcome: functional_gap, to: functional-design, max_uses: 2, scope_strategy: unscoped}
+  - {schema_version: 2, from: technical-discovery, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
   - {from: implementation-design, outcome: completed, to: implementation}
-  - {from: implementation-design, outcome: functional_gap, to: functional-design}
-  - {from: implementation-design, outcome: architecture_gap, to: solution-definition}
+  - {schema_version: 2, from: implementation-design, outcome: functional_gap, to: functional-design, max_uses: 2, scope_strategy: unscoped}
+  - {schema_version: 2, from: implementation-design, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
   - {from: implementation, outcome: completed, to: quality-assurance}
   - {from: implementation, outcome: context_gap, to: implementation-design, preserve_scope: true}
   - {from: quality-assurance, outcome: completed, to: delivery-readiness}

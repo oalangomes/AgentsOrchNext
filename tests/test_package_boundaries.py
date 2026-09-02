@@ -1,10 +1,10 @@
-"""Architecture regressions for the pre-Slice 03 package boundaries."""
+"""Architecture regressions for context and Slice 03 package boundaries."""
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
-import ast
 from pathlib import Path
 
 import agentsorch
@@ -80,6 +80,7 @@ def test_domain_implementations_reside_under_their_owning_packages() -> None:
     expected_boundaries = {
         "agentsorch.lifecycle.definitions": "lifecycle",
         "agentsorch.lifecycle.configured": "lifecycle",
+        "agentsorch.lifecycle.recovery": "lifecycle",
         "agentsorch.context.resolution": "context",
         "agentsorch.context.query.planning": "context",
         "agentsorch.context.providers.github_issues": "context",
@@ -128,6 +129,15 @@ def _imported_names(path: Path) -> set[str]:
     return imported
 
 
+def _string_constants(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+
+
 def test_configured_context_path_and_provider_backends_keep_dependency_direction() -> None:
     configured = _imported_names(PRODUCT_ROOT / "lifecycle" / "configured.py")
     assert not {
@@ -161,14 +171,22 @@ def test_configured_context_path_and_provider_backends_keep_dependency_direction
         for path in provider_paths
     )
 
-    configured_tree = ast.parse(
-        (PRODUCT_ROOT / "lifecycle" / "configured.py").read_text(encoding="utf-8")
-    )
+    configured_path = PRODUCT_ROOT / "lifecycle" / "configured.py"
+    configured_tree = ast.parse(configured_path.read_text(encoding="utf-8"))
     configured_attributes = {
         node.attr for node in ast.walk(configured_tree) if isinstance(node, ast.Attribute)
     }
-    assert "fan_out_by" not in configured_attributes
-    assert not any(
-        isinstance(node, ast.Constant) and node.value == "implementation_units"
-        for node in ast.walk(configured_tree)
-    )
+    assert "fan_out_by" in configured_attributes
+    configured_constants = _string_constants(configured_path)
+    assert "implementation_units" in configured_constants
+    assert not {"technical-discovery", "implementation-design"} & configured_constants
+
+    recovery_path = PRODUCT_ROOT / "lifecycle" / "recovery.py"
+    recovery_constants = _string_constants(recovery_path)
+    assert not {"technical-discovery", "implementation-design"} & recovery_constants
+    assert not {
+        "ContextResolver",
+        "ContextProviderDefinition",
+        "EvidenceCandidate",
+        "ImplementationUnit",
+    } & _imported_names(recovery_path)

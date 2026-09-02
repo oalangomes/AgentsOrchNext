@@ -6,9 +6,10 @@ Data de referencia: 1 de setembro de 2026.
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
-e os Slices 01 e 02 de New Project estao implementados. O recorte executavel
-agora termina em `technical-discovery` READY; Technical Discovery e os slices
-seguintes permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+e os Slices 01, 02 e 03 de New Project estao implementados. O recorte executavel
+agora executa Technical Discovery e Implementation Design por unidade, faz o
+join governado e termina em `implementation/<unit>` READY; Developer e os
+slices seguintes permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -64,7 +65,8 @@ Demand -> ExecutionPlan -> CanonicalContextState
   etapa sem incorporar conteudo humano ou de fonte ao estado;
 - StageDefinition v5 preserva integralmente a semantica moderna de v4 e adiciona
   declaracoes opcionais e limitadas `fan_out_by=implementation_units`/`join=all`;
-  a declaracao e lossless, mas fan-out/join runtime continuam nao implementados;
+  o Slice 03 consome essas declaracoes no mesmo runtime configurado, sem DSL
+  generica de DAG ou scheduler derivado de `depends_on`;
 - o lifecycle configurado resolve ContextNeeds diretamente por um input neutro
   do Context Resolver, sem fabricar PlanStep, ExecutionPlan,
   CanonicalContextState ou ContextProfileDefinition; callers bootstrap usam um
@@ -201,6 +203,19 @@ Demand -> ExecutionPlan -> CanonicalContextState
   validacao independente e rastreabilidade multi-hop, aplica correction seletiva
   bounded sem recriar sibling valido e libera `technical-discovery` somente como
   READY;
+- Slice 03 executa Technical Discovery real, avalia candidates antes de
+  canonicalizar `ImplementationUnit`, separa materializacao identificada da
+  ativacao atomica do current unit-set no CDS v6, persiste o registry imutavel de
+  todos os unit-sets ativados, expande `implementation-design` por
+  `(stage_ref, scope_ref)`, resolve ContextNeeds com `scope_query_inputs`, aprova
+  um ImplementationUnitContext por gate scoped, aplica runnable/join sobre
+  lineage heads do current causal set e libera `implementation/<unit>` apenas
+  como READY, sem executar Developer;
+- a cadeia governada de routing do Slice 03 e retomavel entre persistencias:
+  `StageOutcome -> transition use -> TransitionApplied -> target release` possui
+  reconciliation idempotente antes do scheduling; releases fan-out e unscoped
+  interrompidas sao completadas sem reexecutar o Stage produtor, sem duplicar
+  transition-use e sem usar StageInstance historica para satisfazer join;
 - `Gap v1`, outcome-specific gates, TransitionDefinition v2/LifecycleDefinition
   v3, StageInstance v2 e CanonicalDemandState v5 tornam o loop
   `functional-design -> architecture_gap -> solution-definition` first-class,
@@ -395,18 +410,22 @@ SourceArtifact -> Demand -> LifecycleInstance -> StageInstance
 O Slice 01 executa Solution Definition por configuracao. O Slice 02 estende o
 mesmo runtime configurado para Functional Design, incluindo correction seletiva,
 Gap governado, Decision, revisao/supersession de Artifact, lifecycle revisit
-bounded e replay completo. O recorte para em `technical-discovery` READY;
-Technical Discovery nao e executado, e replay nao repete efeitos.
+bounded e replay completo. O Slice 03 executa Technical Discovery, canonicaliza
+ImplementationUnits somente depois do gate composto PASS, expande e governa
+Implementation Design por unidade e para em `implementation/<unit>` READY.
+Replay nao repete provider, executor, eventos, artifacts nem transitions.
 
 A validacao final do Slice 02 passou com `557 passed, 1 skipped`, branch coverage
 `85.22%`, Ruff, mypy, build, repository guidance e core canonical contracts em
-PASS antes da publicacao do hardening final. O CI padrao do PR permanece a
-autoridade de merge sobre o head publicado.
+PASS antes da publicacao do hardening final.
 
 O hardening pre-Slice 03 passou localmente com `703 passed, 1 skipped`, branch
-coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
-`git diff --check` e repository guidance em PASS. O recorte prepara contratos e
-fronteiras; nao executa Technical Discovery nem fan-out/join.
+coverage `84.74%`. O baseline do Slice 03 anterior a remediation final de
+durabilidade passou localmente com `751 passed, 1 skipped`, branch coverage
+`84.85%`, Golden Harness completo, Ruff, mypy, build, `git diff --check` e
+repository guidance em PASS. O head atual acrescenta as regressions de recovery
+`TR-*`/`RC-*` e imutabilidade `SI-*`; o router de CI esta intencionalmente
+desligado, portanto este arquivo nao declara uma execucao de CI do head atual.
 
 Repository Knowledge 10.1/10.2 e a Projection v3, originalmente entregue pela
 issue #77 para Solr, estao

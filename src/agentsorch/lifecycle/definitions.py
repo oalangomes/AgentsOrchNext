@@ -858,6 +858,107 @@ class StageInstance:
 
 
 @dataclass(frozen=True)
+class ImplementationUnit:
+    """Demand-owned canonical implementation boundary identified by governed work."""
+
+    id: str
+    demand_ref: str
+    scope: str
+    depends_on: tuple[str, ...]
+    technical_discovery_ref: str
+    set_ref: str
+    provenance: dict[str, object]
+    repository_ref: str | None = None
+    checksum: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.demand_ref or not self.scope:
+            raise ValueError("ImplementationUnit requires identity, Demand, and scope")
+        if not self.technical_discovery_ref or not self.set_ref:
+            raise ValueError("ImplementationUnit requires discovery and set provenance")
+        if len(self.depends_on) != len(set(self.depends_on)):
+            raise ValueError("ImplementationUnit dependencies must be unique")
+        if self.id in self.depends_on:
+            raise ValueError("ImplementationUnit cannot depend on itself")
+        if not self.provenance:
+            raise ValueError("ImplementationUnit requires structured provenance")
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        id: str,
+        demand_ref: str,
+        scope: str,
+        depends_on: tuple[str, ...],
+        technical_discovery_ref: str,
+        set_ref: str,
+        provenance: Mapping[str, object],
+        repository_ref: str | None = None,
+    ) -> ImplementationUnit:
+        canonical: dict[str, object] = {
+            "id": id,
+            "demand_ref": demand_ref,
+            "scope": scope,
+            "depends_on": list(depends_on),
+            "technical_discovery_ref": technical_discovery_ref,
+            "set_ref": set_ref,
+            "provenance": _mapping(provenance),
+        }
+        if repository_ref is not None:
+            canonical["repository_ref"] = repository_ref
+        return cls(
+            id=id,
+            demand_ref=demand_ref,
+            scope=scope,
+            depends_on=depends_on,
+            technical_discovery_ref=technical_discovery_ref,
+            set_ref=set_ref,
+            provenance=_mapping(provenance),
+            repository_ref=repository_ref,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ImplementationUnit:
+        return cls(
+            id=str(data["id"]),
+            demand_ref=str(data["demand_ref"]),
+            scope=str(data["scope"]),
+            depends_on=_string_tuple(data.get("depends_on", [])),
+            technical_discovery_ref=str(data["technical_discovery_ref"]),
+            set_ref=str(data["set_ref"]),
+            provenance=_mapping(data.get("provenance", {})),
+            repository_ref=(
+                str(data["repository_ref"])
+                if data.get("repository_ref") is not None
+                else None
+            ),
+            checksum=str(data["checksum"]),
+        )
+
+    def checksum_is_valid(self) -> bool:
+        mapping = self.to_mapping()
+        checksum = str(mapping.pop("checksum"))
+        return checksum == content_checksum(mapping)
+
+    def to_mapping(self) -> dict[str, object]:
+        mapping: dict[str, object] = {
+            "id": self.id,
+            "demand_ref": self.demand_ref,
+            "scope": self.scope,
+            "depends_on": list(self.depends_on),
+            "technical_discovery_ref": self.technical_discovery_ref,
+            "set_ref": self.set_ref,
+            "provenance": self.provenance,
+            "checksum": self.checksum,
+        }
+        if self.repository_ref is not None:
+            mapping["repository_ref"] = self.repository_ref
+        return mapping
+
+
+@dataclass(frozen=True)
 class ExecutionContextEnvelope:
     """Immutable executor-independent contract for exactly one execution."""
 

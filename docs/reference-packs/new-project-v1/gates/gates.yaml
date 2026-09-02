@@ -8,9 +8,17 @@
 - {schema_version: 1, id: required-functional-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
 - {schema_version: 1, id: functional-traceability-valid, kind: validation, aggregation: all, input_refs: [functional-specification@1, bdd-specification@1]}
 - {schema_version: 1, id: functional-ready, kind: composite, aggregation: all, input_refs: [functional-specification-valid, bdd-specification-valid, required-functional-context-satisfied, functional-traceability-valid]}
-- {schema_version: 3, id: architecture-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: architecture_gap, evidence_need_kinds: [domain-rules]}
-- {schema_version: 1, id: technical-discovery-ready, kind: artifact, aggregation: all, input_refs: [technical-discovery@1]}
-- {schema_version: 1, id: implementation-unit-ready, kind: artifact, aggregation: all, input_refs: [implementation-unit-context@1]}
+- {schema_version: 3, id: functional-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: functional_gap, evidence_need_kinds: [domain-rules, architecture, source, dependencies, contracts]}
+- {schema_version: 3, id: architecture-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: architecture_gap, evidence_need_kinds: [domain-rules, architecture, source, dependencies, contracts]}
+- {schema_version: 1, id: technical-discovery-artifact-valid, kind: artifact, aggregation: all, input_refs: [technical-discovery@1]}
+- {schema_version: 1, id: implementation-unit-candidates-valid, kind: validation, aggregation: all, input_refs: [implementation-unit-candidates]}
+- {schema_version: 1, id: implementation-unit-relationships-valid, kind: validation, aggregation: all, input_refs: [implementation-unit-relationships]}
+- {schema_version: 1, id: required-technical-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
+- {schema_version: 1, id: technical-discovery-ready, kind: composite, aggregation: all, input_refs: [technical-discovery-artifact-valid, implementation-unit-candidates-valid, required-technical-context-satisfied, implementation-unit-relationships-valid]}
+- {schema_version: 1, id: implementation-unit-context-valid, kind: artifact, aggregation: all, input_refs: [implementation-unit-context@1]}
+- {schema_version: 1, id: required-implementation-unit-context-satisfied, kind: context, aggregation: all, input_refs: [required-context]}
+- {schema_version: 1, id: implementation-unit-traceability-valid, kind: validation, aggregation: all, input_refs: [artifact-scope-match]}
+- {schema_version: 1, id: implementation-unit-ready, kind: composite, aggregation: all, input_refs: [implementation-unit-context-valid, required-implementation-unit-context-satisfied, implementation-unit-traceability-valid]}
 - {schema_version: 1, id: implementation-ready, kind: validation, aggregation: all, input_refs: [implementation-result@1, configured-validations]}
 - {schema_version: 1, id: qa-ready, kind: composite, aggregation: all, input_refs: [qa-assessment@1, quality-evidence]}
 - {schema_version: 1, id: delivery-ready, kind: composite, aggregation: all, input_refs: [delivery-readiness@1, configured-approvals, configured-publications]}
