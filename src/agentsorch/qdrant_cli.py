@@ -206,11 +206,29 @@ def search_command(
     _run(operation)
 
 
+@main.command("collections")
+@click.option("--repository", required=True)
+@click.pass_obj
+def collections_command(settings: QdrantVectorSettings, repository: str) -> None:
+    """Inspect active and orphaned vector collections for one repository."""
+
+    _run(lambda: _store(settings).inspect_collections(repository).to_mapping())
+
+
+@main.command("cleanup")
+@click.option("--repository", required=True)
+@click.pass_obj
+def cleanup_command(settings: QdrantVectorSettings, repository: str) -> None:
+    """Remove orphaned vector collections while preserving the active generation."""
+
+    _run(lambda: _store(settings).cleanup_orphans(repository).to_mapping())
+
+
 @main.command("reset")
 @click.option("--repository", required=True)
 @click.pass_obj
 def reset_command(settings: QdrantVectorSettings, repository: str) -> None:
-    """Remove the active vector collection for one repository."""
+    """Remove the active alias and all vector collections for one repository."""
 
     def operation() -> dict[str, object]:
         _store(settings).reset(repository)
