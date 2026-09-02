@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+import agentsorch.knowledge.backends.qdrant_vector as qdrant_backend
 from agentsorch.knowledge.backends.qdrant_vector import (
     QdrantVectorBackend,
     QdrantVectorSettings,
@@ -12,7 +14,7 @@ from agentsorch.knowledge.backends.qdrant_vector import (
     ProjectionV3EmbeddingSerializer,
     vector_embedding_serializer_fingerprint,
 )
-from agentsorch.knowledge.backends.solr_projection import (
+from agentsorch.knowledge.projection import (
     ProjectedKnowledgeRecord,
     projection_contract_fingerprint,
 )
@@ -154,6 +156,19 @@ def _knowledge_payload() -> dict[str, object]:
 
 def test_qdrant_vector_backend_is_registered() -> None:
     assert get_knowledge_search_backend("qdrant-vector").backend_id == "qdrant-vector"
+
+
+def test_qdrant_vector_backend_depends_only_on_neutral_projection_contracts() -> None:
+    tree = ast.parse(Path(qdrant_backend.__file__).read_text())
+    imported_modules = {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None
+    }
+
+    assert "agentsorch.knowledge.projection" in imported_modules
+    assert "agentsorch.knowledge.backends.solr" not in imported_modules
+    assert "agentsorch.knowledge.backends.solr_projection" not in imported_modules
 
 
 def test_embedding_serializer_is_projection_v3_derived_and_deterministic() -> None:

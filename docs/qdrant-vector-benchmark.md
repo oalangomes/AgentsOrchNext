@@ -11,7 +11,7 @@ replacement decision.
 ```text
 RepositoryIndexer
   -> KnowledgeDocument
-  -> SolrProjectionCompiler (current Projection v3)
+  -> ProjectionV3Compiler (backend-neutral current Projection v3)
   -> ProjectedKnowledgeRecord
   -> deterministic embedding serialization
   -> embedding provider

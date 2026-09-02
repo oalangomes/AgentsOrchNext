@@ -17,11 +17,11 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 from agentsorch.context.resolution import EvidenceObservation
-from agentsorch.knowledge.backends.solr import corpus_checksum
-from agentsorch.knowledge.backends.solr_projection import (
-    SOLR_PROJECTION_VERSION,
+from agentsorch.knowledge.projection import (
+    PROJECTION_VERSION,
     ProjectedKnowledgeRecord,
-    SolrProjectionCompiler,
+    ProjectionV3Compiler,
+    corpus_checksum,
     projection_contract_fingerprint,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
@@ -89,7 +89,7 @@ class QdrantVectorSettings:
     url: str = "http://localhost:6333"
     collection: str = "agentsorch-vector"
     timeout_seconds: float = 30.0
-    projection_version: str = SOLR_PROJECTION_VERSION
+    projection_version: str = PROJECTION_VERSION
     embedding_url: str = "http://localhost:11434"
     embedding_model: str = "embeddinggemma"
     batch_size: int = 32
@@ -111,7 +111,7 @@ class QdrantVectorSettings:
                 category="schema_mismatch",
             )
         projection_version = str(
-            data.get("projection_version", SOLR_PROJECTION_VERSION)
+            data.get("projection_version", PROJECTION_VERSION)
         ).strip()
         if not projection_version:
             raise KnowledgeSearchError(
@@ -303,13 +303,13 @@ class OllamaEmbeddingProvider:
 class ProjectionV3EmbeddingSerializer:
     """Deterministic embedding text derived only from Projection v3 fields."""
 
-    def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
+    def __init__(self, projection_version: str = PROJECTION_VERSION) -> None:
         self.projection_version = projection_version
         self.projection_fingerprint = projection_contract_fingerprint(projection_version)
         self.serializer_fingerprint = vector_embedding_serializer_fingerprint()
 
     def serialize_record(self, record: ProjectedKnowledgeRecord) -> str:
-        fields = record.to_solr()
+        fields = record.to_mapping()
         self._validate_projection(fields)
         lines: list[str] = []
         for field_name in _VECTOR_DOCUMENT_FIELDS:
@@ -334,11 +334,12 @@ class ProjectionV3EmbeddingSerializer:
             "hint": [],
         }
         seen: set[tuple[str, str]] = set()
+        signal_key: tuple[str, str]
         for signal in intent.signals:
             value = signal.value.strip()
-            key = (signal.type, value.casefold())
-            if value and signal.type in groups and key not in seen:
-                seen.add(key)
+            signal_key = (signal.type, value.casefold())
+            if value and signal.type in groups and signal_key not in seen:
+                seen.add(signal_key)
                 groups[signal.type].append(value)
         for signal_type, values in (
             ("exact", intent.exact_terms),
@@ -347,16 +348,16 @@ class ProjectionV3EmbeddingSerializer:
         ):
             for raw_value in values:
                 value = raw_value.strip()
-                key = (signal_type, value.casefold())
-                if value and key not in seen:
-                    seen.add(key)
+                signal_key = (signal_type, value.casefold())
+                if value and signal_key not in seen:
+                    seen.add(signal_key)
                     groups[signal_type].append(value)
         lines: list[str] = []
         for signal_type in ("exact", "reference", "semantic", "hint"):
-            values = groups[signal_type]
-            if values:
+            serialized_values = groups[signal_type]
+            if serialized_values:
                 lines.append(f"{signal_type}:")
-                lines.extend(values)
+                lines.extend(serialized_values)
         rendered = "\n".join(lines).strip()
         if not rendered:
             raise KnowledgeSearchError(
@@ -485,7 +486,7 @@ class QdrantVectorIndexStore:
         self.transport = transport
         self.settings = settings
         self.embedder = embedder
-        self.compiler = SolrProjectionCompiler(settings.projection_version)
+        self.compiler = ProjectionV3Compiler(settings.projection_version)
         self.serializer = ProjectionV3EmbeddingSerializer(settings.projection_version)
         self.projection_fingerprint = projection_contract_fingerprint(
             settings.projection_version
@@ -582,7 +583,7 @@ class QdrantVectorIndexStore:
                     {
                         "id": _knowledge_point_id(str(record.fields["id"])),
                         "vector": list(vector),
-                        "payload": record.to_solr(),
+                        "payload": record.to_mapping(),
                     }
                     for record, vector in zip(records, vectors, strict=True)
                 ]
