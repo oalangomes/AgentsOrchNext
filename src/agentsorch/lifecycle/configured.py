@@ -2283,7 +2283,6 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         )
         source_evidence_by_kind: dict[str, tuple[EvidenceCandidate, ...]] = {}
         source_need_refs_by_candidate: dict[str, tuple[str, ...]] = {}
-        source_scope_refs_by_candidate: dict[str, tuple[str, ...]] = {}
         for kind in native_need_kinds:
             candidates: list[EvidenceCandidate] = []
             for source in sources:
@@ -2330,7 +2329,6 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 )
                 candidates.append(candidate)
                 source_need_refs_by_candidate[candidate.id] = explicit_need_refs
-                source_scope_refs_by_candidate[candidate.id] = declared_scopes
             source_evidence_by_kind[kind] = tuple(candidates)
 
         needs = tuple(
