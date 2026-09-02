@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 1 de setembro de 2026.
+Data de referencia: 2 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
