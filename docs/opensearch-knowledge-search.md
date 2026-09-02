@@ -147,6 +147,27 @@ Projection           v3
 planning             deterministic
 ```
 
-The OpenSearch result must be recorded as measured evidence; the benchmark
-runner must not tune thresholds, budgets, query vocabulary, or Context
-Resolution semantics to make the backend pass.
+Measured OpenSearch result after restoring repository-source path semantics:
+
+```text
+initial GT recovery  1/3
+final GT recovery    3/3
+false coverage       0
+provider cap         80
+request cap          100
+Projection           v3
+planning             deterministic
+inference            none
+```
+
+The first valid OpenSearch execution ended at 2/3 + FC0 and exposed a generic
+case-sensitive `repository_source` path lookup defect in the adapter. After
+restoring the existing case-insensitive/collision-safe repository-source
+contract, the controlled rerun reached 3/3 + FC0 without changing Projection
+v3, Resolver/P6 semantics, thresholds, budgets, query vocabulary, or ground
+truth.
+
+See
+[`validation/benchmark-006-opensearch-parity/README.md`](validation/benchmark-006-opensearch-parity/README.md)
+for the two measured executions, root cause, fix, ledger, and Solr comparison.
+Backend-neutral naming cleanup exposed by this parity work is tracked in #104.
