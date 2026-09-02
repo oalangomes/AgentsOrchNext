@@ -247,7 +247,7 @@ class OllamaEmbeddingProvider:
                 {
                     "model": self.model_id,
                     "input": list(texts),
-                    "truncate": False,
+                    "truncate": True,
                 },
                 separators=(",", ":"),
             ).encode("utf-8"),
