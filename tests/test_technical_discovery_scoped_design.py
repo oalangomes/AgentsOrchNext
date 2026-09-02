@@ -728,7 +728,7 @@ def test_08_approved_governed_scoped_knowledge_uses_zero_provider_calls(
             context_need_refs=(
                 stable_id("context-need", {"stage": stage.id, "kind": kind}),
             ),
-            identifier=f"source-{kind}",
+            identifier=f"bound-source-{kind}",
         )
         for kind in ("source", "dependencies", "contracts", "tests")
     )
