@@ -114,7 +114,7 @@ reservation/reset.
 
 ### c5a486ff — target-level fairness residual
 
-The next controlled measurement remained 2/3 + FC2. Structural navigation now
+The next controlled measurement remained 2/3 + FC0. Structural navigation now
 ran before P6 and could recover the service, but fairness was still root-major
 inside one Need. Earlier exact-source chunk fan-out consumed the available
 opportunity before the later canonical controller target could be admitted.
@@ -125,7 +125,7 @@ opportunity across unresolved Need/target combinations. Relationship navigation
 continued to grant no satisfaction authority and still consumed the same
 cumulative hard ledger.
 
-### d8eef45b3bd1 — vinal controlled native PASS
+### d8eef45b3bd1 — final controlled native PASS
 
 Final identity:
 
