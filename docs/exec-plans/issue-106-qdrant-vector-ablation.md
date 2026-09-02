@@ -2,7 +2,7 @@
 
 status: complete
 issue: #106
-pr: pending
+pr: #109 (draft)
 owner: Codex
 
 ## Goal
@@ -113,6 +113,7 @@ python scripts/verify_repository_guidance.py
 ## Completion record
 
 - final status: complete; Architecture Guardian REVIEW PASS
+- draft PR: #109
 - merged PR: pending
 - residual risks: live four-arm results require local Qdrant, Ollama and the
   frozen NeuroTrack_MS checkout supplied by the operator
