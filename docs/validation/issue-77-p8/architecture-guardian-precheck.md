@@ -70,3 +70,4 @@ No production contract or runtime behavior is authorized to change.
 Do not tune ranking, change query mapping, raise candidate budget, alter ground
 truth or validator semantics, weaken false coverage, add domain/repository rules,
 close issue #77, or perform any post-measurement implementation iteration.
+
