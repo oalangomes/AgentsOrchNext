@@ -121,14 +121,22 @@ def test_collection_inventory_distinguishes_active_orphans_and_other_repositorie
     other_repository = "example/other"
     alias = _alias(settings, repository)
     other_alias = _alias(settings, other_repository)
+    ablation_settings = QdrantVectorSettings.from_mapping(
+        {
+            "collection": "agentsorch-vector-ablation-raw",
+            "embedding_model": "fixture-model",
+        }
+    )
+    ablation_alias = _alias(ablation_settings, repository)
     active = f"{alias}-rev-corpus-active"
     orphan_a = f"{alias}-rev-corpus-old-a"
     orphan_b = f"{alias}-rev-corpus-old-b"
     other = f"{other_alias}-rev-corpus-other"
+    ablation = f"{ablation_alias}-rev-corpus-arm"
     unrelated = "unrelated-collection"
     transport = CollectionLifecycleTransport(
-        collections={active, orphan_a, orphan_b, other, unrelated},
-        aliases={alias: active, other_alias: other},
+        collections={active, orphan_a, orphan_b, other, ablation, unrelated},
+        aliases={alias: active, other_alias: other, ablation_alias: ablation},
     )
 
     state = _store(settings, transport).inspect_collections(repository)
@@ -140,6 +148,7 @@ def test_collection_inventory_distinguishes_active_orphans_and_other_repositorie
         owned_collections=tuple(sorted((active, orphan_a, orphan_b))),
         orphaned_collections=tuple(sorted((orphan_a, orphan_b))),
     )
+    assert ablation in transport.collections
     assert not any(method == "DELETE" for method, _, _ in transport.calls)
 
 
@@ -149,13 +158,21 @@ def test_orphan_cleanup_preserves_active_generation_and_is_idempotent() -> None:
     other_repository = "example/other"
     alias = _alias(settings, repository)
     other_alias = _alias(settings, other_repository)
+    ablation_settings = QdrantVectorSettings.from_mapping(
+        {
+            "collection": "agentsorch-vector-ablation-raw",
+            "embedding_model": "fixture-model",
+        }
+    )
+    ablation_alias = _alias(ablation_settings, repository)
     active = f"{alias}-rev-corpus-active"
     orphan_a = f"{alias}-rev-corpus-old-a"
     orphan_b = f"{alias}-rev-corpus-old-b"
     other = f"{other_alias}-rev-corpus-other"
+    ablation = f"{ablation_alias}-rev-corpus-arm"
     transport = CollectionLifecycleTransport(
-        collections={active, orphan_a, orphan_b, other},
-        aliases={alias: active, other_alias: other},
+        collections={active, orphan_a, orphan_b, other, ablation},
+        aliases={alias: active, other_alias: other, ablation_alias: ablation},
     )
     store = _store(settings, transport)
 
@@ -173,6 +190,7 @@ def test_orphan_cleanup_preserves_active_generation_and_is_idempotent() -> None:
     assert second.remaining_orphaned_collections == ()
     assert active in transport.collections
     assert other in transport.collections
+    assert ablation in transport.collections
     assert orphan_a not in transport.collections
     assert orphan_b not in transport.collections
 
