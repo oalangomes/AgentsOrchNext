@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import cast
@@ -893,6 +894,132 @@ def test_record_result_rejects_unowned_unstaged_or_mismatched_execution(
             stage_instance_id=stage.id,
             causation_id="cause",
         )
+
+
+def test_attempt_store_rejects_corrupt_persisted_sequences(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+
+    def write_raw(payload: object) -> None:
+        store.path.parent.mkdir(parents=True, exist_ok=True)
+        store.path.write_text(json.dumps(payload), encoding="utf-8")
+
+    write_raw({"schema_version": 999, "attempts": []})
+    with pytest.raises(ValueError, match="unsupported execution-attempt store"):
+        store.read_all()
+
+    write_raw({"schema_version": 1, "attempts": {}})
+    with pytest.raises(
+        ValueError,
+        match="execution-attempt store attempts must be an array",
+    ):
+        store.read_all()
+
+    first = ExecutionAttempt.create(
+        stage_instance_id=stage.id,
+        attempt_number=1,
+        reservation_number=1,
+        cycle_number=0,
+        owner_run_id="owner-one",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    write_raw(
+        {
+            "schema_version": 1,
+            "attempts": [first.to_mapping(), first.to_mapping()],
+        }
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="execution-attempt ids must be unique",
+    ):
+        store.read_all()
+
+    non_contiguous_reservation = ExecutionAttempt.create(
+        stage_instance_id=stage.id,
+        attempt_number=1,
+        reservation_number=2,
+        cycle_number=0,
+        owner_run_id="owner-two",
+        policy=policy,
+        now="2000-01-01T00:00:01+00:00",
+    )
+    write_raw(
+        {
+            "schema_version": 1,
+            "attempts": [non_contiguous_reservation.to_mapping()],
+        }
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="reservation sequence is not contiguous",
+    ):
+        store.read_all()
+
+    executing_number_two = {
+        **first.to_mapping(),
+        "id": "execution-attempt-non-contiguous",
+        "attempt_number": 2,
+        "phase": "executing",
+        "execution_started_at": "2000-01-01T00:00:00+00:00",
+    }
+    write_raw(
+        {
+            "schema_version": 1,
+            "attempts": [executing_number_two],
+        }
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="execution sequence is not contiguous per cycle",
+    ):
+        store.read_all()
+
+    second_active = ExecutionAttempt.create(
+        stage_instance_id=stage.id,
+        attempt_number=1,
+        reservation_number=2,
+        cycle_number=0,
+        owner_run_id="owner-two",
+        policy=policy,
+        now="2000-01-01T00:00:01+00:00",
+    )
+    write_raw(
+        {
+            "schema_version": 1,
+            "attempts": [first.to_mapping(), second_active.to_mapping()],
+        }
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="multiple active execution attempts",
+    ):
+        store.read_all()
+
+
+def test_attempt_store_queries_only_live_active_leases(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+    assert store.latest(stage.id) is None
+    assert store.active_stage_ids(now="2000-01-01T00:00:00+00:00") == frozenset()
+
+    attempt = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    assert store.latest(stage.id) == attempt
+    assert store.active_stage_ids(now="2000-01-01T00:00:01+00:00") == frozenset(
+        {stage.id}
+    )
+    assert store.active_stage_ids(now="2100-01-01T00:00:00+00:00") == frozenset()
 
 
 def test_attempt_policy_reader_rejects_integer_type_coercion() -> None:
