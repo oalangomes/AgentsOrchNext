@@ -5,6 +5,7 @@ from typing import cast
 
 import pytest
 
+from agentsorch.context.query.planning import QuerySignal
 from agentsorch.knowledge.backends.opensearch import (
     OpenSearchBackend,
     OpenSearchIndexSnapshot,
@@ -232,6 +233,18 @@ def test_query_compilation_preserves_typed_projection_v3_channels() -> None:
 def test_backend_reuses_projection_v3_structural_evidence_and_normalizes_results() -> None:
     snapshot = _snapshot()
     document = _knowledge_document()
+    signal = QuerySignal(
+        value="getUsageHistory",
+        type="exact",
+        classification="exact_identifier",
+        priority=100,
+        weight=1.0,
+        origin="context_need.requested_identifiers",
+        source="requested_identifier",
+        section="context_need",
+        protected=True,
+        required=True,
+    )
     transport = QueueTransport(
         [
             _search_response(_hit(snapshot.to_mapping(), score=0.0)),
@@ -244,6 +257,7 @@ def test_backend_reuses_projection_v3_structural_evidence_and_normalizes_results
         SearchIntent(
             exact_terms=("getUsageHistory",),
             semantic_terms=("medication usage history",),
+            signals=(signal,),
         ),
         SearchScope(
             workspace=Path("."),
@@ -268,6 +282,7 @@ def test_backend_reuses_projection_v3_structural_evidence_and_normalizes_results
     assert "implementation" in result.capabilities
     assert any(item.value.casefold() == "getusagehistory" for item in result.observations)
     assert any(item.target == "medicationusagecontroller" for item in result.relationships)
+    assert result.matched_signals == (signal,)
     assert result.query_matches
     assert {
         item.provenance for item in result.query_matches
