@@ -65,31 +65,6 @@ _COLLECTION_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _EXECUTABLE_SYMBOL_TYPES = frozenset(
     {"class", "constructor", "function", "method", "procedure"}
 )
-_IMPLEMENTATION_ROLES = frozenset(
-    {
-        "adapter",
-        "client",
-        "command",
-        "controller",
-        "converter",
-        "dao",
-        "facade",
-        "factory",
-        "gateway",
-        "handler",
-        "interceptor",
-        "job",
-        "listener",
-        "mapper",
-        "process",
-        "provider",
-        "repository",
-        "service",
-        "strategy",
-        "validator",
-        "workflow",
-    }
-)
 _EXECUTABLE_PATTERNS = (
     re.compile(r"\b(?:async\s+)?function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\("),
     re.compile(r"\bclass\s+[A-Za-z_$][A-Za-z0-9_$]*\b"),
@@ -676,21 +651,23 @@ class QdrantVectorIndexStore:
                     category="index_update_failure",
                 )
         except Exception:
-            if alias_switched and prior is not None:
+            if alias_switched:
+                rollback_actions: list[dict[str, object]] = [
+                    {"delete_alias": {"alias_name": alias}}
+                ]
+                if prior is not None:
+                    rollback_actions.append(
+                        {
+                            "create_alias": {
+                                "collection_name": prior,
+                                "alias_name": alias,
+                            }
+                        }
+                    )
                 self.transport.request(
                     "POST",
                     "collections/aliases",
-                    {
-                        "actions": [
-                            {"delete_alias": {"alias_name": alias}},
-                            {
-                                "create_alias": {
-                                    "collection_name": prior,
-                                    "alias_name": alias,
-                                }
-                            },
-                        ]
-                    },
+                    {"actions": rollback_actions},
                 )
             self._delete_collection_if_present(concrete)
             raise
@@ -1360,17 +1337,12 @@ def _projected_capabilities(document: Mapping[str, object]) -> tuple[str, ...]:
         return ()
     symbols = _string_values(document.get("symbols"))
     symbol_types = _string_values(document.get("symbol_types"))
-    role = _optional_str(document.get("technical_role"))
     content = "\n".join(_string_values(document.get("content")))
     executable = (
         bool(symbols)
         and any(item in _EXECUTABLE_SYMBOL_TYPES for item in symbol_types)
     )
-    if (
-        executable
-        or role in _IMPLEMENTATION_ROLES
-        or any(pattern.search(content) for pattern in _EXECUTABLE_PATTERNS)
-    ):
+    if executable or any(pattern.search(content) for pattern in _EXECUTABLE_PATTERNS):
         return ("implementation",)
     return ()
 
