@@ -61,6 +61,14 @@ contracts drift.
 Rebuild uses a new concrete Qdrant collection, validates it, switches a
 repository-scoped alias, and removes the old collection after activation.
 
+Interrupted processes can leave non-active concrete generations behind. The
+store can inspect repository-owned generations separately from the active alias
+target and explicitly clean only orphaned generations. Cleanup re-resolves the
+active alias immediately before each deletion so an alias switch observed after
+the initial inventory does not delete the newly active generation. `reset`
+remains the explicit destructive operation and removes both the repository alias
+and all concrete generations owned by that repository namespace.
+
 ## Local setup
 
 Start Qdrant:
@@ -97,6 +105,15 @@ python -m agentsorch.qdrant_cli rebuild \
   --workspace /path/to/repository \
   --repository owner/repository \
   --revision <revision>
+
+python -m agentsorch.qdrant_cli collections \
+  --repository owner/repository
+
+python -m agentsorch.qdrant_cli cleanup \
+  --repository owner/repository
+
+python -m agentsorch.qdrant_cli reset \
+  --repository owner/repository
 ```
 
 Installed packages also expose `agentsorch-qdrant`.

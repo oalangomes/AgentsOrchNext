@@ -471,6 +471,48 @@ class QdrantVectorIndexSyncResult:
         }
 
 
+@dataclass(frozen=True)
+class QdrantVectorCollectionState:
+    """Repository-scoped Qdrant collection inventory."""
+
+    repository: str
+    alias: str
+    active_collection: str | None
+    owned_collections: tuple[str, ...]
+    orphaned_collections: tuple[str, ...]
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "repository": self.repository,
+            "alias": self.alias,
+            "active_collection": self.active_collection,
+            "owned_collections": list(self.owned_collections),
+            "orphaned_collections": list(self.orphaned_collections),
+        }
+
+
+@dataclass(frozen=True)
+class QdrantVectorCleanupResult:
+    """Result of deleting repository-scoped orphaned concrete collections."""
+
+    repository: str
+    alias: str
+    active_collection: str | None
+    deleted_collections: tuple[str, ...]
+    remaining_orphaned_collections: tuple[str, ...]
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "repository": self.repository,
+            "alias": self.alias,
+            "active_collection": self.active_collection,
+            "deleted_collections": list(self.deleted_collections),
+            "remaining_orphaned_collections": list(
+                self.remaining_orphaned_collections
+            ),
+        }
+
+
 class QdrantVectorIndexStore:
     """Safe full-rebuild vector persistence using a repository-scoped alias."""
 
@@ -504,6 +546,43 @@ class QdrantVectorIndexStore:
             "embedding_model": self.embedder.model_id,
             "vector_dimensions": dimensions,
         }
+
+    def inspect_collections(self, repository: str) -> QdrantVectorCollectionState:
+        """Inspect active and orphaned concrete collections for one repository."""
+
+        alias = _repository_alias(self.settings, repository)
+        active = self._active_collection(alias)
+        owned = self._owned_collections(repository)
+        orphaned = tuple(name for name in owned if name != active)
+        return QdrantVectorCollectionState(
+            repository=repository,
+            alias=alias,
+            active_collection=active,
+            owned_collections=owned,
+            orphaned_collections=orphaned,
+        )
+
+    def cleanup_orphans(self, repository: str) -> QdrantVectorCleanupResult:
+        """Delete stale repository-owned generations without deleting the active one."""
+
+        initial = self.inspect_collections(repository)
+        deleted: list[str] = []
+        for collection in initial.orphaned_collections:
+            # Re-resolve immediately before every destructive operation. A rebuild
+            # may have switched the alias since the initial inventory was read.
+            if self._active_collection(initial.alias) == collection:
+                continue
+            self._delete_collection_if_present(collection)
+            deleted.append(collection)
+
+        final = self.inspect_collections(repository)
+        return QdrantVectorCleanupResult(
+            repository=repository,
+            alias=initial.alias,
+            active_collection=final.active_collection,
+            deleted_collections=tuple(deleted),
+            remaining_orphaned_collections=final.orphaned_collections,
+        )
 
     def load_snapshot(self, repository: str) -> QdrantVectorSnapshot:
         alias = _repository_alias(self.settings, repository)
@@ -683,16 +762,17 @@ class QdrantVectorIndexStore:
         )
 
     def reset(self, repository: str) -> None:
-        alias = _repository_alias(self.settings, repository)
-        active = self._active_collection(alias)
-        if active is None:
-            return
-        self.transport.request(
-            "POST",
-            "collections/aliases",
-            {"actions": [{"delete_alias": {"alias_name": alias}}]},
-        )
-        self._delete_collection_if_present(active)
+        """Remove the active alias and every concrete collection owned by a repository."""
+
+        state = self.inspect_collections(repository)
+        if state.active_collection is not None:
+            self.transport.request(
+                "POST",
+                "collections/aliases",
+                {"actions": [{"delete_alias": {"alias_name": state.alias}}]},
+            )
+        for collection in self._owned_collections(repository):
+            self._delete_collection_if_present(collection)
 
     def _create_collection(self, collection: str, dimensions: int) -> None:
         self.transport.request(
@@ -749,6 +829,30 @@ class QdrantVectorIndexStore:
                 "Qdrant staged vector snapshot does not match compiled corpus",
                 category="index_update_failure",
             )
+
+    def _owned_collections(self, repository: str) -> tuple[str, ...]:
+        payload = self.transport.request("GET", "collections")
+        result = payload.get("result")
+        if not isinstance(result, Mapping):
+            raise KnowledgeSearchError(
+                "Qdrant collections response is invalid",
+                category="response_parsing_failure",
+            )
+        raw_collections = result.get("collections", [])
+        if not isinstance(raw_collections, list):
+            raise KnowledgeSearchError(
+                "Qdrant collections response is invalid",
+                category="response_parsing_failure",
+            )
+        prefix = _repository_collection_prefix(self.settings, repository)
+        names = {
+            str(item.get("name"))
+            for item in raw_collections
+            if isinstance(item, Mapping)
+            and item.get("name")
+            and str(item.get("name")).startswith(prefix)
+        }
+        return tuple(sorted(names))
 
     def _active_collection(self, alias: str) -> str | None:
         payload = self.transport.request("GET", "aliases")
@@ -1165,6 +1269,13 @@ def _normalize_cosine_score(score: float) -> float:
 def _repository_alias(settings: QdrantVectorSettings, repository: str) -> str:
     digest = hashlib.sha256(repository.encode("utf-8")).hexdigest()[:12]
     return f"{settings.collection}-{digest}"
+
+
+def _repository_collection_prefix(
+    settings: QdrantVectorSettings,
+    repository: str,
+) -> str:
+    return f"{_repository_alias(settings, repository)}-"
 
 
 def _concrete_collection(
