@@ -375,10 +375,15 @@ def _repository_alias(settings: OpenSearchSettings, repository: str) -> str:
 def _concrete_index(
     settings: OpenSearchSettings,
     result: RepositoryIndexResult,
+    build_ref: str,
 ) -> str:
     revision = hashlib.sha256(result.revision.encode("utf-8")).hexdigest()[:12]
     checksum = corpus_checksum(result.documents)[:12]
-    return f"{_repository_alias(settings, result.repository)}-{revision}-{checksum}"
+    build = hashlib.sha256(build_ref.encode("utf-8")).hexdigest()[:8]
+    return (
+        f"{_repository_alias(settings, result.repository)}-"
+        f"{revision}-{checksum}-{build}"
+    )
 
 
 class OpenSearchIndexStore:
@@ -448,6 +453,7 @@ class OpenSearchIndexStore:
     def full_rebuild(self, result: RepositoryIndexResult) -> OpenSearchIndexSyncResult:
         self._ensure_complete(result)
         started = self.timer()
+        indexed_at = self.clock()
         snapshot = OpenSearchIndexSnapshot(
             repository=result.repository,
             branch=result.branch,
@@ -455,10 +461,10 @@ class OpenSearchIndexStore:
             corpus_checksum=corpus_checksum(result.documents),
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
-            indexed_at=self.clock(),
+            indexed_at=indexed_at,
             projection_fingerprint=self.projection_fingerprint,
         )
-        concrete = _concrete_index(self.settings, result)
+        concrete = _concrete_index(self.settings, result, indexed_at)
         alias = _repository_alias(self.settings, result.repository)
 
         self._delete_index_if_present(concrete)
