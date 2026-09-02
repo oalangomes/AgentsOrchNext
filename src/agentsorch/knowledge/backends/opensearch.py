@@ -19,7 +19,6 @@ from agentsorch.knowledge.backends.solr import (
     DEFAULT_SOLR_SIGNAL_TYPE_BOOSTS,
     SolrSettings,
     _V3_QUERY_FIELDS_BY_SIGNAL_TYPE,
-    _V3_SIGNAL_FIELD_FACTORS,
     _SIGNAL_FIELD_FACTORS,
     _capabilities,
     _diagnostic_metadata,
@@ -48,7 +47,6 @@ from agentsorch.knowledge.backends.solr_projection import (
     projection_contract_fingerprint,
 )
 from agentsorch.knowledge.repository.indexing import (
-    KnowledgeDocument,
     RepositoryIndexer,
     RepositoryIndexResult,
 )
