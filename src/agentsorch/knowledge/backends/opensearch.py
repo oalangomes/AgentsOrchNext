@@ -995,7 +995,7 @@ def _search_body(
             settings.diagnostic_candidate_window or scope.max_results,
         ),
         "query": query,
-        "sort": [{"_score": {"order": "desc"}}, {"_id": {"order": "asc"}}],
+        "sort": [{"_score": {"order": "desc"}}, {"id": {"order": "asc"}}],
         "track_total_hits": True,
     }
 
