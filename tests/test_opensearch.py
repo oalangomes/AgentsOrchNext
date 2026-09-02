@@ -8,15 +8,20 @@ import pytest
 from agentsorch.knowledge.backends.opensearch import (
     OpenSearchBackend,
     OpenSearchIndexSnapshot,
+    OpenSearchIndexStore,
     OpenSearchSettings,
     _index_mapping,
     _search_body,
 )
-from agentsorch.knowledge.backends.solr_projection import projection_contract_fingerprint
+from agentsorch.knowledge.backends.solr_projection import (
+    SolrProjectionCompiler,
+    projection_contract_fingerprint,
+)
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     SearchIntent,
     SearchScope,
+    get_knowledge_search_backend,
 )
 
 
@@ -131,6 +136,28 @@ def _knowledge_document() -> dict[str, object]:
         "projection_version": "3",
         "projection_fingerprint": projection_contract_fingerprint("3"),
     }
+
+
+def test_backend_is_registered_without_changing_provider_contract() -> None:
+    assert get_knowledge_search_backend("opensearch").backend_id == "opensearch"
+
+
+def test_store_consumes_the_existing_projection_v3_compiler() -> None:
+    settings = OpenSearchSettings.from_mapping(
+        {
+            "url": "http://opensearch.test:9200",
+            "index": "agentsorch-knowledge",
+            "projection_version": "3",
+        }
+    )
+    store = OpenSearchIndexStore(
+        QueueTransport([]),
+        settings,
+        clock=lambda: "2026-09-01T00:00:00+00:00",
+    )
+
+    assert isinstance(store.compiler, SolrProjectionCompiler)
+    assert store.projection_fingerprint == projection_contract_fingerprint("3")
 
 
 def test_settings_accept_solr_collection_name_for_backend_only_swap() -> None:
