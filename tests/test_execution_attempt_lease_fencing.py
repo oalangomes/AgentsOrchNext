@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from agentsorch.contracts import ExecutionResult
+from agentsorch.contracts import ExecutionResult, content_checksum
 from agentsorch.lifecycle import ExecutionContextEnvelope
 from agentsorch.lifecycle.execution_attempts import (
     ExecutionAttempt,
@@ -744,6 +744,155 @@ def test_attempt_model_rejects_inconsistent_operational_state(
     payload.update(changes)
     with pytest.raises(ValueError, match=message):
         ExecutionAttempt.from_mapping(payload)
+
+
+def test_record_result_rejects_unowned_unstaged_or_mismatched_execution(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+    state = repository.current()
+    base_execution = {
+        "id": "execution-1",
+        "status": "succeeded",
+        "result_checksum": "",
+    }
+
+    with pytest.raises(StateConflictError, match="unknown ExecutionAttempt"):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=ExecutionAttempt.create(
+                stage_instance_id=stage.id,
+                attempt_number=1,
+                owner_run_id="missing",
+                policy=policy,
+            ),
+            execution=base_execution,
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-missing",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
+
+    reserved = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="non-executing ExecutionAttempt",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=reserved,
+            execution=base_execution,
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-reserved",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
+
+    executing = store.begin_execution(
+        reserved.id,
+        owner_run_id="owner",
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="StageInstance changed",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=executing,
+            execution=base_execution,
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-wrong-stage",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id="other-stage",
+            causation_id="cause",
+        )
+
+    with pytest.raises(
+        StateConflictError,
+        match="result was not durably staged",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=executing,
+            execution=base_execution,
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-unstaged",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
+
+    result = ExecutionResult(
+        status="succeeded",
+        summary="accepted",
+        outputs={"artifact": "x"},
+    )
+    store.stage_result(executing.id, result)
+
+    with pytest.raises(
+        StateConflictError,
+        match="checksum does not match execution",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=executing,
+            execution={
+                **base_execution,
+                "result_checksum": "sha256:not-the-result",
+            },
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-bad-checksum",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
+
+    result_checksum = content_checksum(result.to_mapping())
+    with pytest.raises(
+        StateConflictError,
+        match="status does not match execution",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=executing,
+            execution={
+                **base_execution,
+                "status": "failed",
+                "result_checksum": result_checksum,
+            },
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-bad-status",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
+
+    with pytest.raises(
+        StateConflictError,
+        match="accepted execution identity is incomplete",
+    ):
+        store.record_result_if_active(
+            repository=repository,
+            attempt=executing,
+            execution={
+                "id": "",
+                "status": "succeeded",
+                "result_checksum": result_checksum,
+            },
+            expected_semantic_checksum=state.semantic_checksum,
+            run_id="record-missing-id",
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            causation_id="cause",
+        )
 
 
 def test_attempt_policy_reader_rejects_integer_type_coercion() -> None:
