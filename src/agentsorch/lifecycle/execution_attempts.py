@@ -613,7 +613,7 @@ class ExecutionAttemptStore:
     ) -> ExecutionAttempt:
         """Synchronously fence one reservation before the executor boundary."""
 
-        execution_started_at = now or utc_now()
+        requested_execution_started_at = now
         with self._locked():
             values = self._read_locked()
             current = next(
@@ -621,6 +621,15 @@ class ExecutionAttemptStore:
             )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
+            execution_started_at = requested_execution_started_at or utc_now()
+            if requested_execution_started_at is None:
+                floor = (
+                    current.heartbeat_at
+                    if current.phase == "executing"
+                    else current.started_at
+                )
+                if _timestamp(execution_started_at) < _timestamp(floor):
+                    execution_started_at = floor
             if current.owner_run_id != owner_run_id:
                 raise StateConflictError("ExecutionAttempt owner changed")
             if current.status != "active":
@@ -741,7 +750,9 @@ class ExecutionAttemptStore:
                     "expired ExecutionAttempt cannot stage an execution result"
                 )
             if current.accepted_result is not None:
-                if current.accepted_result != result_mapping:
+                if content_checksum(current.accepted_result) != content_checksum(
+                    result_mapping
+                ):
                     raise StateConflictError(
                         "ExecutionAttempt returned a different staged result"
                     )
