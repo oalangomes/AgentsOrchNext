@@ -1031,18 +1031,26 @@ class QdrantVectorBackend:
             metadata["diagnostic_candidate_window"] = (
                 settings.diagnostic_candidate_window
             )
-            metadata["diagnostic_candidate_order"] = [
+            candidate_order = [
                 {
                     "id": str(cast(dict[str, object], point["payload"]).get("id", "")),
                     "source": str(
                         cast(dict[str, object], point["payload"]).get("path", "")
                     ),
                     "pre_cutoff_rank": rank,
+                    "score": _normalize_cosine_score(
+                        _finite_float(point["score"], "Qdrant score")
+                    ),
                     "raw_score": point["score"],
+                    "normalized_diagnostic_score": _normalize_cosine_score(
+                        _finite_float(point["score"], "Qdrant score")
+                    ),
                     "returned": rank <= scope.max_results,
                 }
                 for rank, point in enumerate(points, start=1)
             ]
+            metadata["candidate_order_before_cutoff"] = candidate_order
+            metadata["diagnostic_candidate_order"] = candidate_order
         else:
             metadata["diagnostic_candidate_window"] = "disabled"
 
