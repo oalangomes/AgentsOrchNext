@@ -1,8 +1,8 @@
 # Issue #77 — final Architecture Guardian AUDIT
 
-Date: 2026-08-26
-Audited head: `8679383594c194f931a68a6003a46fd942d6b750`
-Mode: final issue-level governance audit after P8 measurement
+Date: 2026-08-26  
+Audited head: `8679383594c194f931a68a6003a46fd942d6b750`  
+Mode: final issue-level governance audit after P8 measurement  
 Verdict: **PASS**
 
 ## Scope reviewed
