@@ -12,6 +12,7 @@ import pytest
 from agentsorch.contracts import ExecutionResult
 from agentsorch.lifecycle import ExecutionContextEnvelope
 from agentsorch.lifecycle.execution_attempts import (
+    ExecutionAttempt,
     ExecutionAttemptPolicy,
     ExecutionAttemptStore,
     execute_with_heartbeat,
@@ -578,6 +579,171 @@ def test_begin_execution_rejects_unknown_owner_and_backward_fence(
             owner_run_id="owner",
             now="2000-01-01T00:00:01+00:00",
         )
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (None, "policy must be an object"),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 2,
+                "max_attempts": 2,
+                "abandoned_action": "retry",
+                "extra": True,
+            },
+            "unknown execution attempt policy fields",
+        ),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 2,
+                "max_attempts": 2,
+            },
+            "execution attempt policy missing fields",
+        ),
+        (
+            {
+                "lease_seconds": 1,
+                "heartbeat_seconds": 1,
+                "max_attempts": 2,
+                "abandoned_action": "retry",
+            },
+            "lease_seconds must be >= 2",
+        ),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 0,
+                "max_attempts": 2,
+                "abandoned_action": "retry",
+            },
+            "heartbeat_seconds must be positive",
+        ),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 10,
+                "max_attempts": 2,
+                "abandoned_action": "retry",
+            },
+            "heartbeat must be shorter",
+        ),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 2,
+                "max_attempts": 0,
+                "abandoned_action": "retry",
+            },
+            "max_attempts must be positive",
+        ),
+        (
+            {
+                "lease_seconds": 10,
+                "heartbeat_seconds": 2,
+                "max_attempts": 2,
+                "abandoned_action": "ignore",
+            },
+            "abandoned_action is invalid",
+        ),
+    ],
+)
+def test_attempt_policy_rejects_invalid_contracts(
+    payload: object,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        ExecutionAttemptPolicy.from_mapping(payload)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"id": ""}, "identity is incomplete"),
+        ({"attempt_number": 0}, "attempt_number must be positive"),
+        ({"reservation_number": 0}, "reservation_number must be positive"),
+        ({"cycle_number": -1}, "cycle_number must not be negative"),
+        ({"status": "mystery"}, "status is invalid"),
+        ({"phase": "mystery"}, "phase is invalid"),
+        (
+            {
+                "heartbeat_at": "1999-12-31T23:59:59+00:00",
+            },
+            "lease timestamps are inconsistent",
+        ),
+        (
+            {
+                "lease_expires_at": "2000-01-01T00:00:00+00:00",
+            },
+            "lease timestamps are inconsistent",
+        ),
+        (
+            {
+                "phase": "reserved",
+                "execution_started_at": "2000-01-01T00:00:01+00:00",
+            },
+            "reserved ExecutionAttempt cannot have execution_started_at",
+        ),
+        (
+            {
+                "phase": "executing",
+                "execution_started_at": "1999-12-31T23:59:59+00:00",
+            },
+            "execution_started_at precedes reservation",
+        ),
+        (
+            {
+                "accepted_result": {
+                    "status": "succeeded",
+                    "summary": "staged",
+                    "outputs": {},
+                },
+            },
+            "only an executing ExecutionAttempt can stage an accepted result",
+        ),
+        (
+            {
+                "completed_at": "2000-01-01T00:00:01+00:00",
+            },
+            "active ExecutionAttempt cannot be terminal",
+        ),
+        (
+            {
+                "status": "abandoned",
+                "abandoned_at": "2000-01-01T00:00:01+00:00",
+            },
+            "abandoned ExecutionAttempt requires a disposition",
+        ),
+        (
+            {
+                "status": "completed",
+                "phase": "reserved",
+                "completed_at": "2000-01-01T00:00:01+00:00",
+                "execution_id": "execution-1",
+            },
+            "completed ExecutionAttempt must have crossed executor boundary",
+        ),
+    ],
+)
+def test_attempt_model_rejects_inconsistent_operational_state(
+    tmp_path: Path,
+    changes: dict[str, object],
+    message: str,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    attempt = ExecutionAttemptStore(repository.directory).start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    payload = attempt.to_mapping()
+    payload.update(changes)
+    with pytest.raises(ValueError, match=message):
+        ExecutionAttempt.from_mapping(payload)
 
 
 def test_attempt_policy_reader_rejects_integer_type_coercion() -> None:
