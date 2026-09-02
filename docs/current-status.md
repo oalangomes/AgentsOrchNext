@@ -465,16 +465,21 @@ A issue #106 adiciona ao braço Qdrant vector-only do Benchmark 006 uma ablation
 controlada de representação documental (`raw`, `path-content`, `structural` e
 `projection-v3`). Projection v3, query serialization, Resolver, ContextNeeds,
 P6, thresholds, K, provider policy, corpus e GT permanecem congelados; somente
-o texto documental enviado ao EmbeddingGemma varia. Modo, versão e fingerprint
-do serializer integram o snapshot fail-closed, e cada modo recebe collection,
-snapshot identity e sufixo de artefato distintos. Métricas de retrieval são
-produzidas offline em artefato separado, sem alterar o validator principal. O
-baseline Qdrant observado
-`benchmark006-native-4235cd0e7ab0-qdrant-vector` foi relido pelo novo cálculo:
-ranks iniciais 7/5/2, Recall@5 2/3, Recall@10-80 3/3, initial/final GT 3/3,
-false coverage 0 e ambos os ContextNeeds unresolved por grounding insuficiente.
-Os quatro braços novos ainda dependem de execução manual no ambiente com
-Qdrant, Ollama/EmbeddingGemma e NeuroTrack_MS.
+o texto documental enviado ao EmbeddingGemma varia. Os quatro braços foram
+executados e classificados como medição controlada válida, todos com false
+coverage 0. Os ranks iniciais de GT (service/controller/test) foram
+`15/1/2` em raw, `2/23/1` em path-content, `1/33/1` em structural e
+`7/5/2` em projection-v3. Raw alcançou 3/3 até top-20; path-content e
+structural precisaram top-40; projection-v3 foi o único braço com os três GT
+dentro de top-10 e obteve o melhor mean GT rank (4.67). Structural teve MRR
+maior por colocar dois GT em rank 1, mas deixou o controller em rank 33 e o
+runtime recuperou apenas 2/3 initial/final, mostrando que MRR isolado não mede
+bem a uniformidade necessária para montagem de contexto. Em todos os modos,
+implementation/tests ContextNeeds permaneceram unresolved/gap, dominados por
+insufficient grounding; retrieval vetorial e satisfaction governada continuam
+sendo preocupações distintas. O registro verificável dos quatro runs e hashes
+dos artefatos está em
+`docs/validation/benchmark-006-qdrant-vector-ablation/`.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,

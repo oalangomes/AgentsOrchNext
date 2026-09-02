@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "study": "Benchmark 006 — Projection v3 vector retrieval ablation",
+  "source_archive": {
+    "filename": "qdrant.zip",
+    "bytes": 2168498,
+    "sha256": "71ee542f0a8a19419f41a04a113143223dbd35d6334f731781deeaf6e75645e7"
+  },
+  "frozen_controls": {
+    "repository": "oalangomes/NeuroTrack_MS",
+    "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+    "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4",
+    "projection_version": "3",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "embedding_provider": "ollama",
+    "embedding_model": "embeddinggemma",
+    "vector_dimensions": 768,
+    "k": 80,
+    "min_alignment": 0.45
+  },
+  "ground_truth_sources": {
+    "service": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+    "controller": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+    "test": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+  },
+  "runs": [
+    {
+      "mode": "raw",
+      "artifact_directory": "benchmark006-native-62e1c6049fff-qdrant-ablation-raw",
+      "run_id": "benchmark006-native-62e1c6049fff",
+      "serializer_fingerprint": "sha256:3abe611e4a10c8eefa3a53f75bcb866ba7c90297af4435e92d823b3f28822dd6",
+      "indexed_at": "2026-09-02T20:18:18.788833+00:00",
+      "gt_ranks": {
+        "service": 15,
+        "controller": 1,
+        "test": 2
+      },
+      "recall": {
+        "at_5": 0.6666666666666666,
+        "at_10": 0.6666666666666666,
+        "at_20": 1,
+        "at_40": 1,
+        "at_80": 1
+      },
+      "mrr": 0.5222222222222223,
+      "mean_gt_rank": 6,
+      "initial_gt_recovered": 3,
+      "final_gt_recovered": 3,
+      "false_coverage": 0,
+      "rejections": {
+        "implementation": {
+          "ineligible": 17,
+          "insufficient_alignment": 10,
+          "insufficient_grounding": 23
+        },
+        "tests": {
+          "ineligible": 32,
+          "insufficient_grounding": 18
+        }
+      },
+      "files": {
+        "execution.json": {
+          "bytes": 13011191,
+          "sha256": "3083887273ff7e23c878b86ed203f08b4c0fad7bb52dba2e6608b75815858d3b"
+        },
+        "validation.json": {
+          "bytes": 33561,
+          "sha256": "cc7c9201bf1700f4403632d4a7041a018e2b6b775c76680732c6e2dbd0c04c3b"
+        },
+        "ablation-retrieval.json": {
+          "bytes": 7594,
+          "sha256": "0d1231fa60cb3071be89dc14785dd7bddde05275e8b4438fd2cb48dc19f73508"
+        },
+        "qdrant-vector-index.json": {
+          "bytes": 1010,
+          "sha256": "07c400372d7ca218dd51a636bcd4ec9216b2562257d1d6b82975f2a40f08ff9a"
+        }
+      },
+      "classification": "valid",
+      "verdict": {
+        "native_runtime_execution": "valid",
+        "controlled_arm_a_b_measurement": "valid",
+        "reason": "none"
+      },
+      "context_needs": {
+        "implementation": "unresolved",
+        "tests": "unresolved",
+        "coverage_status": "gap",
+        "coverage_reason": "no_evidence_found"
+      }
+    },
+    {
+      "mode": "path-content",
+      "artifact_directory": "benchmark006-native-7df9fffb7f26-qdrant-ablation-path-content",
+      "run_id": "benchmark006-native-7df9fffb7f26",
+      "serializer_fingerprint": "sha256:e6afcdfffa875bbf9e8fe6924e9896004553f98a6bbb641fdb97d0e3ebfd41fe",
+      "indexed_at": "2026-09-02T20:22:22.656501+00:00",
+      "gt_ranks": {
+        "service": 2,
+        "controller": 23,
+        "test": 1
+      },
+      "recall": {
+        "at_5": 0.6666666666666666,
+        "at_10": 0.6666666666666666,
+        "at_20": 0.6666666666666666,
+        "at_40": 1,
+        "at_80": 1
+      },
+      "mrr": 0.5144927536231884,
+      "mean_gt_rank": 8.666666666666666,
+      "initial_gt_recovered": 3,
+      "final_gt_recovered": 3,
+      "false_coverage": 0,
+      "rejections": {
+        "implementation": {
+          "ineligible": 18,
+          "insufficient_alignment": 3,
+          "insufficient_grounding": 35
+        },
+        "tests": {
+          "ineligible": 38,
+          "insufficient_grounding": 18
+        }
+      },
+      "files": {
+        "execution.json": {
+          "bytes": 12103947,
+          "sha256": "2a329c5ff5c8c3bf8d8dc6249bf0b512d360089dc42b60217a8a62bc0f09546f"
+        },
+        "validation.json": {
+          "bytes": 33566,
+          "sha256": "ae937c321a744e0d26ba95e04288b90673d8d09cc11b3d70e2a73290119e63c0"
+        },
+        "ablation-retrieval.json": {
+          "bytes": 10736,
+          "sha256": "612853a564fd0291cff6303e1f653bb837f5fed4ecdc30e6efe2963595ed8239"
+        },
+        "qdrant-vector-index.json": {
+          "bytes": 1019,
+          "sha256": "7a1281d7b44734edb71e22505c64addfefa31c83f23bdcce354db7625b8f221a"
+        }
+      },
+      "classification": "valid",
+      "verdict": {
+        "native_runtime_execution": "valid",
+        "controlled_arm_a_b_measurement": "valid",
+        "reason": "none"
+      },
+      "context_needs": {
+        "implementation": "unresolved",
+        "tests": "unresolved",
+        "coverage_status": "gap",
+        "coverage_reason": "no_evidence_found"
+      }
+    },
+    {
+      "mode": "structural",
+      "artifact_directory": "benchmark006-native-83f0a9179e5d-qdrant-ablation-structural",
+      "run_id": "benchmark006-native-83f0a9179e5d",
+      "serializer_fingerprint": "sha256:02236a0f8e5f0bee681664edbddf2df88b3bab6d45da5227678882326469d19b",
+      "indexed_at": "2026-09-02T20:26:30.158595+00:00",
+      "gt_ranks": {
+        "service": 1,
+        "controller": 33,
+        "test": 1
+      },
+      "recall": {
+        "at_5": 0.6666666666666666,
+        "at_10": 0.6666666666666666,
+        "at_20": 0.6666666666666666,
+        "at_40": 1,
+        "at_80": 1
+      },
+      "mrr": 0.6767676767676768,
+      "mean_gt_rank": 11.666666666666666,
+      "initial_gt_recovered": 2,
+      "final_gt_recovered": 2,
+      "false_coverage": 0,
+      "rejections": {
+        "implementation": {
+          "ineligible": 16,
+          "insufficient_alignment": 1,
+          "insufficient_grounding": 36
+        },
+        "tests": {
+          "ineligible": 37,
+          "insufficient_grounding": 16
+        }
+      },
+      "files": {
+        "execution.json": {
+          "bytes": 10994778,
+          "sha256": "bdc24d14307226ce09e8dd9a7409d513f2d0bc9b26704b2d74ab1ea2e094e303"
+        },
+        "validation.json": {
+          "bytes": 31506,
+          "sha256": "16803392922e4d23e98525854fa5a17516787e65e2438dc2c242ccfdc245dd5b"
+        },
+        "ablation-retrieval.json": {
+          "bytes": 10580,
+          "sha256": "59431d8e004a6de4ad8e52b2004a937203a6ad32df68778c4e375b69c030482d"
+        },
+        "qdrant-vector-index.json": {
+          "bytes": 1017,
+          "sha256": "368d9b143b65fcbde5b81087d1b968fe8238c71db052daa2c30d1a0a3576bc32"
+        }
+      },
+      "classification": "valid",
+      "verdict": {
+        "native_runtime_execution": "valid",
+        "controlled_arm_a_b_measurement": "valid",
+        "reason": "none"
+      },
+      "context_needs": {
+        "implementation": "unresolved",
+        "tests": "unresolved",
+        "coverage_status": "gap",
+        "coverage_reason": "no_evidence_found"
+      }
+    },
+    {
+      "mode": "projection-v3",
+      "artifact_directory": "benchmark006-native-ff39c4d0a32d-qdrant-ablation-projection-v3",
+      "run_id": "benchmark006-native-ff39c4d0a32d",
+      "serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+      "indexed_at": "2026-09-02T21:30:31.768954+00:00",
+      "gt_ranks": {
+        "service": 7,
+        "controller": 5,
+        "test": 2
+      },
+      "recall": {
+        "at_5": 0.6666666666666666,
+        "at_10": 1,
+        "at_20": 1,
+        "at_40": 1,
+        "at_80": 1
+      },
+      "mrr": 0.28095238095238095,
+      "mean_gt_rank": 4.666666666666667,
+      "initial_gt_recovered": 3,
+      "final_gt_recovered": 3,
+      "false_coverage": 0,
+      "rejections": {
+        "implementation": {
+          "ineligible": 18,
+          "insufficient_alignment": 3,
+          "insufficient_grounding": 31
+        },
+        "tests": {
+          "ineligible": 34,
+          "insufficient_grounding": 18
+        }
+      },
+      "files": {
+        "execution.json": {
+          "bytes": 14367001,
+          "sha256": "a309408d5e13bc894a83273a601506d389691971229c594b765d367a20b24023"
+        },
+        "validation.json": {
+          "bytes": 33567,
+          "sha256": "5ab1c2d5a8c8c1a151d24ff3165c6bbbe6dcde4d5019a7c7dd768c4029223981"
+        },
+        "ablation-retrieval.json": {
+          "bytes": 11025,
+          "sha256": "cf6f6e5f3ae687835a6e8aad4c35a6792e46fd2df660f6317008b21abd8dd7b0"
+        },
+        "qdrant-vector-index.json": {
+          "bytes": 1020,
+          "sha256": "2a81b2ae31792231ff4605d92a45194ba89c447b1592e990f375d6b077fcd0e7"
+        }
+      },
+      "classification": "valid",
+      "verdict": {
+        "native_runtime_execution": "valid",
+        "controlled_arm_a_b_measurement": "valid",
+        "reason": "none"
+      },
+      "context_needs": {
+        "implementation": "unresolved",
+        "tests": "unresolved",
+        "coverage_status": "gap",
+        "coverage_reason": "no_evidence_found"
+      }
+    }
+  ]
+}
