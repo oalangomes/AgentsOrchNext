@@ -963,7 +963,23 @@ def _search_body(
         {"term": {"repository": snapshot.repository}},
     ]
     if scope.repository_paths:
-        filters.append({"terms": {"path": list(scope.repository_paths)}})
+        filters.append(
+            {
+                "bool": {
+                    "minimum_should_match": 1,
+                    "should": [
+                        {
+                            "match_phrase": {
+                                "path_text": {
+                                    "query": item.casefold(),
+                                }
+                            }
+                        }
+                        for item in scope.repository_paths
+                    ],
+                }
+            }
+        )
     if scope.knowledge_types:
         filters.append({"terms": {"knowledge_type": list(scope.knowledge_types)}})
     for field_name in ("language", "source_type"):
