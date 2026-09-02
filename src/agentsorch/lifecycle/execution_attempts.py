@@ -688,7 +688,7 @@ class ExecutionAttemptStore:
     def heartbeat(
         self, attempt_id: str, *, now: str | None = None
     ) -> ExecutionAttempt:
-        heartbeat_at = now or utc_now()
+        requested_heartbeat_at = now
         with self._locked():
             values = self._read_locked()
             current = next(
@@ -696,6 +696,12 @@ class ExecutionAttemptStore:
             )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
+            heartbeat_at = requested_heartbeat_at or utc_now()
+            if (
+                requested_heartbeat_at is None
+                and _timestamp(heartbeat_at) < _timestamp(current.heartbeat_at)
+            ):
+                heartbeat_at = current.heartbeat_at
             if current.status != "active" or current.phase != "executing":
                 raise StateConflictError(
                     "only an executing active ExecutionAttempt can heartbeat"
@@ -733,6 +739,7 @@ class ExecutionAttemptStore:
         """Durably stage one returned result while the executor lease is live."""
 
         result_mapping = result.to_mapping()
+        requested_result_at = now
         with self._locked():
             values = self._read_locked()
             current = next(
@@ -740,7 +747,12 @@ class ExecutionAttemptStore:
             )
             if current is None:
                 raise StateConflictError("unknown ExecutionAttempt")
-            result_at = now or utc_now()
+            result_at = requested_result_at or utc_now()
+            if (
+                requested_result_at is None
+                and _timestamp(result_at) < _timestamp(current.heartbeat_at)
+            ):
+                result_at = current.heartbeat_at
             if current.status != "active" or current.phase != "executing":
                 raise StateConflictError(
                     "only an executing active ExecutionAttempt can stage a result"
