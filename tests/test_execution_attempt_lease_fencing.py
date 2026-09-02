@@ -380,6 +380,206 @@ def test_physical_retry_inside_correction_cycle_does_not_increment_correction(
     assert executing_cycle_one[1].status == "completed"
 
 
+def test_live_attempt_heartbeat_and_staged_result_are_idempotent(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, _ = _technical_stage(tmp_path)
+    policy = ExecutionAttemptPolicy(
+        lease_seconds=10,
+        heartbeat_seconds=2,
+        max_attempts=2,
+        abandoned_action="retry",
+    )
+    store = ExecutionAttemptStore(repository.directory)
+    attempt = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    executing = store.begin_execution(
+        attempt.id,
+        owner_run_id="owner",
+        now="2000-01-01T00:00:01+00:00",
+    )
+    heartbeat = store.heartbeat(
+        attempt.id,
+        now="2000-01-01T00:00:02+00:00",
+    )
+    assert heartbeat.phase == "executing"
+    assert heartbeat.heartbeat_at == "2000-01-01T00:00:02+00:00"
+    assert heartbeat.lease_expires_at != executing.lease_expires_at
+
+    result = ExecutionResult(status="succeeded", summary="ok", outputs={"x": 1})
+    staged = store.stage_result(
+        attempt.id,
+        result,
+        now="2000-01-01T00:00:03+00:00",
+    )
+    assert staged.accepted_result == result.to_mapping()
+    assert (
+        store.stage_result(
+            attempt.id,
+            result,
+            now="2000-01-01T00:00:04+00:00",
+        )
+        == staged
+    )
+
+    with pytest.raises(
+        StateConflictError,
+        match="different staged result",
+    ):
+        store.stage_result(
+            attempt.id,
+            ExecutionResult(
+                status="succeeded",
+                summary="different",
+                outputs={"x": 2},
+            ),
+            now="2000-01-01T00:00:04+00:00",
+        )
+
+
+def test_heartbeat_rejects_unknown_reserved_expired_and_backward_attempts(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, _ = _technical_stage(tmp_path)
+    policy = ExecutionAttemptPolicy(
+        lease_seconds=2,
+        heartbeat_seconds=1,
+        max_attempts=2,
+        abandoned_action="retry",
+    )
+    store = ExecutionAttemptStore(repository.directory)
+
+    with pytest.raises(StateConflictError, match="unknown ExecutionAttempt"):
+        store.heartbeat("missing", now="2000-01-01T00:00:00+00:00")
+
+    reserved = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="only an executing active ExecutionAttempt can heartbeat",
+    ):
+        store.heartbeat(reserved.id, now="2000-01-01T00:00:01+00:00")
+
+    store.begin_execution(
+        reserved.id,
+        owner_run_id="owner",
+        now="2000-01-01T00:00:01+00:00",
+    )
+    with pytest.raises(StateConflictError, match="heartbeat cannot move backwards"):
+        store.heartbeat(reserved.id, now="2000-01-01T00:00:00+00:00")
+    with pytest.raises(StateConflictError, match="expired ExecutionAttempt cannot heartbeat"):
+        store.heartbeat(reserved.id, now="2000-01-01T00:00:04+00:00")
+
+
+def test_stage_result_rejects_invalid_attempt_state_and_lease(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, _ = _technical_stage(tmp_path)
+    policy = ExecutionAttemptPolicy(
+        lease_seconds=2,
+        heartbeat_seconds=1,
+        max_attempts=3,
+        abandoned_action="retry",
+    )
+    store = ExecutionAttemptStore(repository.directory)
+    result = ExecutionResult(status="succeeded", summary="ok", outputs={})
+
+    with pytest.raises(StateConflictError, match="unknown ExecutionAttempt"):
+        store.stage_result(
+            "missing",
+            result,
+            now="2000-01-01T00:00:00+00:00",
+        )
+
+    reserved = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="reserved-owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    with pytest.raises(
+        StateConflictError,
+        match="only an executing active ExecutionAttempt can stage a result",
+    ):
+        store.stage_result(
+            reserved.id,
+            result,
+            now="2000-01-01T00:00:01+00:00",
+        )
+
+    executing = store.begin_execution(
+        reserved.id,
+        owner_run_id="reserved-owner",
+        now="2000-01-01T00:00:01+00:00",
+    )
+    with pytest.raises(StateConflictError, match="result timestamp cannot move backwards"):
+        store.stage_result(
+            executing.id,
+            result,
+            now="2000-01-01T00:00:00+00:00",
+        )
+    with pytest.raises(
+        StateConflictError,
+        match="expired ExecutionAttempt cannot stage an execution result",
+    ):
+        store.stage_result(
+            executing.id,
+            result,
+            now="2000-01-01T00:00:04+00:00",
+        )
+
+
+def test_begin_execution_rejects_unknown_owner_and_backward_fence(
+    tmp_path: Path,
+) -> None:
+    _, _, _, repository, stage, policy = _technical_stage(tmp_path)
+    store = ExecutionAttemptStore(repository.directory)
+
+    with pytest.raises(StateConflictError, match="unknown ExecutionAttempt"):
+        store.begin_execution(
+            "missing",
+            owner_run_id="owner",
+            now="2000-01-01T00:00:00+00:00",
+        )
+
+    attempt = store.start(
+        stage_instance_id=stage.id,
+        cycle_number=0,
+        owner_run_id="owner",
+        policy=policy,
+        now="2000-01-01T00:00:00+00:00",
+    )
+    with pytest.raises(StateConflictError, match="ExecutionAttempt owner changed"):
+        store.begin_execution(
+            attempt.id,
+            owner_run_id="other-owner",
+            now="2000-01-01T00:00:01+00:00",
+        )
+
+    store.begin_execution(
+        attempt.id,
+        owner_run_id="owner",
+        now="2000-01-01T00:00:02+00:00",
+    )
+    with pytest.raises(StateConflictError, match="fence cannot move backwards"):
+        store.begin_execution(
+            attempt.id,
+            owner_run_id="owner",
+            now="2000-01-01T00:00:01+00:00",
+        )
+
+
 def test_attempt_policy_reader_rejects_integer_type_coercion() -> None:
     with pytest.raises(
         ValueError, match="execution attempt policy integer fields must be integers"
