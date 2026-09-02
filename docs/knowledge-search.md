@@ -10,6 +10,7 @@ ContextResolver
         -> KnowledgeSearchBackend
             -> LocalSemanticBackend
             -> SolrBackend
+            -> OpenSearchBackend
 ```
 
 The Resolver only invokes the generic context-provider contract. The
@@ -100,5 +101,12 @@ canonical repository corpus, validates revision against an active snapshot,
 normalizes raw BM25 into bounded relevance and reports explicit backend errors.
 It remains outside the default local bootstrap and requires no Resolver change.
 See [`solr-knowledge-search.md`](solr-knowledge-search.md) for schema, lifecycle,
-Docker commands and integration tests. Embeddings, vector search, LTR and
-GraphRAG remain outside this implementation.
+Docker commands and integration tests.
+
+`OpenSearchBackend` is the first backend-parity implementation over the same
+Projection v3 contract. It preserves the typed exact/semantic/reference/hint
+channel boundaries while compiling them to OpenSearch Query DSL and uses
+repository-scoped blue/green aliases for safe full replacement. See
+[`opensearch-knowledge-search.md`](opensearch-knowledge-search.md).
+
+Embeddings, vector search, LTR and GraphRAG remain outside these implementations.

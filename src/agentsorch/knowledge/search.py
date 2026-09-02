@@ -483,3 +483,7 @@ def _ensure_builtin_backends() -> None:
         from agentsorch.knowledge.backends.solr import SolrBackend
 
         register_knowledge_search_backend(SolrBackend())
+    if "opensearch" not in _SEARCH_BACKENDS:
+        from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
+
+        register_knowledge_search_backend(OpenSearchBackend())
