@@ -1,0 +1,1495 @@
+"""Dense vector-only retrieval over the canonical Projection v3 using Qdrant."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import time
+import uuid
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol, TypeVar, cast
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlparse
+from urllib.request import Request, urlopen
+
+from agentsorch.context.resolution import EvidenceObservation
+from agentsorch.knowledge.backends.solr import corpus_checksum
+from agentsorch.knowledge.backends.solr_projection import (
+    SOLR_PROJECTION_VERSION,
+    ProjectedKnowledgeRecord,
+    SolrProjectionCompiler,
+    projection_contract_fingerprint,
+)
+from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.search import (
+    KnowledgeSearchError,
+    KnowledgeSearchResponse,
+    SearchIntent,
+    SearchRelationship,
+    SearchRequirement,
+    SearchResult,
+    SearchScope,
+)
+
+
+VECTOR_EMBEDDING_SERIALIZATION_VERSION = "1"
+_VECTOR_DOCUMENT_FIELDS = (
+    "source_type",
+    "knowledge_type",
+    "language",
+    "technical_role",
+    "path",
+    "filename",
+    "symbols",
+    "symbol_types",
+    "identifiers_exact",
+    "content_identifiers_exact",
+    "path_segments",
+    "route_methods",
+    "route_paths",
+    "route_mechanisms",
+    "import_targets",
+    "dependency_targets",
+    "relation_types",
+    "relation_targets",
+    "relation_tokens",
+    "documentation_text",
+    "structural_tokens",
+    "content",
+)
+_COLLECTION_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
+_EXECUTABLE_SYMBOL_TYPES = frozenset(
+    {"class", "constructor", "function", "method", "procedure"}
+)
+_IMPLEMENTATION_ROLES = frozenset(
+    {
+        "adapter",
+        "client",
+        "command",
+        "controller",
+        "converter",
+        "dao",
+        "facade",
+        "factory",
+        "gateway",
+        "handler",
+        "interceptor",
+        "job",
+        "listener",
+        "mapper",
+        "process",
+        "provider",
+        "repository",
+        "service",
+        "strategy",
+        "validator",
+        "workflow",
+    }
+)
+_EXECUTABLE_PATTERNS = (
+    re.compile(r"\b(?:async\s+)?function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\("),
+    re.compile(r"\bclass\s+[A-Za-z_$][A-Za-z0-9_$]*\b"),
+    re.compile(r"(?m)^\s*(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\("),
+    re.compile(r"(?m)^\s*(?:func|fn)\s+[A-Za-z_][A-Za-z0-9_]*\s*\("),
+)
+
+
+def vector_embedding_serializer_fingerprint() -> str:
+    payload = {
+        "fields": _VECTOR_DOCUMENT_FIELDS,
+        "version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    }
+    rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class QdrantVectorSettings:
+    """Qdrant and embedding endpoint settings for the vector-only benchmark."""
+
+    url: str = "http://localhost:6333"
+    collection: str = "agentsorch-vector"
+    timeout_seconds: float = 30.0
+    projection_version: str = SOLR_PROJECTION_VERSION
+    embedding_url: str = "http://localhost:11434"
+    embedding_model: str = "embeddinggemma"
+    batch_size: int = 32
+    diagnostic_candidate_window: int | None = None
+    api_key: str | None = None
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> QdrantVectorSettings:
+        data = dict(value or {})
+        url = _absolute_http_url(str(data.get("url", cls.url)), "Qdrant")
+        embedding_url = _absolute_http_url(
+            str(data.get("embedding_url", cls.embedding_url)),
+            "embedding",
+        )
+        collection = str(data.get("collection", cls.collection)).strip()
+        if not _COLLECTION_PATTERN.fullmatch(collection):
+            raise KnowledgeSearchError(
+                "Qdrant collection prefix must use lowercase safe characters",
+                category="schema_mismatch",
+            )
+        projection_version = str(
+            data.get("projection_version", SOLR_PROJECTION_VERSION)
+        ).strip()
+        if not projection_version:
+            raise KnowledgeSearchError(
+                "Qdrant projection_version must not be empty",
+                category="schema_mismatch",
+            )
+        embedding_model = str(data.get("embedding_model", cls.embedding_model)).strip()
+        if not embedding_model:
+            raise KnowledgeSearchError(
+                "Qdrant embedding_model must not be empty",
+                category="schema_mismatch",
+            )
+        timeout_seconds = _positive_float(
+            data.get("timeout_seconds", cls.timeout_seconds),
+            "timeout_seconds",
+        )
+        batch_size = _positive_int(data.get("batch_size", cls.batch_size), "batch_size")
+        if batch_size > 256:
+            raise KnowledgeSearchError(
+                "Qdrant vector batch_size must not exceed 256",
+                category="schema_mismatch",
+            )
+        raw_window = data.get("diagnostic_candidate_window")
+        diagnostic_candidate_window = (
+            None
+            if raw_window in (None, "", "disabled")
+            else _positive_int(raw_window, "diagnostic_candidate_window")
+        )
+        raw_api_key = data.get("api_key")
+        api_key = None if raw_api_key is None else str(raw_api_key).strip() or None
+        return cls(
+            url=url,
+            collection=collection,
+            timeout_seconds=timeout_seconds,
+            projection_version=projection_version,
+            embedding_url=embedding_url,
+            embedding_model=embedding_model,
+            batch_size=batch_size,
+            diagnostic_candidate_window=diagnostic_candidate_window,
+            api_key=api_key,
+        )
+
+
+class QdrantTransport(Protocol):
+    def request(
+        self,
+        method: str,
+        path: str,
+        payload: object | None = None,
+    ) -> dict[str, object]: ...
+
+
+class EmbeddingProvider(Protocol):
+    provider_id: str
+    model_id: str
+
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]: ...
+
+
+class UrllibQdrantTransport:
+    """Dependency-free Qdrant REST transport."""
+
+    def __init__(self, settings: QdrantVectorSettings) -> None:
+        self.settings = settings
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        payload: object | None = None,
+    ) -> dict[str, object]:
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if self.settings.api_key:
+            headers["api-key"] = self.settings.api_key
+        body = (
+            None
+            if payload is None
+            else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        )
+        request = Request(
+            f"{self.settings.url}/{path.lstrip('/')}",
+            data=body,
+            method=method,
+            headers=headers,
+        )
+        try:
+            with urlopen(request, timeout=self.settings.timeout_seconds) as response:
+                raw = response.read()
+        except HTTPError as exc:
+            category = (
+                "index_missing"
+                if exc.code == 404
+                else "schema_mismatch"
+                if exc.code in {400, 409, 422}
+                else "unavailable"
+            )
+            raise KnowledgeSearchError(
+                f"Qdrant request failed with HTTP {exc.code}",
+                category=category,
+                metadata={"http_status": exc.code, "operation": path},
+            ) from exc
+        except TimeoutError as exc:
+            raise KnowledgeSearchError(
+                "Qdrant request timed out",
+                category="timeout",
+                metadata={"operation": path},
+            ) from exc
+        except URLError as exc:
+            raise KnowledgeSearchError(
+                "Qdrant is unavailable",
+                category="unavailable",
+                metadata={"operation": path},
+            ) from exc
+        return _json_object(raw, source="Qdrant", operation=path)
+
+
+class OllamaEmbeddingProvider:
+    """Local Ollama embedding provider using POST /api/embed."""
+
+    provider_id = "ollama"
+
+    def __init__(self, settings: QdrantVectorSettings) -> None:
+        self.url = settings.embedding_url
+        self.model_id = settings.embedding_model
+        self.timeout_seconds = settings.timeout_seconds
+
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        if not texts:
+            return ()
+        request = Request(
+            f"{self.url}/api/embed",
+            data=json.dumps(
+                {
+                    "model": self.model_id,
+                    "input": list(texts),
+                    "truncate": False,
+                },
+                separators=(",", ":"),
+            ).encode("utf-8"),
+            method="POST",
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+        )
+        try:
+            with urlopen(request, timeout=self.timeout_seconds) as response:
+                raw = response.read()
+        except HTTPError as exc:
+            raise KnowledgeSearchError(
+                f"embedding request failed with HTTP {exc.code}",
+                category="embedding_failed",
+                metadata={"http_status": exc.code, "embedding_model": self.model_id},
+            ) from exc
+        except TimeoutError as exc:
+            raise KnowledgeSearchError(
+                "embedding request timed out",
+                category="timeout",
+                metadata={"embedding_model": self.model_id},
+            ) from exc
+        except URLError as exc:
+            raise KnowledgeSearchError(
+                "embedding provider is unavailable",
+                category="unavailable",
+                metadata={"embedding_model": self.model_id},
+            ) from exc
+
+        payload = _json_object(raw, source="embedding provider", operation="/api/embed")
+        raw_embeddings = payload.get("embeddings")
+        if not isinstance(raw_embeddings, list) or len(raw_embeddings) != len(texts):
+            raise KnowledgeSearchError(
+                "embedding provider returned an unexpected vector count",
+                category="response_parsing_failure",
+            )
+        vectors: list[tuple[float, ...]] = []
+        for raw_vector in raw_embeddings:
+            if not isinstance(raw_vector, list):
+                raise KnowledgeSearchError(
+                    "embedding provider returned an invalid vector",
+                    category="response_parsing_failure",
+                )
+            vector = tuple(_finite_float(item, "embedding value") for item in raw_vector)
+            if not vector:
+                raise KnowledgeSearchError(
+                    "embedding provider returned an empty vector",
+                    category="response_parsing_failure",
+                )
+            vectors.append(vector)
+        return tuple(vectors)
+
+
+class ProjectionV3EmbeddingSerializer:
+    """Deterministic embedding text derived only from Projection v3 fields."""
+
+    def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
+        self.projection_version = projection_version
+        self.projection_fingerprint = projection_contract_fingerprint(projection_version)
+        self.serializer_fingerprint = vector_embedding_serializer_fingerprint()
+
+    def serialize_record(self, record: ProjectedKnowledgeRecord) -> str:
+        fields = record.to_solr()
+        self._validate_projection(fields)
+        lines: list[str] = []
+        for field_name in _VECTOR_DOCUMENT_FIELDS:
+            values = _string_values(fields.get(field_name))
+            if not values:
+                continue
+            lines.append(f"{field_name}:")
+            lines.extend(values)
+        rendered = "\n".join(lines).strip()
+        if not rendered:
+            raise KnowledgeSearchError(
+                "Projection v3 record produced empty embedding text",
+                category="schema_mismatch",
+            )
+        return rendered
+
+    def serialize_query(self, intent: SearchIntent) -> str:
+        groups: dict[str, list[str]] = {
+            "exact": [],
+            "reference": [],
+            "semantic": [],
+            "hint": [],
+        }
+        seen: set[tuple[str, str]] = set()
+        for signal in intent.signals:
+            value = signal.value.strip()
+            key = (signal.type, value.casefold())
+            if value and signal.type in groups and key not in seen:
+                seen.add(key)
+                groups[signal.type].append(value)
+        for signal_type, values in (
+            ("exact", intent.exact_terms),
+            ("semantic", intent.semantic_terms),
+            ("hint", intent.hints),
+        ):
+            for raw_value in values:
+                value = raw_value.strip()
+                key = (signal_type, value.casefold())
+                if value and key not in seen:
+                    seen.add(key)
+                    groups[signal_type].append(value)
+        lines: list[str] = []
+        for signal_type in ("exact", "reference", "semantic", "hint"):
+            values = groups[signal_type]
+            if values:
+                lines.append(f"{signal_type}:")
+                lines.extend(values)
+        rendered = "\n".join(lines).strip()
+        if not rendered:
+            raise KnowledgeSearchError(
+                "vector search requires at least one query signal",
+                category="schema_mismatch",
+            )
+        return rendered
+
+    def _validate_projection(self, fields: Mapping[str, object]) -> None:
+        if fields.get("projection_version") != self.projection_version:
+            raise KnowledgeSearchError(
+                "vector serializer received an incompatible Projection version",
+                category="schema_mismatch",
+            )
+        if fields.get("projection_fingerprint") != self.projection_fingerprint:
+            raise KnowledgeSearchError(
+                "vector serializer received an incompatible Projection fingerprint",
+                category="schema_mismatch",
+                metadata={"rebuild_required": True},
+            )
+
+
+@dataclass(frozen=True)
+class QdrantVectorSnapshot:
+    repository: str
+    branch: str | None
+    revision: str
+    corpus_checksum: str
+    document_count: int
+    projection_version: str
+    projection_fingerprint: str
+    embedding_provider: str
+    embedding_model: str
+    vector_dimensions: int
+    serializer_version: str
+    serializer_fingerprint: str
+    indexed_at: str
+    status: str = "ready"
+
+    @property
+    def point_id(self) -> str:
+        return str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"agentsorch:qdrant:snapshot:{self.repository}",
+            )
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "id": self.point_id,
+            "record_kind": "snapshot",
+            "repository": self.repository,
+            "branch": self.branch,
+            "snapshot_revision": self.revision,
+            "corpus_checksum": self.corpus_checksum,
+            "document_count": self.document_count,
+            "projection_version": self.projection_version,
+            "projection_fingerprint": self.projection_fingerprint,
+            "embedding_provider": self.embedding_provider,
+            "embedding_model": self.embedding_model,
+            "vector_dimensions": self.vector_dimensions,
+            "embedding_serializer_version": self.serializer_version,
+            "embedding_serializer_fingerprint": self.serializer_fingerprint,
+            "snapshot_indexed_at": self.indexed_at,
+            "snapshot_status": self.status,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> QdrantVectorSnapshot:
+        try:
+            return cls(
+                repository=str(value["repository"]),
+                branch=None if value.get("branch") is None else str(value["branch"]),
+                revision=str(value["snapshot_revision"]),
+                corpus_checksum=str(value["corpus_checksum"]),
+                document_count=int(str(value["document_count"])),
+                projection_version=str(value["projection_version"]),
+                projection_fingerprint=str(value["projection_fingerprint"]),
+                embedding_provider=str(value["embedding_provider"]),
+                embedding_model=str(value["embedding_model"]),
+                vector_dimensions=int(str(value["vector_dimensions"])),
+                serializer_version=str(value["embedding_serializer_version"]),
+                serializer_fingerprint=str(value["embedding_serializer_fingerprint"]),
+                indexed_at=str(value["snapshot_indexed_at"]),
+                status=str(value["snapshot_status"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise KnowledgeSearchError(
+                "Qdrant vector snapshot record is invalid",
+                category="response_parsing_failure",
+            ) from exc
+
+
+@dataclass(frozen=True)
+class QdrantVectorIndexSyncResult:
+    mode: str
+    snapshot: QdrantVectorSnapshot
+    added: int
+    duration_ms: int
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "mode": self.mode,
+            "snapshot": self.snapshot.to_mapping(),
+            "added": self.added,
+            "updated": 0,
+            "deleted": 0,
+            "unchanged": 0,
+            "duration_ms": self.duration_ms,
+        }
+
+
+class QdrantVectorIndexStore:
+    """Safe full-rebuild vector persistence using a repository-scoped alias."""
+
+    def __init__(
+        self,
+        transport: QdrantTransport,
+        settings: QdrantVectorSettings,
+        embedder: EmbeddingProvider,
+        *,
+        clock: Callable[[], str],
+        timer: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.transport = transport
+        self.settings = settings
+        self.embedder = embedder
+        self.compiler = SolrProjectionCompiler(settings.projection_version)
+        self.serializer = ProjectionV3EmbeddingSerializer(settings.projection_version)
+        self.projection_fingerprint = projection_contract_fingerprint(
+            settings.projection_version
+        )
+        self.clock = clock
+        self.timer = timer
+
+    def health(self) -> dict[str, object]:
+        qdrant = self.transport.request("GET", "collections")
+        probe = self.embedder.embed(("agentsorch embedding probe",))
+        dimensions = _validate_vector_dimensions(probe)
+        return {
+            "qdrant": qdrant,
+            "embedding_provider": self.embedder.provider_id,
+            "embedding_model": self.embedder.model_id,
+            "vector_dimensions": dimensions,
+        }
+
+    def load_snapshot(self, repository: str) -> QdrantVectorSnapshot:
+        alias = _repository_alias(self.settings, repository)
+        try:
+            payload = self.transport.request(
+                "POST",
+                f"collections/{quote(alias, safe='')}/points",
+                {
+                    "ids": [_snapshot_point_id(repository)],
+                    "with_payload": True,
+                    "with_vector": False,
+                },
+            )
+        except KnowledgeSearchError as exc:
+            if exc.category == "index_missing":
+                raise KnowledgeSearchError(
+                    "Qdrant has no active vector snapshot",
+                    category="snapshot_missing",
+                    metadata={"repository": repository},
+                ) from exc
+            raise
+        raw_payload = _single_point_payload(payload, "active Qdrant snapshot")
+        snapshot = QdrantVectorSnapshot.from_mapping(raw_payload)
+        self._ensure_snapshot_compatible(snapshot)
+        if snapshot.status != "ready":
+            raise KnowledgeSearchError(
+                "Qdrant vector snapshot is not ready",
+                category="index_stale",
+            )
+        return snapshot
+
+    def full_rebuild(self, result: RepositoryIndexResult) -> QdrantVectorIndexSyncResult:
+        self._ensure_complete(result)
+        if not result.documents:
+            raise KnowledgeSearchError(
+                "cannot build an empty Qdrant vector corpus",
+                category="empty_index",
+            )
+        started = self.timer()
+        indexed_at = self.clock()
+        corpus = corpus_checksum(result.documents)
+        alias = _repository_alias(self.settings, result.repository)
+        concrete = _concrete_collection(
+            self.settings,
+            result.repository,
+            result.revision,
+            corpus,
+            indexed_at,
+        )
+        prior = self._active_collection(alias)
+        self._delete_collection_if_present(concrete)
+
+        dimensions: int | None = None
+        inserted = 0
+        alias_switched = False
+        try:
+            for document_batch in _batches(result.documents, self.settings.batch_size):
+                records = tuple(self.compiler.compile(item) for item in document_batch)
+                vectors = self.embedder.embed(
+                    tuple(self.serializer.serialize_record(item) for item in records)
+                )
+                if len(vectors) != len(records):
+                    raise KnowledgeSearchError(
+                        "embedding provider returned an incomplete batch",
+                        category="embedding_failed",
+                    )
+                observed_dimensions = _validate_vector_dimensions(vectors)
+                if dimensions is None:
+                    dimensions = observed_dimensions
+                    self._create_collection(concrete, dimensions)
+                elif observed_dimensions != dimensions:
+                    raise KnowledgeSearchError(
+                        "embedding vector dimensions changed during rebuild",
+                        category="schema_mismatch",
+                    )
+                points = [
+                    {
+                        "id": _knowledge_point_id(str(record.fields["id"])),
+                        "vector": list(vector),
+                        "payload": record.to_solr(),
+                    }
+                    for record, vector in zip(records, vectors, strict=True)
+                ]
+                self.transport.request(
+                    "PUT",
+                    f"collections/{quote(concrete, safe='')}/points?wait=true",
+                    {"points": points},
+                )
+                inserted += len(points)
+
+            if dimensions is None:
+                raise KnowledgeSearchError(
+                    "Qdrant rebuild did not determine vector dimensions",
+                    category="embedding_failed",
+                )
+            snapshot = QdrantVectorSnapshot(
+                repository=result.repository,
+                branch=result.branch,
+                revision=result.revision,
+                corpus_checksum=corpus,
+                document_count=len(result.documents),
+                projection_version=self.settings.projection_version,
+                projection_fingerprint=self.projection_fingerprint,
+                embedding_provider=self.embedder.provider_id,
+                embedding_model=self.embedder.model_id,
+                vector_dimensions=dimensions,
+                serializer_version=VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+                serializer_fingerprint=self.serializer.serializer_fingerprint,
+                indexed_at=indexed_at,
+            )
+            control_vector = [1.0, *([0.0] * (dimensions - 1))]
+            self.transport.request(
+                "PUT",
+                f"collections/{quote(concrete, safe='')}/points?wait=true",
+                {
+                    "points": [
+                        {
+                            "id": snapshot.point_id,
+                            "vector": control_vector,
+                            "payload": snapshot.to_mapping(),
+                        }
+                    ]
+                },
+            )
+            self._validate_staged(concrete, snapshot)
+            actions: list[dict[str, object]] = []
+            if prior is not None:
+                actions.append({"delete_alias": {"alias_name": alias}})
+            actions.append(
+                {
+                    "create_alias": {
+                        "collection_name": concrete,
+                        "alias_name": alias,
+                    }
+                }
+            )
+            self.transport.request(
+                "POST",
+                "collections/aliases",
+                {"actions": actions},
+            )
+            alias_switched = True
+            if self.load_snapshot(result.repository) != snapshot:
+                raise KnowledgeSearchError(
+                    "Qdrant alias did not expose the staged snapshot",
+                    category="index_update_failure",
+                )
+        except Exception:
+            if alias_switched and prior is not None:
+                self.transport.request(
+                    "POST",
+                    "collections/aliases",
+                    {
+                        "actions": [
+                            {"delete_alias": {"alias_name": alias}},
+                            {
+                                "create_alias": {
+                                    "collection_name": prior,
+                                    "alias_name": alias,
+                                }
+                            },
+                        ]
+                    },
+                )
+            self._delete_collection_if_present(concrete)
+            raise
+
+        if prior is not None and prior != concrete:
+            self._delete_collection_if_present(prior)
+        return QdrantVectorIndexSyncResult(
+            mode="full_rebuild",
+            snapshot=snapshot,
+            added=inserted,
+            duration_ms=max(0, round((self.timer() - started) * 1_000)),
+        )
+
+    def reset(self, repository: str) -> None:
+        alias = _repository_alias(self.settings, repository)
+        active = self._active_collection(alias)
+        if active is None:
+            return
+        self.transport.request(
+            "POST",
+            "collections/aliases",
+            {"actions": [{"delete_alias": {"alias_name": alias}}]},
+        )
+        self._delete_collection_if_present(active)
+
+    def _create_collection(self, collection: str, dimensions: int) -> None:
+        self.transport.request(
+            "PUT",
+            f"collections/{quote(collection, safe='')}",
+            {"vectors": {"size": dimensions, "distance": "Cosine"}},
+        )
+
+    def _validate_staged(
+        self,
+        collection: str,
+        snapshot: QdrantVectorSnapshot,
+    ) -> None:
+        count = _qdrant_count(
+            self.transport.request(
+                "POST",
+                f"collections/{quote(collection, safe='')}/points/count",
+                {
+                    "filter": {
+                        "must": [
+                            {"key": "record_kind", "match": {"value": "knowledge"}},
+                            {
+                                "key": "repository",
+                                "match": {"value": snapshot.repository},
+                            },
+                        ]
+                    },
+                    "exact": True,
+                },
+            )
+        )
+        if count != snapshot.document_count:
+            raise KnowledgeSearchError(
+                "Qdrant staged vector document count is incomplete",
+                category="index_update_failure",
+                metadata={"expected": snapshot.document_count, "actual": count},
+            )
+        raw_snapshot = _single_point_payload(
+            self.transport.request(
+                "POST",
+                f"collections/{quote(collection, safe='')}/points",
+                {
+                    "ids": [snapshot.point_id],
+                    "with_payload": True,
+                    "with_vector": False,
+                },
+            ),
+            "staged Qdrant snapshot",
+        )
+        observed = QdrantVectorSnapshot.from_mapping(raw_snapshot)
+        self._ensure_snapshot_compatible(observed)
+        if observed != snapshot:
+            raise KnowledgeSearchError(
+                "Qdrant staged vector snapshot does not match compiled corpus",
+                category="index_update_failure",
+            )
+
+    def _active_collection(self, alias: str) -> str | None:
+        payload = self.transport.request("GET", "aliases")
+        result = payload.get("result")
+        if not isinstance(result, Mapping):
+            raise KnowledgeSearchError(
+                "Qdrant aliases response is invalid",
+                category="response_parsing_failure",
+            )
+        aliases = result.get("aliases", [])
+        if not isinstance(aliases, list):
+            raise KnowledgeSearchError(
+                "Qdrant aliases response is invalid",
+                category="response_parsing_failure",
+            )
+        matches = [
+            str(item.get("collection_name"))
+            for item in aliases
+            if isinstance(item, Mapping)
+            and str(item.get("alias_name", "")) == alias
+            and item.get("collection_name")
+        ]
+        if len(matches) > 1:
+            raise KnowledgeSearchError(
+                "Qdrant alias resolves to multiple collections",
+                category="schema_mismatch",
+            )
+        return matches[0] if matches else None
+
+    def _delete_collection_if_present(self, collection: str) -> None:
+        try:
+            self.transport.request(
+                "DELETE",
+                f"collections/{quote(collection, safe='')}",
+            )
+        except KnowledgeSearchError as exc:
+            if exc.category != "index_missing":
+                raise
+
+    def _ensure_snapshot_compatible(self, snapshot: QdrantVectorSnapshot) -> None:
+        expected = {
+            "projection_version": self.settings.projection_version,
+            "projection_fingerprint": self.projection_fingerprint,
+            "embedding_provider": self.embedder.provider_id,
+            "embedding_model": self.embedder.model_id,
+            "serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+            "serializer_fingerprint": self.serializer.serializer_fingerprint,
+        }
+        actual = {
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": snapshot.embedding_provider,
+            "embedding_model": snapshot.embedding_model,
+            "serializer_version": snapshot.serializer_version,
+            "serializer_fingerprint": snapshot.serializer_fingerprint,
+        }
+        if actual == expected and snapshot.vector_dimensions > 0:
+            return
+        raise KnowledgeSearchError(
+            "Qdrant vector snapshot contract is incompatible",
+            category="schema_mismatch",
+            metadata={
+                "expected": expected,
+                "actual": actual,
+                "vector_dimensions": snapshot.vector_dimensions,
+                "rebuild_required": True,
+            },
+        )
+
+    @staticmethod
+    def _ensure_complete(result: RepositoryIndexResult) -> None:
+        if (
+            not result.changes.removal_detection_complete
+            or not result.telemetry.scan_traversal_complete
+        ):
+            raise KnowledgeSearchError(
+                "repository observation is incomplete; Qdrant projection was not changed",
+                category="unsafe_snapshot",
+            )
+
+
+class QdrantVectorKnowledgeIndex:
+    """Canonical RepositoryIndexer coordinator for the vector benchmark."""
+
+    def __init__(self, store: QdrantVectorIndexStore, indexer: RepositoryIndexer) -> None:
+        self.store = store
+        self.indexer = indexer
+
+    def rebuild(self, workspace: Path) -> QdrantVectorIndexSyncResult:
+        return self.store.full_rebuild(self.indexer.index(workspace))
+
+    def sync(self, workspace: Path) -> QdrantVectorIndexSyncResult:
+        # Deliberately safe/full for the parity experiment; no second incremental runtime.
+        return self.rebuild(workspace)
+
+
+class QdrantVectorBackend:
+    """Dense-vector-only KnowledgeSearchBackend using Qdrant cosine similarity."""
+
+    backend_id = "qdrant-vector"
+
+    def __init__(
+        self,
+        *,
+        transport_factory: Callable[
+            [QdrantVectorSettings], QdrantTransport
+        ] = UrllibQdrantTransport,
+        embedding_factory: Callable[
+            [QdrantVectorSettings], EmbeddingProvider
+        ] = OllamaEmbeddingProvider,
+        timer: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.transport_factory = transport_factory
+        self.embedding_factory = embedding_factory
+        self.timer = timer
+
+    def search(
+        self,
+        intent: SearchIntent,
+        scope: SearchScope,
+        requirements: tuple[SearchRequirement, ...],
+    ) -> KnowledgeSearchResponse:
+        started = self.timer()
+        if scope.max_results < 1:
+            raise KnowledgeSearchError(
+                "Qdrant vector candidate budget must be positive",
+                category="schema_mismatch",
+            )
+        settings = QdrantVectorSettings.from_mapping(scope.settings)
+        transport = self.transport_factory(settings)
+        embedder = self.embedding_factory(settings)
+        store = QdrantVectorIndexStore(
+            transport,
+            settings,
+            embedder,
+            clock=lambda: "",
+            timer=self.timer,
+        )
+        repository = scope.repository or RepositoryIndexer().resolve_repository_identity(
+            scope.workspace
+        )
+        snapshot = store.load_snapshot(repository)
+        if scope.revision is not None and scope.revision != snapshot.revision:
+            raise KnowledgeSearchError(
+                "requested revision does not match the active Qdrant vector snapshot",
+                category="snapshot_revision_mismatch",
+                metadata={
+                    "requested_revision": scope.revision,
+                    "snapshot_revision": snapshot.revision,
+                },
+            )
+        query_text = store.serializer.serialize_query(intent)
+        vectors = embedder.embed((query_text,))
+        dimensions = _validate_vector_dimensions(vectors)
+        if dimensions != snapshot.vector_dimensions:
+            raise KnowledgeSearchError(
+                "query embedding dimensions do not match the active Qdrant snapshot",
+                category="schema_mismatch",
+                metadata={
+                    "expected_dimensions": snapshot.vector_dimensions,
+                    "actual_dimensions": dimensions,
+                    "rebuild_required": True,
+                },
+            )
+
+        qdrant_filter = _qdrant_filter(scope, snapshot)
+        alias = _repository_alias(settings, repository)
+        pool_count = _qdrant_count(
+            transport.request(
+                "POST",
+                f"collections/{quote(alias, safe='')}/points/count",
+                {"filter": qdrant_filter, "exact": True},
+            )
+        )
+        query_limit = max(
+            scope.max_results,
+            settings.diagnostic_candidate_window or scope.max_results,
+        )
+        raw_query = transport.request(
+            "POST",
+            f"collections/{quote(alias, safe='')}/points/query",
+            {
+                "query": list(vectors[0]),
+                "filter": qdrant_filter,
+                "limit": query_limit,
+                "with_payload": True,
+                "with_vector": False,
+            },
+        )
+        points = _qdrant_query_points(raw_query)
+
+        results: list[SearchResult] = []
+        for rank, point in enumerate(points[: scope.max_results], start=1):
+            raw_payload = cast(dict[str, object], point["payload"])
+            raw_score = _finite_float(point["score"], "Qdrant score")
+            normalized = _normalize_cosine_score(raw_score)
+            source_ref = str(raw_payload.get("source_ref", ""))
+            knowledge_type = str(raw_payload.get("knowledge_type", "unknown"))
+            capabilities = _projected_capabilities(raw_payload)
+            results.append(
+                SearchResult(
+                    id=str(raw_payload["id"]),
+                    source=str(raw_payload.get("path", source_ref)),
+                    source_ref=source_ref,
+                    knowledge_type=knowledge_type,
+                    content=str(raw_payload.get("content", "")),
+                    score=normalized,
+                    query_alignment_score=normalized,
+                    capabilities=capabilities,
+                    capability_sources={
+                        capability: "provider_classification"
+                        for capability in capabilities
+                    },
+                    matched_terms=(),
+                    matched_signals=(),
+                    reasons=("qdrant_dense_vector_similarity",),
+                    line_start=_optional_int(raw_payload.get("line_start")),
+                    line_end=_optional_int(raw_payload.get("line_end")),
+                    revision=snapshot.revision,
+                    checksum=_optional_str(raw_payload.get("checksum")),
+                    source_type=str(raw_payload.get("source_type", "repository")),
+                    observations=_projection_observations(
+                        raw_payload,
+                        source_ref=source_ref,
+                        revision=snapshot.revision,
+                    ),
+                    relationships=_projection_relationships(raw_payload),
+                    query_matches=(),
+                    metadata={
+                        "raw_qdrant_score": raw_score,
+                        "provider_relevance_score": normalized,
+                        "pre_cutoff_rank": rank,
+                        "embedding_provider": snapshot.embedding_provider,
+                        "embedding_model": snapshot.embedding_model,
+                        "vector_dimensions": snapshot.vector_dimensions,
+                        "embedding_serializer_version": snapshot.serializer_version,
+                        "embedding_serializer_fingerprint": snapshot.serializer_fingerprint,
+                        "projection_version": snapshot.projection_version,
+                        "projection_fingerprint": snapshot.projection_fingerprint,
+                        "vector_only": True,
+                        "lexical_fallback": False,
+                        "sparse_retrieval": False,
+                        "hybrid_fusion": False,
+                        "reranker": False,
+                    },
+                )
+            )
+
+        metadata: dict[str, object] = {
+            "backend": self.backend_id,
+            "repository": snapshot.repository,
+            "snapshot_revision": snapshot.revision,
+            "snapshot_status": snapshot.status,
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": snapshot.embedding_provider,
+            "embedding_model": snapshot.embedding_model,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_version": snapshot.serializer_version,
+            "embedding_serializer_fingerprint": snapshot.serializer_fingerprint,
+            "retrieval_mode": "dense_vector_only",
+            "lexical_fallback": False,
+            "sparse_retrieval": False,
+            "hybrid_fusion": False,
+            "reranker": False,
+            "candidates_found": pool_count,
+            "candidates_considered": len(points),
+            "candidates_returned": len(results),
+            "output_limit": scope.max_results,
+            "output_truncated": pool_count > scope.max_results,
+            "search_requirements": [item.to_mapping() for item in requirements],
+            "query_embedding_text_sha256": hashlib.sha256(
+                query_text.encode("utf-8")
+            ).hexdigest(),
+            "score_normalization": "clamp_cosine_to_0_1",
+            "normalized_score_distribution": _score_distribution(
+                [item.score for item in results]
+            ),
+        }
+        if settings.diagnostic_candidate_window is not None:
+            metadata["diagnostic_candidate_window"] = (
+                settings.diagnostic_candidate_window
+            )
+            metadata["diagnostic_candidate_order"] = [
+                {
+                    "id": str(cast(dict[str, object], point["payload"]).get("id", "")),
+                    "source": str(
+                        cast(dict[str, object], point["payload"]).get("path", "")
+                    ),
+                    "pre_cutoff_rank": rank,
+                    "raw_score": point["score"],
+                    "returned": rank <= scope.max_results,
+                }
+                for rank, point in enumerate(points, start=1)
+            ]
+        else:
+            metadata["diagnostic_candidate_window"] = "disabled"
+
+        return KnowledgeSearchResponse(
+            backend=self.backend_id,
+            status="found" if results else "not_found",
+            results=tuple(results),
+            metadata=metadata,
+            duration_ms=max(0, round((self.timer() - started) * 1_000)),
+        )
+
+
+def _absolute_http_url(value: str, label: str) -> str:
+    url = value.rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise KnowledgeSearchError(
+            f"{label} URL must be an absolute HTTP(S) URL",
+            category="schema_mismatch",
+        )
+    return url
+
+
+def _positive_float(value: object, name: str) -> float:
+    try:
+        result = float(str(value))
+    except (TypeError, ValueError) as exc:
+        raise KnowledgeSearchError(
+            f"{name} must be numeric",
+            category="schema_mismatch",
+        ) from exc
+    if not math.isfinite(result) or result <= 0:
+        raise KnowledgeSearchError(
+            f"{name} must be positive",
+            category="schema_mismatch",
+        )
+    return result
+
+
+def _positive_int(value: object, name: str) -> int:
+    try:
+        result = int(str(value))
+    except (TypeError, ValueError) as exc:
+        raise KnowledgeSearchError(
+            f"{name} must be an integer",
+            category="schema_mismatch",
+        ) from exc
+    if result <= 0:
+        raise KnowledgeSearchError(
+            f"{name} must be positive",
+            category="schema_mismatch",
+        )
+    return result
+
+
+def _json_object(raw: bytes, *, source: str, operation: str) -> dict[str, object]:
+    try:
+        value = json.loads(raw.decode("utf-8")) if raw else {}
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise KnowledgeSearchError(
+            f"{source} returned invalid JSON",
+            category="response_parsing_failure",
+            metadata={"operation": operation},
+        ) from exc
+    if not isinstance(value, dict):
+        raise KnowledgeSearchError(
+            f"{source} returned an unexpected response shape",
+            category="response_parsing_failure",
+            metadata={"operation": operation},
+        )
+    return {str(key): item for key, item in value.items()}
+
+
+def _finite_float(value: object, name: str) -> float:
+    try:
+        result = float(str(value))
+    except (TypeError, ValueError) as exc:
+        raise KnowledgeSearchError(
+            f"{name} must be numeric",
+            category="response_parsing_failure",
+        ) from exc
+    if not math.isfinite(result):
+        raise KnowledgeSearchError(
+            f"{name} must be finite",
+            category="response_parsing_failure",
+        )
+    return result
+
+
+def _validate_vector_dimensions(
+    vectors: tuple[tuple[float, ...], ...],
+) -> int:
+    if not vectors or not vectors[0]:
+        raise KnowledgeSearchError(
+            "embedding provider returned no usable vectors",
+            category="embedding_failed",
+        )
+    dimensions = len(vectors[0])
+    if any(len(vector) != dimensions for vector in vectors):
+        raise KnowledgeSearchError(
+            "embedding provider returned inconsistent vector dimensions",
+            category="schema_mismatch",
+        )
+    return dimensions
+
+
+def _normalize_cosine_score(score: float) -> float:
+    return max(0.0, min(1.0, score))
+
+
+def _repository_alias(settings: QdrantVectorSettings, repository: str) -> str:
+    digest = hashlib.sha256(repository.encode("utf-8")).hexdigest()[:12]
+    return f"{settings.collection}-{digest}"
+
+
+def _concrete_collection(
+    settings: QdrantVectorSettings,
+    repository: str,
+    revision: str,
+    corpus: str,
+    indexed_at: str,
+) -> str:
+    revision_hash = hashlib.sha256(revision.encode("utf-8")).hexdigest()[:10]
+    build_hash = hashlib.sha256(indexed_at.encode("utf-8")).hexdigest()[:8]
+    return (
+        f"{_repository_alias(settings, repository)}-"
+        f"{revision_hash}-{corpus[:10]}-{build_hash}"
+    )
+
+
+def _knowledge_point_id(document_id: str) -> str:
+    return str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"agentsorch:qdrant:knowledge:{document_id}",
+        )
+    )
+
+
+def _snapshot_point_id(repository: str) -> str:
+    return str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"agentsorch:qdrant:snapshot:{repository}",
+        )
+    )
+
+
+_T = TypeVar("_T")
+
+
+def _batches(values: tuple[_T, ...], size: int) -> Iterable[tuple[_T, ...]]:
+    for start in range(0, len(values), size):
+        yield values[start : start + size]
+
+
+def _qdrant_count(payload: Mapping[str, object]) -> int:
+    result = payload.get("result")
+    if not isinstance(result, Mapping):
+        raise KnowledgeSearchError(
+            "Qdrant count response is invalid",
+            category="response_parsing_failure",
+        )
+    try:
+        return int(str(result["count"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise KnowledgeSearchError(
+            "Qdrant count response is invalid",
+            category="response_parsing_failure",
+        ) from exc
+
+
+def _single_point_payload(
+    payload: Mapping[str, object],
+    label: str,
+) -> dict[str, object]:
+    result = payload.get("result")
+    if not isinstance(result, list) or len(result) != 1:
+        raise KnowledgeSearchError(
+            f"{label} is missing or ambiguous",
+            category="response_parsing_failure",
+        )
+    point = result[0]
+    raw_payload = point.get("payload") if isinstance(point, Mapping) else None
+    if not isinstance(raw_payload, Mapping):
+        raise KnowledgeSearchError(
+            f"{label} payload is invalid",
+            category="response_parsing_failure",
+        )
+    return {str(key): item for key, item in raw_payload.items()}
+
+
+def _qdrant_query_points(
+    payload: Mapping[str, object],
+) -> list[dict[str, object]]:
+    result = payload.get("result")
+    if not isinstance(result, Mapping):
+        raise KnowledgeSearchError(
+            "Qdrant query response is invalid",
+            category="response_parsing_failure",
+        )
+    raw_points = result.get("points", [])
+    if not isinstance(raw_points, list):
+        raise KnowledgeSearchError(
+            "Qdrant query points are invalid",
+            category="response_parsing_failure",
+        )
+    points: list[dict[str, object]] = []
+    for raw_point in raw_points:
+        if not isinstance(raw_point, Mapping):
+            raise KnowledgeSearchError(
+                "Qdrant query returned an invalid point",
+                category="response_parsing_failure",
+            )
+        raw_payload = raw_point.get("payload")
+        if not isinstance(raw_payload, Mapping):
+            raise KnowledgeSearchError(
+                "Qdrant query point is missing payload",
+                category="response_parsing_failure",
+            )
+        if raw_payload.get("record_kind") != "knowledge":
+            raise KnowledgeSearchError(
+                "Qdrant vector query leaked a control point",
+                category="schema_mismatch",
+            )
+        if "score" not in raw_point:
+            raise KnowledgeSearchError(
+                "Qdrant query point is missing score",
+                category="response_parsing_failure",
+            )
+        points.append(
+            {
+                "score": raw_point["score"],
+                "payload": {str(key): item for key, item in raw_payload.items()},
+            }
+        )
+    return points
+
+
+def _qdrant_filter(
+    scope: SearchScope,
+    snapshot: QdrantVectorSnapshot,
+) -> dict[str, object]:
+    must: list[dict[str, object]] = [
+        {"key": "record_kind", "match": {"value": "knowledge"}},
+        {"key": "repository", "match": {"value": snapshot.repository}},
+        {
+            "key": "document_revision",
+            "match": {"value": snapshot.revision},
+        },
+    ]
+    if scope.knowledge_types:
+        must.append(
+            {
+                "key": "knowledge_type",
+                "match": {"any": list(scope.knowledge_types)},
+            }
+        )
+    if scope.repository_paths:
+        must.append(
+            {
+                "key": "path",
+                "match": {"any": list(scope.repository_paths)},
+            }
+        )
+    for field_name in ("language", "source_type"):
+        raw = scope.settings.get(field_name)
+        if raw is None:
+            continue
+        values = [raw] if isinstance(raw, str) else raw
+        if not isinstance(values, (list, tuple)):
+            raise KnowledgeSearchError(
+                f"Qdrant filter {field_name} must be a string or list",
+                category="schema_mismatch",
+            )
+        normalized = [str(item) for item in values if str(item).strip()]
+        if normalized:
+            must.append(
+                {
+                    "key": field_name,
+                    "match": {"any": normalized},
+                }
+            )
+    return {"must": must}
+
+
+def _projected_capabilities(document: Mapping[str, object]) -> tuple[str, ...]:
+    knowledge_type = str(document.get("knowledge_type", "unknown"))
+    if knowledge_type == "tests":
+        return ("tests",)
+    if knowledge_type != "code":
+        return ()
+    symbols = _string_values(document.get("symbols"))
+    symbol_types = _string_values(document.get("symbol_types"))
+    role = _optional_str(document.get("technical_role"))
+    content = "\n".join(_string_values(document.get("content")))
+    executable = (
+        bool(symbols)
+        and any(item in _EXECUTABLE_SYMBOL_TYPES for item in symbol_types)
+    )
+    if (
+        executable
+        or role in _IMPLEMENTATION_ROLES
+        or any(pattern.search(content) for pattern in _EXECUTABLE_PATTERNS)
+    ):
+        return ("implementation",)
+    return ()
+
+
+def _projection_observations(
+    document: Mapping[str, object],
+    *,
+    source_ref: str,
+    revision: str,
+) -> tuple[EvidenceObservation, ...]:
+    slice_ref = _optional_str(document.get("chunk_ref"))
+    checksum = _optional_str(document.get("source_checksum"))
+    line_start = _optional_int(document.get("line_start"))
+    line_end = _optional_int(document.get("line_end"))
+    values: dict[tuple[str, str, str], EvidenceObservation] = {}
+
+    def add(category: str, subtype: str, raw_values: tuple[str, ...]) -> None:
+        for value in raw_values:
+            if not value.strip():
+                continue
+            values.setdefault(
+                (category, subtype, value.casefold()),
+                EvidenceObservation(
+                    category=category,  # type: ignore[arg-type]
+                    subtype=subtype,  # type: ignore[arg-type]
+                    value=value,
+                    source_ref=source_ref,
+                    slice_ref=slice_ref,
+                    revision=revision,
+                    checksum=checksum,
+                    line_start=line_start,
+                    line_end=line_end,
+                    provenance="canonical_repository_projection_v3",
+                ),
+            )
+
+    add("identifier", "symbol", _string_values(document.get("symbols")))
+    add(
+        "identifier",
+        "content_identifier",
+        _string_values(document.get("content_identifiers_exact")),
+    )
+    add("path", "filename", _string_values(document.get("filename_exact")))
+    add("path", "file", _string_values(document.get("path_text")))
+    add("path", "segment", _string_values(document.get("path_segments")))
+    add(
+        "technical_role",
+        "technical_role",
+        _string_values(document.get("technical_role")),
+    )
+    add("route", "method", _string_values(document.get("route_methods")))
+    add("route", "path", _string_values(document.get("route_paths")))
+    add("route", "mechanism", _string_values(document.get("route_mechanisms")))
+    add("reference", "import", _string_values(document.get("import_targets")))
+    add(
+        "dependency",
+        "dependency_target",
+        _string_values(document.get("dependency_targets")),
+    )
+    add(
+        "reference",
+        "relation_target",
+        _string_values(document.get("relation_targets")),
+    )
+    return tuple(values.values())
+
+
+def _projection_relationships(
+    document: Mapping[str, object],
+) -> tuple[SearchRelationship, ...]:
+    result: dict[tuple[str, str], SearchRelationship] = {}
+    source_ref = _optional_str(document.get("source_ref"))
+    for token in _string_values(document.get("relation_tokens")):
+        relation_type, separator, target = token.partition(":")
+        if not separator or not relation_type.strip() or not target.strip():
+            continue
+        result.setdefault(
+            (relation_type.casefold(), target.casefold()),
+            SearchRelationship(
+                type=relation_type,
+                target=target,
+                discovered_from=source_ref,
+            ),
+        )
+    return tuple(result.values())
+
+
+def _string_values(value: object) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, (list, tuple)):
+        return tuple(str(item) for item in value if str(item).strip())
+    return (str(value),)
+
+
+def _optional_str(value: object) -> str | None:
+    if value is None:
+        return None
+    rendered = str(value).strip()
+    return rendered or None
+
+
+def _optional_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _score_distribution(values: list[float]) -> dict[str, float | int | None]:
+    if not values:
+        return {"count": 0, "min": None, "max": None, "mean": None}
+    return {
+        "count": len(values),
+        "min": min(values),
+        "max": max(values),
+        "mean": sum(values) / len(values),
+    }
