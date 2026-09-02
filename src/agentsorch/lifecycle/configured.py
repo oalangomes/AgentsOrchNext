@@ -2425,9 +2425,6 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                         and candidate.id == human_candidate.id
                         or need.id
                         in source_need_refs_by_candidate.get(candidate.id, ())
-                        or bool(stage.scope_ref)
-                        and stage.scope_ref
-                        in source_scope_refs_by_candidate.get(candidate.id, ())
                     )
                     if explicitly_associated:
                         native_associations.append(
