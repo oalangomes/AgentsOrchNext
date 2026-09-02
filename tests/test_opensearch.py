@@ -248,6 +248,7 @@ def test_repository_source_lookup_preserves_case_insensitive_path_semantics() ->
             workspace=Path("."),
             revision="rev-a",
             repository="example/repo",
+            knowledge_types=("code",),
             repository_paths=(requested,),
             max_results=40,
             settings={},
