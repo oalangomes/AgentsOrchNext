@@ -17,7 +17,7 @@ from agentsorch.context.resolution import (
     EvidenceObservation,
     register_context_provider_adapter,
 )
-from agentsorch.contracts import Demand, ExecutionResult
+from agentsorch.contracts import Demand, ExecutionResult, stable_id
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     ExecutionContextEnvelope,
@@ -65,6 +65,7 @@ def _source(
     *,
     knowledge_types: tuple[str, ...] = ("requirements",),
     scope_refs: tuple[str, ...] = (),
+    context_need_refs: tuple[str, ...] = (),
     identifier: str = "source-slice03",
 ) -> SourceArtifact:
     return SourceArtifact(
@@ -81,6 +82,11 @@ def _source(
             "origin": "slice03-harness",
             "knowledge_types": list(knowledge_types),
             **({"scope_refs": list(scope_refs)} if scope_refs else {}),
+            **(
+                {"context_need_refs": list(context_need_refs)}
+                if context_need_refs
+                else {}
+            ),
         },
         media_type="text/plain",
         content_ref=f"source-store://{identifier}-r1",
@@ -710,17 +716,68 @@ def test_08_approved_governed_scoped_knowledge_uses_zero_provider_calls(
     )
     _advance(runtime, resolver, executor, "run-solution", sources)
     _advance(runtime, resolver, executor, "run-functional", sources)
-    _advance(runtime, resolver, executor, "run-technical", sources)
+    technical = _advance(runtime, resolver, executor, "run-technical", sources)
+    assert technical.state is not None
+    stage = technical.state.current_applicable_stage_instance(
+        "implementation-design", "A"
+    )
+    bound_sources = tuple(
+        _source(
+            knowledge_types=(kind,),
+            scope_refs=("A",),
+            context_need_refs=(
+                stable_id("context-need", {"stage": stage.id, "kind": kind}),
+            ),
+            identifier=f"source-{kind}",
+        )
+        for kind in ("source", "dependencies", "contracts", "tests")
+    )
     before = provider.calls
-    result = _advance(runtime, resolver, executor, "run-a", sources)
+    result = _advance(runtime, resolver, executor, "run-a", bound_sources)
     assert result.state is not None
-    assert provider.calls == before == 0
+    assert provider.calls == before
     view = next(
         item
         for item in result.state.context_view_refs
         if item.get("scope_ref") == "A"
     )
     assert view["reusable_evidence_refs"]
+
+def test_scoped_source_without_explicit_need_binding_does_not_grant_grounding(
+    tmp_path: Path,
+) -> None:
+    runtime, _, _, executor = _through_technical(tmp_path, [_iuc_result("A")])
+    resolver, provider = _resolver(
+        tmp_path,
+        unresolved=frozenset({"source", "dependencies", "contracts", "tests"}),
+    )
+    sources = tuple(
+        _source(
+            knowledge_types=(kind,),
+            scope_refs=("A",),
+            identifier=f"unbound-source-{kind}",
+        )
+        for kind in ("source", "dependencies", "contracts", "tests")
+    )
+
+    before = executor.calls
+    result = _advance(runtime, resolver, executor, "run-a-unbound-reuse", sources)
+
+    assert result.state is not None
+    assert provider.calls >= 1
+    assert executor.calls == before
+    stage = result.state.current_applicable_stage_instance(
+        "implementation-design", "A"
+    )
+    assert stage.status == "blocked"
+    scoped_needs = tuple(
+        item
+        for item in result.state.context_need_refs
+        if item.get("stage_instance_id") == stage.id
+    )
+    assert scoped_needs
+    assert {item["status"] for item in scoped_needs} == {"unresolved"}
+
 
 
 def test_10_provider_identity_does_not_change_lifecycle_semantics(tmp_path: Path) -> None:
