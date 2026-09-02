@@ -230,6 +230,38 @@ def test_query_compilation_preserves_typed_projection_v3_channels() -> None:
     assert "{'terms': {'knowledge_type': ['code']}}" in rendered
 
 
+def test_repository_source_lookup_preserves_case_insensitive_path_semantics() -> None:
+    settings = OpenSearchSettings.from_mapping(
+        {
+            "url": "http://opensearch.test:9200",
+            "index": "agentsorch-knowledge",
+            "projection_version": "3",
+        }
+    )
+    requested = (
+        "src/modules/medicationUsage/services/"
+        "medicationusagehistoryservice.js"
+    )
+    body = _search_body(
+        SearchIntent(),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            repository_paths=(requested,),
+            max_results=40,
+            settings={},
+        ),
+        _snapshot(),
+        settings,
+    )
+
+    rendered = str(body).casefold()
+    assert "path_text" in rendered
+    assert requested.casefold() in rendered
+    assert "'terms': {'path':" not in rendered
+
+
 def test_backend_reuses_projection_v3_structural_evidence_and_normalizes_results() -> None:
     snapshot = _snapshot()
     document = _knowledge_document()
