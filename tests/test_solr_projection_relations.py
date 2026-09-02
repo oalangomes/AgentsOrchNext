@@ -230,3 +230,4 @@ def test_p3_schema_exposes_searchable_stored_relation_fields() -> None:
         assert fields[name]["indexed"] == "true"
         assert fields[name]["stored"] == "true"
         assert fields[name]["multiValued"] == "true"
+
