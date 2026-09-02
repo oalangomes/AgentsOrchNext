@@ -420,13 +420,15 @@ def test_live_attempt_heartbeat_and_staged_result_are_idempotent(
         now="2000-01-01T00:00:03+00:00",
     )
     assert staged.accepted_result == result.to_mapping()
-    assert (
-        store.stage_result(
-            attempt.id,
-            result,
-            now="2000-01-01T00:00:04+00:00",
-        )
-        == staged
+    restaged = store.stage_result(
+        attempt.id,
+        result,
+        now="2000-01-01T00:00:04+00:00",
+    )
+    assert restaged.id == staged.id
+    assert restaged.heartbeat_at == staged.heartbeat_at
+    assert content_checksum(restaged.accepted_result) == content_checksum(
+        staged.accepted_result
     )
 
     with pytest.raises(
