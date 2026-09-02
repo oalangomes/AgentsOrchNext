@@ -112,7 +112,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
   round e planning/inference globais cumulativos; o targeted repetitivo antigo
   fica isolado na compatibilidade quando P6 nao esta habilitado;
 - `EvidenceCandidate` separa `EvidenceObservation`, `EvidenceRelationship`,
-  `QueryMatchEvidence` e diagnostics backend-native. Projection Solr v3 e
+  `QueryMatchEvidence` e diagnostics backend-native. Projection v3 e
   LocalSemantic transportam fatos estruturais para esses contratos neutros;
   query match explica retrieval sem conceder authority/satisfaction. QueryPlan
   v2 persiste grupos `all`/`any`, tratando observations independentes como
@@ -223,8 +223,10 @@ Demand -> ExecutionPlan -> CanonicalContextState
   opcional;
 - projecao Solr versionada de `KnowledgeDocument`, snapshot por repository,
   sync incremental seguro, rebuild e Docker Compose local pinado;
-- boundary explicito `SolrProjectionCompiler -> ProjectedKnowledgeRecord` para
-  a Projection v3, deterministico e separado da hidratacao canonica; o compiler
+- boundary explicito `ProjectionV3Compiler -> ProjectedKnowledgeRecord` para a
+  Projection v3 backend-neutral, deterministico e separado da hidratacao
+  canonica; aliases Solr preservam identidade, assinaturas e `to_solr()` enquanto
+  codigo novo usa os nomes neutros e `to_mapping()`; o compiler
   depende somente de `KnowledgeDocument` e configuracao de projecao, preserva
   `canonical_payload` e nao executa parsing lexical de source;
 - a Phase 2 da issue #77 projeta channels genericos e deterministas para exact
@@ -233,7 +235,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - a Phase 3 da issue #77 normaliza calls, references, imports e dependencies
   canonicos em `relation_types`, `relation_targets` e tokens pareados
   `relation_type:target`; esses fields sao uma projecao reconstruivel;
-- a Phase 4 da issue #77 amplia o compiler Solr existente para que os sinais
+- a Phase 4 da issue #77 amplia a semantica compartilhada de busca para que os sinais
   `exact`, `semantic`, `reference` e `hint` consultem channels v3 compativeis;
   raw signals usam somente fields flat semanticamente compativeis, sem tentar
   casar tokens prefixados que o contrato nao consegue construir;
@@ -244,8 +246,14 @@ Demand -> ExecutionPlan -> CanonicalContextState
   returned/truncation e relation edges pareados sem Solr explain bruto;
   relevancia permanece provider-local e nao altera satisfaction, authority,
   candidate budget ou policy do Context Resolver;
+- Solr e OpenSearch usam o mesmo compiler/reader, boosts, query channels,
+  matching/alignment, classificacao, observacoes, relacionamentos,
+  normalizacao monotonic e diagnostics bounded da Projection v3; continuam
+  distintos provider identity, backend ID, query-match provenance, transporte,
+  configuracao de backend, persistencia e dialeto fisico (Solr query string e
+  OpenSearch Query DSL), sem dependencia OpenSearch do modulo backend Solr;
 - a Phase 6 separa o major `projection_version` de um fingerprint deterministico
-  do contrato Solr completo, fazendo snapshots v3 intermediarios/incompletos
+  do contrato Projection v3 completo, fazendo snapshots v3 intermediarios/incompletos
   exigirem full rebuild; o replacement completo e validado via realtime-get no
   update log antes de um unico commit de ativacao, enquanto o snapshot ready
   anterior permanece consultavel e falhas de staging executam rollback sem
@@ -253,7 +261,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
 - indexing contract v22; a mudanca v21 -> v22 promove os identificadores exatos
   por chunk, observados por analise lexical do source completo, para
   `KnowledgeEvidence.lexical`, eliminando o sidecar transitorio usado pela
-  projecao Solr sem contaminar `KnowledgeDocument.metadata`; payloads anteriores
+  Projection v3 sem contaminar `KnowledgeDocument.metadata`; payloads anteriores
   sem essa familia permanecem legiveis como evidencia vazia e o fingerprint
   incompatível seleciona o rebuild existente;
 - o contrato inclui declaracoes JS/TS top-level simples para
@@ -263,7 +271,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
   JS/TS e Java agora excluem comentarios e texto quoted, preservando expressoes
   `${...}` de templates e derivando o estado lexical do source completo antes
   de projetar cada chunk; esse comportamento canonico permanece preservado na
-  Projection Solr v3;
+  Projection v3;
 - hardening adicional de spans JS/TS mantém o invariant de chunking sem overlap:
   tipos multiline precisam provar seu terminador e callables multiline nao podem
   consumir uma declaracao top-level seguinte; regressions reproduzem os casos
@@ -400,7 +408,8 @@ coverage `84.74%` (acima do baseline de `84.63%`), Ruff, mypy, build,
 `git diff --check` e repository guidance em PASS. O recorte prepara contratos e
 fronteiras; nao executa Technical Discovery nem fan-out/join.
 
-Repository Knowledge 10.1/10.2 e a Projection Solr v3 da issue #77 estao
+Repository Knowledge 10.1/10.2 e a Projection v3, originalmente entregue pela
+issue #77 para Solr, estao
 **PASS / CLOSED**. O corpus configurado concluiu com 35
 repositorios no catalogo, 34 materializados, 33 `CURRENT_RUN_VALIDATED`, um
 `EXPECTED_SAFETY_REJECTION` fail-closed (Sheffield) e um `EMPTY_NO_CORPUS`.
@@ -424,6 +433,14 @@ structural anchor. Essa dependencia pertence ao ContextNeed-driven Context
 Resolution/lifecycle semantics da issue #3; Benchmark 006 deve ser reexecutado
 E2E depois desse trabalho. A entrega da issue #77 esta completa, sem finding
 residual no seu escopo, embora o resultado P8 continue vermelho.
+
+A issue #104 moveu apenas ownership/naming da Projection v3 para contratos
+backend-neutral, mantendo aliases Solr e o fingerprint congelado. Reruns novos
+do Benchmark 006 Native confirmaram o resultado `1/3 -> 3/3`, false coverage 0,
+veredito valido/PASS e zero executor calls em Solr
+(`benchmark006-native-b5132884e5d5`) e OpenSearch
+(`benchmark006-native-ad746e26d269-opensearch`), com o mesmo corpus, provider ID,
+budgets e limite de targeted pass. Os artefatos historicos nao foram reescritos.
 
 O estado mantém dois identificadores: `checksum` integral para persistência e
 auditoria, e `semantic_checksum` para identidade do trabalho governado. Runs,
