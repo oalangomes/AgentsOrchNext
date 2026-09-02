@@ -76,3 +76,40 @@ bash benchmarks/006/native/run-qdrant-ablation.sh /path/to/NeuroTrack_MS project
 The observed pre-ablation `projection-v3` baseline remains a reference, not a
 tuning target: initial GT 3/3, final GT 3/3, false coverage 0, all GT in the
 top 10, and both ContextNeeds unresolved because grounding was insufficient.
+
+
+## Observed four-arm result
+
+The controlled runs were completed against the frozen NeuroTrack_MS corpus and
+all four validator outputs classified both native runtime execution and the
+controlled measurement as `valid`.
+
+| Mode | GT ranks (service/controller/test) | Recall@10 | Recall@20 | Recall@40 | Mean GT rank | Initial / final GT | FC |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `raw` | 15 / 1 / 2 | 2/3 | 3/3 | 3/3 | 6.00 | 3/3 → 3/3 | 0 |
+| `path-content` | 2 / 23 / 1 | 2/3 | 2/3 | 3/3 | 8.67 | 3/3 → 3/3 | 0 |
+| `structural` | 1 / 33 / 1 | 2/3 | 2/3 | 3/3 | 11.67 | 2/3 → 2/3 | 0 |
+| `projection-v3` | 7 / 5 / 2 | 3/3 | 3/3 | 3/3 | 4.67 | 3/3 → 3/3 | 0 |
+
+On this corpus, raw code is already strong enough to recover all three GT by
+top-20. The complete Projection v3 serializer is nevertheless the only arm with
+all GT inside top-10 and has the best mean GT rank. Its worst GT rank is 7,
+compared with 15 for raw, 23 for path+content and 33 for the partial structural
+representation.
+
+The effect is not monotonic with metadata quantity: partial structural
+enrichment can rank two targets first while pushing another target deep into
+the candidate list. The evidence therefore supports representation composition,
+not a generic rule that adding metadata always improves dense retrieval.
+
+MRR must be interpreted with the per-GT ranks and Recall@small-K. Structural has
+the highest MRR because two targets are rank 1, but its third target is rank 33
+and the governed execution recovers only 2/3 initially/finally.
+
+All four arms still leave both required ContextNeeds unresolved with zero false
+coverage. Dense retrieval quality and governed evidence satisfaction therefore
+remain separate concerns.
+
+Exact run identities, artifact hashes and the supplied archive digest are
+preserved in
+[`docs/validation/benchmark-006-qdrant-vector-ablation/`](../validation/benchmark-006-qdrant-vector-ablation/).
