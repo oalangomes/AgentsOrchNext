@@ -247,6 +247,14 @@ coverage means incorrect evidence was actually used to declare a required Need
 satisfied. Rejected evidence may still legitimately provide a grounded
 `observed_repository` signal.
 
+## Qdrant document-representation ablation
+
+The controlled four-mode Qdrant vector-only experiment is documented in
+[`docs/benchmarks/benchmark-006-qdrant-vector-ablation.md`](../../../docs/benchmarks/benchmark-006-qdrant-vector-ablation.md).
+Its dedicated runner changes only the Projection v3 document text sent to the
+embedding provider and writes retrieval metrics separately from this harness's
+frozen validator.
+
 ## Future real execution
 
 Only after independent harness audit:

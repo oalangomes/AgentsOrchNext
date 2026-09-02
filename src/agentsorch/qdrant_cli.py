@@ -13,6 +13,7 @@ import click
 
 from agentsorch.knowledge.backends.qdrant_vector import (
     OllamaEmbeddingProvider,
+    ProjectionEmbeddingMode,
     QdrantVectorBackend,
     QdrantVectorIndexStore,
     QdrantVectorKnowledgeIndex,
@@ -68,6 +69,12 @@ def _utc_now() -> str:
     show_default="embeddinggemma",
 )
 @click.option(
+    "--embedding-serializer-mode",
+    type=click.Choice([mode.value for mode in ProjectionEmbeddingMode]),
+    default=lambda: _env("QDRANT_EMBEDDING_SERIALIZER_MODE", "projection-v3"),
+    show_default="projection-v3",
+)
+@click.option(
     "--timeout-seconds",
     type=float,
     default=lambda: float(_env("QDRANT_TIMEOUT_SECONDS", "30")),
@@ -80,6 +87,7 @@ def main(
     collection: str,
     embedding_url: str,
     embedding_model: str,
+    embedding_serializer_mode: str,
     timeout_seconds: float,
 ) -> None:
     """Manage the dense vector benchmark index."""
@@ -91,6 +99,7 @@ def main(
                 "collection": collection,
                 "embedding_url": embedding_url,
                 "embedding_model": embedding_model,
+                "embedding_serializer_mode": embedding_serializer_mode,
                 "timeout_seconds": timeout_seconds,
             }
         )
@@ -116,6 +125,7 @@ def bootstrap(settings: QdrantVectorSettings) -> None:
             "status": "ready",
             "collection_prefix": settings.collection,
             "projection_version": settings.projection_version,
+            "embedding_serializer_mode": settings.embedding_serializer_mode.value,
             "health": _store(settings).health(),
         }
 
@@ -284,6 +294,7 @@ def _backend_settings(settings: QdrantVectorSettings) -> dict[str, object]:
         "collection": settings.collection,
         "timeout_seconds": settings.timeout_seconds,
         "projection_version": settings.projection_version,
+        "embedding_serializer_mode": settings.embedding_serializer_mode.value,
         "embedding_url": settings.embedding_url,
         "embedding_model": settings.embedding_model,
         "batch_size": settings.batch_size,

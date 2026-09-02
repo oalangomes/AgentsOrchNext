@@ -14,6 +14,8 @@ QDRANT_URL="${QDRANT_URL:-http://localhost:6333}"
 QDRANT_COLLECTION="${QDRANT_COLLECTION:-agentsorch-vector}"
 OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 QDRANT_EMBEDDING_MODEL="${QDRANT_EMBEDDING_MODEL:-embeddinggemma}"
+QDRANT_EMBEDDING_SERIALIZER_MODE="${QDRANT_EMBEDDING_SERIALIZER_MODE:-projection-v3}"
+QDRANT_ARTIFACT_SUFFIX="${QDRANT_ARTIFACT_SUFFIX:-qdrant-vector}"
 DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
 
 usage() {
@@ -34,6 +36,17 @@ if [[ ! -x "$AGENTSORCH_PYTHON" ]]; then
 fi
 if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   echo "Benchmark 006 native max_candidates_per_provider is frozen at 80" >&2
+  exit 2
+fi
+case "$QDRANT_EMBEDDING_SERIALIZER_MODE" in
+  raw|path-content|structural|projection-v3) ;;
+  *)
+    echo "Invalid Qdrant embedding serializer mode: $QDRANT_EMBEDDING_SERIALIZER_MODE" >&2
+    exit 2
+    ;;
+esac
+if [[ ! "$QDRANT_ARTIFACT_SUFFIX" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+  echo "Invalid Qdrant artifact suffix: $QDRANT_ARTIFACT_SUFFIX" >&2
   exit 2
 fi
 
@@ -65,6 +78,7 @@ export QDRANT_URL
 export QDRANT_COLLECTION
 export OLLAMA_URL
 export QDRANT_EMBEDDING_MODEL
+export QDRANT_EMBEDDING_SERIALIZER_MODE
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
 export PYTHONPATH="$AGENTSORCH_ROOT/src:$NATIVE_ROOT"
 
@@ -96,6 +110,9 @@ settings["backend_settings"] = {
     "url": os.environ["QDRANT_URL"],
     "collection": os.environ["QDRANT_COLLECTION"],
     "projection_version": "3",
+    "embedding_serializer_mode": os.environ[
+        "QDRANT_EMBEDDING_SERIALIZER_MODE"
+    ],
     "embedding_url": os.environ["OLLAMA_URL"],
     "embedding_model": os.environ["QDRANT_EMBEDDING_MODEL"],
     "diagnostic_candidate_window": int(os.environ["BENCHMARK_DIAGNOSTIC_WINDOW"]),
@@ -124,12 +141,18 @@ PY
   "$EXPECTED_REVISION" \
   "$EXPECTED_CORPUS_CHECKSUM" \
   "$EXPECTED_PROJECTION_FINGERPRINT" \
-  "$QDRANT_EMBEDDING_MODEL" <<'PY'
+  "$QDRANT_EMBEDDING_MODEL" \
+  "$QDRANT_EMBEDDING_SERIALIZER_MODE" <<'PY'
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+
+from agentsorch.knowledge.backends.qdrant_vector import (
+    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    vector_embedding_serializer_fingerprint,
+)
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 snapshot = payload.get("snapshot")
@@ -142,6 +165,11 @@ expected = {
     "projection_fingerprint": sys.argv[4],
     "embedding_provider": "ollama",
     "embedding_model": sys.argv[5],
+    "embedding_serializer_mode": sys.argv[6],
+    "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    "embedding_serializer_fingerprint": vector_embedding_serializer_fingerprint(
+        sys.argv[6]
+    ),
     "snapshot_status": "ready",
 }
 for key, value in expected.items():
@@ -172,7 +200,7 @@ mkdir -p "$RUN_OUTPUT"
 RUN_ID="$("$AGENTSORCH_PYTHON" -c \
   'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' \
   "$RUN_OUTPUT/execution.json")"
-ARTIFACT_DIR="$NATIVE_ROOT/artifacts/$RUN_ID-qdrant-vector"
+ARTIFACT_DIR="$NATIVE_ROOT/artifacts/$RUN_ID-$QDRANT_ARTIFACT_SUFFIX"
 mkdir -p "$ARTIFACT_DIR"
 cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$VECTOR_INDEX_RESULT" "$ARTIFACT_DIR/qdrant-vector-index.json"

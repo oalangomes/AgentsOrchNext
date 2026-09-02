@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, TypeVar, cast
 from urllib.error import HTTPError, URLError
@@ -36,8 +37,19 @@ from agentsorch.knowledge.search import (
 )
 
 
-VECTOR_EMBEDDING_SERIALIZATION_VERSION = "1"
-_VECTOR_DOCUMENT_FIELDS = (
+VECTOR_EMBEDDING_SERIALIZATION_VERSION = "2"
+
+
+class ProjectionEmbeddingMode(StrEnum):
+    """Document representation sent to the vector embedding provider."""
+
+    RAW = "raw"
+    PATH_CONTENT = "path-content"
+    STRUCTURAL = "structural"
+    PROJECTION_V3 = "projection-v3"
+
+
+_PROJECTION_V3_DOCUMENT_FIELDS = (
     "source_type",
     "knowledge_type",
     "language",
@@ -61,6 +73,21 @@ _VECTOR_DOCUMENT_FIELDS = (
     "structural_tokens",
     "content",
 )
+_DOCUMENT_FIELDS_BY_MODE = {
+    ProjectionEmbeddingMode.RAW: ("content",),
+    ProjectionEmbeddingMode.PATH_CONTENT: ("path", "filename", "content"),
+    ProjectionEmbeddingMode.STRUCTURAL: (
+        "path",
+        "filename",
+        "technical_role",
+        "symbols",
+        "symbol_types",
+        "identifiers",
+        "content",
+    ),
+    ProjectionEmbeddingMode.PROJECTION_V3: _PROJECTION_V3_DOCUMENT_FIELDS,
+}
+_DOCUMENT_SOURCE_FIELDS = {"identifiers": "identifiers_exact"}
 _COLLECTION_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _EXECUTABLE_SYMBOL_TYPES = frozenset(
     {"class", "constructor", "function", "method", "procedure"}
@@ -73,9 +100,13 @@ _EXECUTABLE_PATTERNS = (
 )
 
 
-def vector_embedding_serializer_fingerprint() -> str:
+def vector_embedding_serializer_fingerprint(
+    mode: ProjectionEmbeddingMode | str = ProjectionEmbeddingMode.PROJECTION_V3,
+) -> str:
+    parsed_mode = ProjectionEmbeddingMode(mode)
     payload = {
-        "fields": _VECTOR_DOCUMENT_FIELDS,
+        "fields": _DOCUMENT_FIELDS_BY_MODE[parsed_mode],
+        "mode": parsed_mode.value,
         "version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     }
     rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -90,6 +121,9 @@ class QdrantVectorSettings:
     collection: str = "agentsorch-vector"
     timeout_seconds: float = 30.0
     projection_version: str = PROJECTION_VERSION
+    embedding_serializer_mode: ProjectionEmbeddingMode = (
+        ProjectionEmbeddingMode.PROJECTION_V3
+    )
     embedding_url: str = "http://localhost:11434"
     embedding_model: str = "embeddinggemma"
     batch_size: int = 32
@@ -118,6 +152,12 @@ class QdrantVectorSettings:
                 "Qdrant projection_version must not be empty",
                 category="schema_mismatch",
             )
+        embedding_serializer_mode = _projection_embedding_mode(
+            data.get(
+                "embedding_serializer_mode",
+                ProjectionEmbeddingMode.PROJECTION_V3,
+            )
+        )
         embedding_model = str(data.get("embedding_model", cls.embedding_model)).strip()
         if not embedding_model:
             raise KnowledgeSearchError(
@@ -147,6 +187,7 @@ class QdrantVectorSettings:
             collection=collection,
             timeout_seconds=timeout_seconds,
             projection_version=projection_version,
+            embedding_serializer_mode=embedding_serializer_mode,
             embedding_url=embedding_url,
             embedding_model=embedding_model,
             batch_size=batch_size,
@@ -303,17 +344,32 @@ class OllamaEmbeddingProvider:
 class ProjectionV3EmbeddingSerializer:
     """Deterministic embedding text derived only from Projection v3 fields."""
 
-    def __init__(self, projection_version: str = PROJECTION_VERSION) -> None:
+    def __init__(
+        self,
+        projection_version: str = PROJECTION_VERSION,
+        mode: ProjectionEmbeddingMode | str = ProjectionEmbeddingMode.PROJECTION_V3,
+    ) -> None:
         self.projection_version = projection_version
         self.projection_fingerprint = projection_contract_fingerprint(projection_version)
-        self.serializer_fingerprint = vector_embedding_serializer_fingerprint()
+        self.mode = _projection_embedding_mode(mode)
+        self.document_fields = _DOCUMENT_FIELDS_BY_MODE[self.mode]
+        self.serializer_fingerprint = vector_embedding_serializer_fingerprint(self.mode)
 
     def serialize_record(self, record: ProjectedKnowledgeRecord) -> str:
         fields = record.to_mapping()
         self._validate_projection(fields)
+        if self.mode is ProjectionEmbeddingMode.RAW:
+            rendered = "\n".join(_string_values(fields.get("content"))).strip()
+            if not rendered:
+                raise KnowledgeSearchError(
+                    "Projection v3 record produced empty embedding text",
+                    category="schema_mismatch",
+                )
+            return rendered
         lines: list[str] = []
-        for field_name in _VECTOR_DOCUMENT_FIELDS:
-            values = _string_values(fields.get(field_name))
+        for field_name in self.document_fields:
+            source_field = _DOCUMENT_SOURCE_FIELDS.get(field_name, field_name)
+            values = _string_values(fields.get(source_field))
             if not values:
                 continue
             lines.append(f"{field_name}:")
@@ -392,6 +448,7 @@ class QdrantVectorSnapshot:
     embedding_provider: str
     embedding_model: str
     vector_dimensions: int
+    serializer_mode: ProjectionEmbeddingMode
     serializer_version: str
     serializer_fingerprint: str
     indexed_at: str
@@ -399,12 +456,7 @@ class QdrantVectorSnapshot:
 
     @property
     def point_id(self) -> str:
-        return str(
-            uuid.uuid5(
-                uuid.NAMESPACE_URL,
-                f"agentsorch:qdrant:snapshot:{self.repository}",
-            )
-        )
+        return _snapshot_point_id(self.repository)
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -420,6 +472,7 @@ class QdrantVectorSnapshot:
             "embedding_provider": self.embedding_provider,
             "embedding_model": self.embedding_model,
             "vector_dimensions": self.vector_dimensions,
+            "embedding_serializer_mode": self.serializer_mode.value,
             "embedding_serializer_version": self.serializer_version,
             "embedding_serializer_fingerprint": self.serializer_fingerprint,
             "snapshot_indexed_at": self.indexed_at,
@@ -440,6 +493,9 @@ class QdrantVectorSnapshot:
                 embedding_provider=str(value["embedding_provider"]),
                 embedding_model=str(value["embedding_model"]),
                 vector_dimensions=int(str(value["vector_dimensions"])),
+                serializer_mode=_projection_embedding_mode(
+                    value["embedding_serializer_mode"]
+                ),
                 serializer_version=str(value["embedding_serializer_version"]),
                 serializer_fingerprint=str(value["embedding_serializer_fingerprint"]),
                 indexed_at=str(value["snapshot_indexed_at"]),
@@ -529,7 +585,10 @@ class QdrantVectorIndexStore:
         self.settings = settings
         self.embedder = embedder
         self.compiler = ProjectionV3Compiler(settings.projection_version)
-        self.serializer = ProjectionV3EmbeddingSerializer(settings.projection_version)
+        self.serializer = ProjectionV3EmbeddingSerializer(
+            settings.projection_version,
+            settings.embedding_serializer_mode,
+        )
         self.projection_fingerprint = projection_contract_fingerprint(
             settings.projection_version
         )
@@ -689,6 +748,7 @@ class QdrantVectorIndexStore:
                 embedding_provider=self.embedder.provider_id,
                 embedding_model=self.embedder.model_id,
                 vector_dimensions=dimensions,
+                serializer_mode=self.settings.embedding_serializer_mode,
                 serializer_version=VECTOR_EMBEDDING_SERIALIZATION_VERSION,
                 serializer_fingerprint=self.serializer.serializer_fingerprint,
                 indexed_at=indexed_at,
@@ -898,6 +958,7 @@ class QdrantVectorIndexStore:
             "projection_fingerprint": self.projection_fingerprint,
             "embedding_provider": self.embedder.provider_id,
             "embedding_model": self.embedder.model_id,
+            "serializer_mode": self.settings.embedding_serializer_mode.value,
             "serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
             "serializer_fingerprint": self.serializer.serializer_fingerprint,
         }
@@ -906,6 +967,7 @@ class QdrantVectorIndexStore:
             "projection_fingerprint": snapshot.projection_fingerprint,
             "embedding_provider": snapshot.embedding_provider,
             "embedding_model": snapshot.embedding_model,
+            "serializer_mode": snapshot.serializer_mode.value,
             "serializer_version": snapshot.serializer_version,
             "serializer_fingerprint": snapshot.serializer_fingerprint,
         }
@@ -1089,6 +1151,7 @@ class QdrantVectorBackend:
                         "embedding_model": snapshot.embedding_model,
                         "vector_dimensions": snapshot.vector_dimensions,
                         "embedding_serializer_version": snapshot.serializer_version,
+                        "embedding_serializer_mode": snapshot.serializer_mode.value,
                         "embedding_serializer_fingerprint": snapshot.serializer_fingerprint,
                         "projection_version": snapshot.projection_version,
                         "projection_fingerprint": snapshot.projection_fingerprint,
@@ -1112,6 +1175,7 @@ class QdrantVectorBackend:
             "embedding_model": snapshot.embedding_model,
             "vector_dimensions": snapshot.vector_dimensions,
             "embedding_serializer_version": snapshot.serializer_version,
+            "embedding_serializer_mode": snapshot.serializer_mode.value,
             "embedding_serializer_fingerprint": snapshot.serializer_fingerprint,
             "retrieval_mode": "dense_vector_only",
             "lexical_fallback": False,
@@ -1177,6 +1241,20 @@ def _absolute_http_url(value: str, label: str) -> str:
             category="schema_mismatch",
         )
     return url
+
+
+def _projection_embedding_mode(value: object) -> ProjectionEmbeddingMode:
+    try:
+        return ProjectionEmbeddingMode(str(value))
+    except ValueError as exc:
+        raise KnowledgeSearchError(
+            "Qdrant embedding_serializer_mode is invalid",
+            category="schema_mismatch",
+            metadata={
+                "actual": str(value),
+                "allowed": [mode.value for mode in ProjectionEmbeddingMode],
+            },
+        ) from exc
 
 
 def _positive_float(value: object, name: str) -> float:
