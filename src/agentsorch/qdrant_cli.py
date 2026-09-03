@@ -12,13 +12,16 @@ from typing import Any, TypeVar
 import click
 
 from agentsorch.knowledge.backends.qdrant_vector import (
-    OllamaEmbeddingProvider,
     ProjectionEmbeddingMode,
     QdrantVectorBackend,
     QdrantVectorIndexStore,
     QdrantVectorKnowledgeIndex,
     QdrantVectorSettings,
     UrllibQdrantTransport,
+)
+from agentsorch.knowledge.embedding import (
+    OllamaEmbeddingProvider,
+    OllamaEmbeddingSettings,
 )
 from agentsorch.knowledge.repository.index_operations import (
     RepositoryIndexRuntime,
@@ -307,7 +310,13 @@ def _store(settings: QdrantVectorSettings) -> QdrantVectorIndexStore:
     return QdrantVectorIndexStore(
         UrllibQdrantTransport(settings),
         settings,
-        OllamaEmbeddingProvider(settings),
+        OllamaEmbeddingProvider(
+            OllamaEmbeddingSettings(
+                url=settings.embedding_url,
+                model=settings.embedding_model,
+                timeout_seconds=settings.timeout_seconds,
+            )
+        ),
         clock=_utc_now,
     )
 
