@@ -207,7 +207,10 @@ def validate_backend_retrieval(
     elif config.mode == "dense":
         required.append("dense")
     else:
-        required.extend(("lexical", "dense", "hybrid"))
+        # Report the explicitly requested fusion capability first. The backend
+        # must also expose both source channels, but "hybrid" is the clearest
+        # fail-closed reason for an unsupported hybrid request.
+        required.extend(("hybrid", "dense", "lexical"))
 
     if config.reranking.enabled:
         required.append("reranking")
