@@ -8,11 +8,13 @@ import pytest
 
 import agentsorch.knowledge.backends.qdrant_vector as qdrant_backend
 from agentsorch.knowledge.backends.qdrant_vector import (
-    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
-    ProjectionEmbeddingMode,
     QdrantVectorBackend,
     QdrantVectorSettings,
     QdrantVectorSnapshot,
+)
+from agentsorch.knowledge.embedding import (
+    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    ProjectionEmbeddingMode,
     ProjectionV3EmbeddingSerializer,
     vector_embedding_serializer_fingerprint,
 )
@@ -174,6 +176,7 @@ def test_qdrant_vector_backend_depends_only_on_neutral_projection_contracts() ->
     }
 
     assert "agentsorch.knowledge.projection" in imported_modules
+    assert "agentsorch.knowledge.embedding" in imported_modules
     assert "agentsorch.knowledge.backends.solr" not in imported_modules
     assert "agentsorch.knowledge.backends.solr_projection" not in imported_modules
 
