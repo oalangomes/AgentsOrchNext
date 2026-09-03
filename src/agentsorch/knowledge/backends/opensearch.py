@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.projection import (
     PROJECTION_VERSION,
     ProjectionV3CanonicalDocumentReader,
@@ -693,6 +694,7 @@ class OpenSearchBackend:
     """Projection v3 structured search implemented with OpenSearch BM25."""
 
     backend_id = "opensearch"
+    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
 
     def __init__(
         self,
