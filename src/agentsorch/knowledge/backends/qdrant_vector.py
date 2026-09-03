@@ -10,7 +10,6 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, TypeVar, cast
 from urllib.error import HTTPError, URLError
@@ -20,7 +19,6 @@ from urllib.request import Request, urlopen
 from agentsorch.context.resolution import EvidenceObservation
 from agentsorch.knowledge.projection import (
     PROJECTION_VERSION,
-    ProjectedKnowledgeRecord,
     ProjectionV3Compiler,
     corpus_checksum,
     projection_contract_fingerprint,
