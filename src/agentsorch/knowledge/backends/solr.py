@@ -16,6 +16,14 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from agentsorch.context.resolution import QueryMatchEvidence
+from agentsorch.knowledge.embedding import (
+    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    EmbeddingProvider,
+    ProjectionEmbeddingMode,
+    ProjectionV3EmbeddingSerializer,
+    validate_vector_dimensions,
+    vector_embedding_serializer_fingerprint,
+)
 from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
@@ -149,6 +157,9 @@ _optional_str = optional_str
 
 
 _COLLECTION_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+SOLR_VECTOR_FIELD = "embedding_vector"
+SOLR_VECTOR_DIMENSIONS = 768
+SOLR_VECTOR_FIELD_TYPE = f"knn_vector_{SOLR_VECTOR_DIMENSIONS}"
 _REQUIRED_SCHEMA_FIELDS = frozenset(
     {
         "id",
@@ -188,6 +199,13 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "documentation_text",
         "structural_tokens",
         "canonical_payload",
+        SOLR_VECTOR_FIELD,
+        "embedding_provider",
+        "embedding_model",
+        "vector_dimensions",
+        "embedding_serializer_mode",
+        "embedding_serializer_version",
+        "embedding_serializer_fingerprint",
         "projection_fingerprint",
         "projection_version",
         "snapshot_revision",
@@ -220,6 +238,8 @@ _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "documentation_text": {"type": "text_general"},
     "structural_tokens": {"type": "identifier_ci"},
     "canonical_payload": {"type": "string", "indexed": False, "stored": True},
+    SOLR_VECTOR_FIELD: {"type": SOLR_VECTOR_FIELD_TYPE, "indexed": True, "stored": True},
+    "vector_dimensions": {"type": "pint"},
     "projection_fingerprint": {"type": "string"},
 }
 
@@ -267,6 +287,8 @@ class SolrSettings:
     url: str = "http://localhost:8983/solr"
     collection: str = "agentsorch-knowledge"
     timeout_seconds: float = 10.0
+    embedding_url: str = "http://localhost:11434"
+    vector_dimensions: int = SOLR_VECTOR_DIMENSIONS
     projection_version: str = SOLR_PROJECTION_VERSION
     field_boosts: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SOLR_FIELD_BOOSTS))
     signal_type_boosts: dict[str, float] = field(
@@ -291,11 +313,21 @@ class SolrSettings:
                 "Solr collection contains unsupported characters",
                 category="schema_mismatch",
             )
+        embedding_url = str(data.get("embedding_url", cls.embedding_url)).rstrip("/")
+        embedding_parsed = urlparse(embedding_url)
+        if embedding_parsed.scheme not in {"http", "https"} or not embedding_parsed.netloc:
+            raise KnowledgeSearchError(
+                "Solr embedding_url must be an absolute HTTP(S) URL",
+                category="schema_mismatch",
+            )
         try:
             timeout = float(
                 cast(float | int | str, data.get("timeout_seconds", cls.timeout_seconds))
             )
             batch_size = int(cast(float | int | str, data.get("batch_size", cls.batch_size)))
+            vector_dimensions = int(
+                cast(float | int | str, data.get("vector_dimensions", cls.vector_dimensions))
+            )
         except (TypeError, ValueError) as exc:
             raise KnowledgeSearchError(
                 "Solr timeout_seconds and batch_size must be numeric",
@@ -311,11 +343,22 @@ class SolrSettings:
                 "Solr batch_size must be between 1 and 5000",
                 category="schema_mismatch",
             )
+        if vector_dimensions != SOLR_VECTOR_DIMENSIONS:
+            raise KnowledgeSearchError(
+                f"Solr vector_dimensions is frozen at {SOLR_VECTOR_DIMENSIONS}",
+                category="schema_mismatch",
+                metadata={
+                    "expected_dimensions": SOLR_VECTOR_DIMENSIONS,
+                    "actual_dimensions": vector_dimensions,
+                },
+            )
         controls = validate_projection_v3_controls(data, backend_name="Solr")
         return cls(
             url=url,
             collection=collection,
             timeout_seconds=timeout,
+            embedding_url=embedding_url,
+            vector_dimensions=vector_dimensions,
             projection_version=controls.projection_version,
             field_boosts=controls.field_boosts,
             signal_type_boosts=controls.signal_type_boosts,
@@ -457,6 +500,12 @@ class SolrIndexSnapshot:
     projection_version: str
     indexed_at: str
     status: str = "ready"
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    vector_dimensions: int | None = None
+    embedding_serializer_mode: str | None = None
+    embedding_serializer_version: str | None = None
+    embedding_serializer_fingerprint: str | None = None
     projection_fingerprint: str | None = field(
         default_factory=projection_contract_fingerprint
     )
@@ -475,6 +524,36 @@ class SolrIndexSnapshot:
             "snapshot_revision": self.revision,
             "corpus_checksum": self.corpus_checksum,
             "document_count": self.document_count,
+            **(
+                {"embedding_provider": self.embedding_provider}
+                if self.embedding_provider is not None
+                else {}
+            ),
+            **(
+                {"embedding_model": self.embedding_model}
+                if self.embedding_model is not None
+                else {}
+            ),
+            **(
+                {"vector_dimensions": self.vector_dimensions}
+                if self.vector_dimensions is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_mode": self.embedding_serializer_mode}
+                if self.embedding_serializer_mode is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_version": self.embedding_serializer_version}
+                if self.embedding_serializer_version is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_fingerprint": self.embedding_serializer_fingerprint}
+                if self.embedding_serializer_fingerprint is not None
+                else {}
+            ),
             "projection_fingerprint": self.projection_fingerprint,
             "projection_version": self.projection_version,
             "snapshot_indexed_at": self.indexed_at,
@@ -493,6 +572,36 @@ class SolrIndexSnapshot:
                 projection_version=str(value["projection_version"]),
                 indexed_at=str(value["snapshot_indexed_at"]),
                 status=str(value["snapshot_status"]),
+                embedding_provider=(
+                    None
+                    if value.get("embedding_provider") is None
+                    else str(value["embedding_provider"])
+                ),
+                embedding_model=(
+                    None
+                    if value.get("embedding_model") is None
+                    else str(value["embedding_model"])
+                ),
+                vector_dimensions=(
+                    None
+                    if value.get("vector_dimensions") is None
+                    else int(cast(float | int | str, value["vector_dimensions"]))
+                ),
+                embedding_serializer_mode=(
+                    None
+                    if value.get("embedding_serializer_mode") is None
+                    else str(value["embedding_serializer_mode"])
+                ),
+                embedding_serializer_version=(
+                    None
+                    if value.get("embedding_serializer_version") is None
+                    else str(value["embedding_serializer_version"])
+                ),
+                embedding_serializer_fingerprint=(
+                    None
+                    if value.get("embedding_serializer_fingerprint") is None
+                    else str(value["embedding_serializer_fingerprint"])
+                ),
                 projection_fingerprint=(
                     None
                     if value.get("projection_fingerprint") is None
@@ -1204,7 +1313,11 @@ class SolrBackend:
     """BM25 + structured-fields implementation of KnowledgeSearchBackend."""
 
     backend_id = "solr"
-    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
+    retrieval_capabilities = RetrievalBackendCapabilities(
+        lexical=True,
+        dense=True,
+        hybrid=True,
+    )
 
     def __init__(
         self,
