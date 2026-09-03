@@ -16,6 +16,7 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from agentsorch.context.resolution import QueryMatchEvidence
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     KnowledgeSearchResponse,
@@ -1203,6 +1204,7 @@ class SolrBackend:
     """BM25 + structured-fields implementation of KnowledgeSearchBackend."""
 
     backend_id = "solr"
+    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
 
     def __init__(
         self,
