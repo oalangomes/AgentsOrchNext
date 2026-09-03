@@ -281,11 +281,25 @@ class KnowledgeSearchProvider:
             ) from exc
         try:
             retrieval = _configured_retrieval(definition.settings)
+            declared_capabilities = _declared_retrieval_capabilities(backend)
             if retrieval is not None:
+                if declared_capabilities is None:
+                    requested = (
+                        "hybrid"
+                        if retrieval.hybrid.enabled
+                        else "dense"
+                        if retrieval.dense.enabled
+                        else "lexical"
+                    )
+                    raise RetrievalConfigurationError(
+                        f"backend {backend_id!r} does not declare retrieval capabilities",
+                        category="unsupported_capability",
+                        metadata={"backend": backend_id, "capability": requested},
+                    )
                 validate_backend_retrieval(
                     retrieval,
                     backend_id=backend_id,
-                    capabilities=backend.retrieval_capabilities,
+                    capabilities=declared_capabilities,
                 )
         except RetrievalConfigurationError as exc:
             raise ContextProviderError(
@@ -396,7 +410,13 @@ class KnowledgeSearchProvider:
                     if retrieval is not None
                     else {"configuration": "legacy_compatible"}
                 ),
-                "backend_retrieval_capabilities": backend.retrieval_capabilities.to_mapping(),
+                **(
+                    {
+                        "backend_retrieval_capabilities": declared_capabilities.to_mapping()
+                    }
+                    if declared_capabilities is not None
+                    else {}
+                ),
             },
         )
 
@@ -487,6 +507,13 @@ def _configured_backend(settings: dict[str, object], default: str | None) -> str
             category="unavailable",
         )
     return backend_id
+
+
+def _declared_retrieval_capabilities(
+    backend: KnowledgeSearchBackend,
+) -> RetrievalBackendCapabilities | None:
+    value = getattr(backend, "retrieval_capabilities", None)
+    return value if isinstance(value, RetrievalBackendCapabilities) else None
 
 
 def _configured_retrieval(settings: dict[str, object]) -> RetrievalConfig | None:
