@@ -118,6 +118,13 @@ The neutral `retrieval` section is never copied into `backend_settings`.
 Endpoint/index/collection, transport/security and engine-native tuning remain
 owned by each backend adapter.
 
+The reusable embedding boundary lives in `agentsorch.knowledge.embedding`:
+`EmbeddingProvider`, `OllamaEmbeddingProvider`, `ProjectionV3EmbeddingSerializer`,
+serializer version/fingerprint and vector-dimension validation are independent
+from Qdrant. Qdrant keeps ownership of collection naming, payloads, filters,
+transport, snapshots and query semantics. Solr/OpenSearch dense slices can
+therefore reuse the neutral embedding representation without importing a
+Qdrant backend.
 For compatibility, a provider definition created before this contract and
 omitting `settings.retrieval` keeps its exact historical backend behavior. This
 is especially important for the existing Qdrant dense-only benchmark. Once a
