@@ -2,6 +2,7 @@
 
 status: active
 issue: #126
+parent_epic: #136
 pr: pending
 owner: ChatGPT / Alan
 
@@ -19,6 +20,7 @@ transactions, without changing existing Demand/Lifecycle persistence semantics.
 - `tests/AGENTS.md`
 - `skills/agentsorch-architecture-guardian/SKILL.md`
 - `skills/agentsorch-architecture-guardian/references/architecture-invariants.md`
+- `docs/adr/0031-local-durable-runtime-persistence-sqlite.md`
 
 Relevant review invariants: AG-05, AG-13, AG-18, AG-20.
 
