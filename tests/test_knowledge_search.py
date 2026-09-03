@@ -843,3 +843,55 @@ def test_qdrant_rejects_hybrid_capability_before_network_execution(
         "backend": "qdrant-vector",
         "capability": "hybrid",
     }
+
+
+
+def test_invalid_hybrid_mode_fails_during_configuration_load(tmp_path: Path) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  local-semantic-code:\n"
+            "    settings:\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: false\n"
+            "        hybrid:\n"
+            "          enabled: true\n"
+            "          strategy: rrf\n"
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        RetrievalConfigurationError,
+        match="requires retrieval.dense.enabled",
+    ):
+        load_config(tmp_path, include_global=False)
+
+
+def test_backend_support_is_not_confused_with_configuration_semantics(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  local-semantic-code:\n"
+            "    settings:\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: true\n"
+            "        hybrid:\n"
+            "          enabled: false\n"
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(tmp_path, include_global=False)
+
+    retrieval = config.context_providers["local-semantic-code"].settings["retrieval"]
+    assert isinstance(retrieval, dict)
+    assert retrieval["dense"]["enabled"] is True
