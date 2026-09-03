@@ -93,6 +93,13 @@ _SCHEMA_TYPES = {
     "documentation_text": "text_general",
     "structural_tokens": "identifier_ci",
     "canonical_payload": "string",
+    "embedding_vector": "knn_vector_768",
+    "embedding_provider": "string",
+    "embedding_model": "string",
+    "vector_dimensions": "pint",
+    "embedding_serializer_mode": "string",
+    "embedding_serializer_version": "string",
+    "embedding_serializer_fingerprint": "string",
     "projection_fingerprint": "string",
     "projection_version": "string",
     "snapshot_revision": "string",
@@ -111,6 +118,14 @@ def _schema_fields() -> list[dict[str, object]]:
     canonical_payload = next(item for item in fields if item["name"] == "canonical_payload")
     canonical_payload["indexed"] = False
     return fields
+
+
+class FakeEmbeddingProvider:
+    provider_id = "fake-embedding"
+    model_id = "fixture-model"
+
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        return tuple(tuple(float(index) / 768 for index in range(768)) for _ in texts)
 
 
 class MemorySolrTransport:
@@ -340,6 +355,67 @@ def _snapshot(document: KnowledgeDocument, *, revision: str = "rev-a") -> SolrIn
         projection_version=SOLR_PROJECTION_VERSION,
         indexed_at="2026-08-14T00:00:00+00:00",
     )
+
+
+def test_vector_indexing_is_opt_in_and_preserves_lexical_projection() -> None:
+    document = _document()
+    transport = MemorySolrTransport()
+    lexical_store = _store(transport)
+
+    lexical_store.full_rebuild(
+        RepositoryIndexResult(
+            repository=document.repository,
+            branch=document.branch,
+            revision=document.revision,
+            documents=(document,),
+        )
+    )
+
+    lexical_record = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    )
+    lexical_snapshot = lexical_store.load_snapshot(document.repository)
+    assert "embedding_vector" not in lexical_record
+    assert lexical_snapshot.embedding_provider is None
+    assert lexical_snapshot.embedding_model is None
+    assert lexical_snapshot.vector_dimensions is None
+
+
+def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors() -> None:
+    document = _document()
+    transport = MemorySolrTransport()
+    store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+
+    result = store.full_rebuild(
+        RepositoryIndexResult(
+            repository=document.repository,
+            branch=document.branch,
+            revision=document.revision,
+            documents=(document,),
+        )
+    )
+
+    record = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    )
+    assert len(cast(list[float], record["embedding_vector"])) == 768
+    assert result.snapshot.embedding_provider == "fake-embedding"
+    assert result.snapshot.embedding_model == "fixture-model"
+    assert result.snapshot.vector_dimensions == 768
+    assert result.snapshot.embedding_serializer_mode == "projection-v3"
+    assert result.snapshot.embedding_serializer_version == "2"
+    assert result.snapshot.embedding_serializer_fingerprint
+    assert store.load_snapshot(document.repository) == result.snapshot
 
 
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
