@@ -11,6 +11,7 @@ ContextResolver
             -> LocalSemanticBackend
             -> SolrBackend
             -> OpenSearchBackend
+            -> QdrantVectorBackend
 ```
 
 The Resolver only invokes the generic context-provider contract. The
@@ -63,6 +64,53 @@ Query-match normalization receives explicit provenance so the established
 distinct. Raw ranks and scores may differ while normalized semantics and Resolver
 policy remain shared.
 
+## Backend-neutral retrieval intent
+
+Retrieval mode is product intent and is configured independently from the
+selected engine:
+
+```yaml
+retrieval:
+  dense:
+    enabled: false
+    embedding:
+      provider: ollama
+      model: embeddinggemma
+  hybrid:
+    enabled: false
+    strategy: rrf
+  reranking:
+    enabled: false
+  ltr:
+    enabled: false
+```
+
+The current semantics are:
+
+```text
+dense=false, hybrid=false -> lexical/structured
+dense=true,  hybrid=false -> dense-only
+dense=true,  hybrid=true  -> lexical/structured + dense + fusion
+dense=false, hybrid=true  -> invalid configuration
+```
+
+`rrf` is the only accepted fusion strategy in this foundation. Solr and
+OpenSearch currently declare lexical support only; their dense/hybrid mechanics
+belong to later issues. Qdrant declares dense support only. Requested
+capabilities are validated by the core before backend execution and unsupported
+requests fail with the stable `unsupported_capability` category. There is no
+silent downgrade or fallback.
+
+The neutral `retrieval` section is never copied into `backend_settings`.
+Endpoint/index/collection, transport/security and engine-native tuning remain
+owned by each backend adapter.
+
+For compatibility, a provider definition created before this contract and
+omitting `settings.retrieval` keeps its exact historical backend behavior. This
+is especially important for the existing Qdrant dense-only benchmark. Once a
+neutral `retrieval` section is present, it is authoritative; Qdrant consumes the
+neutral embedding provider/model identity and the core validates the requested
+mode before search.
 ## Declarative selection
 
 ```json
@@ -132,4 +180,6 @@ OpenSearch Query DSL and uses repository-scoped blue/green aliases for safe full
 replacement. It has no dependency on the Solr backend module. See
 [`opensearch-knowledge-search.md`](opensearch-knowledge-search.md).
 
-Embeddings, vector search, LTR and GraphRAG remain outside these implementations.
+Qdrant remains the experimental dense-vector implementation over Projection v3.
+Solr/OpenSearch dense and hybrid mechanics, reranking, LTR and GraphRAG remain
+outside this foundation.
