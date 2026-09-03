@@ -20,6 +20,7 @@ from agentsorch.knowledge.projection import (
     ProjectedKnowledgeRecord,
     projection_contract_fingerprint,
 )
+from agentsorch.knowledge.retrieval import RetrievalConfig
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     SearchIntent,
@@ -397,6 +398,51 @@ def test_vector_backend_returns_dense_score_without_fabricating_query_evidence()
         condition["key"]
         for condition in cast(list[dict[str, object]], query_filter["must"])
     } >= {"record_kind", "repository", "document_revision", "knowledge_type"}
+
+
+def test_vector_backend_consumes_neutral_dense_embedding_identity() -> None:
+    snapshot = _snapshot()
+    transport = FakeQdrantTransport(snapshot)
+    backend = QdrantVectorBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: FakeEmbeddingProvider(),
+        timer=lambda: 1.0,
+    )
+    retrieval = RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "fake-embedding",
+                    "model": "fixture-model",
+                },
+            }
+        }
+    )
+
+    response = backend.search(
+        SearchIntent(semantic_terms=("medication usage history",)),
+        SearchScope(
+            workspace=Path("."),
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=80,
+            settings={
+                "url": "http://qdrant.test:6333",
+                "collection": "agentsorch-vector",
+                "embedding_url": "http://ollama.test:11434",
+                "embedding_model": "legacy-wrong-model",
+                "projection_version": "3",
+            },
+            retrieval=retrieval,
+        ),
+        (),
+    )
+
+    assert response.status == "success"
+    assert response.metadata["embedding_provider"] == "fake-embedding"
+    assert response.metadata["embedding_model"] == "fixture-model"
 
 
 def test_vector_backend_fails_closed_when_embedding_model_does_not_match_snapshot() -> None:
