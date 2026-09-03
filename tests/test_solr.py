@@ -357,34 +357,45 @@ def _snapshot(document: KnowledgeDocument, *, revision: str = "rev-a") -> SolrIn
     )
 
 
-def test_vector_indexing_is_opt_in_and_preserves_lexical_projection() -> None:
-    document = _document()
+def _vector_index_result(tmp_path: Path) -> RepositoryIndexResult:
+    (tmp_path / "service.py").write_text(
+        "def load_history():\n    return True\n",
+        encoding="utf-8",
+    )
+    return RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+        )
+    ).index(tmp_path)
+
+
+def test_vector_indexing_is_opt_in_and_preserves_lexical_projection(
+    tmp_path: Path,
+) -> None:
+    result = _vector_index_result(tmp_path)
     transport = MemorySolrTransport()
     lexical_store = _store(transport)
 
-    lexical_store.full_rebuild(
-        RepositoryIndexResult(
-            repository=document.repository,
-            branch=document.branch,
-            revision=document.revision,
-            documents=(document,),
-        )
-    )
+    lexical_store.full_rebuild(result)
 
     lexical_record = next(
         item
         for item in transport.documents.values()
         if item.get("record_kind") == "knowledge"
     )
-    lexical_snapshot = lexical_store.load_snapshot(document.repository)
+    lexical_snapshot = lexical_store.load_snapshot(result.repository)
     assert "embedding_vector" not in lexical_record
     assert lexical_snapshot.embedding_provider is None
     assert lexical_snapshot.embedding_model is None
     assert lexical_snapshot.vector_dimensions is None
 
 
-def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors() -> None:
-    document = _document()
+def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors(
+    tmp_path: Path,
+) -> None:
+    index_result = _vector_index_result(tmp_path)
     transport = MemorySolrTransport()
     store = SolrIndexStore(
         transport,
@@ -394,14 +405,7 @@ def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors
         timer=lambda: 1.0,
     )
 
-    result = store.full_rebuild(
-        RepositoryIndexResult(
-            repository=document.repository,
-            branch=document.branch,
-            revision=document.revision,
-            documents=(document,),
-        )
-    )
+    result = store.full_rebuild(index_result)
 
     record = next(
         item
@@ -415,7 +419,7 @@ def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors
     assert result.snapshot.embedding_serializer_mode == "projection-v3"
     assert result.snapshot.embedding_serializer_version == "2"
     assert result.snapshot.embedding_serializer_fingerprint
-    assert store.load_snapshot(document.repository) == result.snapshot
+    assert store.load_snapshot(index_result.repository) == result.snapshot
 
 
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
