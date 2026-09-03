@@ -11,6 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Never
 
 from jsonschema import Draft202012Validator
 
@@ -958,6 +959,42 @@ class ImplementationUnit:
         return mapping
 
 
+class _FrozenEnvelopeMap(dict[str, object]):
+    """Deeply immutable JSON object for new envelope records only."""
+
+    def _deny(self, *args: object, **kwargs: object) -> Never:
+        raise TypeError("ExecutionContextEnvelope is immutable")
+
+    __setitem__ = _deny
+    __delitem__ = _deny
+    clear = _deny
+    pop = _deny
+    popitem = _deny
+    setdefault = _deny
+    update = _deny
+    __ior__ = _deny
+
+    def __deepcopy__(self, memo: dict[int, object]) -> _FrozenEnvelopeMap:
+        return self
+
+
+def _freeze_envelope_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        return _FrozenEnvelopeMap({str(key): _freeze_envelope_value(item)
+                                   for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_envelope_value(item) for item in value)
+    return value
+
+
+def _thaw_envelope_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(key): _thaw_envelope_value(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_thaw_envelope_value(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class ExecutionContextEnvelope:
     """Immutable executor-independent contract for exactly one execution."""
@@ -988,6 +1025,24 @@ class ExecutionContextEnvelope:
     completion_criteria: tuple[str, ...] = ()
     provenance: dict[str, object] = field(default_factory=dict)
     checksum: str = ""
+    scope_ref: str = ""
+    source_ref: str = ""
+    workspace_ref: str = ""
+    base_revision: str = ""
+    read_scope: tuple[str, ...] = ()
+    write_scope: tuple[str, ...] = ()
+    isolation_ref: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.schema_version == 5:
+            if not all((self.scope_ref, self.source_ref, self.workspace_ref,
+                        self.base_revision, self.read_scope, self.write_scope)):
+                raise ValueError("mutable envelope requires complete source and scope coordinates")
+            for name in ("effective_permissions", "provenance"):
+                object.__setattr__(self, name, _freeze_envelope_value(getattr(self, name)))
+        elif any((self.scope_ref, self.source_ref, self.workspace_ref, self.base_revision,
+                  self.read_scope, self.write_scope, self.isolation_ref)):
+            raise ValueError("mutable source coordinates require Envelope v5")
 
     @classmethod
     def create(
@@ -1016,6 +1071,13 @@ class ExecutionContextEnvelope:
         expected_artifact_contracts: tuple[ArtifactContract, ...] = (),
         completion_criteria: tuple[str, ...] = (),
         provenance: Mapping[str, object] | None = None,
+        scope_ref: str = "",
+        source_ref: str = "",
+        workspace_ref: str = "",
+        base_revision: str = "",
+        read_scope: tuple[str, ...] = (),
+        write_scope: tuple[str, ...] = (),
+        isolation_ref: str | None = None,
     ) -> ExecutionContextEnvelope:
         if not execution_id:
             raise ValueError("an execution context envelope requires an execution id")
@@ -1024,9 +1086,13 @@ class ExecutionContextEnvelope:
         )
         if not contracts:
             raise ValueError("an execution context envelope requires expected artifact contracts")
+        is_v5 = bool(scope_ref or source_ref or workspace_ref or base_revision or read_scope or write_scope or isolation_ref)
+        if is_v5 and not all((scope_ref, source_ref, workspace_ref, base_revision,
+                              read_scope, write_scope)):
+            raise ValueError("mutable envelope requires complete source and scope coordinates")
         is_v4 = bool(required_input_contract_refs)
         is_v3 = bool(
-            len(contracts) != 1
+            is_v5 or len(contracts) != 1
             or role_profile_ref
             or input_artifact_refs
             or context_view_ref
@@ -1074,6 +1140,25 @@ class ExecutionContextEnvelope:
                 }
             }
             semantic_content["expected_artifact_contract"] = contracts[0].to_mapping()
+        if is_v5:
+            # v2-v4 hash rules are historical. v5 hashes governed work, not the
+            # aggregate audit snapshot or arbitrary correlation provenance.
+            semantic_content.pop("base_state_checksum")
+            semantic_content.pop("context_view_ref")
+            semantic_content["provenance"] = {
+                key: value for key, value in (provenance or {}).items()
+                if key in {"role_profile_ref", "policy_ref", "decision_refs",
+                           "effective_policy_checksum"}
+            }
+            semantic_content.update({
+                "schema_version": 5, "scope_ref": scope_ref,
+                "source_ref": source_ref, "workspace_ref": workspace_ref,
+                "base_revision": base_revision, "read_scope": list(read_scope),
+                "write_scope": list(write_scope), "isolation_ref": isolation_ref,
+            })
+            for name in ("capability_grants", "source_artifact_refs", "required_input_contract_refs",
+                         "read_scope", "write_scope"):
+                semantic_content[name] = sorted(_string_tuple(semantic_content[name]))
         operational_identity = {
             **semantic_content,
             "execution_id": execution_id,
@@ -1092,7 +1177,7 @@ class ExecutionContextEnvelope:
             capability_grants=capability_grants,
             expected_artifact_contract=contracts[0] if not is_v3 else None,
             source_artifact_refs=source_artifact_refs,
-            schema_version=4 if is_v4 else (3 if is_v3 else 2),
+            schema_version=5 if is_v5 else (4 if is_v4 else (3 if is_v3 else 2)),
             role_profile_ref=role_profile_ref,
             role_profile_version=role_profile_version,
             input_artifact_refs=input_artifact_refs,
@@ -1106,6 +1191,9 @@ class ExecutionContextEnvelope:
             completion_criteria=completion_criteria,
             provenance=_mapping(provenance or {}),
             checksum=content_checksum(semantic_content),
+            scope_ref=scope_ref, source_ref=source_ref, workspace_ref=workspace_ref,
+            base_revision=base_revision, read_scope=read_scope, write_scope=write_scope,
+            isolation_ref=isolation_ref,
         )
 
     @classmethod
@@ -1149,6 +1237,13 @@ class ExecutionContextEnvelope:
             completion_criteria=_string_tuple(data.get("completion_criteria", [])),
             provenance=_mapping(data.get("provenance", {})),
             checksum=str(data["checksum"]),
+            scope_ref=str(data.get("scope_ref", "")),
+            source_ref=str(data.get("source_ref", "")),
+            workspace_ref=str(data.get("workspace_ref", "")),
+            base_revision=str(data.get("base_revision", "")),
+            read_scope=_string_tuple(data.get("read_scope", [])),
+            write_scope=_string_tuple(data.get("write_scope", [])),
+            isolation_ref=str(data["isolation_ref"]) if data.get("isolation_ref") else None,
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -1189,9 +1284,33 @@ class ExecutionContextEnvelope:
                 "provenance": self.provenance,
             }
         )
-        if self.schema_version == 4:
+        if self.schema_version >= 4:
             mapping["required_input_contract_refs"] = list(self.required_input_contract_refs)
+        if self.schema_version == 5:
+            mapping.update({
+                "scope_ref": self.scope_ref, "source_ref": self.source_ref,
+                "workspace_ref": self.workspace_ref, "base_revision": self.base_revision,
+                "read_scope": list(self.read_scope), "write_scope": list(self.write_scope),
+                "isolation_ref": self.isolation_ref,
+            })
+            mapping = _mapping(_thaw_envelope_value(mapping))
         return mapping
+
+    def semantic_checksum_is_valid(self) -> bool:
+        if self.schema_version != 5:
+            raise ValueError("semantic verification uses the v5 projection only")
+        content = self.to_mapping()
+        for key in ("id", "execution_id", "run_id", "base_state_version",
+                    "base_state_checksum", "context_view_ref", "checksum"):
+            content.pop(key)
+        content["expected_artifact_contracts"] = [item.to_mapping() for item in self.expected_artifact_contracts]
+        content["provenance"] = {key: value for key, value in _mapping(content["provenance"]).items()
+                                 if key in {"role_profile_ref", "policy_ref", "decision_refs",
+                                            "effective_policy_checksum"}}
+        for name in ("capability_grants", "source_artifact_refs", "required_input_contract_refs",
+                     "read_scope", "write_scope"):
+            content[name] = sorted(_string_tuple(content[name]))
+        return self.checksum == content_checksum(content)
 
 
 def _envelope_contract_mapping(contract: ArtifactContract) -> dict[str, object]:

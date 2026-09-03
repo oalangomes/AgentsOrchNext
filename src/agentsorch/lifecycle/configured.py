@@ -35,6 +35,10 @@ from agentsorch.context.query.durability import (
     PersistedContextQueryPlan,
     persist_context_query_plan,
 )
+from agentsorch.execution.mutable import DeterministicMutableFake, MutableSourceRequest, MutablePolicyViolation
+from agentsorch.lifecycle.mutable_execution import (
+    execute_mutable_proposal, handoff_evidence, handoff_inputs, restricted_resolver,
+)
 from agentsorch.context.query.strategies import (
     DeterministicQueryPlanningStrategy,
     QueryPlanningStrategyProtocol,
@@ -181,6 +185,42 @@ class RoleProfile:
 
 
 @dataclass(frozen=True)
+class MutableExecutionPolicy:
+    """Organization-owned field mapping and explicit isolated parallel permission."""
+
+    handoff_contract_ref: str
+    scope_field: str
+    change_targets_field: str
+    change_refs_field: str
+    allow_isolated_parallel: bool
+    result_boundary: str = "proposal"
+
+    def __post_init__(self) -> None:
+        if not all((self.handoff_contract_ref, self.scope_field,
+                    self.change_targets_field, self.change_refs_field)):
+            raise ValueError("mutable policy requires explicit artifact field mapping")
+        if self.result_boundary != "proposal":
+            raise ValueError("mutable execution currently stops at proposal")
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> MutableExecutionPolicy:
+        parallel = data.get("allow_isolated_parallel")
+        if not isinstance(parallel, bool):
+            raise ValueError("mutable parallel permission must be explicit")
+        return cls(
+            handoff_contract_ref=str(data["handoff_contract_ref"]),
+            scope_field=str(data["scope_field"]),
+            change_targets_field=str(data["change_targets_field"]),
+            change_refs_field=str(data["change_refs_field"]),
+            allow_isolated_parallel=parallel,
+            result_boundary=str(data["result_boundary"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class ExecutionPolicy:
     """Organization-owned binding selection and external-attempt policy."""
 
@@ -192,6 +232,7 @@ class ExecutionPolicy:
     validations: tuple[dict[str, object], ...] = ()
     schema_version: int = 1
     attempt_policy: ExecutionAttemptPolicy | None = None
+    mutable_execution: MutableExecutionPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.selection not in {"required", "preferred_with_fallback", "capability_based"}:
@@ -202,12 +243,14 @@ class ExecutionPolicy:
             raise ValueError("required ExecutionPolicy must name exactly one binding")
         if not set(self.preferred_binding_refs).issubset(self.eligible_binding_refs):
             raise ValueError("preferred bindings must be eligible")
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported ExecutionPolicy schema version")
         if self.schema_version == 1 and self.attempt_policy is not None:
             raise ValueError("v1 ExecutionPolicy cannot carry attempt policy")
-        if self.schema_version == 2 and self.attempt_policy is None:
+        if self.schema_version >= 2 and self.attempt_policy is None:
             raise ValueError("v2 ExecutionPolicy requires attempt policy")
+        if (self.schema_version == 3) != (self.mutable_execution is not None):
+            raise ValueError("mutable execution requires explicit ExecutionPolicy v3")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionPolicy:
@@ -226,6 +269,8 @@ class ExecutionPolicy:
                 if raw_attempt is not None
                 else None
             ),
+            mutable_execution=(MutableExecutionPolicy.from_mapping(_mapping(data["mutable_execution"]))
+                               if data.get("mutable_execution") is not None else None),
         )
 
     def to_mapping(self) -> dict[str, object]:
@@ -240,6 +285,8 @@ class ExecutionPolicy:
         }
         if self.attempt_policy is not None:
             result["attempt_policy"] = self.attempt_policy.to_mapping()
+        if self.mutable_execution is not None:
+            result["mutable_execution"] = self.mutable_execution.to_mapping()
         return result
 
 
@@ -1041,6 +1088,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         executor: LifecycleExecutor,
         binding_availability: Mapping[str, bool],
         context_resolver: ContextResolver,
+        stage_instance_id: str | None = None,
+        mutable_source: MutableSourceRequest | None = None,
     ) -> Slice01AdvanceResult:
         """Advance one current StageInstance through configured lifecycle semantics."""
         admission = self.admit(demand=demand, sources=sources)
@@ -1138,6 +1187,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 if stage_candidate.stage_id in order
                 and stage_candidate.status in {"ready", "blocked"}
                 and stage_candidate.id not in leased_stage_ids
+                and (stage_instance_id is None or stage_candidate.id == stage_instance_id)
             ),
             key=lambda item: (order[item.stage_id], item.scope_ref, item.id),
         )
@@ -1146,6 +1196,13 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         stage = runnable[0]
         definition = self.catalog.lifecycle.stage(stage.stage_id)
         role = self.catalog.role(definition.role_profile_ref)
+        mutable_policy = self.catalog.policy(definition.execution_policy_ref).mutable_execution
+        mutable_inputs: tuple[ArtifactCandidate, ...] = ()
+        if mutable_policy is not None:
+            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
+                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            mutable_inputs = handoff_inputs(self, repository, state, stage, definition)
+            context_resolver = restricted_resolver(context_resolver)
         blocked_with_pending_action = False
         if stage.status == "blocked":
             if self._blocked_is_terminal(state, stage.id):
@@ -1211,6 +1268,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         state = resolved_context.state
         needs = resolved_context.needs
         evidence = resolved_context.evidence
+        if mutable_policy is not None:
+            evidence += handoff_evidence(mutable_inputs)
         required_unresolved = tuple(
             item
             for item in needs
@@ -1323,6 +1382,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
         needs = projected_context.needs
         context_view = projected_context.view
+        if mutable_policy is not None and not {item.id for item in mutable_inputs}.issubset(
+            context_view.evidence_refs
+        ):
+            raise MutablePolicyViolation("required_handoff_projection_lost")
         if projected_context.required_lost:
             state = repository.append(
                 event_type="stage.blocked",
@@ -1338,6 +1401,15 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
             return Slice01AdvanceResult(admission=admission, state=state)
         state = repository.append(event_type="context.view.recorded", payload={"context_view": context_view.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+        if mutable_policy is not None:
+            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
+                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            state = execute_mutable_proposal(
+                self, repository=repository, stage=stage, definition=definition, run_id=run_id,
+                context_view=context_view, request=mutable_source, executor=executor,
+                binding_availability=binding_availability,
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
         policy = self.catalog.policy(definition.execution_policy_ref)
         selection = self.catalog.select_binding(policy, binding_availability)
         if selection.binding is None:
@@ -3275,6 +3347,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             if event.type == "stage.blocked" and event.stage_instance_id == stage_id
         ]
         terminal_reasons = {
+            "mutable_policy_violation",
+            "mutable_execution_unsuccessful",
             "correction_limit_exceeded",
             "lifecycle_loop_limit_exceeded",
             "execution_attempt_abandoned",
@@ -3617,6 +3691,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         contracts: tuple[ArtifactContract, ...],
         result: ExecutionResult,
         run_id: str,
+        *,
+        validate_proposals: bool = True,
     ) -> tuple[
         CanonicalDemandState,
         tuple[ArtifactCandidate, ...],
@@ -3711,6 +3787,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             if count == 0:
                 errors.append(f"required_output_missing:{ref}")
         validations: dict[str, ValidationReport] = {}
+        if not validate_proposals:
+            return state, tuple(candidates), validations, tuple(sorted(set(errors)))
         for candidate in candidates:
             contract = expected.get(f"{candidate.contract_id}@{candidate.contract_version}")
             if contract is None:

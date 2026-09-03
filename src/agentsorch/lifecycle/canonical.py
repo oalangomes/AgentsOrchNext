@@ -169,7 +169,7 @@ def to_canonical_execution_context_envelope(
 ) -> dict[str, object]:
     """Serialize the complete, immutable envelope as native v2 semantics."""
 
-    if envelope.schema_version in {3, 4}:
+    if envelope.schema_version in {3, 4, 5}:
         mapping = envelope.to_mapping()
         validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=envelope.schema_version)
         return mapping
@@ -202,7 +202,10 @@ def from_canonical_execution_context_envelope(
     validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=version)
     if "legacy_v1" in mapping:
         raise ValueError("a v1 envelope upcast must remain a compatibility projection")
-    return ExecutionContextEnvelope.from_mapping(mapping)
+    envelope = ExecutionContextEnvelope.from_mapping(mapping)
+    if version == 5 and not envelope.semantic_checksum_is_valid():
+        raise ValueError("mutable envelope semantic checksum mismatch")
+    return envelope
 
 
 def upcast_canonical_execution_context_envelope_v1(
@@ -230,10 +233,12 @@ def read_canonical_execution_context_envelope(
     if version == 2:
         validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=2)
         return dict(mapping)
-    if isinstance(version, int) and version in {3, 4}:
+    if isinstance(version, int) and version in {3, 4, 5}:
         validate_canonical_contract(
             "execution-context-envelope.schema.json", mapping, version=version
         )
+        if version == 5:
+            from_canonical_execution_context_envelope(mapping)
         return dict(mapping)
     raise ValueError(f"unsupported canonical envelope schema version: {version!r}")
 

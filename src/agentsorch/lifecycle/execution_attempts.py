@@ -1058,6 +1058,7 @@ class ExecutionAttemptStore:
         lifecycle_instance_id: str,
         stage_instance_id: str,
         causation_id: str,
+        current_guard: Callable[[CanonicalDemandState], None] | None = None,
     ) -> CanonicalDemandState:
         """Accept a staged result only while its executing attempt owns a live lease."""
 
@@ -1116,6 +1117,7 @@ class ExecutionAttemptStore:
                 execution_id=execution_id,
                 causation_id=causation_id,
                 correlation_id=current.id,
+                current_guard=current_guard,
             )
             completed = replace(
                 current,

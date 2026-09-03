@@ -707,6 +707,8 @@ class ConfiguredLifecycleRecoveryMixin:
                     run_id=run_id,
                 )
                 if resumed_partial:
+                    if execution.get("envelope_schema_version") == 5:
+                        continue
                     if state.stage(stage.id).status == "blocked":
                         return state, True
                     events = repository.events.read_all()

@@ -97,6 +97,8 @@ class _Runtime(Protocol):
         contracts: tuple[ArtifactContract, ...],
         result: ExecutionResult,
         run_id: str,
+        *,
+        validate_proposals: bool = True,
     ) -> tuple[
         CanonicalDemandState,
         tuple[ArtifactCandidate, ...],
@@ -395,6 +397,15 @@ def resume_incomplete_governance(
     )
 
     current = repository.current()
+    if execution.get("envelope_schema_version") == 5:
+        # This version records mutable work whose authorized boundary is proposal.
+        # Recovery reuses accepted sanitized output and never reopens the source.
+        proposal_state = _with_causal_execution(prefix, current, execution_id)
+        state, _, _, _ = runtime._record_proposals(
+            cast(DemandRepository, proxy), proposal_state, stage, definition,
+            contracts, result, run_id, validate_proposals=False,
+        )
+        return state, True
     decision_state = _with_causal_execution(current, current, execution_id)
     _, decision_pending = runtime._record_decision_candidates(
         cast(DemandRepository, proxy),
