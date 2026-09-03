@@ -34,6 +34,9 @@ from agentsorch.knowledge.search import (
     register_knowledge_search_backend,
 )
 from agentsorch.knowledge.backends.local_semantic import LocalSemanticBackend, LocalSemanticCodeProvider
+from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
+from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
+from agentsorch.knowledge.backends.solr import SolrBackend
 from agentsorch.models import (
     ContextProfileDefinition,
     EvidenceRequirement,
@@ -764,3 +767,23 @@ def test_new_retrieval_config_requires_backend_capability_declaration(
         "capability": "dense",
     }
     assert backend.calls == []
+
+
+
+def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
+    assert LocalSemanticBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": True,
+        "dense": False,
+        "hybrid": False,
+        "reranking": False,
+        "ltr": False,
+    }
+    assert SolrBackend.retrieval_capabilities == LocalSemanticBackend.retrieval_capabilities
+    assert OpenSearchBackend.retrieval_capabilities == LocalSemanticBackend.retrieval_capabilities
+    assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": False,
+        "dense": True,
+        "hybrid": False,
+        "reranking": False,
+        "ltr": False,
+    }
