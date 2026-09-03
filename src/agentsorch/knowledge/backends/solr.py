@@ -657,6 +657,7 @@ class SolrIndexStore:
         transport: SolrTransport,
         settings: SolrSettings,
         *,
+        embedding_provider: EmbeddingProvider | None = None,
         clock: Callable[[], str] = _utc_now,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -666,6 +667,15 @@ class SolrIndexStore:
         self.compiler = self.mapper.compiler
         self.projection_fingerprint = projection_contract_fingerprint(
             settings.projection_version
+        )
+        self.embedding_provider = embedding_provider
+        self.embedding_serializer = (
+            ProjectionV3EmbeddingSerializer(
+                settings.projection_version,
+                ProjectionEmbeddingMode.PROJECTION_V3,
+            )
+            if embedding_provider is not None
+            else None
         )
         self.clock = clock
         self.timer = timer
@@ -849,9 +859,7 @@ class SolrIndexStore:
         # update log must be clean before deriving the active replacement set.
         self._rollback()
         previous = self._load_stored_projection(result.repository)
-        projected_documents = tuple(
-            self.compiler.compile(document).to_solr() for document in result.documents
-        )
+        projected_documents = self._project_documents(result.documents)
         staged_records = (*projected_documents, snapshot.to_solr())
         try:
             self._delete_ids(record["id"] for record in previous.records)
@@ -936,14 +944,47 @@ class SolrIndexStore:
         self,
         documents: Iterable[KnowledgeDocument],
     ) -> None:
-        batch: list[dict[str, object]] = []
-        for document in documents:
-            batch.append(self.compiler.compile(document).to_solr())
-            if len(batch) == self.settings.batch_size:
-                self.transport.post("update", batch, {"commit": "false", "wt": "json"})
-                batch = []
-        if batch:
-            self.transport.post("update", batch, {"commit": "false", "wt": "json"})
+        self._upsert_records(self._project_documents(tuple(documents)))
+
+    def _project_documents(
+        self,
+        documents: Iterable[KnowledgeDocument],
+    ) -> tuple[dict[str, object], ...]:
+        source = tuple(documents)
+        if not source:
+            return ()
+        projected: list[dict[str, object]] = []
+        for offset in range(0, len(source), self.settings.batch_size):
+            batch = source[offset : offset + self.settings.batch_size]
+            records = tuple(self.compiler.compile(document) for document in batch)
+            payloads = [record.to_solr() for record in records]
+            if self.embedding_provider is not None:
+                assert self.embedding_serializer is not None
+                texts = tuple(
+                    self.embedding_serializer.serialize_record(record)
+                    for record in records
+                )
+                vectors = self.embedding_provider.embed(texts)
+                if len(vectors) != len(records):
+                    raise KnowledgeSearchError(
+                        "embedding provider returned an incomplete Solr vector batch",
+                        category="embedding_failed",
+                    )
+                dimensions = validate_vector_dimensions(vectors)
+                if dimensions != self.settings.vector_dimensions:
+                    raise KnowledgeSearchError(
+                        "Solr embedding dimensions do not match the frozen vector schema",
+                        category="schema_mismatch",
+                        metadata={
+                            "expected_dimensions": self.settings.vector_dimensions,
+                            "actual_dimensions": dimensions,
+                            "rebuild_required": True,
+                        },
+                    )
+                for payload, vector in zip(payloads, vectors, strict=True):
+                    payload[SOLR_VECTOR_FIELD] = list(vector)
+            projected.extend(payloads)
+        return tuple(projected)
 
     def _upsert_records(self, records: Iterable[Mapping[str, object]]) -> None:
         batch: list[dict[str, object]] = []
@@ -1224,8 +1265,24 @@ class SolrIndexStore:
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            **self._embedding_snapshot_fields(),
             projection_fingerprint=self.projection_fingerprint,
         )
+
+    def _embedding_snapshot_fields(self) -> dict[str, object]:
+        if self.embedding_provider is None:
+            return {}
+        assert self.embedding_serializer is not None
+        return {
+            "embedding_provider": self.embedding_provider.provider_id,
+            "embedding_model": self.embedding_provider.model_id,
+            "vector_dimensions": self.settings.vector_dimensions,
+            "embedding_serializer_mode": self.embedding_serializer.mode.value,
+            "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+            "embedding_serializer_fingerprint": (
+                self.embedding_serializer.serializer_fingerprint
+            ),
+        }
 
     @staticmethod
     def _ensure_complete(result: RepositoryIndexResult) -> None:
