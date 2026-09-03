@@ -17,14 +17,6 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 from agentsorch.context.resolution import EvidenceObservation
-from agentsorch.knowledge.projection import (
-    PROJECTION_VERSION,
-    ProjectionV3Compiler,
-    corpus_checksum,
-    projection_contract_fingerprint,
-)
-from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
-from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.embedding import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     EmbeddingProvider,
@@ -35,6 +27,14 @@ from agentsorch.knowledge.embedding import (
     validate_vector_dimensions as _validate_vector_dimensions,
     vector_embedding_serializer_fingerprint,
 )
+from agentsorch.knowledge.projection import (
+    PROJECTION_VERSION,
+    ProjectionV3Compiler,
+    corpus_checksum,
+    projection_contract_fingerprint,
+)
+from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     KnowledgeSearchResponse,
