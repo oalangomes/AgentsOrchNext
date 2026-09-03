@@ -44,6 +44,29 @@ from agentsorch.context.query.planning import QuerySignal
 from agentsorch.state import StateReducer
 
 
+class LegacyFixtureSearchBackend:
+    """Pre-#115 backend shape used to prove compatibility without declarations."""
+
+    def __init__(self, backend_id: str) -> None:
+        self.backend_id = backend_id
+        self.calls: list[
+            tuple[SearchIntent, SearchScope, tuple[SearchRequirement, ...]]
+        ] = []
+
+    def search(
+        self,
+        intent: SearchIntent,
+        scope: SearchScope,
+        requirements: tuple[SearchRequirement, ...],
+    ) -> KnowledgeSearchResponse:
+        self.calls.append((intent, scope, requirements))
+        return KnowledgeSearchResponse(
+            backend=self.backend_id,
+            status="success",
+            results=(),
+        )
+
+
 class FixtureSearchBackend:
     def __init__(
         self,
@@ -692,3 +715,52 @@ def test_legacy_provider_configuration_remains_unmodified(tmp_path: Path) -> Non
     scope = backend.calls[0][1]
     assert scope.retrieval is None
     assert scope.settings == {"endpoint": "fixture"}
+
+
+
+def test_legacy_backend_without_capability_declaration_keeps_old_config_behavior(
+    tmp_path: Path,
+) -> None:
+    backend = LegacyFixtureSearchBackend("legacy-no-declaration")
+    register_knowledge_search_backend(cast(object, backend), replace=True)  # type: ignore[arg-type]
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code"),
+        settings={"backend": backend.backend_id},
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert result.status == "success"
+    assert len(backend.calls) == 1
+    assert "backend_retrieval_capabilities" not in result.metadata
+
+
+def test_new_retrieval_config_requires_backend_capability_declaration(
+    tmp_path: Path,
+) -> None:
+    backend = LegacyFixtureSearchBackend("legacy-no-declaration-new-config")
+    register_knowledge_search_backend(cast(object, backend), replace=True)  # type: ignore[arg-type]
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code"),
+        settings={
+            "backend": backend.backend_id,
+            "retrieval": {
+                "dense": {"enabled": True},
+                "hybrid": {"enabled": False},
+            },
+        },
+    )
+
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "backend": backend.backend_id,
+        "capability": "dense",
+    }
+    assert backend.calls == []
