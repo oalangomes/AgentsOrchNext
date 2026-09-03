@@ -26,6 +26,7 @@ from agentsorch.knowledge.projection import (
     projection_contract_fingerprint,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     KnowledgeSearchResponse,
@@ -1015,6 +1016,7 @@ class QdrantVectorBackend:
     """Dense-vector-only KnowledgeSearchBackend using Qdrant cosine similarity."""
 
     backend_id = "qdrant-vector"
+    retrieval_capabilities = RetrievalBackendCapabilities(dense=True)
 
     def __init__(
         self,
@@ -1043,7 +1045,10 @@ class QdrantVectorBackend:
                 "Qdrant vector candidate budget must be positive",
                 category="schema_mismatch",
             )
-        settings = QdrantVectorSettings.from_mapping(scope.settings)
+        effective_settings = dict(scope.settings)
+        if scope.retrieval is not None:
+            effective_settings["embedding_model"] = scope.retrieval.dense.embedding.model
+        settings = QdrantVectorSettings.from_mapping(effective_settings)
         transport = self.transport_factory(settings)
         embedder = self.embedding_factory(settings)
         store = QdrantVectorIndexStore(
