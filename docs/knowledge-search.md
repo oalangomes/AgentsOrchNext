@@ -70,20 +70,33 @@ Retrieval mode is product intent and is configured independently from the
 selected engine:
 
 ```yaml
-retrieval:
-  dense:
-    enabled: false
-    embedding:
-      provider: ollama
-      model: embeddinggemma
-  hybrid:
-    enabled: false
-    strategy: rrf
-  reranking:
-    enabled: false
-  ltr:
-    enabled: false
+context_providers:
+  repository-knowledge:
+    adapter: knowledge-search
+    settings:
+      backend: solr
+      retrieval:
+        dense:
+          enabled: false
+          embedding:
+            provider: ollama
+            model: embeddinggemma
+        hybrid:
+          enabled: false
+          strategy: rrf
+        reranking:
+          enabled: false
+        ltr:
+          enabled: false
+      backend_settings:
+        # endpoint/index/collection settings remain backend-owned
+        ...
 ```
+
+The `settings.retrieval` block belongs to the product/provider layer: it is
+unchanged when `settings.backend` is swapped between compatible engines. It is
+therefore one retrieval intent for the provider, not a Solr/OpenSearch/Qdrant
+feature switch.
 
 The current semantics are:
 
