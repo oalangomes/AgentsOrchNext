@@ -1,0 +1,243 @@
+"""Backend-neutral retrieval capability configuration and validation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal, Mapping
+
+
+RetrievalMode = Literal["lexical", "dense", "hybrid"]
+FusionStrategy = Literal["rrf"]
+
+
+class RetrievalConfigurationError(ValueError):
+    """Stable configuration error raised before backend execution."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        category: str = "schema_mismatch",
+        metadata: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.category = category
+        self.metadata = dict(metadata or {})
+
+
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    provider: str = "ollama"
+    model: str = "embeddinggemma"
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> "EmbeddingConfig":
+        data = dict(value or {})
+        provider = str(data.get("provider", cls.provider)).strip()
+        model = str(data.get("model", cls.model)).strip()
+        if not provider:
+            raise RetrievalConfigurationError("retrieval.dense.embedding.provider must not be empty")
+        if not model:
+            raise RetrievalConfigurationError("retrieval.dense.embedding.model must not be empty")
+        return cls(provider=provider, model=model)
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"provider": self.provider, "model": self.model}
+
+
+@dataclass(frozen=True)
+class DenseRetrievalConfig:
+    enabled: bool = False
+    embedding: EmbeddingConfig = EmbeddingConfig()
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> "DenseRetrievalConfig":
+        data = dict(value or {})
+        enabled = _bool_value(data.get("enabled", False), "retrieval.dense.enabled")
+        embedding = _mapping_value(
+            data.get("embedding"),
+            "retrieval.dense.embedding",
+            allow_none=True,
+        )
+        return cls(
+            enabled=enabled,
+            embedding=EmbeddingConfig.from_mapping(embedding),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "embedding": self.embedding.to_mapping(),
+        }
+
+
+@dataclass(frozen=True)
+class HybridRetrievalConfig:
+    enabled: bool = False
+    strategy: FusionStrategy = "rrf"
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> "HybridRetrievalConfig":
+        data = dict(value or {})
+        enabled = _bool_value(data.get("enabled", False), "retrieval.hybrid.enabled")
+        strategy = str(data.get("strategy", "rrf")).strip().casefold()
+        if strategy != "rrf":
+            raise RetrievalConfigurationError(
+                "retrieval.hybrid.strategy currently supports only 'rrf'",
+                metadata={"strategy": strategy},
+            )
+        return cls(enabled=enabled, strategy="rrf")
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"enabled": self.enabled, "strategy": self.strategy}
+
+
+@dataclass(frozen=True)
+class RetrievalToggleConfig:
+    enabled: bool = False
+
+    @classmethod
+    def from_mapping(
+        cls,
+        value: Mapping[str, object] | None,
+        *,
+        path: str,
+    ) -> "RetrievalToggleConfig":
+        data = dict(value or {})
+        return cls(enabled=_bool_value(data.get("enabled", False), f"{path}.enabled"))
+
+    def to_mapping(self) -> dict[str, object]:
+        return {"enabled": self.enabled}
+
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    """Product-level retrieval intent, independent from any engine."""
+
+    dense: DenseRetrievalConfig = DenseRetrievalConfig()
+    hybrid: HybridRetrievalConfig = HybridRetrievalConfig()
+    reranking: RetrievalToggleConfig = RetrievalToggleConfig()
+    ltr: RetrievalToggleConfig = RetrievalToggleConfig()
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> "RetrievalConfig":
+        data = dict(value or {})
+        allowed = {"dense", "hybrid", "reranking", "ltr"}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise RetrievalConfigurationError(
+                "retrieval contains unsupported fields",
+                metadata={"fields": unknown},
+            )
+
+        dense = DenseRetrievalConfig.from_mapping(
+            _mapping_value(data.get("dense"), "retrieval.dense", allow_none=True)
+        )
+        hybrid = HybridRetrievalConfig.from_mapping(
+            _mapping_value(data.get("hybrid"), "retrieval.hybrid", allow_none=True)
+        )
+        reranking = RetrievalToggleConfig.from_mapping(
+            _mapping_value(data.get("reranking"), "retrieval.reranking", allow_none=True),
+            path="retrieval.reranking",
+        )
+        ltr = RetrievalToggleConfig.from_mapping(
+            _mapping_value(data.get("ltr"), "retrieval.ltr", allow_none=True),
+            path="retrieval.ltr",
+        )
+        config = cls(dense=dense, hybrid=hybrid, reranking=reranking, ltr=ltr)
+        config.validate_semantics()
+        return config
+
+    @property
+    def mode(self) -> RetrievalMode:
+        if self.hybrid.enabled:
+            return "hybrid"
+        if self.dense.enabled:
+            return "dense"
+        return "lexical"
+
+    def validate_semantics(self) -> None:
+        if self.hybrid.enabled and not self.dense.enabled:
+            raise RetrievalConfigurationError(
+                "retrieval.hybrid.enabled requires retrieval.dense.enabled",
+                metadata={"capability": "hybrid"},
+            )
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "dense": self.dense.to_mapping(),
+            "hybrid": self.hybrid.to_mapping(),
+            "reranking": self.reranking.to_mapping(),
+            "ltr": self.ltr.to_mapping(),
+            "mode": self.mode,
+        }
+
+
+@dataclass(frozen=True)
+class RetrievalBackendCapabilities:
+    lexical: bool = False
+    dense: bool = False
+    hybrid: bool = False
+    reranking: bool = False
+    ltr: bool = False
+
+    def to_mapping(self) -> dict[str, bool]:
+        return {
+            "lexical": self.lexical,
+            "dense": self.dense,
+            "hybrid": self.hybrid,
+            "reranking": self.reranking,
+            "ltr": self.ltr,
+        }
+
+
+def validate_backend_retrieval(
+    config: RetrievalConfig,
+    *,
+    backend_id: str,
+    capabilities: RetrievalBackendCapabilities,
+) -> None:
+    """Fail closed when requested product intent is unsupported by the backend."""
+
+    config.validate_semantics()
+
+    required: list[str] = []
+    if config.mode == "lexical":
+        required.append("lexical")
+    elif config.mode == "dense":
+        required.append("dense")
+    else:
+        required.extend(("lexical", "dense", "hybrid"))
+
+    if config.reranking.enabled:
+        required.append("reranking")
+    if config.ltr.enabled:
+        required.append("ltr")
+
+    available = capabilities.to_mapping()
+    for capability in required:
+        if not available[capability]:
+            raise RetrievalConfigurationError(
+                f"backend {backend_id!r} does not support retrieval capability {capability!r}",
+                category="unsupported_capability",
+                metadata={"backend": backend_id, "capability": capability},
+            )
+
+
+def _mapping_value(
+    value: object,
+    path: str,
+    *,
+    allow_none: bool,
+) -> Mapping[str, object] | None:
+    if value is None and allow_none:
+        return None
+    if not isinstance(value, Mapping):
+        raise RetrievalConfigurationError(f"{path} must be an object")
+    return {str(key): item for key, item in value.items()}
+
+
+def _bool_value(value: object, path: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    raise RetrievalConfigurationError(f"{path} must be boolean")
