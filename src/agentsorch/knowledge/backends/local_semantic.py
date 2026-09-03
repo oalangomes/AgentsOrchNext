@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchResponse,
     LegacyLocalSemanticCodeProvider,
@@ -125,6 +126,7 @@ class LocalSemanticBackend:
     """Deterministic local backend adapted from SemanticSearchExtractor ideas."""
 
     backend_id = "local-semantic"
+    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
 
     def search(
         self,
