@@ -787,3 +787,59 @@ def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
         "reranking": False,
         "ltr": False,
     }
+
+
+
+@pytest.mark.parametrize(
+    ("dense_enabled", "hybrid_enabled", "expected_mode"),
+    [
+        (False, False, "lexical"),
+        (True, False, "dense"),
+        (True, True, "hybrid"),
+    ],
+)
+def test_retrieval_mode_matrix_for_valid_combinations(
+    dense_enabled: bool,
+    hybrid_enabled: bool,
+    expected_mode: str,
+) -> None:
+    config = RetrievalConfig.from_mapping(
+        {
+            "dense": {"enabled": dense_enabled},
+            "hybrid": {"enabled": hybrid_enabled, "strategy": "rrf"},
+        }
+    )
+
+    assert config.mode == expected_mode
+
+
+def test_qdrant_rejects_hybrid_capability_before_network_execution(
+    tmp_path: Path,
+) -> None:
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code", "implementation"),
+        settings={
+            "backend": "qdrant-vector",
+            "retrieval": {
+                "dense": {
+                    "enabled": True,
+                    "embedding": {
+                        "provider": "ollama",
+                        "model": "embeddinggemma",
+                    },
+                },
+                "hybrid": {"enabled": True, "strategy": "rrf"},
+            },
+        },
+    )
+
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "backend": "qdrant-vector",
+        "capability": "hybrid",
+    }
