@@ -268,8 +268,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `unsupported_capability` antes da busca e configuracoes anteriores sem
   `settings.retrieval` preservam o comportamento historico. LocalSemantic,
   Solr e OpenSearch declaram somente lexical nesta fundacao; Qdrant declara
-  dense-only e consome provider/model da configuracao neutra quando ela existe,
-  sem promover vector score a grounding/authority;
+  dense-only e consome provider/model da configuracao neutra quando ela existe;
+  provider Ollama, serializer Projection v3, versao/fingerprint e validacao de
+  dimensoes vivem em uma boundary de embedding neutra, sem transportar
+  collection/payload/query semantics do Qdrant para o core; vector score nao e
+  promovido a grounding/authority;
 - Solr e OpenSearch usam o mesmo compiler/reader, boosts, query channels,
   matching/alignment, classificacao, observacoes, relacionamentos,
   normalizacao monotonic e diagnostics bounded da Projection v3; continuam
