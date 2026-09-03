@@ -18,6 +18,12 @@ from agentsorch.context.resolution import (
     QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.knowledge.retrieval import (
+    RetrievalBackendCapabilities,
+    RetrievalConfig,
+    RetrievalConfigurationError,
+    validate_backend_retrieval,
+)
 
 
 SearchMode = Literal["repository_source", "discovery", "targeted"]
@@ -101,6 +107,7 @@ class SearchScope:
     repository_paths: tuple[str, ...] = ()
     result_namespace: str = "knowledge-search"
     settings: dict[str, object] = field(default_factory=dict)
+    retrieval: RetrievalConfig | None = None
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -112,6 +119,11 @@ class SearchScope:
             "mode": self.mode,
             "repository_paths": list(self.repository_paths),
             "result_namespace": self.result_namespace,
+            **(
+                {"retrieval": self.retrieval.to_mapping()}
+                if self.retrieval is not None
+                else {}
+            ),
         }
 
 
@@ -192,6 +204,7 @@ class KnowledgeSearchResponse:
 
 class KnowledgeSearchBackend(Protocol):
     backend_id: str
+    retrieval_capabilities: RetrievalBackendCapabilities
 
     def search(
         self,
@@ -266,6 +279,18 @@ class KnowledgeSearchProvider:
             raise ContextProviderError(
                 str(exc), category=exc.category, metadata=exc.metadata
             ) from exc
+        try:
+            retrieval = _configured_retrieval(definition.settings)
+            if retrieval is not None:
+                validate_backend_retrieval(
+                    retrieval,
+                    backend_id=backend_id,
+                    capabilities=backend.retrieval_capabilities,
+                )
+        except RetrievalConfigurationError as exc:
+            raise ContextProviderError(
+                str(exc), category=exc.category, metadata=exc.metadata
+            ) from exc
         intent = SearchIntent(
             exact_terms=request.query.exact_terms,
             semantic_terms=request.query.semantic_terms,
@@ -313,6 +338,7 @@ class KnowledgeSearchProvider:
             ),
             result_namespace=definition.id,
             settings=backend_settings,
+            retrieval=retrieval,
         )
         started = time.monotonic()
         try:
@@ -365,6 +391,12 @@ class KnowledgeSearchProvider:
                 "search_intent": intent.to_mapping(),
                 "search_scope": scope.to_mapping(),
                 "search_requirements": [item.to_mapping() for item in requirements],
+                "retrieval": (
+                    retrieval.to_mapping()
+                    if retrieval is not None
+                    else {"configuration": "legacy_compatible"}
+                ),
+                "backend_retrieval_capabilities": backend.retrieval_capabilities.to_mapping(),
             },
         )
 
@@ -457,11 +489,25 @@ def _configured_backend(settings: dict[str, object], default: str | None) -> str
     return backend_id
 
 
+def _configured_retrieval(settings: dict[str, object]) -> RetrievalConfig | None:
+    if "retrieval" not in settings:
+        # Compatibility boundary: pre-#115 configurations retain their existing
+        # backend behavior. New configurations should always express retrieval
+        # intent through the neutral retrieval section.
+        return None
+    raw = settings.get("retrieval")
+    if raw is None:
+        return RetrievalConfig()
+    if not isinstance(raw, dict):
+        raise RetrievalConfigurationError("retrieval must be an object")
+    return RetrievalConfig.from_mapping(raw)
+
+
 def _backend_settings(settings: dict[str, object]) -> dict[str, object]:
     compatibility = {
         str(key): value
         for key, value in settings.items()
-        if key not in {"backend", "backend_settings"}
+        if key not in {"backend", "backend_settings", "retrieval"}
     }
     nested = settings.get("backend_settings", {})
     if nested is None:
