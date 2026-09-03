@@ -1051,6 +1051,17 @@ class QdrantVectorBackend:
         settings = QdrantVectorSettings.from_mapping(effective_settings)
         transport = self.transport_factory(settings)
         embedder = self.embedding_factory(settings)
+        if scope.retrieval is not None:
+            requested_provider = scope.retrieval.dense.embedding.provider
+            if embedder.provider_id != requested_provider:
+                raise KnowledgeSearchError(
+                    "configured embedding provider is not supported by Qdrant vector backend",
+                    category="unsupported_capability",
+                    metadata={
+                        "backend": self.backend_id,
+                        "capability": f"embedding_provider:{requested_provider}",
+                    },
+                )
         store = QdrantVectorIndexStore(
             transport,
             settings,
