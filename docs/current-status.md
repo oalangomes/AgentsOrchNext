@@ -261,6 +261,15 @@ Demand -> ExecutionPlan -> CanonicalContextState
   returned/truncation e relation edges pareados sem Solr explain bruto;
   relevancia permanece provider-local e nao altera satisfaction, authority,
   candidate budget ou policy do Context Resolver;
+- retrieval capabilities possuem agora uma boundary de configuracao
+  backend-neutral no nivel do provider: `dense`, `hybrid`, `reranking` e
+  `ltr` permanecem opt-in/desabilitados por default; backends declaram suporte
+  independentemente da intencao, requests nao suportados falham como
+  `unsupported_capability` antes da busca e configuracoes anteriores sem
+  `settings.retrieval` preservam o comportamento historico. LocalSemantic,
+  Solr e OpenSearch declaram somente lexical nesta fundacao; Qdrant declara
+  dense-only e consome provider/model da configuracao neutra quando ela existe,
+  sem promover vector score a grounding/authority;
 - Solr e OpenSearch usam o mesmo compiler/reader, boosts, query channels,
   matching/alignment, classificacao, observacoes, relacionamentos,
   normalizacao monotonic e diagnostics bounded da Projection v3; continuam
@@ -305,7 +314,9 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
-- embeddings e retrieval vetorial (Solr lexical e opcional ja esta disponivel);
+- dense/hybrid como comportamento default/recomendado do bootstrap; retrieval
+  vetorial permanece experimental e opt-in enquanto Solr/OpenSearch continuam
+  lexical nesta fundacao;
 - graph database e graph providers externos (a expansao limitada de evidencias
   do Resolver nao depende deles);
 - memory persistente;
