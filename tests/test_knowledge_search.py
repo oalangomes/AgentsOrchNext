@@ -4,6 +4,8 @@ from dataclasses import fields, replace
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context.resolution import (
