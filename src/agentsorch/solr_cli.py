@@ -121,7 +121,7 @@ def bootstrap(settings: SolrSettings) -> None:
     _run(operation)
 
 
-def _retrieval_index_options(function: _CommandFunction) -> _CommandFunction:
+def _retrieval_config_options(function: _CommandFunction) -> _CommandFunction:
     decorators = (
         click.option(
             "--config-dir",
@@ -133,7 +133,7 @@ def _retrieval_index_options(function: _CommandFunction) -> _CommandFunction:
             "--context-provider",
             default="solr-knowledge",
             show_default=True,
-            help="Knowledge-search provider whose neutral retrieval policy drives indexing.",
+            help="Knowledge-search provider whose neutral retrieval policy drives Solr.",
         ),
     )
     for decorator in reversed(decorators):
@@ -154,7 +154,7 @@ def _index_options(function: _CommandFunction) -> _CommandFunction:
 
 
 @main.command("index")
-@_retrieval_index_options
+@_retrieval_config_options
 @_index_options
 @click.pass_obj
 def index_command(
@@ -181,7 +181,7 @@ def index_command(
 
 
 @main.command("sync")
-@_retrieval_index_options
+@_retrieval_config_options
 @_index_options
 @click.pass_obj
 def sync_command(
@@ -208,7 +208,7 @@ def sync_command(
 
 
 @main.command("rebuild")
-@_retrieval_index_options
+@_retrieval_config_options
 @_index_options
 @click.pass_obj
 def rebuild_command(
@@ -301,6 +301,7 @@ def dry_run_command(
 
 
 @main.command("orchestrate")
+@_retrieval_config_options
 @click.option(
     "--manifest",
     type=click.Path(path_type=Path, exists=True, dir_okay=False),
@@ -319,6 +320,8 @@ def orchestrate_command(
     manifest: Path,
     dry_run: bool,
     max_concurrency: int | None,
+    config_dir: Path | None,
+    context_provider: str,
 ) -> None:
     """Synchronize a declarative set of repository projections by purpose."""
 
@@ -351,10 +354,19 @@ def orchestrate_command(
                 settings,
                 item.purpose.collection,
             )
-            store = _store(target_settings)
             if dry_run:
-                return dry_run_repository_index(store, item.runtime)
-            bound = bind_indexing_contract_store(store, item.runtime.indexer)
+                return dry_run_repository_index(_store(target_settings), item.runtime)
+            retrieval = _index_retrieval_config(
+                item.materialized.workspace,
+                config_dir=config_dir,
+                context_provider=context_provider,
+            )
+            base_store = (
+                _store(target_settings)
+                if retrieval is None
+                else _store(target_settings, retrieval=retrieval)
+            )
+            bound = bind_indexing_contract_store(base_store, item.runtime.indexer)
             outcome = TargetedGitAwareSolrSynchronizer(
                 bound,
                 item.runtime.indexer,
@@ -377,6 +389,7 @@ def orchestrate_command(
 
 
 @main.command("search")
+@_retrieval_config_options
 @click.argument("query")
 @click.option("--exact", "exact_terms", multiple=True)
 @click.option("--hint", "hints", multiple=True)
@@ -396,10 +409,17 @@ def search_command(
     knowledge_types: tuple[str, ...],
     limit: int,
     workspace: Path,
+    config_dir: Path | None,
+    context_provider: str,
 ) -> None:
     """Search the active snapshot with explicit revision validation."""
 
     def operation() -> dict[str, object]:
+        retrieval = _index_retrieval_config(
+            workspace,
+            config_dir=config_dir,
+            context_provider=context_provider,
+        )
         response = SolrBackend().search(
             SearchIntent(
                 exact_terms=exact_terms,
@@ -412,6 +432,7 @@ def search_command(
                 repository=repository,
                 knowledge_types=knowledge_types,
                 max_results=limit,
+                retrieval=retrieval,
                 settings={
                     "url": settings.url,
                     "collection": settings.collection,
@@ -582,12 +603,10 @@ def _index_retrieval_config(
     config_dir: Path | None,
     context_provider: str,
 ) -> RetrievalConfig | None:
-    if config_dir is None:
-        return None
     config = load_config(
         workspace,
         config_dir=config_dir,
-        include_global=False,
+        include_global=config_dir is None,
     )
     definition = config.context_providers.get(context_provider)
     if definition is None:
