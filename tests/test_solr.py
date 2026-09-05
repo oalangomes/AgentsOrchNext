@@ -681,6 +681,92 @@ def test_dense_search_uses_native_knn_without_fabricating_lexical_grounding(
     )
 
 
+def test_dense_search_uses_snapshot_revision_without_excluding_unchanged_chunks(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "stable.py").write_text(
+        "def stable_history():\n    return True\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "changed.py").write_text(
+        "def changed_history():\n    return 1\n",
+        encoding="utf-8",
+    )
+    first_indexer = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+        )
+    )
+    transport = MemorySolrTransport()
+    store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    first = first_indexer.index(tmp_path)
+    store.full_rebuild(first)
+    previous = store.load_documents("example/repo")
+
+    (tmp_path / "changed.py").write_text(
+        "def changed_history():\n    return 2\n",
+        encoding="utf-8",
+    )
+    second_indexer = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-b",
+        )
+    )
+    second = second_indexer.index(tmp_path, previous_documents=previous)
+    store.incremental_sync(second)
+
+    stable_record = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+        and item.get("path") == "stable.py"
+    )
+    assert stable_record["document_revision"] == "rev-a"
+    transport.dense_search_scores[str(stable_record["id"])] = 0.99
+    backend = SolrBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: FakeEmbeddingProvider(),
+    )
+
+    response = backend.search(
+        SearchIntent(semantic_terms=("stable history",)),
+        SearchScope(
+            workspace=tmp_path,
+            revision="rev-b",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+            retrieval=_dense_retrieval(),
+        ),
+        (),
+    )
+
+    assert response.metadata["snapshot_revision"] == "rev-b"
+    assert any(item.source == "stable.py" for item in response.results)
+    dense_query = next(
+        cast(dict[str, object], payload)
+        for path, payload, _ in transport.post_calls
+        if path == "select"
+        and isinstance(payload, dict)
+        and str(payload.get("query", "")).startswith("{!knn ")
+    )
+    assert not any(
+        str(item).startswith("{!term f=document_revision}")
+        for item in cast(list[str], dense_query["filter"])
+    )
+
+
 def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift(
     tmp_path: Path,
 ) -> None:
