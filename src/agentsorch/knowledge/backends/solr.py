@@ -1493,6 +1493,19 @@ class SolrBackend:
                 category="empty_index",
                 metadata={"repository": snapshot.repository},
             )
+        retrieval = scope.retrieval
+        if retrieval is not None and retrieval.mode in {"dense", "hybrid"}:
+            return _dense_or_hybrid_search(
+                backend=self,
+                started=started,
+                intent=intent,
+                scope=scope,
+                requirements=requirements,
+                settings=settings,
+                transport=transport,
+                snapshot=snapshot,
+                retrieval=retrieval,
+            )
         params = _search_params(intent, scope, snapshot, settings)
         payload = transport.get("select", params)
         docs, num_found = _search_documents(payload)
@@ -1654,6 +1667,677 @@ class SolrBackend:
                 ),
             },
         )
+
+
+
+_RRF_K = 60
+
+
+@dataclass(frozen=True)
+class _SolrLexicalCandidate:
+    rank: int
+    item: dict[str, object]
+    match: ProjectionV3MatchResult
+    raw_score: float
+    score: float
+
+
+@dataclass(frozen=True)
+class _SolrDenseCandidate:
+    rank: int
+    item: dict[str, object]
+    raw_score: float
+    score: float
+
+
+def _dense_or_hybrid_search(
+    *,
+    backend: SolrBackend,
+    started: float,
+    intent: SearchIntent,
+    scope: KnowledgeSearchScope,
+    requirements: tuple[SearchRequirement, ...],
+    settings: SolrSettings,
+    transport: SolrTransport,
+    snapshot: SolrIndexSnapshot,
+    retrieval: RetrievalConfig,
+) -> KnowledgeSearchResponse:
+    embedder, serializer, vector, query_text = _prepare_dense_query(
+        backend=backend,
+        intent=intent,
+        snapshot=snapshot,
+        retrieval=retrieval,
+    )
+    dense_candidates, dense_num_found, dense_params = _solr_dense_candidates(
+        transport=transport,
+        scope=scope,
+        snapshot=snapshot,
+        settings=settings,
+        vector=vector,
+    )
+    if retrieval.mode == "dense":
+        results = tuple(
+            _dense_search_result(
+                candidate,
+                snapshot=snapshot,
+                scope=scope,
+            )
+            for candidate in dense_candidates[: scope.max_results]
+        )
+        output_truncated = len(dense_candidates) > scope.max_results
+        return KnowledgeSearchResponse(
+            backend=backend.backend_id,
+            status="found" if results else "not_found",
+            results=results,
+            duration_ms=max(0, round((backend.timer() - started) * 1_000)),
+            metadata={
+                "backend": backend.backend_id,
+                "repository": snapshot.repository,
+                "snapshot_revision": snapshot.revision,
+                "snapshot_status": snapshot.status,
+                "projection_version": snapshot.projection_version,
+                "projection_fingerprint": snapshot.projection_fingerprint,
+                "embedding_provider": embedder.provider_id,
+                "embedding_model": embedder.model_id,
+                "vector_dimensions": len(vector),
+                "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+                "embedding_serializer_mode": serializer.mode.value,
+                "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+                "retrieval_mode": "dense",
+                "vector_only": True,
+                "lexical_fallback": False,
+                "hybrid_fusion": False,
+                "reranker": False,
+                "solr_dense_query": _safe_query_telemetry(dense_params),
+                "query_embedding_text_sha256": hashlib.sha256(
+                    query_text.encode("utf-8")
+                ).hexdigest(),
+                "candidates_found": dense_num_found,
+                "candidates_considered": len(dense_candidates),
+                "candidates_returned": len(results),
+                "output_limit": scope.max_results,
+                "output_truncated": output_truncated,
+                "normalized_score_distribution": _score_distribution(
+                    [item.score for item in results]
+                ),
+                "candidate_order_before_cutoff": [
+                    {
+                        "id": candidate.item.get("id"),
+                        "source": candidate.item.get("path"),
+                        "pre_cutoff_rank": candidate.rank,
+                        "dense_rank": candidate.rank,
+                        "raw_score": candidate.raw_score,
+                        "score": candidate.score,
+                        "returned": candidate.rank <= scope.max_results,
+                    }
+                    for candidate in dense_candidates
+                ],
+                "search_requirements": [item.to_mapping() for item in requirements],
+                "requirement_allocation": "disabled_v1",
+            },
+        )
+
+    lexical_candidates, lexical_num_found, lexical_params = _solr_lexical_candidates(
+        transport=transport,
+        intent=intent,
+        scope=scope,
+        snapshot=snapshot,
+        settings=settings,
+    )
+    return _hybrid_response(
+        backend=backend,
+        started=started,
+        intent=intent,
+        scope=scope,
+        requirements=requirements,
+        snapshot=snapshot,
+        embedder=embedder,
+        serializer=serializer,
+        query_text=query_text,
+        lexical_candidates=lexical_candidates,
+        dense_candidates=dense_candidates,
+        lexical_num_found=lexical_num_found,
+        dense_num_found=dense_num_found,
+        lexical_params=lexical_params,
+        dense_params=dense_params,
+    )
+
+
+def _prepare_dense_query(
+    *,
+    backend: SolrBackend,
+    intent: SearchIntent,
+    snapshot: SolrIndexSnapshot,
+    retrieval: RetrievalConfig,
+) -> tuple[
+    EmbeddingProvider,
+    ProjectionV3EmbeddingSerializer,
+    tuple[float, ...],
+    str,
+]:
+    embedder = backend.embedding_factory(retrieval)
+    requested = retrieval.dense.embedding
+    if embedder.provider_id != requested.provider:
+        raise KnowledgeSearchError(
+            "configured embedding provider is not supported by Solr dense retrieval",
+            category="unsupported_capability",
+            metadata={
+                "backend": backend.backend_id,
+                "capability": f"embedding_provider:{requested.provider}",
+            },
+        )
+    if embedder.model_id != requested.model:
+        raise KnowledgeSearchError(
+            "Solr embedding factory returned a different model than requested",
+            category="schema_mismatch",
+            metadata={
+                "requested_embedding_model": requested.model,
+                "actual_embedding_model": embedder.model_id,
+            },
+        )
+    serializer = ProjectionV3EmbeddingSerializer(
+        snapshot.projection_version,
+        ProjectionEmbeddingMode.PROJECTION_V3,
+    )
+    _validate_dense_snapshot_identity(
+        snapshot=snapshot,
+        embedder=embedder,
+        serializer=serializer,
+    )
+    query_text = serializer.serialize_query(intent)
+    vectors = embedder.embed((query_text,))
+    dimensions = validate_vector_dimensions(vectors)
+    if dimensions != snapshot.vector_dimensions or dimensions != SOLR_VECTOR_DIMENSIONS:
+        raise KnowledgeSearchError(
+            "query embedding dimensions do not match the active Solr vector snapshot",
+            category="schema_mismatch",
+            metadata={
+                "expected_dimensions": snapshot.vector_dimensions,
+                "schema_dimensions": SOLR_VECTOR_DIMENSIONS,
+                "actual_dimensions": dimensions,
+                "rebuild_required": True,
+            },
+        )
+    return embedder, serializer, vectors[0], query_text
+
+
+def _validate_dense_snapshot_identity(
+    *,
+    snapshot: SolrIndexSnapshot,
+    embedder: EmbeddingProvider,
+    serializer: ProjectionV3EmbeddingSerializer,
+) -> None:
+    expected: dict[str, object] = {
+        "embedding_provider": embedder.provider_id,
+        "embedding_model": embedder.model_id,
+        "vector_dimensions": SOLR_VECTOR_DIMENSIONS,
+        "embedding_serializer_mode": serializer.mode.value,
+        "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+        "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+    }
+    actual: dict[str, object] = {
+        "embedding_provider": snapshot.embedding_provider,
+        "embedding_model": snapshot.embedding_model,
+        "vector_dimensions": snapshot.vector_dimensions,
+        "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+        "embedding_serializer_version": snapshot.embedding_serializer_version,
+        "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
+    }
+    mismatches = {
+        key: {"expected": value, "actual": actual[key]}
+        for key, value in expected.items()
+        if actual[key] != value
+    }
+    if mismatches:
+        raise KnowledgeSearchError(
+            "active Solr vector snapshot does not match the requested embedding identity",
+            category="index_stale",
+            metadata={
+                "rebuild_required": True,
+                "embedding_identity_mismatches": mismatches,
+            },
+        )
+
+
+def _solr_dense_candidates(
+    *,
+    transport: SolrTransport,
+    scope: KnowledgeSearchScope,
+    snapshot: SolrIndexSnapshot,
+    settings: SolrSettings,
+    vector: tuple[float, ...],
+) -> tuple[tuple[_SolrDenseCandidate, ...], int, dict[str, object]]:
+    query_limit = max(
+        scope.max_results,
+        settings.diagnostic_candidate_window or scope.max_results,
+    )
+    filters = [
+        "record_kind:knowledge",
+        _term_filter("repository", snapshot.repository),
+        _term_filter("document_revision", snapshot.revision),
+    ]
+    if scope.repository_paths:
+        filters.append(
+            "path:("
+            + " OR ".join(_quote_query(item) for item in scope.repository_paths)
+            + ")"
+        )
+    if scope.knowledge_types:
+        filters.append(
+            "knowledge_type:("
+            + " OR ".join(_quote_query(item) for item in scope.knowledge_types)
+            + ")"
+        )
+    for field_name in ("language", "source_type"):
+        values = _configured_filter_values(scope.settings.get(field_name), field_name)
+        if values:
+            filters.append(
+                f"{field_name}:("
+                + " OR ".join(_quote_query(item) for item in values)
+                + ")"
+            )
+    params: dict[str, object] = {
+        "q": (
+            f"{{!knn f={SOLR_VECTOR_FIELD} topK={query_limit}}}"
+            + json.dumps(list(vector), separators=(",", ":"))
+        ),
+        "fq": filters,
+        "rows": query_limit,
+        "fl": _solr_result_fields(),
+        "sort": "score desc,id asc",
+        "wt": "json",
+    }
+    payload = transport.get("select", params)
+    docs, num_found = _search_documents(payload)
+    if scope.repository_paths:
+        docs = _repository_source_documents(docs, scope.repository_paths)
+    candidates = tuple(
+        _SolrDenseCandidate(
+            rank=rank,
+            item=item,
+            raw_score=_float_value(item.get("score")),
+            score=_clamp(_float_value(item.get("score"))),
+        )
+        for rank, item in enumerate(docs, start=1)
+    )
+    return candidates, num_found, params
+
+
+def _solr_lexical_candidates(
+    *,
+    transport: SolrTransport,
+    intent: SearchIntent,
+    scope: KnowledgeSearchScope,
+    snapshot: SolrIndexSnapshot,
+    settings: SolrSettings,
+) -> tuple[tuple[_SolrLexicalCandidate, ...], int, dict[str, object]]:
+    params = _search_params(intent, scope, snapshot, settings)
+    payload = transport.get("select", params)
+    docs, num_found = _search_documents(payload)
+    if scope.repository_paths:
+        docs = _repository_source_documents(docs, scope.repository_paths)
+    max_raw_score = max((_float_value(item.get("score")) for item in docs), default=0.0)
+    matches = tuple(_matches(intent, item, settings) for item in docs)
+    scores = _provider_relevance_scores(docs, matches, max_raw_score)
+    candidates = tuple(
+        _SolrLexicalCandidate(
+            rank=rank,
+            item=item,
+            match=match,
+            raw_score=_float_value(item.get("score")),
+            score=score,
+        )
+        for rank, (item, match, score) in enumerate(
+            zip(docs, matches, scores, strict=True),
+            start=1,
+        )
+    )
+    return candidates, num_found, params
+
+
+def _dense_search_result(
+    candidate: _SolrDenseCandidate,
+    *,
+    snapshot: SolrIndexSnapshot,
+    scope: KnowledgeSearchScope,
+) -> SearchResult:
+    item = candidate.item
+    source_ref = str(item.get("source_ref", ""))
+    knowledge_type = str(item.get("knowledge_type", "unknown"))
+    capabilities = _projected_dense_capabilities(item)
+    return SearchResult(
+        id=str(item["id"]),
+        source=str(item.get("path", source_ref)),
+        source_ref=source_ref,
+        knowledge_type=knowledge_type,
+        content=str(item.get("content", "")),
+        score=candidate.score,
+        query_alignment_score=candidate.score,
+        capabilities=capabilities,
+        capability_sources={
+            capability: "provider_classification" for capability in capabilities
+        },
+        matched_terms=(),
+        matched_signals=(),
+        reasons=("solr_dense_vector_similarity",),
+        line_start=_optional_int(item.get("line_start")),
+        line_end=_optional_int(item.get("line_end")),
+        revision=snapshot.revision,
+        checksum=_optional_str(item.get("checksum")),
+        source_type=str(item.get("source_type", "repository")),
+        observations=_solr_structural_observations(
+            item,
+            source_ref=source_ref,
+            revision=snapshot.revision,
+        ),
+        relationships=_solr_relationships(item),
+        query_matches=(),
+        metadata={
+            "raw_solr_vector_score": candidate.raw_score,
+            "provider_relevance_score": candidate.score,
+            "pre_cutoff_rank": candidate.rank,
+            "dense_rank": candidate.rank,
+            "document_revision": item.get("document_revision"),
+            "snapshot_revision": snapshot.revision,
+            "snapshot_corpus_checksum": snapshot.corpus_checksum,
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": snapshot.embedding_provider,
+            "embedding_model": snapshot.embedding_model,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+            "embedding_serializer_version": snapshot.embedding_serializer_version,
+            "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
+            "chunk_ref": item.get("chunk_ref"),
+            "branch": item.get("branch"),
+            "path": item.get("path"),
+            "filename": item.get("filename"),
+            "technical_role": item.get("technical_role"),
+            "symbols": item.get("symbols", []),
+            "source_checksum": item.get("source_checksum"),
+            "matched_channels": [],
+            "matched_query_signal_channels": [],
+            "implementation_evidence": [],
+            "returned": candidate.rank <= scope.max_results,
+            "output_limit": scope.max_results,
+            "vector_only": True,
+            "lexical_fallback": False,
+            "hybrid_fusion": False,
+            "reranker": False,
+        },
+    )
+
+
+def _hybrid_response(
+    *,
+    backend: SolrBackend,
+    started: float,
+    intent: SearchIntent,
+    scope: KnowledgeSearchScope,
+    requirements: tuple[SearchRequirement, ...],
+    snapshot: SolrIndexSnapshot,
+    embedder: EmbeddingProvider,
+    serializer: ProjectionV3EmbeddingSerializer,
+    query_text: str,
+    lexical_candidates: tuple[_SolrLexicalCandidate, ...],
+    dense_candidates: tuple[_SolrDenseCandidate, ...],
+    lexical_num_found: int,
+    dense_num_found: int,
+    lexical_params: Mapping[str, object],
+    dense_params: Mapping[str, object],
+) -> KnowledgeSearchResponse:
+    lexical_by_id = {str(item.item["id"]): item for item in lexical_candidates}
+    dense_by_id = {str(item.item["id"]): item for item in dense_candidates}
+    fused: list[
+        tuple[
+            str,
+            float,
+            float,
+            float,
+            _SolrLexicalCandidate | None,
+            _SolrDenseCandidate | None,
+        ]
+    ] = []
+    for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id)):
+        lexical = lexical_by_id.get(candidate_id)
+        dense = dense_by_id.get(candidate_id)
+        lexical_contribution = (
+            0.0 if lexical is None else 1.0 / (_RRF_K + lexical.rank)
+        )
+        dense_contribution = 0.0 if dense is None else 1.0 / (_RRF_K + dense.rank)
+        rrf_score = lexical_contribution + dense_contribution
+        fused.append(
+            (
+                candidate_id,
+                rrf_score,
+                lexical_contribution,
+                dense_contribution,
+                lexical,
+                dense,
+            )
+        )
+    fused.sort(
+        key=lambda item: (
+            -item[1],
+            min(
+                item[4].rank if item[4] is not None else 10**9,
+                item[5].rank if item[5] is not None else 10**9,
+            ),
+            item[0],
+        )
+    )
+    maximum_rrf_score = 2.0 / (_RRF_K + 1)
+    results: list[SearchResult] = []
+    candidate_order: list[dict[str, object]] = []
+    for fused_rank, (
+        candidate_id,
+        rrf_score,
+        lexical_contribution,
+        dense_contribution,
+        lexical,
+        dense,
+    ) in enumerate(fused, start=1):
+        item = lexical.item if lexical is not None else cast(_SolrDenseCandidate, dense).item
+        source_ref = str(item.get("source_ref", ""))
+        knowledge_type = str(item.get("knowledge_type", "unknown"))
+        dense_capabilities = _projected_dense_capabilities(item)
+        lexical_capabilities = (
+            ()
+            if lexical is None
+            else _capabilities(knowledge_type, lexical.match)
+        )
+        capabilities = tuple(dict.fromkeys((*lexical_capabilities, *dense_capabilities)))
+        normalized_rrf = _clamp(rrf_score / maximum_rrf_score)
+        matched_terms = () if lexical is None else lexical.match.matched_terms
+        matched_signals = () if lexical is None else lexical.match.matched_signals
+        query_matches = (
+            ()
+            if lexical is None
+            else _solr_query_matches(lexical.match, source_ref=source_ref)
+        )
+        observations = _solr_structural_observations(
+            item,
+            source_ref=source_ref,
+            revision=snapshot.revision,
+        )
+        reasons = ["solr_hybrid_rrf"]
+        if lexical is not None:
+            reasons.extend(f"solr_match:{channel}" for channel in lexical.match.channels)
+        if dense is not None:
+            reasons.append("solr_dense_vector_similarity")
+        candidate_order.append(
+            {
+                "id": candidate_id,
+                "source": item.get("path"),
+                "fused_rank": fused_rank,
+                "lexical_rank": None if lexical is None else lexical.rank,
+                "dense_rank": None if dense is None else dense.rank,
+                "rrf_score": rrf_score,
+                "rrf_lexical_contribution": lexical_contribution,
+                "rrf_dense_contribution": dense_contribution,
+                "returned": fused_rank <= scope.max_results,
+            }
+        )
+        if fused_rank > scope.max_results:
+            continue
+        results.append(
+            SearchResult(
+                id=candidate_id,
+                source=str(item.get("path", source_ref)),
+                source_ref=source_ref,
+                knowledge_type=knowledge_type,
+                content=str(item.get("content", "")),
+                score=normalized_rrf,
+                query_alignment_score=(
+                    lexical.match.alignment
+                    if lexical is not None
+                    else cast(_SolrDenseCandidate, dense).score
+                ),
+                capabilities=capabilities,
+                capability_sources={
+                    capability: "provider_classification"
+                    for capability in capabilities
+                },
+                matched_terms=matched_terms,
+                matched_signals=matched_signals,
+                reasons=tuple(reasons),
+                line_start=_optional_int(item.get("line_start")),
+                line_end=_optional_int(item.get("line_end")),
+                revision=snapshot.revision,
+                checksum=_optional_str(item.get("checksum")),
+                source_type=str(item.get("source_type", "repository")),
+                observations=observations,
+                relationships=_solr_relationships(item),
+                query_matches=query_matches,
+                metadata={
+                    "provider_relevance_score": normalized_rrf,
+                    "fused_rank": fused_rank,
+                    "lexical_rank": None if lexical is None else lexical.rank,
+                    "dense_rank": None if dense is None else dense.rank,
+                    "raw_solr_score": None if lexical is None else lexical.raw_score,
+                    "raw_solr_vector_score": None if dense is None else dense.raw_score,
+                    "rrf_score": rrf_score,
+                    "rrf_k": _RRF_K,
+                    "rrf_lexical_contribution": lexical_contribution,
+                    "rrf_dense_contribution": dense_contribution,
+                    "document_revision": item.get("document_revision"),
+                    "snapshot_revision": snapshot.revision,
+                    "snapshot_corpus_checksum": snapshot.corpus_checksum,
+                    "projection_version": snapshot.projection_version,
+                    "projection_fingerprint": snapshot.projection_fingerprint,
+                    "embedding_provider": snapshot.embedding_provider,
+                    "embedding_model": snapshot.embedding_model,
+                    "vector_dimensions": snapshot.vector_dimensions,
+                    "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+                    "embedding_serializer_version": snapshot.embedding_serializer_version,
+                    "embedding_serializer_fingerprint": (
+                        snapshot.embedding_serializer_fingerprint
+                    ),
+                    "chunk_ref": item.get("chunk_ref"),
+                    "branch": item.get("branch"),
+                    "path": item.get("path"),
+                    "filename": item.get("filename"),
+                    "technical_role": item.get("technical_role"),
+                    "symbols": item.get("symbols", []),
+                    "source_checksum": item.get("source_checksum"),
+                    "matched_channels": (
+                        [] if lexical is None else list(lexical.match.channels)
+                    ),
+                    "matched_query_signal_channels": (
+                        [] if lexical is None else list(lexical.match.signal_matches)
+                    ),
+                    "implementation_evidence": (
+                        []
+                        if lexical is None
+                        else list(lexical.match.implementation_evidence)
+                    ),
+                    "returned": True,
+                    "output_limit": scope.max_results,
+                    "vector_only": False,
+                    "lexical_fallback": False,
+                    "hybrid_fusion": True,
+                    "reranker": False,
+                },
+            )
+        )
+    return KnowledgeSearchResponse(
+        backend=backend.backend_id,
+        status="found" if results else "not_found",
+        results=tuple(results),
+        duration_ms=max(0, round((backend.timer() - started) * 1_000)),
+        metadata={
+            "backend": backend.backend_id,
+            "repository": snapshot.repository,
+            "snapshot_revision": snapshot.revision,
+            "snapshot_status": snapshot.status,
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": embedder.provider_id,
+            "embedding_model": embedder.model_id,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+            "embedding_serializer_mode": serializer.mode.value,
+            "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+            "retrieval_mode": "hybrid",
+            "vector_only": False,
+            "lexical_fallback": False,
+            "hybrid_fusion": True,
+            "fusion_strategy": "rrf",
+            "rrf_k": _RRF_K,
+            "reranker": False,
+            "solr_lexical_query": _safe_query_telemetry(lexical_params),
+            "solr_dense_query": _safe_query_telemetry(dense_params),
+            "query_embedding_text_sha256": hashlib.sha256(
+                query_text.encode("utf-8")
+            ).hexdigest(),
+            "lexical_candidates_found": lexical_num_found,
+            "dense_candidates_found": dense_num_found,
+            "lexical_candidates_considered": len(lexical_candidates),
+            "dense_candidates_considered": len(dense_candidates),
+            "candidates_considered": len(fused),
+            "candidates_returned": len(results),
+            "output_limit": scope.max_results,
+            "output_truncated": len(fused) > scope.max_results,
+            "candidate_order_before_cutoff": candidate_order,
+            "normalized_score_distribution": _score_distribution(
+                [item.score for item in results]
+            ),
+            "search_requirements": [item.to_mapping() for item in requirements],
+            "requirement_allocation": "disabled_v1",
+        },
+    )
+
+
+def _projected_dense_capabilities(
+    document: Mapping[str, object],
+) -> tuple[str, ...]:
+    knowledge_type = str(document.get("knowledge_type", "unknown"))
+    if knowledge_type == "tests":
+        return ("tests",)
+    if knowledge_type != "code":
+        return ()
+    symbols = _string_values(document.get("symbols"))
+    symbol_types = _string_values(document.get("symbol_types"))
+    content = "\n".join(_string_values(document.get("content")))
+    executable = bool(symbols) and any(
+        item in _EXECUTABLE_SYMBOL_TYPES for item in symbol_types
+    )
+    if executable or any(
+        pattern.search(content) for pattern in _EXECUTABLE_DECLARATION_PATTERNS
+    ):
+        return ("implementation",)
+    return ()
+
+
+def _solr_result_fields() -> str:
+    return (
+        "id,source_type,source_ref,chunk_ref,repository,branch,document_revision,"
+        "path,filename,language,knowledge_type,technical_role,symbols,symbol_types,"
+        "content,line_start,line_end,checksum,source_checksum,identifiers_exact,"
+        "content_identifiers_exact,filename_exact,path_text,path_segments,route_methods,"
+        "route_paths,route_mechanisms,import_targets,dependency_targets,relation_types,"
+        "relation_targets,relation_tokens,documentation_text,projection_version,score"
+    )
 
 
 def _without_solr_internal_fields(value: Mapping[str, object]) -> dict[str, object]:
