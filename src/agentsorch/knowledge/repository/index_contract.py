@@ -167,6 +167,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
         return snapshot
 
     def _snapshot(self, result: RepositoryIndexResult) -> IndexContractSolrSnapshot:
+        identity = self._embedding_snapshot_identity()
         return IndexContractSolrSnapshot(
             repository=result.repository,
             branch=result.branch,
@@ -175,7 +176,16 @@ class IndexContractSolrIndexStore(SolrIndexStore):
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
-            **self._embedding_snapshot_fields(),
+            embedding_provider=None if identity is None else identity.provider,
+            embedding_model=None if identity is None else identity.model,
+            vector_dimensions=None if identity is None else identity.dimensions,
+            embedding_serializer_mode=None if identity is None else identity.serializer_mode,
+            embedding_serializer_version=(
+                None if identity is None else identity.serializer_version
+            ),
+            embedding_serializer_fingerprint=(
+                None if identity is None else identity.serializer_fingerprint
+            ),
             projection_fingerprint=self.projection_fingerprint,
             indexing_fingerprint=self.indexing_fingerprint,
         )
