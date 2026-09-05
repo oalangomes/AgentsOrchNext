@@ -26,7 +26,7 @@ SQLITE_STORE_SCHEMA_VERSION = 1
 _MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
         """
-        CREATE TABLE IF NOT EXISTS durable_records (
+        CREATE TABLE durable_records (
             namespace TEXT NOT NULL,
             record_key TEXT NOT NULL,
             schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
