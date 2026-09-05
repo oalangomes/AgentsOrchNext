@@ -762,6 +762,7 @@ class SolrIndexStore:
                 actual_class = str(vector_type.get("class", ""))
                 actual_similarity = str(vector_type.get("similarityFunction", ""))
                 actual_algorithm = str(vector_type.get("knnAlgorithm", "hnsw"))
+                actual_encoding = str(vector_type.get("vectorEncoding", "FLOAT32"))
                 mismatches: dict[str, dict[str, object]] = {}
                 if actual_class != "solr.DenseVectorField":
                     mismatches["class"] = {
@@ -782,6 +783,11 @@ class SolrIndexStore:
                     mismatches["knnAlgorithm"] = {
                         "expected": "hnsw",
                         "actual": actual_algorithm,
+                    }
+                if actual_encoding != "FLOAT32":
+                    mismatches["vectorEncoding"] = {
+                        "expected": "FLOAT32",
+                        "actual": actual_encoding,
                     }
                 if mismatches:
                     vector_field_type_mismatch = {
