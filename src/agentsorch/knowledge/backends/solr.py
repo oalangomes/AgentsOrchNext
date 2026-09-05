@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -19,11 +20,13 @@ from agentsorch.context.resolution import QueryMatchEvidence
 from agentsorch.knowledge.embedding import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     EmbeddingProvider,
+    OllamaEmbeddingProvider,
+    OllamaEmbeddingSettings,
     ProjectionEmbeddingMode,
     ProjectionV3EmbeddingSerializer,
     validate_vector_dimensions,
 )
-from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities, RetrievalConfig
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     KnowledgeSearchResponse,
@@ -1414,22 +1417,46 @@ class SolrKnowledgeIndex:
         return self.store.full_rebuild(self.indexer.index(workspace))
 
 
+def solr_embedding_provider(retrieval: RetrievalConfig) -> EmbeddingProvider:
+    """Resolve the neutral embedding identity used by Solr dense retrieval."""
+
+    embedding = retrieval.dense.embedding
+    if embedding.provider != "ollama":
+        raise KnowledgeSearchError(
+            "configured embedding provider is not supported by Solr dense retrieval",
+            category="unsupported_capability",
+            metadata={
+                "backend": "solr",
+                "capability": f"embedding_provider:{embedding.provider}",
+            },
+        )
+    return OllamaEmbeddingProvider(
+        OllamaEmbeddingSettings(
+            url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+            model=embedding.model,
+        )
+    )
+
+
 class SolrBackend:
     """BM25 + structured-fields implementation of KnowledgeSearchBackend."""
 
     backend_id = "solr"
-    # Dense/hybrid are not advertised until their query paths are implemented.
-    # This prevents #115 capability validation from permitting a silent lexical
-    # fallback for a dense or hybrid request.
-    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
+    retrieval_capabilities = RetrievalBackendCapabilities(
+        lexical=True,
+        dense=True,
+        hybrid=True,
+    )
 
     def __init__(
         self,
         *,
         transport_factory: Callable[[SolrSettings], SolrTransport] = UrllibSolrTransport,
+        embedding_factory: Callable[[RetrievalConfig], EmbeddingProvider] = solr_embedding_provider,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
         self.transport_factory = transport_factory
+        self.embedding_factory = embedding_factory
         self.timer = timer
 
     def search(
