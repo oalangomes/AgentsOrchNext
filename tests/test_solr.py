@@ -45,6 +45,7 @@ from agentsorch.knowledge.backends.solr import (
     SolrIndexStore,
     SolrKnowledgeIndex,
     SolrSettings,
+    _comparable_projection_record,
     corpus_checksum,
     extract_content_identifiers,
     extract_identifiers,
@@ -446,6 +447,21 @@ def test_lexical_schema_remains_valid_without_vector_fields() -> None:
     missing = cast(list[str], missing_vectors.value.metadata["missing_fields"])
     assert "embedding_vector" in missing
     assert "embedding_serializer_fingerprint" in missing
+
+
+def test_staged_vector_comparison_normalizes_solr_float32_precision() -> None:
+    original = 1.0 / 3.0
+    solr_float32 = 0.3333333432674408
+
+    expected = _comparable_projection_record(
+        {"id": "vector", "embedding_vector": [original]}
+    )
+    actual = _comparable_projection_record(
+        {"id": "vector", "embedding_vector": [solr_float32]}
+    )
+
+    assert expected == actual
+    assert expected["embedding_vector"] == [solr_float32]
 
 
 def test_vector_indexing_is_opt_in_and_preserves_lexical_projection(
