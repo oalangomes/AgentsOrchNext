@@ -15,6 +15,7 @@ import agentsorch.knowledge.backends.solr_projection as solr_projection_module
 from agentsorch.configuration import load_config
 from agentsorch.context.resolution import ContextProviderDefinition, ContextResolver
 from agentsorch.contracts import CanonicalContextState, Demand
+from agentsorch.knowledge.retrieval import RetrievalConfig
 from agentsorch.knowledge.search import (
     KnowledgeSearchError,
     SearchIntent,
