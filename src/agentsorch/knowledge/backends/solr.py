@@ -918,7 +918,17 @@ class SolrIndexStore:
         if self.embedding_provider is not None:
             self.validate_schema(require_vectors=True)
         # Direct store callers must not bypass the coordinator's rebuild gate.
-        self.load_snapshot(result.repository)
+        active_snapshot = self.load_snapshot(result.repository)
+        if not self.embedding_snapshot_matches(active_snapshot):
+            raise KnowledgeSearchError(
+                "Solr embedding identity changed; a full rebuild is required",
+                category="index_stale",
+                metadata={
+                    "repository": result.repository,
+                    "rebuild_required": True,
+                    "reason": "embedding_identity_changed",
+                },
+            )
         started = self.timer()
         changes = result.changes
         upserts = (*changes.added, *(item.document for item in changes.updated))
