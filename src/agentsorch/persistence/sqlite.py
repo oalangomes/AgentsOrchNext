@@ -58,7 +58,7 @@ class SQLiteDurableRecordStore:
         self._connection.execute("PRAGMA busy_timeout = 5000")
         try:
             self._migrate()
-        except Exception:
+        except BaseException:
             self._connection.close()
             self._closed = True
             raise
@@ -192,7 +192,7 @@ class SQLiteDurableRecordStore:
                     for statement in statements:
                         self._connection.execute(statement)
                     self._connection.execute(f"PRAGMA user_version = {target}")
-                except Exception:
+                except BaseException:
                     self._connection.execute("ROLLBACK")
                     raise
                 else:
