@@ -675,8 +675,9 @@ def test_dense_search_uses_native_knn_without_fabricating_lexical_grounding(
     assert "{!term f=repository}example/repo" in cast(
         list[str], dense_query["filter"]
     )
-    assert "{!term f=document_revision}rev-a" in cast(
-        list[str], dense_query["filter"]
+    assert not any(
+        str(item).startswith("{!term f=document_revision}")
+        for item in cast(list[str], dense_query["filter"])
     )
 
 
