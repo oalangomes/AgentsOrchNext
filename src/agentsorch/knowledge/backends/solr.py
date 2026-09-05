@@ -214,6 +214,17 @@ _REQUIRED_SCHEMA_FIELDS = frozenset(
         "snapshot_status",
     }
 )
+_VECTOR_SCHEMA_FIELDS = frozenset(
+    {
+        SOLR_VECTOR_FIELD,
+        "embedding_provider",
+        "embedding_model",
+        "vector_dimensions",
+        "embedding_serializer_mode",
+        "embedding_serializer_version",
+        "embedding_serializer_fingerprint",
+    }
+)
 _CRITICAL_SCHEMA_FIELD_PROPERTIES: dict[str, dict[str, object]] = {
     "id": {"type": "string"},
     "record_kind": {"type": "string"},
@@ -669,7 +680,7 @@ class SolrIndexStore:
     def health(self) -> dict[str, object]:
         return self.transport.get("admin/ping", {"wt": "json"})
 
-    def validate_schema(self) -> None:
+    def validate_schema(self, *, require_vectors: bool = False) -> None:
         response = self.transport.get("schema", {"wt": "json"})
         schema = response.get("schema")
         if not isinstance(schema, dict) or schema.get("uniqueKey") != "id":
@@ -688,9 +699,23 @@ class SolrIndexStore:
             for item in raw_fields
             if isinstance(item, dict) and item.get("name") is not None
         }
-        missing = sorted(_REQUIRED_SCHEMA_FIELDS - fields.keys())
+        required_fields = (
+            _REQUIRED_SCHEMA_FIELDS
+            if require_vectors
+            else _REQUIRED_SCHEMA_FIELDS - _VECTOR_SCHEMA_FIELDS
+        )
+        critical_properties = (
+            _CRITICAL_SCHEMA_FIELD_PROPERTIES
+            if require_vectors
+            else {
+                name: expected
+                for name, expected in _CRITICAL_SCHEMA_FIELD_PROPERTIES.items()
+                if name not in _VECTOR_SCHEMA_FIELDS
+            }
+        )
+        missing = sorted(required_fields - fields.keys())
         incompatible: list[dict[str, object]] = []
-        for name, expected in _CRITICAL_SCHEMA_FIELD_PROPERTIES.items():
+        for name, expected in critical_properties.items():
             actual = fields.get(name)
             if actual is None:
                 continue
@@ -839,6 +864,8 @@ class SolrIndexStore:
 
     def full_rebuild(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
         self._ensure_complete(result)
+        if self.embedding_provider is not None:
+            self.validate_schema(require_vectors=True)
         started = self.timer()
         snapshot = self._snapshot(result)
         # A prior process may have stopped after commit=false staging. Solr's
@@ -885,6 +912,8 @@ class SolrIndexStore:
 
     def incremental_sync(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
         self._ensure_complete(result)
+        if self.embedding_provider is not None:
+            self.validate_schema(require_vectors=True)
         # Direct store callers must not bypass the coordinator's rebuild gate.
         self.load_snapshot(result.repository)
         started = self.timer()
