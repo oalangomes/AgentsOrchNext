@@ -22,7 +22,6 @@ from agentsorch.knowledge.embedding import (
     ProjectionEmbeddingMode,
     ProjectionV3EmbeddingSerializer,
     validate_vector_dimensions,
-    vector_embedding_serializer_fingerprint,
 )
 from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
