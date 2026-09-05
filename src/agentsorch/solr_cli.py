@@ -606,7 +606,7 @@ def _index_retrieval_config(
     config = load_config(
         workspace,
         config_dir=config_dir,
-        include_global=config_dir is None,
+        include_global=False,
     )
     definition = config.context_providers.get(context_provider)
     if definition is None:
