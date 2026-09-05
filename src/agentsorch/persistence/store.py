@@ -129,7 +129,7 @@ class InMemoryDurableRecordStore:
             self._transaction_active = True
             try:
                 yield self
-            except Exception:
+            except BaseException:
                 self._records = snapshot
                 raise
             finally:
