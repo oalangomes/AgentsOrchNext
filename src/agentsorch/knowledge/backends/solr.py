@@ -764,9 +764,9 @@ class SolrIndexStore:
                 actual_algorithm = str(vector_type.get("knnAlgorithm", "hnsw"))
                 actual_encoding = str(vector_type.get("vectorEncoding", "FLOAT32"))
                 mismatches: dict[str, dict[str, object]] = {}
-                if actual_class != "solr.DenseVectorField":
+                if not actual_class.endswith(".DenseVectorField"):
                     mismatches["class"] = {
-                        "expected": "solr.DenseVectorField",
+                        "expected": "DenseVectorField",
                         "actual": actual_class,
                     }
                 if vector_dimension != SOLR_VECTOR_DIMENSIONS:
@@ -774,17 +774,17 @@ class SolrIndexStore:
                         "expected": SOLR_VECTOR_DIMENSIONS,
                         "actual": vector_type.get("vectorDimension"),
                     }
-                if actual_similarity != "cosine":
+                if actual_similarity.casefold() != "cosine":
                     mismatches["similarityFunction"] = {
                         "expected": "cosine",
                         "actual": actual_similarity,
                     }
-                if actual_algorithm != "hnsw":
+                if actual_algorithm.casefold() != "hnsw":
                     mismatches["knnAlgorithm"] = {
                         "expected": "hnsw",
                         "actual": actual_algorithm,
                     }
-                if actual_encoding != "FLOAT32":
+                if actual_encoding.upper() != "FLOAT32":
                     mismatches["vectorEncoding"] = {
                         "expected": "FLOAT32",
                         "actual": actual_encoding,
