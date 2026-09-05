@@ -12,7 +12,6 @@ from typing import Any, TypeVar
 import click
 
 from agentsorch.knowledge.backends.qdrant_vector import (
-    ProjectionEmbeddingMode,
     QdrantVectorBackend,
     QdrantVectorIndexStore,
     QdrantVectorKnowledgeIndex,
@@ -22,6 +21,7 @@ from agentsorch.knowledge.backends.qdrant_vector import (
 from agentsorch.knowledge.embedding import (
     OllamaEmbeddingProvider,
     OllamaEmbeddingSettings,
+    ProjectionEmbeddingMode,
 )
 from agentsorch.knowledge.repository.index_operations import (
     RepositoryIndexRuntime,
