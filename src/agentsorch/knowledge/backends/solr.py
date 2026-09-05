@@ -2094,8 +2094,14 @@ def _hybrid_response(
     lexical_params: Mapping[str, object],
     dense_params: Mapping[str, object],
 ) -> KnowledgeSearchResponse:
-    lexical_by_id = {str(item.item["id"]): item for item in lexical_candidates}
-    dense_by_id = {str(item.item["id"]): item for item in dense_candidates}
+    lexical_fusion_candidates = lexical_candidates[: scope.max_results]
+    dense_fusion_candidates = dense_candidates[: scope.max_results]
+    lexical_by_id = {
+        str(item.item["id"]): item for item in lexical_fusion_candidates
+    }
+    dense_by_id = {
+        str(item.item["id"]): item for item in dense_fusion_candidates
+    }
     fused: list[
         tuple[
             str,
@@ -2300,8 +2306,10 @@ def _hybrid_response(
             ).hexdigest(),
             "lexical_candidates_found": lexical_num_found,
             "dense_candidates_found": dense_num_found,
-            "lexical_candidates_considered": len(lexical_candidates),
-            "dense_candidates_considered": len(dense_candidates),
+            "lexical_candidates_observed": len(lexical_candidates),
+            "dense_candidates_observed": len(dense_candidates),
+            "lexical_candidates_considered": len(lexical_fusion_candidates),
+            "dense_candidates_considered": len(dense_fusion_candidates),
             "candidates_considered": len(fused),
             "candidates_returned": len(results),
             "output_limit": scope.max_results,
