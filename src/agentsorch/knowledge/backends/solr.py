@@ -286,8 +286,6 @@ class SolrSettings:
     url: str = "http://localhost:8983/solr"
     collection: str = "agentsorch-knowledge"
     timeout_seconds: float = 10.0
-    embedding_url: str = "http://localhost:11434"
-    vector_dimensions: int = SOLR_VECTOR_DIMENSIONS
     projection_version: str = SOLR_PROJECTION_VERSION
     field_boosts: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SOLR_FIELD_BOOSTS))
     signal_type_boosts: dict[str, float] = field(
@@ -312,21 +310,11 @@ class SolrSettings:
                 "Solr collection contains unsupported characters",
                 category="schema_mismatch",
             )
-        embedding_url = str(data.get("embedding_url", cls.embedding_url)).rstrip("/")
-        embedding_parsed = urlparse(embedding_url)
-        if embedding_parsed.scheme not in {"http", "https"} or not embedding_parsed.netloc:
-            raise KnowledgeSearchError(
-                "Solr embedding_url must be an absolute HTTP(S) URL",
-                category="schema_mismatch",
-            )
         try:
             timeout = float(
                 cast(float | int | str, data.get("timeout_seconds", cls.timeout_seconds))
             )
             batch_size = int(cast(float | int | str, data.get("batch_size", cls.batch_size)))
-            vector_dimensions = int(
-                cast(float | int | str, data.get("vector_dimensions", cls.vector_dimensions))
-            )
         except (TypeError, ValueError) as exc:
             raise KnowledgeSearchError(
                 "Solr timeout_seconds and batch_size must be numeric",
@@ -342,22 +330,11 @@ class SolrSettings:
                 "Solr batch_size must be between 1 and 5000",
                 category="schema_mismatch",
             )
-        if vector_dimensions != SOLR_VECTOR_DIMENSIONS:
-            raise KnowledgeSearchError(
-                f"Solr vector_dimensions is frozen at {SOLR_VECTOR_DIMENSIONS}",
-                category="schema_mismatch",
-                metadata={
-                    "expected_dimensions": SOLR_VECTOR_DIMENSIONS,
-                    "actual_dimensions": vector_dimensions,
-                },
-            )
         controls = validate_projection_v3_controls(data, backend_name="Solr")
         return cls(
             url=url,
             collection=collection,
             timeout_seconds=timeout,
-            embedding_url=embedding_url,
-            vector_dimensions=vector_dimensions,
             projection_version=controls.projection_version,
             field_boosts=controls.field_boosts,
             signal_type_boosts=controls.signal_type_boosts,
@@ -970,12 +947,12 @@ class SolrIndexStore:
                         category="embedding_failed",
                     )
                 dimensions = validate_vector_dimensions(vectors)
-                if dimensions != self.settings.vector_dimensions:
+                if dimensions != SOLR_VECTOR_DIMENSIONS:
                     raise KnowledgeSearchError(
                         "Solr embedding dimensions do not match the frozen vector schema",
                         category="schema_mismatch",
                         metadata={
-                            "expected_dimensions": self.settings.vector_dimensions,
+                            "expected_dimensions": SOLR_VECTOR_DIMENSIONS,
                             "actual_dimensions": dimensions,
                             "rebuild_required": True,
                         },
@@ -1275,7 +1252,7 @@ class SolrIndexStore:
         return {
             "embedding_provider": self.embedding_provider.provider_id,
             "embedding_model": self.embedding_provider.model_id,
-            "vector_dimensions": self.settings.vector_dimensions,
+            "vector_dimensions": SOLR_VECTOR_DIMENSIONS,
             "embedding_serializer_mode": self.embedding_serializer.mode.value,
             "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
             "embedding_serializer_fingerprint": (
