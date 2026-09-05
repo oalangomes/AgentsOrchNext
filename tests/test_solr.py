@@ -136,6 +136,8 @@ class MemorySolrTransport:
         self.post_calls: list[tuple[str, object, dict[str, object]]] = []
         self.search_scores: dict[str, float] = {}
         self.dense_search_scores: dict[str, float] = {}
+        self.search_result_ids: set[str] | None = None
+        self.dense_result_ids: set[str] | None = None
         self.failure: KnowledgeSearchError | None = None
 
     def get(
@@ -190,7 +192,11 @@ class MemorySolrTransport:
         query = str(normalized.get("q", ""))
         is_search = query != "*:*"
         if is_search:
-            scores = self.dense_search_scores if query.startswith("{!knn ") else self.search_scores
+            dense_query = query.startswith("{!knn ")
+            allowed_ids = self.dense_result_ids if dense_query else self.search_result_ids
+            if allowed_ids is not None:
+                docs = [item for item in docs if str(item["id"]) in allowed_ids]
+            scores = self.dense_search_scores if dense_query else self.search_scores
             for item in docs:
                 item["score"] = scores.get(str(item["id"]), 1.0)
             docs.sort(key=lambda item: (-float(cast(float, item["score"])), str(item["id"])))
