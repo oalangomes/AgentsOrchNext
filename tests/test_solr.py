@@ -135,6 +135,7 @@ class MemorySolrTransport:
         self.get_calls: list[tuple[str, dict[str, object]]] = []
         self.post_calls: list[tuple[str, object, dict[str, object]]] = []
         self.search_scores: dict[str, float] = {}
+        self.dense_search_scores: dict[str, float] = {}
         self.failure: KnowledgeSearchError | None = None
 
     def get(
@@ -177,13 +178,21 @@ class MemorySolrTransport:
             elif raw_filter.startswith("{!term f=repository}"):
                 repository = raw_filter.removeprefix("{!term f=repository}")
                 docs = [item for item in docs if item.get("repository") == repository]
+            elif raw_filter.startswith("{!term f=document_revision}"):
+                revision = raw_filter.removeprefix("{!term f=document_revision}")
+                docs = [item for item in docs if item.get("document_revision") == revision]
+            elif raw_filter.startswith("path:("):
+                allowed = {part.strip().strip('"') for part in raw_filter[6:-1].split(" OR ")}
+                docs = [item for item in docs if item.get("path") in allowed]
             elif raw_filter.startswith("knowledge_type:("):
                 allowed = {part.strip().strip('"') for part in raw_filter[16:-1].split(" OR ")}
                 docs = [item for item in docs if item.get("knowledge_type") in allowed]
-        is_search = normalized.get("q") != "*:*"
+        query = str(normalized.get("q", ""))
+        is_search = query != "*:*"
         if is_search:
+            scores = self.dense_search_scores if query.startswith("{!knn ") else self.search_scores
             for item in docs:
-                item["score"] = self.search_scores.get(str(item["id"]), 1.0)
+                item["score"] = scores.get(str(item["id"]), 1.0)
             docs.sort(key=lambda item: (-float(cast(float, item["score"])), str(item["id"])))
         else:
             docs.sort(key=lambda item: str(item["id"]))
