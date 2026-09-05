@@ -3,7 +3,7 @@
 status: active
 issue: #126
 parent_epic: #136
-pr: pending
+pr: #135
 owner: ChatGPT / Alan
 
 ## Goal
