@@ -533,6 +533,32 @@ def test_sync_rebuilds_when_vector_identity_changes(
 
 
 
+def test_direct_incremental_sync_fails_closed_when_vector_identity_changes(
+    tmp_path: Path,
+) -> None:
+    index_result = _vector_index_result(tmp_path)
+    transport = MemorySolrTransport()
+    lexical_store = _store(transport)
+    lexical_store.full_rebuild(index_result)
+    before = copy.deepcopy(transport.documents)
+
+    vector_store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+
+    with pytest.raises(KnowledgeSearchError) as stale:
+        vector_store.incremental_sync(index_result)
+
+    assert stale.value.category == "index_stale"
+    assert stale.value.metadata["rebuild_required"] is True
+    assert stale.value.metadata["reason"] == "embedding_identity_changed"
+    assert transport.documents == before
+
+
 def _dense_retrieval(*, hybrid: bool = False, model: str = "fixture-model") -> RetrievalConfig:
     return RetrievalConfig.from_mapping(
         {
