@@ -10,6 +10,8 @@ from typing import Any, TypeVar
 
 import click
 
+from agentsorch.configuration import load_config
+from agentsorch.knowledge.retrieval import RetrievalConfig, RetrievalConfigurationError
 from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent, SearchScope
 from agentsorch.knowledge.repository.incremental_persistence import TargetedGitAwareSolrSynchronizer
 from agentsorch.knowledge.repository.index_contract import (
@@ -46,6 +48,7 @@ from agentsorch.knowledge.backends.solr import (
     SolrKnowledgeIndex,
     SolrSettings,
     UrllibSolrTransport,
+    solr_embedding_provider,
 )
 
 
@@ -118,6 +121,26 @@ def bootstrap(settings: SolrSettings) -> None:
     _run(operation)
 
 
+def _retrieval_index_options(function: _CommandFunction) -> _CommandFunction:
+    decorators = (
+        click.option(
+            "--config-dir",
+            type=click.Path(path_type=Path, file_okay=False),
+            default=None,
+            help="Load the neutral retrieval policy from an AgentsOrch config directory.",
+        ),
+        click.option(
+            "--context-provider",
+            default="solr-knowledge",
+            show_default=True,
+            help="Knowledge-search provider whose neutral retrieval policy drives indexing.",
+        ),
+    )
+    for decorator in reversed(decorators):
+        function = decorator(function)
+    return function
+
+
 def _index_options(function: _CommandFunction) -> _CommandFunction:
     decorators = (
         click.option("--workspace", type=click.Path(path_type=Path), default=Path(".")),
@@ -131,6 +154,7 @@ def _index_options(function: _CommandFunction) -> _CommandFunction:
 
 
 @main.command("index")
+@_retrieval_index_options
 @_index_options
 @click.pass_obj
 def index_command(
@@ -139,13 +163,25 @@ def index_command(
     repository: str | None,
     branch: str | None,
     revision: str | None,
+    config_dir: Path | None,
+    context_provider: str,
 ) -> None:
     """Incrementally index a repository, rebuilding when no safe state exists."""
 
-    _sync(settings, workspace, repository, branch, revision, rebuild=False)
+    _sync(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        rebuild=False,
+        config_dir=config_dir,
+        context_provider=context_provider,
+    )
 
 
 @main.command("sync")
+@_retrieval_index_options
 @_index_options
 @click.pass_obj
 def sync_command(
@@ -154,13 +190,25 @@ def sync_command(
     repository: str | None,
     branch: str | None,
     revision: str | None,
+    config_dir: Path | None,
+    context_provider: str,
 ) -> None:
     """Alias for incremental index synchronization."""
 
-    _sync(settings, workspace, repository, branch, revision, rebuild=False)
+    _sync(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        rebuild=False,
+        config_dir=config_dir,
+        context_provider=context_provider,
+    )
 
 
 @main.command("rebuild")
+@_retrieval_index_options
 @_index_options
 @click.pass_obj
 def rebuild_command(
@@ -169,10 +217,21 @@ def rebuild_command(
     repository: str | None,
     branch: str | None,
     revision: str | None,
+    config_dir: Path | None,
+    context_provider: str,
 ) -> None:
     """Replace a repository projection from the canonical source of truth."""
 
-    _sync(settings, workspace, repository, branch, revision, rebuild=True)
+    _sync(
+        settings,
+        workspace,
+        repository,
+        branch,
+        revision,
+        rebuild=True,
+        config_dir=config_dir,
+        context_provider=context_provider,
+    )
 
 
 @main.command("status")
@@ -425,6 +484,8 @@ def _sync(
     revision: str | None,
     *,
     rebuild: bool,
+    config_dir: Path | None = None,
+    context_provider: str = "solr-knowledge",
 ) -> None:
     def operation() -> dict[str, object]:
         provider = LocalWorkspaceSourceProvider()
@@ -436,7 +497,15 @@ def _sync(
         )
         with provider.materialize(request) as materialized:
             runtime = _prepare_runtime(materialized)
-            store = bind_indexing_contract_store(_store(settings), runtime.indexer)
+            retrieval = _index_retrieval_config(
+                materialized.workspace,
+                config_dir=config_dir,
+                context_provider=context_provider,
+            )
+            store = bind_indexing_contract_store(
+                _store(settings, retrieval=retrieval),
+                runtime.indexer,
+            )
             if rebuild:
                 result = SolrKnowledgeIndex(store, runtime.indexer).rebuild(
                     materialized.workspace
@@ -502,8 +571,78 @@ def _sync_mapping(
     return payload
 
 
-def _store(settings: SolrSettings) -> SolrIndexStore:
-    return SolrIndexStore(UrllibSolrTransport(settings), settings)
+def _index_retrieval_config(
+    workspace: Path,
+    *,
+    config_dir: Path | None,
+    context_provider: str,
+) -> RetrievalConfig | None:
+    if config_dir is None:
+        return None
+    config = load_config(
+        workspace,
+        config_dir=config_dir,
+        include_global=False,
+    )
+    definition = config.context_providers.get(context_provider)
+    if definition is None:
+        raise KnowledgeSearchError(
+            "Solr indexing retrieval provider is not configured",
+            category="schema_mismatch",
+            metadata={"context_provider": context_provider},
+        )
+    if definition.adapter != "knowledge-search":
+        raise KnowledgeSearchError(
+            "Solr indexing retrieval provider must use knowledge-search adapter",
+            category="schema_mismatch",
+            metadata={
+                "context_provider": context_provider,
+                "adapter": definition.adapter,
+            },
+        )
+    backend = str(definition.settings.get("backend", "")).strip()
+    if backend != "solr":
+        raise KnowledgeSearchError(
+            "Solr indexing retrieval provider must target the Solr backend",
+            category="schema_mismatch",
+            metadata={
+                "context_provider": context_provider,
+                "backend": backend,
+            },
+        )
+    raw = definition.settings.get("retrieval")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise KnowledgeSearchError(
+            "Solr indexing retrieval policy must be an object",
+            category="schema_mismatch",
+        )
+    try:
+        return RetrievalConfig.from_mapping(raw)
+    except RetrievalConfigurationError as exc:
+        raise KnowledgeSearchError(
+            str(exc),
+            category=exc.category,
+            metadata=exc.metadata,
+        ) from exc
+
+
+def _store(
+    settings: SolrSettings,
+    *,
+    retrieval: RetrievalConfig | None = None,
+) -> SolrIndexStore:
+    embedding_provider = (
+        None
+        if retrieval is None or not retrieval.dense.enabled
+        else solr_embedding_provider(retrieval)
+    )
+    return SolrIndexStore(
+        UrllibSolrTransport(settings),
+        settings,
+        embedding_provider=embedding_provider,
+    )
 
 
 def _run(operation: Callable[[], object]) -> None:
