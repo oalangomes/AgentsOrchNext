@@ -922,6 +922,77 @@ def test_hybrid_search_uses_rrf_and_preserves_channel_provenance(
     ]
 
 
+def test_hybrid_diagnostic_window_does_not_expand_fusion_budget(
+    tmp_path: Path,
+) -> None:
+    for name, symbol in (
+        ("alpha.py", "alpha_target"),
+        ("beta.py", "beta_target"),
+        ("gamma.py", "gamma_target"),
+    ):
+        (tmp_path / name).write_text(
+            f"def {symbol}():\n    return True\n",
+            encoding="utf-8",
+        )
+    index_result = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+        )
+    ).index(tmp_path)
+    transport = MemorySolrTransport()
+    store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    store.full_rebuild(index_result)
+    ids_by_path = {
+        str(item["path"]): str(item["id"])
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    }
+    alpha = ids_by_path["alpha.py"]
+    beta = ids_by_path["beta.py"]
+    gamma = ids_by_path["gamma.py"]
+    transport.search_result_ids = {alpha, beta}
+    transport.dense_result_ids = {gamma, beta}
+    transport.search_scores = {alpha: 10.0, beta: 9.0}
+    transport.dense_search_scores = {gamma: 0.99, beta: 0.98}
+    backend = SolrBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: FakeEmbeddingProvider(),
+    )
+
+    response = backend.search(
+        SearchIntent(semantic_terms=("target",)),
+        SearchScope(
+            workspace=tmp_path,
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=1,
+            settings={
+                "url": "http://solr.test/solr",
+                "collection": "knowledge",
+                "diagnostic_candidate_window": 3,
+            },
+            retrieval=_dense_retrieval(hybrid=True),
+        ),
+        (),
+    )
+
+    assert all(item.source != "beta.py" for item in response.results)
+    assert response.metadata["lexical_candidates_observed"] == 2
+    assert response.metadata["dense_candidates_observed"] == 2
+    assert response.metadata["lexical_candidates_considered"] == 1
+    assert response.metadata["dense_candidates_considered"] == 1
+    assert response.metadata["candidates_considered"] == 2
+
+
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
     document = _document(
         content="snake_case camelCase PascalCase value2 _private $token",
