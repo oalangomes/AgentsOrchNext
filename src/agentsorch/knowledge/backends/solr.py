@@ -1924,7 +1924,6 @@ def _solr_dense_candidates(
     filters = [
         "record_kind:knowledge",
         _term_filter("repository", snapshot.repository),
-        _term_filter("document_revision", snapshot.revision),
     ]
     if scope.repository_paths:
         filters.append(
