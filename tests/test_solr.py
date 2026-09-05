@@ -2935,3 +2935,35 @@ def test_schema_validation_checks_projection_fields() -> None:
         "content_identifiers_exact",
         "identifiers_exact",
     }
+
+
+    def incompatible_vector_type(
+        path: str, params: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        if path == "schema":
+            field_types = _schema_field_types()
+            field_types[0]["vectorDimension"] = 384
+            return {
+                "schema": {
+                    "uniqueKey": "id",
+                    "fields": _schema_fields(),
+                    "fieldTypes": field_types,
+                }
+            }
+        return original_get(path, params)
+
+    transport.get = incompatible_vector_type  # type: ignore[method-assign]
+    vector_store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+    )
+    with pytest.raises(KnowledgeSearchError) as wrong_vector:
+        vector_store.validate_schema(require_vectors=True)
+    assert wrong_vector.value.category == "schema_mismatch"
+    vector_type = cast(dict[str, object], wrong_vector.value.metadata["vector_field_type"])
+    properties = cast(dict[str, dict[str, object]], vector_type["properties"])
+    assert properties["vectorDimension"] == {
+        "expected": 768,
+        "actual": 384,
+    }
