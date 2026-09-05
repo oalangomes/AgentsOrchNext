@@ -96,6 +96,65 @@ def test_search_requires_revision_and_emits_backend_response(monkeypatch: object
     assert scope.revision == "rev-a"
 
 
+def test_search_loads_same_neutral_retrieval_policy_as_indexing(
+    monkeypatch: object,
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  solr-knowledge:\n"
+            "    settings:\n"
+            "      backend: solr\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: true\n"
+            "          embedding:\n"
+            "            provider: ollama\n"
+            "            model: embeddinggemma\n"
+            "        hybrid:\n"
+            "          enabled: true\n"
+            "          strategy: rrf\n"
+        ),
+        encoding="utf-8",
+    )
+    captured: dict[str, object] = {}
+
+    class FixtureBackend:
+        def search(self, intent: object, scope: object, requirements: object) -> object:
+            captured["scope"] = scope
+            return KnowledgeSearchResponse(backend="solr", status="not_found")
+
+    monkeypatch.setattr("agentsorch.solr_cli.SolrBackend", FixtureBackend)  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "search",
+            "order history",
+            "--repository",
+            "example/repo",
+            "--revision",
+            "rev-a",
+            "--workspace",
+            str(tmp_path),
+            "--config-dir",
+            str(config_dir),
+            "--context-provider",
+            "solr-knowledge",
+        ],
+    )
+
+    assert result.exit_code == 0
+    scope = cast(SearchScope, captured["scope"])
+    assert scope.retrieval is not None
+    assert scope.retrieval.mode == "hybrid"
+    assert scope.retrieval.dense.embedding.provider == "ollama"
+    assert scope.retrieval.dense.embedding.model == "embeddinggemma"
+
+
 def test_index_and_rebuild_select_the_expected_lifecycle_operation(
     monkeypatch: object,
     tmp_path: Path,
