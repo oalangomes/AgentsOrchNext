@@ -317,9 +317,10 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
-- dense/hybrid como comportamento default/recomendado do bootstrap; retrieval
-  vetorial permanece experimental e opt-in enquanto Solr/OpenSearch continuam
-  lexical nesta fundacao;
+- dense/hybrid como comportamento default/recomendado do bootstrap; o Solr possui
+  agora caminhos dense-only e hybrid opt-in atras do contrato neutro de retrieval,
+  mas permanece experimental e sem promocao enquanto o Benchmark 006 comparativo
+  nao for medido; OpenSearch continua lexical nesta frente ate a issue dedicada;
 - graph database e graph providers externos (a expansao limitada de evidencias
   do Resolver nao depende deles);
 - memory persistente;
