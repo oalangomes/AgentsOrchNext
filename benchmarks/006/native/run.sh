@@ -207,6 +207,32 @@ ARTIFACT_DIR="$NATIVE_ROOT/artifacts/$RUN_ID"
 mkdir -p "$ARTIFACT_DIR"
 cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$SOLR_INDEX_RESULT" "$ARTIFACT_DIR/solr-index.json"
+"$AGENTSORCH_PYTHON" - \
+  "$ARTIFACT_DIR/retrieval-arm.json" \
+  "$RETRIEVAL_MODE" \
+  "$EMBEDDING_PROVIDER" \
+  "$EMBEDDING_MODEL" <<'PY'
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+mode = sys.argv[2] or "legacy-lexical"
+payload = {
+    "backend": "solr",
+    "retrieval_mode": mode,
+    "dense_enabled": mode in {"dense", "hybrid"},
+    "hybrid_enabled": mode == "hybrid",
+    "fusion_strategy": "rrf" if mode == "hybrid" else None,
+    "embedding_provider": sys.argv[3] if mode in {"dense", "hybrid"} else None,
+    "embedding_model": sys.argv[4] if mode in {"dense", "hybrid"} else None,
+}
+Path(sys.argv[1]).write_text(
+    json.dumps(payload, indent=2, sort_keys=True) + "\n",
+    encoding="utf-8",
+)
+PY
 
 # Ground truth enters only after the execution artifact is complete.
 "$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py"   "$ARTIFACT_DIR/execution.json"   "$BENCHMARK_ROOT/ground-truth.json"   --output "$ARTIFACT_DIR/validation.json"
