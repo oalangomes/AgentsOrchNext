@@ -625,6 +625,16 @@ class _StoredProjection:
     documents: tuple[KnowledgeDocument, ...]
 
 
+@dataclass(frozen=True)
+class _SolrEmbeddingIdentity:
+    provider: str
+    model: str
+    dimensions: int
+    serializer_mode: str
+    serializer_version: str
+    serializer_fingerprint: str
+
+
 class SolrIndexStore:
     """Persistent projection lifecycle over one standalone Solr collection."""
 
@@ -1233,6 +1243,7 @@ class SolrIndexStore:
         ) from cause
 
     def _snapshot(self, result: RepositoryIndexResult) -> SolrIndexSnapshot:
+        identity = self._embedding_snapshot_identity()
         return SolrIndexSnapshot(
             repository=result.repository,
             branch=result.branch,
@@ -1241,38 +1252,54 @@ class SolrIndexStore:
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
-            **self._embedding_snapshot_fields(),
+            embedding_provider=None if identity is None else identity.provider,
+            embedding_model=None if identity is None else identity.model,
+            vector_dimensions=None if identity is None else identity.dimensions,
+            embedding_serializer_mode=None if identity is None else identity.serializer_mode,
+            embedding_serializer_version=(
+                None if identity is None else identity.serializer_version
+            ),
+            embedding_serializer_fingerprint=(
+                None if identity is None else identity.serializer_fingerprint
+            ),
             projection_fingerprint=self.projection_fingerprint,
         )
 
-    def _embedding_snapshot_fields(self) -> dict[str, object]:
+    def _embedding_snapshot_identity(self) -> _SolrEmbeddingIdentity | None:
         if self.embedding_provider is None:
-            return {}
+            return None
         assert self.embedding_serializer is not None
-        return {
-            "embedding_provider": self.embedding_provider.provider_id,
-            "embedding_model": self.embedding_provider.model_id,
-            "vector_dimensions": SOLR_VECTOR_DIMENSIONS,
-            "embedding_serializer_mode": self.embedding_serializer.mode.value,
-            "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
-            "embedding_serializer_fingerprint": (
-                self.embedding_serializer.serializer_fingerprint
-            ),
-        }
+        return _SolrEmbeddingIdentity(
+            provider=self.embedding_provider.provider_id,
+            model=self.embedding_provider.model_id,
+            dimensions=SOLR_VECTOR_DIMENSIONS,
+            serializer_mode=self.embedding_serializer.mode.value,
+            serializer_version=VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+            serializer_fingerprint=self.embedding_serializer.serializer_fingerprint,
+        )
 
     def embedding_snapshot_matches(self, snapshot: SolrIndexSnapshot) -> bool:
-        expected = self._embedding_snapshot_fields()
-        actual = {
-            "embedding_provider": snapshot.embedding_provider,
-            "embedding_model": snapshot.embedding_model,
-            "vector_dimensions": snapshot.vector_dimensions,
-            "embedding_serializer_mode": snapshot.embedding_serializer_mode,
-            "embedding_serializer_version": snapshot.embedding_serializer_version,
-            "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
-        }
-        if not expected:
-            return all(value is None for value in actual.values())
-        return all(actual[key] == value for key, value in expected.items())
+        expected = self._embedding_snapshot_identity()
+        if expected is None:
+            return all(
+                value is None
+                for value in (
+                    snapshot.embedding_provider,
+                    snapshot.embedding_model,
+                    snapshot.vector_dimensions,
+                    snapshot.embedding_serializer_mode,
+                    snapshot.embedding_serializer_version,
+                    snapshot.embedding_serializer_fingerprint,
+                )
+            )
+        return (
+            snapshot.embedding_provider == expected.provider
+            and snapshot.embedding_model == expected.model
+            and snapshot.vector_dimensions == expected.dimensions
+            and snapshot.embedding_serializer_mode == expected.serializer_mode
+            and snapshot.embedding_serializer_version == expected.serializer_version
+            and snapshot.embedding_serializer_fingerprint == expected.serializer_fingerprint
+        )
 
     @staticmethod
     def _ensure_complete(result: RepositoryIndexResult) -> None:
