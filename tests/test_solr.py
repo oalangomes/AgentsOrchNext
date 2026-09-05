@@ -248,6 +248,35 @@ class MemorySolrTransport:
         return {"responseHeader": {"status": 0}}
 
 
+class LegacyLexicalSchemaTransport(MemorySolrTransport):
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        if path == "schema":
+            vector_fields = {
+                "embedding_vector",
+                "embedding_provider",
+                "embedding_model",
+                "vector_dimensions",
+                "embedding_serializer_mode",
+                "embedding_serializer_version",
+                "embedding_serializer_fingerprint",
+            }
+            return {
+                "schema": {
+                    "uniqueKey": "id",
+                    "fields": [
+                        item
+                        for item in _schema_fields()
+                        if item.get("name") not in vector_fields
+                    ],
+                }
+            }
+        return super().get(path, params)
+
+
 class FailOnceSolrTransport(MemorySolrTransport):
     def __init__(self) -> None:
         super().__init__()
@@ -369,6 +398,26 @@ def _vector_index_result(tmp_path: Path) -> RepositoryIndexResult:
             revision="rev-a",
         )
     ).index(tmp_path)
+
+
+def test_lexical_schema_remains_valid_without_vector_fields() -> None:
+    transport = LegacyLexicalSchemaTransport()
+    lexical_store = _store(transport)
+
+    lexical_store.validate_schema()
+
+    vector_store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+    )
+    with pytest.raises(KnowledgeSearchError) as missing_vectors:
+        vector_store.validate_schema(require_vectors=True)
+
+    assert missing_vectors.value.category == "schema_mismatch"
+    missing = cast(list[str], missing_vectors.value.metadata["missing_fields"])
+    assert "embedding_vector" in missing
+    assert "embedding_serializer_fingerprint" in missing
 
 
 def test_vector_indexing_is_opt_in_and_preserves_lexical_projection(
