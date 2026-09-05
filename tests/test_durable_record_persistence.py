@@ -201,3 +201,35 @@ def test_payload_rejects_tuple_instead_of_silently_changing_its_type(
         record_store.save("execution", "tuple", {"values": (1, 2)})
 
     assert record_store.load("execution", "tuple") is None
+
+
+def test_backends_roll_back_when_transaction_is_interrupted_by_base_exception(
+    record_store: DurableRecordStore,
+) -> None:
+    record_store.save("execution", "existing", {"value": "before"})
+
+    with pytest.raises(KeyboardInterrupt):
+        with record_store.transaction():
+            record_store.save("execution", "existing", {"value": "after"})
+            record_store.save("execution", "partial", {"value": "must disappear"})
+            raise KeyboardInterrupt()
+
+    existing = record_store.load("execution", "existing")
+    assert existing is not None
+    assert existing.payload == {"value": "before"}
+    assert record_store.load("execution", "partial") is None
+
+
+def test_sqlite_v0_database_with_conflicting_table_fails_closed(tmp_path: Path) -> None:
+    path = tmp_path / "runtime.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE durable_records (unexpected TEXT)")
+
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        SQLiteDurableRecordStore(path)
+
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        columns = connection.execute("PRAGMA table_info(durable_records)").fetchall()
+
+    assert [column[1] for column in columns] == ["unexpected"]
