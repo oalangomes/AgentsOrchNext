@@ -422,6 +422,52 @@ def test_vector_enabled_store_persists_embedding_identity_and_projection_vectors
     assert store.load_snapshot(index_result.repository) == result.snapshot
 
 
+def test_sync_rebuilds_when_vector_identity_changes(
+    tmp_path: Path,
+) -> None:
+    index_result = _vector_index_result(tmp_path)
+    transport = MemorySolrTransport()
+    lexical_store = _store(transport)
+    lexical_store.full_rebuild(index_result)
+    indexer = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository=index_result.repository,
+            branch=index_result.branch,
+            revision=index_result.revision,
+        )
+    )
+
+    vector_store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    promoted = SolrKnowledgeIndex(vector_store, indexer).sync(tmp_path)
+
+    assert promoted.mode == "full_rebuild"
+    assert promoted.snapshot.embedding_provider == "fake-embedding"
+    vector_record = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    )
+    assert len(cast(list[float], vector_record["embedding_vector"])) == 768
+
+    demoted = SolrKnowledgeIndex(lexical_store, indexer).sync(tmp_path)
+
+    assert demoted.mode == "full_rebuild"
+    assert demoted.snapshot.embedding_provider is None
+    lexical_record = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    )
+    assert "embedding_vector" not in lexical_record
+
+
+
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
     document = _document(
         content="snake_case camelCase PascalCase value2 _private $token",
