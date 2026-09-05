@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -2361,11 +2362,22 @@ def _without_solr_internal_fields(value: Mapping[str, object]) -> dict[str, obje
 
 
 def _comparable_projection_record(value: Mapping[str, object]) -> dict[str, object]:
-    return {
-        str(key): list(item) if isinstance(item, tuple) else item
-        for key, item in value.items()
-        if key != "_version_" and item is not None and item != [] and item != ()
-    }
+    comparable: dict[str, object] = {}
+    for key, item in value.items():
+        if key == "_version_" or item is None or item == [] or item == ():
+            continue
+        if key == SOLR_VECTOR_FIELD and isinstance(item, (list, tuple)):
+            comparable[key] = [
+                _float32(float(component))
+                for component in item
+            ]
+            continue
+        comparable[str(key)] = list(item) if isinstance(item, tuple) else item
+    return comparable
+
+
+def _float32(value: float) -> float:
+    return struct.unpack("!f", struct.pack("!f", value))[0]
 
 
 def _projection_records_checksum(records: Iterable[Mapping[str, object]]) -> str:
