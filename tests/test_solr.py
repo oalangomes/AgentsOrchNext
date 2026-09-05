@@ -130,6 +130,7 @@ def _schema_field_types() -> list[dict[str, object]]:
             "vectorDimension": 768,
             "similarityFunction": "cosine",
             "knnAlgorithm": "hnsw",
+            "vectorEncoding": "FLOAT32",
         }
     ]
 
