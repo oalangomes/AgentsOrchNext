@@ -107,12 +107,12 @@ dense=true,  hybrid=true  -> lexical/structured + dense + fusion
 dense=false, hybrid=true  -> invalid configuration
 ```
 
-`rrf` is the only accepted fusion strategy in this foundation. Solr and
-OpenSearch currently declare lexical support only; their dense/hybrid mechanics
-belong to later issues. Qdrant declares dense support only. Requested
-capabilities are validated by the core before backend execution and unsupported
-requests fail with the stable `unsupported_capability` category. There is no
-silent downgrade or fallback.
+`rrf` is the only accepted fusion strategy in this foundation. Solr now
+declares lexical, dense, and hybrid support; OpenSearch remains lexical-only
+pending its dedicated dense/hybrid slice, while Qdrant remains dense-only.
+Requested capabilities are validated by the core before backend execution and
+unsupported requests fail with the stable `unsupported_capability` category.
+There is no silent downgrade or fallback.
 
 The neutral `retrieval` section is never copied into `backend_settings`.
 Endpoint/index/collection, transport/security and engine-native tuning remain
@@ -200,6 +200,16 @@ OpenSearch Query DSL and uses repository-scoped blue/green aliases for safe full
 replacement. It has no dependency on the Solr backend module. See
 [`opensearch-knowledge-search.md`](opensearch-knowledge-search.md).
 
-Qdrant remains the experimental dense-vector implementation over Projection v3.
-Solr/OpenSearch dense and hybrid mechanics, reranking, LTR and GraphRAG remain
-outside this foundation.
+Qdrant remains an experimental dense-vector implementation over Projection v3.
+Solr additionally implements opt-in dense KNN and lexical+dense hybrid retrieval
+behind the same neutral `retrieval` contract. Dense queries serialize the
+structured `SearchIntent` with `ProjectionV3EmbeddingSerializer`, obtain the
+query vector through the neutral embedding provider, and execute native Solr
+KNN against the vector field. Hybrid mode runs lexical/structured and dense
+retrieval independently and fuses their bounded candidate lists with RRF. Each
+hybrid result retains its lexical rank, dense rank, fused rank, and per-channel
+RRF contribution. Dense similarity never creates lexical matched terms,
+matched signals, or `QueryMatchEvidence`; those remain available only from the
+lexical channel. Solr vector snapshots persist provider/model/dimension and
+serializer identity, and query-time drift fails closed with rebuild required.
+OpenSearch dense/hybrid, reranking, LTR and GraphRAG remain outside this slice.
