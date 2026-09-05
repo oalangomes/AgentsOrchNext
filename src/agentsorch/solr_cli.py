@@ -502,8 +502,13 @@ def _sync(
                 config_dir=config_dir,
                 context_provider=context_provider,
             )
+            base_store = (
+                _store(settings)
+                if retrieval is None
+                else _store(settings, retrieval=retrieval)
+            )
             store = bind_indexing_contract_store(
-                _store(settings, retrieval=retrieval),
+                base_store,
                 runtime.indexer,
             )
             if rebuild:
