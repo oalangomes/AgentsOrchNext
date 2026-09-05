@@ -142,7 +142,7 @@ class SQLiteDurableRecordStore:
             self._transaction_active = True
             try:
                 yield self
-            except Exception:
+            except BaseException:
                 self._connection.execute("ROLLBACK")
                 raise
             else:
