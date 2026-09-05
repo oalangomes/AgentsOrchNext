@@ -49,6 +49,12 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
                 previous_revision=snapshot.revision,
                 reason="indexing_contract_changed",
             )
+        if not self.store.embedding_snapshot_matches(snapshot):
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="embedding_identity_changed",
+            )
 
         plan = self.detector.plan(
             workspace,
@@ -155,6 +161,16 @@ def targeted_incremental_sync(
 
     store._ensure_complete(result)
     store._ensure_snapshot_compatible(previous_snapshot)
+    if not store.embedding_snapshot_matches(previous_snapshot):
+        raise KnowledgeSearchError(
+            "Solr embedding identity changed; targeted incremental sync requires rebuild",
+            category="index_stale",
+            metadata={
+                "repository": result.repository,
+                "rebuild_required": True,
+                "reason": "embedding_identity_changed",
+            },
+        )
     started = store.timer()
     changes = result.changes
     upserts = (*changes.added, *(item.document for item in changes.updated))
