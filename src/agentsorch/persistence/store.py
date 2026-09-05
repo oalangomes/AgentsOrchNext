@@ -176,7 +176,7 @@ def _normalize_json_value(value: object) -> object:
                 raise ValueError("durable record payload object keys must be strings")
             normalized[key] = _normalize_json_value(item)
         return normalized
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list):
         return [_normalize_json_value(item) for item in value]
     raise ValueError(
         "durable record payload must contain only JSON-compatible values"
