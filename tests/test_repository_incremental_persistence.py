@@ -177,6 +177,10 @@ def test_noop_uses_snapshot_count_without_loading_corpus(tmp_path: Path) -> None
             assert repository == "example/repo"
             return snapshot
 
+        def embedding_snapshot_matches(self, value: SolrIndexSnapshot) -> bool:
+            assert value == snapshot
+            return True
+
         def load_documents(self, repository: str) -> object:
             pytest.fail("no-op must not load the repository corpus")
 
@@ -267,6 +271,66 @@ def test_indexing_contract_mismatch_forces_rebuild_before_loading_corpus(
         getattr(outcome.storage.snapshot, "indexing_fingerprint", None)
         == indexing_contract_fingerprint(indexer)
     )
+
+
+def test_embedding_identity_mismatch_forces_rebuild_before_loading_corpus(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.py").write_text("def stable():\n    return True\n", encoding="utf-8")
+    indexer = _indexer()
+    stale = IndexContractSolrSnapshot(
+        repository="example/repo",
+        branch="main",
+        revision="rev-a",
+        corpus_checksum="old",
+        document_count=10,
+        projection_version=SOLR_PROJECTION_VERSION,
+        indexed_at="2026-08-19T16:00:00+00:00",
+        indexing_fingerprint=indexing_contract_fingerprint(indexer),
+    )
+
+    class StaleEmbeddingStore:
+        def load_snapshot(self, repository: str) -> SolrIndexSnapshot:
+            assert repository == "example/repo"
+            return stale
+
+        def embedding_snapshot_matches(self, value: SolrIndexSnapshot) -> bool:
+            assert value == stale
+            return False
+
+        def load_documents(self, repository: str) -> object:
+            pytest.fail("embedding identity drift must rebuild before loading old corpus")
+
+        def full_rebuild(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
+            snapshot = IndexContractSolrSnapshot(
+                repository=result.repository,
+                branch=result.branch,
+                revision=result.revision,
+                corpus_checksum=corpus_checksum(result.documents),
+                document_count=len(result.documents),
+                projection_version=SOLR_PROJECTION_VERSION,
+                indexed_at="2026-08-19T17:00:00+00:00",
+                indexing_fingerprint=indexing_contract_fingerprint(indexer),
+            )
+            return SolrIndexSyncResult(
+                mode="full_rebuild",
+                snapshot=snapshot,
+                added=len(result.documents),
+                updated=0,
+                deleted=0,
+                unchanged=0,
+                duration_ms=1,
+            )
+
+    outcome = TargetedGitAwareSolrSynchronizer(
+        cast(SolrIndexStore, StaleEmbeddingStore()),
+        indexer,
+    ).sync(tmp_path)
+
+    assert outcome.noop is False
+    assert outcome.discovery.mode == "full-scan"
+    assert outcome.discovery.reason == "embedding_identity_changed"
+    assert outcome.storage.mode == "full_rebuild"
 
 
 def test_dirty_path_without_corpus_changes_skips_solr_mutation(tmp_path: Path) -> None:
