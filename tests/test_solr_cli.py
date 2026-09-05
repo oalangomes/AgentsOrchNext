@@ -133,6 +133,67 @@ def test_index_and_rebuild_select_the_expected_lifecycle_operation(
     assert modes == [f"sync:{tmp_path}", f"rebuild:{tmp_path}"]
 
 
+def test_rebuild_loads_neutral_retrieval_policy_for_vector_indexing(
+    monkeypatch: object,
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / "benchmark-config"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  solr-knowledge:\n"
+            "    settings:\n"
+            "      backend: solr\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: true\n"
+            "          embedding:\n"
+            "            provider: fake-embedding\n"
+            "            model: fixture-model\n"
+            "        hybrid:\n"
+            "          enabled: false\n"
+            "          strategy: rrf\n"
+        ),
+        encoding="utf-8",
+    )
+    marker = object()
+    captured: dict[str, object] = {}
+
+    class FixtureLifecycle:
+        def __init__(self, store: object, indexer: object) -> None:
+            captured["store"] = store
+
+        def rebuild(self, workspace: Path) -> object:
+            return SimpleNamespace(
+                to_mapping=lambda: {"mode": "full_rebuild"},
+                snapshot=None,
+            )
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "agentsorch.solr_cli.solr_embedding_provider",
+        lambda retrieval: marker,
+    )
+    monkeypatch.setattr("agentsorch.solr_cli.SolrKnowledgeIndex", FixtureLifecycle)  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "rebuild",
+            "--workspace",
+            str(tmp_path),
+            "--config-dir",
+            str(config_dir),
+            "--context-provider",
+            "solr-knowledge",
+        ],
+    )
+
+    assert result.exit_code == 0
+    store = captured["store"]
+    assert getattr(store, "embedding_provider") is marker
+
+
 def test_index_loads_repository_policy_before_building_indexer(
     monkeypatch: object,
     tmp_path: Path,
