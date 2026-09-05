@@ -16,7 +16,8 @@
     </analyzer>
   </fieldType>
   <fieldType name="knn_vector_768" class="solr.DenseVectorField"
-             vectorDimension="768" similarityFunction="cosine" knnAlgorithm="hnsw"/>
+             vectorDimension="768" similarityFunction="cosine"
+             knnAlgorithm="hnsw" vectorEncoding="FLOAT32"/>
   <fieldType name="text_general" class="solr.TextField" positionIncrementGap="100">
     <analyzer type="index">
       <tokenizer class="solr.StandardTokenizerFactory"/>
