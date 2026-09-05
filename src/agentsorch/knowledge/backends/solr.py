@@ -1283,6 +1283,20 @@ class SolrIndexStore:
             ),
         }
 
+    def embedding_snapshot_matches(self, snapshot: SolrIndexSnapshot) -> bool:
+        expected = self._embedding_snapshot_fields()
+        actual = {
+            "embedding_provider": snapshot.embedding_provider,
+            "embedding_model": snapshot.embedding_model,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+            "embedding_serializer_version": snapshot.embedding_serializer_version,
+            "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
+        }
+        if not expected:
+            return all(value is None for value in actual.values())
+        return all(actual[key] == value for key, value in expected.items())
+
     @staticmethod
     def _ensure_complete(result: RepositoryIndexResult) -> None:
         if (
@@ -1359,6 +1373,8 @@ class SolrKnowledgeIndex:
                 "repository identity differs from the active Solr snapshot",
                 category="snapshot_revision_mismatch",
             )
+        if not self.store.embedding_snapshot_matches(snapshot):
+            return self.store.full_rebuild(result)
         return self.store.incremental_sync(result)
 
     def rebuild(self, workspace: Path) -> SolrIndexSyncResult:
@@ -1369,11 +1385,10 @@ class SolrBackend:
     """BM25 + structured-fields implementation of KnowledgeSearchBackend."""
 
     backend_id = "solr"
-    retrieval_capabilities = RetrievalBackendCapabilities(
-        lexical=True,
-        dense=True,
-        hybrid=True,
-    )
+    # Dense/hybrid are not advertised until their query paths are implemented.
+    # This prevents #115 capability validation from permitting a silent lexical
+    # fallback for a dense or hybrid request.
+    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
 
     def __init__(
         self,
