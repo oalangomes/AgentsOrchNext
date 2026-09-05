@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from agentsorch.knowledge.retrieval import RetrievalConfig
 from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent, SearchScope
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.backends.solr import (
@@ -17,6 +18,38 @@ from agentsorch.knowledge.backends.solr import (
     UrllibSolrTransport,
     corpus_checksum,
 )
+
+
+class DeterministicEmbeddingProvider:
+    provider_id = "integration-fake"
+    model_id = "integration-model"
+
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        vectors: list[tuple[float, ...]] = []
+        for text in texts:
+            folded = text.casefold()
+            head = 1.0 if "order" in folded or "history" in folded else 0.0
+            second = 1.0 if head == 0.0 else 0.0
+            vectors.append((head, second, *([0.0] * 766)))
+        return tuple(vectors)
+
+
+def _integration_retrieval(*, hybrid: bool) -> RetrievalConfig:
+    return RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "integration-fake",
+                    "model": "integration-model",
+                },
+            },
+            "hybrid": {
+                "enabled": hybrid,
+                "strategy": "rrf",
+            },
+        }
+    )
 
 
 pytestmark = [
@@ -204,6 +237,113 @@ def test_real_solr_bootstrap_incremental_rebuild_search_and_revision_guard(
         equivalent = SolrKnowledgeIndex(store, second_indexer).rebuild(tmp_path)
         assert equivalent.snapshot.corpus_checksum == synced.snapshot.corpus_checksum
         assert equivalent.snapshot.document_count == synced.snapshot.document_count
+    finally:
+        store.reset(repository)
+
+
+def test_real_solr_dense_and_hybrid_query_paths_are_native_and_grounding_safe(
+    tmp_path: Path,
+) -> None:
+    settings = SolrSettings.from_mapping(
+        {
+            "url": os.environ.get("SOLR_URL", "http://localhost:8983/solr"),
+            "collection": os.environ.get("SOLR_COLLECTION", "agentsorch-knowledge"),
+            "timeout_seconds": 20,
+            "batch_size": 2,
+        }
+    )
+    transport = UrllibSolrTransport(settings)
+    repository = "integration/agentsorch-solr-vector"
+    provider = DeterministicEmbeddingProvider()
+    store = SolrIndexStore(
+        transport,
+        settings,
+        embedding_provider=provider,
+    )
+    store.reset(repository)
+    try:
+        source = tmp_path / "src"
+        source.mkdir()
+        (source / "OrderHistoryService.ts").write_text(
+            "export function get_order_history() { return ['created']; }\n",
+            encoding="utf-8",
+        )
+        (source / "CatalogService.ts").write_text(
+            "export function list_catalog() { return ['internet']; }\n",
+            encoding="utf-8",
+        )
+        indexer = RepositoryIndexer(
+            RepositoryIndexConfig(
+                repository=repository,
+                branch="main",
+                revision="vector-rev-a",
+            )
+        )
+
+        rebuilt = SolrKnowledgeIndex(store, indexer).rebuild(tmp_path)
+
+        assert rebuilt.snapshot.embedding_provider == provider.provider_id
+        assert rebuilt.snapshot.embedding_model == provider.model_id
+        assert rebuilt.snapshot.vector_dimensions == 768
+        backend = SolrBackend(
+            transport_factory=lambda _: transport,
+            embedding_factory=lambda _: provider,
+        )
+        dense = backend.search(
+            SearchIntent(semantic_terms=("order history",)),
+            SearchScope(
+                workspace=tmp_path,
+                revision="vector-rev-a",
+                repository=repository,
+                knowledge_types=("code",),
+                max_results=2,
+                settings={
+                    "url": settings.url,
+                    "collection": settings.collection,
+                    "timeout_seconds": settings.timeout_seconds,
+                },
+                retrieval=_integration_retrieval(hybrid=False),
+            ),
+            (),
+        )
+
+        assert dense.metadata["retrieval_mode"] == "dense"
+        assert dense.metadata["vector_only"] is True
+        assert dense.results
+        assert dense.results[0].source.endswith("OrderHistoryService.ts")
+        assert dense.results[0].matched_terms == ()
+        assert dense.results[0].matched_signals == ()
+        assert dense.results[0].query_matches == ()
+        assert dense.results[0].metadata["matched_channels"] == []
+
+        hybrid = backend.search(
+            SearchIntent(
+                exact_terms=("get_order_history",),
+                semantic_terms=("order history",),
+            ),
+            SearchScope(
+                workspace=tmp_path,
+                revision="vector-rev-a",
+                repository=repository,
+                knowledge_types=("code",),
+                max_results=2,
+                settings={
+                    "url": settings.url,
+                    "collection": settings.collection,
+                    "timeout_seconds": settings.timeout_seconds,
+                },
+                retrieval=_integration_retrieval(hybrid=True),
+            ),
+            (),
+        )
+
+        assert hybrid.metadata["retrieval_mode"] == "hybrid"
+        assert hybrid.metadata["fusion_strategy"] == "rrf"
+        assert hybrid.metadata["rrf_k"] == 60
+        assert hybrid.results
+        assert all("fused_rank" in item.metadata for item in hybrid.results)
+        assert all("lexical_rank" in item.metadata for item in hybrid.results)
+        assert all("dense_rank" in item.metadata for item in hybrid.results)
     finally:
         store.reset(repository)
 
