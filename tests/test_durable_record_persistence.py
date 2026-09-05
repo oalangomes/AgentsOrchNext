@@ -192,3 +192,12 @@ def test_payload_rejects_values_that_cannot_round_trip_through_json(
         record_store.save("execution", "bad", {"path": Path("not-json")})
 
     assert record_store.load("execution", "bad") is None
+
+
+def test_payload_rejects_tuple_instead_of_silently_changing_its_type(
+    record_store: DurableRecordStore,
+) -> None:
+    with pytest.raises(ValueError, match="JSON-compatible"):
+        record_store.save("execution", "tuple", {"values": (1, 2)})
+
+    assert record_store.load("execution", "tuple") is None
