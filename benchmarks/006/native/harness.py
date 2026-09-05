@@ -255,6 +255,54 @@ def create_temporary_benchmark_config(source_dir: Path, target_dir: Path) -> Pat
     return target
 
 
+def configure_solr_retrieval_arm(
+    config_path: Path,
+    *,
+    mode: str,
+    embedding_provider: str = "ollama",
+    embedding_model: str = "embeddinggemma",
+) -> Path:
+    """Add only the neutral retrieval policy to an already isolated temp config."""
+
+    if mode not in {"lexical", "dense", "hybrid"}:
+        raise ValueError(f"unsupported Solr retrieval benchmark mode: {mode!r}")
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("native temporary config must be a YAML mapping")
+    providers = payload.get("context_providers")
+    if not isinstance(providers, dict):
+        raise ValueError("native temporary config lacks context_providers")
+    solr = providers.get("solr-knowledge")
+    if not isinstance(solr, dict):
+        raise ValueError("native temporary config lacks solr-knowledge provider")
+    settings = solr.get("settings")
+    if not isinstance(settings, dict):
+        raise ValueError("native temporary config lacks solr settings")
+    before_backend = copy.deepcopy(settings.get("backend_settings"))
+    settings["retrieval"] = {
+        "dense": {
+            "enabled": mode in {"dense", "hybrid"},
+            "embedding": {
+                "provider": embedding_provider,
+                "model": embedding_model,
+            },
+        },
+        "hybrid": {
+            "enabled": mode == "hybrid",
+            "strategy": "rrf",
+        },
+        "reranking": {"enabled": False},
+        "ltr": {"enabled": False},
+    }
+    if settings.get("backend_settings") != before_backend:
+        raise AssertionError("retrieval arm mutation changed Solr backend settings")
+    config_path.write_text(
+        yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return config_path
+
+
 def load_native_config(workspace: Path, config_dir: Path) -> AgentsOrchConfig:
     config = load_config(workspace, config_dir=config_dir, include_global=False)
     assert_frozen_controls(config)
