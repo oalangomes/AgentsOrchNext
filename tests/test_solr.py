@@ -533,6 +533,262 @@ def test_sync_rebuilds_when_vector_identity_changes(
 
 
 
+def _dense_retrieval(*, hybrid: bool = False, model: str = "fixture-model") -> RetrievalConfig:
+    return RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "fake-embedding",
+                    "model": model,
+                },
+            },
+            "hybrid": {
+                "enabled": hybrid,
+                "strategy": "rrf",
+            },
+        }
+    )
+
+
+def _vectorized_search_store(
+    tmp_path: Path,
+    transport: MemorySolrTransport,
+) -> SolrIndexStore:
+    result = _vector_index_result(tmp_path)
+    store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    store.full_rebuild(result)
+    return store
+
+
+def test_dense_search_uses_native_knn_without_fabricating_lexical_grounding(
+    tmp_path: Path,
+) -> None:
+    store = _vectorized_search_store(tmp_path, MemorySolrTransport())
+    transport = cast(MemorySolrTransport, store.transport)
+    knowledge = next(
+        item
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    )
+    transport.dense_search_scores[str(knowledge["id"])] = 0.91
+    backend = SolrBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: FakeEmbeddingProvider(),
+    )
+    signal = QuerySignal(
+        value="load_history",
+        type="exact",
+        classification="exact_identifier",
+        priority=100,
+        weight=1.0,
+        origin="user",
+        source="demand",
+        section="objective",
+        protected=True,
+        required=True,
+    )
+
+    response = backend.search(
+        SearchIntent(
+            exact_terms=("load_history",),
+            semantic_terms=("history loading",),
+            signals=(signal,),
+        ),
+        SearchScope(
+            workspace=tmp_path,
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=10,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+            retrieval=_dense_retrieval(),
+        ),
+        (),
+    )
+
+    assert response.metadata["retrieval_mode"] == "dense"
+    assert response.metadata["vector_only"] is True
+    assert response.metadata["lexical_fallback"] is False
+    assert response.metadata["hybrid_fusion"] is False
+    assert len(response.results) == 1
+    result = response.results[0]
+    assert result.capabilities == ("implementation",)
+    assert result.matched_terms == ()
+    assert result.matched_signals == ()
+    assert result.query_matches == ()
+    assert result.metadata["matched_channels"] == []
+    assert result.metadata["dense_rank"] == 1
+    assert result.observations
+    dense_query = next(
+        params
+        for path, params in transport.get_calls
+        if path == "select" and str(params.get("q", "")).startswith("{!knn ")
+    )
+    assert str(dense_query["q"]).startswith("{!knn f=embedding_vector topK=10}")
+    assert "{!term f=repository}example/repo" in cast(list[str], dense_query["fq"])
+    assert "{!term f=document_revision}rev-a" in cast(list[str], dense_query["fq"])
+
+
+def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift(
+    tmp_path: Path,
+) -> None:
+    store = _vectorized_search_store(tmp_path, MemorySolrTransport())
+    transport = cast(MemorySolrTransport, store.transport)
+
+    class OtherModelEmbeddingProvider(FakeEmbeddingProvider):
+        model_id = "other-model"
+
+    backend = SolrBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: OtherModelEmbeddingProvider(),
+    )
+
+    with pytest.raises(KnowledgeSearchError) as stale:
+        backend.search(
+            SearchIntent(semantic_terms=("history",)),
+            SearchScope(
+                workspace=tmp_path,
+                revision="rev-a",
+                repository="example/repo",
+                knowledge_types=("code",),
+                max_results=10,
+                settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+                retrieval=_dense_retrieval(model="other-model"),
+            ),
+            (),
+        )
+
+    assert stale.value.category == "index_stale"
+    assert stale.value.metadata["rebuild_required"] is True
+    mismatches = cast(
+        dict[str, dict[str, object]],
+        stale.value.metadata["embedding_identity_mismatches"],
+    )
+    assert mismatches["embedding_model"] == {
+        "expected": "other-model",
+        "actual": "fixture-model",
+    }
+    assert not any(
+        path == "select" and str(params.get("q", "")).startswith("{!knn ")
+        for path, params in transport.get_calls
+    )
+
+
+def test_hybrid_search_uses_rrf_and_preserves_channel_provenance(
+    tmp_path: Path,
+) -> None:
+    for name, symbol in (
+        ("alpha.py", "shared_target"),
+        ("beta.py", "shared_target"),
+        ("gamma.py", "semantic_neighbor"),
+    ):
+        (tmp_path / name).write_text(
+            f"def {symbol}():\n    return True\n",
+            encoding="utf-8",
+        )
+    index_result = RepositoryIndexer(
+        RepositoryIndexConfig(
+            repository="example/repo",
+            branch="main",
+            revision="rev-a",
+        )
+    ).index(tmp_path)
+    transport = MemorySolrTransport()
+    store = SolrIndexStore(
+        transport,
+        _settings(),
+        embedding_provider=FakeEmbeddingProvider(),
+        clock=lambda: "2026-08-14T00:00:00+00:00",
+        timer=lambda: 1.0,
+    )
+    store.full_rebuild(index_result)
+    ids_by_path = {
+        str(item["path"]): str(item["id"])
+        for item in transport.documents.values()
+        if item.get("record_kind") == "knowledge"
+    }
+    alpha = ids_by_path["alpha.py"]
+    beta = ids_by_path["beta.py"]
+    gamma = ids_by_path["gamma.py"]
+    transport.search_result_ids = {alpha, beta}
+    transport.dense_result_ids = {beta, gamma}
+    transport.search_scores = {alpha: 10.0, beta: 5.0}
+    transport.dense_search_scores = {beta: 0.95, gamma: 0.90}
+    backend = SolrBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: FakeEmbeddingProvider(),
+    )
+    signal = QuerySignal(
+        value="shared_target",
+        type="exact",
+        classification="exact_identifier",
+        priority=100,
+        weight=1.0,
+        origin="user",
+        source="demand",
+        section="objective",
+        protected=True,
+        required=True,
+    )
+
+    response = backend.search(
+        SearchIntent(exact_terms=("shared_target",), signals=(signal,)),
+        SearchScope(
+            workspace=tmp_path,
+            revision="rev-a",
+            repository="example/repo",
+            knowledge_types=("code",),
+            max_results=3,
+            settings={"url": "http://solr.test/solr", "collection": "knowledge"},
+            retrieval=_dense_retrieval(hybrid=True),
+        ),
+        (),
+    )
+
+    assert response.metadata["retrieval_mode"] == "hybrid"
+    assert response.metadata["fusion_strategy"] == "rrf"
+    assert response.metadata["rrf_k"] == 60
+    assert response.metadata["lexical_candidates_considered"] == 2
+    assert response.metadata["dense_candidates_considered"] == 2
+    assert [item.source for item in response.results] == [
+        "beta.py",
+        "alpha.py",
+        "gamma.py",
+    ]
+    beta_result, alpha_result, gamma_result = response.results
+    assert beta_result.metadata["lexical_rank"] == 2
+    assert beta_result.metadata["dense_rank"] == 1
+    assert beta_result.metadata["fused_rank"] == 1
+    assert cast(float, beta_result.metadata["rrf_lexical_contribution"]) > 0
+    assert cast(float, beta_result.metadata["rrf_dense_contribution"]) > 0
+    assert beta_result.query_matches
+    assert alpha_result.metadata["lexical_rank"] == 1
+    assert alpha_result.metadata["dense_rank"] is None
+    assert gamma_result.metadata["lexical_rank"] is None
+    assert gamma_result.metadata["dense_rank"] == 2
+    assert gamma_result.matched_terms == ()
+    assert gamma_result.matched_signals == ()
+    assert gamma_result.query_matches == ()
+    assert gamma_result.metadata["matched_channels"] == []
+    assert gamma_result.capabilities == ("implementation",)
+    order = cast(list[dict[str, object]], response.metadata["candidate_order_before_cutoff"])
+    assert [
+        (item["source"], item["lexical_rank"], item["dense_rank"], item["fused_rank"])
+        for item in order
+    ] == [
+        ("beta.py", 2, 1, 1),
+        ("alpha.py", 1, None, 2),
+        ("gamma.py", None, 2, 3),
+    ]
+
+
 def test_document_mapping_is_lossless_and_preserves_generic_exact_identifiers() -> None:
     document = _document(
         content="snake_case camelCase PascalCase value2 _private $token",
