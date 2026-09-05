@@ -1947,17 +1947,16 @@ def _solr_dense_candidates(
                 + ")"
             )
     params: dict[str, object] = {
-        "q": (
+        "query": (
             f"{{!knn f={SOLR_VECTOR_FIELD} topK={query_limit}}}"
             + json.dumps(list(vector), separators=(",", ":"))
         ),
-        "fq": filters,
-        "rows": query_limit,
-        "fl": _solr_result_fields(),
+        "filter": filters,
+        "limit": query_limit,
+        "fields": _solr_result_fields(),
         "sort": "score desc,id asc",
-        "wt": "json",
     }
-    payload = transport.get("select", params)
+    payload = transport.post("select", params, {"wt": "json"})
     docs, num_found = _search_documents(payload)
     if scope.repository_paths:
         docs = _repository_source_documents(docs, scope.repository_paths)
@@ -2532,18 +2531,22 @@ def _search_documents(payload: Mapping[str, object]) -> tuple[list[dict[str, obj
 
 
 def _safe_query_telemetry(params: Mapping[str, object]) -> dict[str, object]:
-    q = str(params.get("q", ""))
-    filters = params.get("fq", [])
-    filter_names = [_filter_field_name(item) for item in cast(list[str], filters)]
+    q = str(params.get("q", params.get("query", "")))
+    filters = params.get("fq", params.get("filter", []))
+    if isinstance(filters, str):
+        filters = [filters]
+    filter_names = [
+        _filter_field_name(item) for item in cast(list[str], filters)
+    ]
     return {
         "q": "<redacted>",
         "query_sha256": hashlib.sha256(q.encode("utf-8")).hexdigest(),
         "qf": params.get("qf"),
         "filter_fields": filter_names,
-        "rows": params.get("rows"),
+        "rows": params.get("rows", params.get("limit")),
         "sort": params.get("sort"),
+        "transport": "json-post" if "query" in params else "query-params",
     }
-
 
 def _filter_field_name(value: str) -> str:
     if value.startswith("{!term f=") and "}" in value:
