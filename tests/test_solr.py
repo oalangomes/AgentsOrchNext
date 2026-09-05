@@ -218,6 +218,18 @@ class MemorySolrTransport:
         self.post_calls.append((path, copy.deepcopy(payload), normalized))
         if self.failure is not None:
             raise self.failure
+        if path == "select":
+            assert isinstance(payload, dict)
+            return self.get(
+                "select",
+                {
+                    "q": payload["query"],
+                    "fq": payload.get("filter", []),
+                    "rows": payload.get("limit", 10),
+                    "fl": payload.get("fields", "*"),
+                    "sort": payload.get("sort"),
+                },
+            )
         assert path == "update"
         pending = (
             copy.deepcopy(self.documents)
@@ -653,13 +665,19 @@ def test_dense_search_uses_native_knn_without_fabricating_lexical_grounding(
     assert result.metadata["dense_rank"] == 1
     assert result.observations
     dense_query = next(
-        params
-        for path, params in transport.get_calls
-        if path == "select" and str(params.get("q", "")).startswith("{!knn ")
+        cast(dict[str, object], payload)
+        for path, payload, _ in transport.post_calls
+        if path == "select"
+        and isinstance(payload, dict)
+        and str(payload.get("query", "")).startswith("{!knn ")
     )
-    assert str(dense_query["q"]).startswith("{!knn f=embedding_vector topK=10}")
-    assert "{!term f=repository}example/repo" in cast(list[str], dense_query["fq"])
-    assert "{!term f=document_revision}rev-a" in cast(list[str], dense_query["fq"])
+    assert str(dense_query["query"]).startswith("{!knn f=embedding_vector topK=10}")
+    assert "{!term f=repository}example/repo" in cast(
+        list[str], dense_query["filter"]
+    )
+    assert "{!term f=document_revision}rev-a" in cast(
+        list[str], dense_query["filter"]
+    )
 
 
 def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift(
@@ -702,8 +720,10 @@ def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift(
         "actual": "fixture-model",
     }
     assert not any(
-        path == "select" and str(params.get("q", "")).startswith("{!knn ")
-        for path, params in transport.get_calls
+        path == "select"
+        and isinstance(payload, dict)
+        and str(payload.get("query", "")).startswith("{!knn ")
+        for path, payload, _ in transport.post_calls
     )
 
 
