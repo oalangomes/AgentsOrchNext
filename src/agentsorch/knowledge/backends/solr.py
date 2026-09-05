@@ -762,14 +762,12 @@ class SolrIndexStore:
                 actual_class = str(vector_type.get("class", ""))
                 actual_similarity = str(vector_type.get("similarityFunction", ""))
                 actual_algorithm = str(vector_type.get("knnAlgorithm", "hnsw"))
-                mismatches = {
-                    "class": {
+                mismatches: dict[str, dict[str, object]] = {}
+                if actual_class != "solr.DenseVectorField":
+                    mismatches["class"] = {
                         "expected": "solr.DenseVectorField",
                         "actual": actual_class,
                     }
-                    for _ in (0,)
-                    if actual_class != "solr.DenseVectorField"
-                }
                 if vector_dimension != SOLR_VECTOR_DIMENSIONS:
                     mismatches["vectorDimension"] = {
                         "expected": SOLR_VECTOR_DIMENSIONS,
