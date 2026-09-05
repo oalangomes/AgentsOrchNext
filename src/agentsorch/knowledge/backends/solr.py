@@ -733,13 +733,71 @@ class SolrIndexStore:
             }
             if mismatches:
                 incompatible.append({"field": name, "properties": mismatches})
-        if missing or incompatible:
+        vector_field_type_mismatch: dict[str, object] | None = None
+        if require_vectors:
+            raw_field_types = schema.get("fieldTypes", [])
+            if not isinstance(raw_field_types, list):
+                raise KnowledgeSearchError(
+                    "Solr schema field type response is invalid",
+                    category="schema_mismatch",
+                )
+            field_types = {
+                str(item.get("name")): cast(dict[str, object], item)
+                for item in raw_field_types
+                if isinstance(item, dict) and item.get("name") is not None
+            }
+            vector_type = field_types.get(SOLR_VECTOR_FIELD_TYPE)
+            if vector_type is None:
+                vector_field_type_mismatch = {
+                    "field_type": SOLR_VECTOR_FIELD_TYPE,
+                    "reason": "missing",
+                }
+            else:
+                try:
+                    vector_dimension = int(
+                        cast(float | int | str, vector_type.get("vectorDimension"))
+                    )
+                except (TypeError, ValueError):
+                    vector_dimension = -1
+                actual_class = str(vector_type.get("class", ""))
+                actual_similarity = str(vector_type.get("similarityFunction", ""))
+                actual_algorithm = str(vector_type.get("knnAlgorithm", "hnsw"))
+                mismatches = {
+                    "class": {
+                        "expected": "solr.DenseVectorField",
+                        "actual": actual_class,
+                    }
+                    for _ in (0,)
+                    if actual_class != "solr.DenseVectorField"
+                }
+                if vector_dimension != SOLR_VECTOR_DIMENSIONS:
+                    mismatches["vectorDimension"] = {
+                        "expected": SOLR_VECTOR_DIMENSIONS,
+                        "actual": vector_type.get("vectorDimension"),
+                    }
+                if actual_similarity != "cosine":
+                    mismatches["similarityFunction"] = {
+                        "expected": "cosine",
+                        "actual": actual_similarity,
+                    }
+                if actual_algorithm != "hnsw":
+                    mismatches["knnAlgorithm"] = {
+                        "expected": "hnsw",
+                        "actual": actual_algorithm,
+                    }
+                if mismatches:
+                    vector_field_type_mismatch = {
+                        "field_type": SOLR_VECTOR_FIELD_TYPE,
+                        "properties": mismatches,
+                    }
+        if missing or incompatible or vector_field_type_mismatch is not None:
             raise KnowledgeSearchError(
                 "Solr schema is incompatible with the knowledge projection",
                 category="schema_mismatch",
                 metadata={
                     "missing_fields": missing,
                     "incompatible_fields": incompatible,
+                    "vector_field_type": vector_field_type_mismatch,
                 },
             )
 
