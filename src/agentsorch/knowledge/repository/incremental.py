@@ -199,6 +199,12 @@ class GitAwareSolrSynchronizer:
                 previous_revision=snapshot.revision,
                 reason="indexing_contract_changed",
             )
+        if not self.store.embedding_snapshot_matches(snapshot):
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="embedding_identity_changed",
+            )
 
         try:
             previous = self.store.load_documents(snapshot.repository)
