@@ -122,6 +122,18 @@ def _schema_fields() -> list[dict[str, object]]:
     return fields
 
 
+def _schema_field_types() -> list[dict[str, object]]:
+    return [
+        {
+            "name": "knn_vector_768",
+            "class": "solr.DenseVectorField",
+            "vectorDimension": 768,
+            "similarityFunction": "cosine",
+            "knnAlgorithm": "hnsw",
+        }
+    ]
+
+
 class FakeEmbeddingProvider:
     provider_id = "fake-embedding"
     model_id = "fixture-model"
@@ -158,6 +170,7 @@ class MemorySolrTransport:
                 "schema": {
                     "uniqueKey": "id",
                     "fields": _schema_fields(),
+                    "fieldTypes": _schema_field_types(),
                 }
             }
         if path == "get":
