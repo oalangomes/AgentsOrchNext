@@ -325,3 +325,23 @@ Material changes should follow the repository-owned engineering harness and
 architecture guidance in `AGENTS.md`, `CODEX_RULES.md` and the applicable exec
 plan. Canonical contracts and versioned schemas remain authoritative over task
 prompts or implementation convenience.
+
+## Dedicatória e agradecimentos
+
+Primeiramente, à minha esposa, **Arielle Camejo Diniz**, e aos meus filhos,
+**Liz Laura Gomes Camejo** e **Simon Bjorn Gomes Camejo**. Peço desculpas por
+todas as vezes em que fiquei focado demais estudando, pensando ou trabalhando
+neste projeto e acabei desatento. Eu amo vocês.
+
+O AgentsOrch também nasceu de muitas conversas, ideias e provocações de pessoas
+com quem tive a sorte de trabalhar. Algumas delas deixaram contribuições que
+ficaram na minha cabeça e ajudaram a formar esta arquitetura:
+
+- **Daniel Luchesi** — pela ideia de usar Solr para indexar conhecimento de documentação, que ajudou a provocar a exploração de código e conhecimento técnico como conteúdo pesquisável e ranqueável.
+- **Caio Henrique Banhos** — por compartilhar a experiência de um MCP para acesso à documentação oficial do SAP Commerce, ideia que contribuiu para reflexões sobre fontes externas e descoberta governada de contexto.
+- **Guilherme Henrique** — pelas discussões sobre priorização de issues e, principalmente, sobre orquestração de agentes.
+- **Bruno Oliveira Da Silva** — pela ideia de um Hub com um agente orquestrador, uma das provocações que ajudaram a moldar o caminho até o AgentsOrch.
+
+São muitas ideias, conversas e associações que me levaram até esta conclusão,
+que hoje se materializa como **AgentsOrch**. Obrigado a todos que colocaram uma
+peça nessa construção, mesmo quando talvez nem soubessem onde ela iria parar.
