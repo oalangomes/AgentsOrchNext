@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from agentsorch.lifecycle import runtime as lifecycle_runtime_module
 from agentsorch.lifecycle.durable_persistence import DurableDemandAggregatePersistence
+from agentsorch.lifecycle.runtime import DeterministicFakeExecutor, GovernedLifecycleRuntime
 from agentsorch.lifecycle.state import DemandRepository
 from agentsorch.persistence import (
     DurableRecord,
@@ -18,7 +20,14 @@ from agentsorch.persistence import (
     SQLiteDurableRecordStore,
 )
 from agentsorch.state import StateConflictError
-from tests.harness.builders import synthetic_demand, synthetic_lifecycle
+from tests.harness.builders import (
+    execution_result,
+    source_artifact,
+    synthetic_binding,
+    synthetic_demand,
+    synthetic_lifecycle,
+    synthetic_resolution_registry,
+)
 
 
 class ObservedDurableStore:
@@ -99,48 +108,76 @@ def _durable_repository(
     )
 
 
-def test_file_and_durable_backends_preserve_the_same_demand_progression(
+def test_file_and_durable_backends_preserve_full_lifecycle_progression(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     demand = synthetic_demand()
     lifecycle = synthetic_lifecycle()
-    file_repository = DemandRepository(tmp_path / "file", demand.id)
-    durable_repository = _durable_repository(
-        tmp_path / "durable",
-        InMemoryDurableRecordStore(),
-    )
+    file_workspace = tmp_path / "file"
+    durable_workspace = tmp_path / "durable"
 
-    file_state = file_repository.ensure(
+    file_state = GovernedLifecycleRuntime(
+        file_workspace,
+        resolution_registry=synthetic_resolution_registry(),
+    ).advance(
         demand=demand,
         lifecycle=lifecycle,
+        source_artifact=source_artifact(),
         run_id="run-1",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
     )
-    durable_state = durable_repository.ensure(
-        demand=demand,
-        lifecycle=lifecycle,
-        run_id="run-1",
-    )
+    file_repository = DemandRepository(file_workspace, demand.id)
 
-    file_state = file_repository.ensure(
+    store = InMemoryDurableRecordStore()
+    original_repository = DemandRepository
+
+    def durable_repository_factory(workspace: Path, demand_id: str) -> DemandRepository:
+        return original_repository(
+            workspace,
+            demand_id,
+            persistence=DurableDemandAggregatePersistence(store, demand_id),
+        )
+
+    monkeypatch.setattr(
+        lifecycle_runtime_module,
+        "DemandRepository",
+        durable_repository_factory,
+    )
+    durable_state = GovernedLifecycleRuntime(
+        durable_workspace,
+        resolution_registry=synthetic_resolution_registry(),
+    ).advance(
         demand=demand,
         lifecycle=lifecycle,
-        run_id="run-2",
+        source_artifact=source_artifact(),
+        run_id="run-1",
+        binding=synthetic_binding(),
+        executor=DeterministicFakeExecutor(execution_result()),
     )
-    durable_state = durable_repository.ensure(
-        demand=demand,
-        lifecycle=lifecycle,
-        run_id="run-2",
-    )
+    durable_repository = durable_repository_factory(durable_workspace, demand.id)
 
     assert [event.type for event in file_repository.events.read_all()] == [
         event.type for event in durable_repository.events.read_all()
     ]
-    assert file_state.state_version == durable_state.state_version
-    assert file_state.event_sequence == durable_state.event_sequence
-    assert file_state.demand_status == durable_state.demand_status
-    assert file_state.run_ids == durable_state.run_ids
-    assert file_repository.replay().checksum == file_state.checksum
-    assert durable_repository.replay().checksum == durable_state.checksum
+    assert durable_state.demand_status == file_state.demand_status == "completed"
+    assert [stage.status for stage in durable_state.stage_instances] == [
+        stage.status for stage in file_state.stage_instances
+    ]
+    assert durable_state.approved_artifact_ids == file_state.approved_artifact_ids
+    assert [gate.outcome for gate in durable_state.gate_evaluations] == [
+        gate.outcome for gate in file_state.gate_evaluations
+    ]
+    assert [outcome.outcome for outcome in durable_state.stage_outcomes] == [
+        outcome.outcome for outcome in file_state.stage_outcomes
+    ]
+    assert [transition.terminal_status for transition in durable_state.transitions] == [
+        transition.terminal_status for transition in file_state.transitions
+    ]
+    assert durable_state.semantic_checksum == file_state.semantic_checksum
+    assert durable_repository.replay().semantic_checksum == durable_state.semantic_checksum
+    assert file_repository.replay().semantic_checksum == file_state.semantic_checksum
 
 
 def test_durable_repository_reopens_without_file_backed_aggregate_state(
