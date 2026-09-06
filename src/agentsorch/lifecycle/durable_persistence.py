@@ -104,6 +104,16 @@ class DurableDemandStateStore:
             raise ValueError("canonical demand state checksum mismatch")
         return state
 
+    def state_schema_version_hint(self) -> int | None:
+        record = self._store.load(self._namespace, "current")
+        if record is None:
+            return None
+        raw = record.payload.get("state_schema_version", 3)
+        version = int(str(raw))
+        if version != record.schema_version:
+            raise ValueError("durable canonical demand state schema metadata mismatch")
+        return version
+
     def save(
         self,
         state: CanonicalDemandState,
