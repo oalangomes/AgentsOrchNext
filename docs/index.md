@@ -76,6 +76,7 @@ Current architecture decisions:
 - [ADR 0024: Demand persistent aggregate](adr/0024-demand-persistent-lifecycle-aggregate.md)
 - [ADR 0025: Governed context access and retrieval cache](adr/0025-governed-context-access-and-retrieval-cache.md)
 - [ADR 0028: Governed Internal Inference via the existing Execution runtime](adr/0028-governed-internal-inference-existing-execution-runtime.md)
+- [ADR 0031: Local durable runtime persistence and SQLite backend](adr/0031-local-durable-runtime-persistence-sqlite.md)
 
 Executor-specific decisions are normative for their executor integration but do
 not belong to the mandatory core-architecture reading chain:
