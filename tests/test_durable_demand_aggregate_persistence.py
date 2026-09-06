@@ -313,7 +313,6 @@ def test_repository_rejects_persistence_for_another_demand(
         DemandRepository(tmp_path, demand.id, persistence=persistence)
 
 
-
 def test_durable_initialization_rolls_back_metadata_state_and_events_together(
     tmp_path: Path,
 ) -> None:
