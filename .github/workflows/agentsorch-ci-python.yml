@@ -35,7 +35,7 @@ jobs:
     secrets: inherit
 
   fast-feedback:
-    name: Fast feedback
+    name: Fast feedback gate
     needs: route-runner
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 10
