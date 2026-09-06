@@ -349,3 +349,25 @@ def test_file_backend_replay_does_not_hide_a_corrupt_persisted_state(
 
     with pytest.raises(json.JSONDecodeError):
         repository.replay()
+
+
+
+def test_repository_existence_is_backend_neutral_for_durable_aggregate(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    repository = _durable_repository(
+        tmp_path,
+        InMemoryDurableRecordStore(),
+    )
+
+    assert repository.exists() is False
+
+    repository.ensure(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        run_id="run-1",
+    )
+
+    assert repository.exists() is True
+    assert not (repository.directory / "demand.json").exists()
