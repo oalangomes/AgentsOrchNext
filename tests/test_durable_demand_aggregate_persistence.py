@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,6 +27,7 @@ class ObservedDurableStore:
     def __init__(self, delegate: DurableRecordStore) -> None:
         self.delegate = delegate
         self.fail_next_state_current = False
+        self.fail_event_key: str | None = None
         self.save_calls = 0
 
     def save(
@@ -40,6 +42,13 @@ class ObservedDurableStore:
         if self.fail_next_state_current and namespace.endswith(":state") and key == "current":
             self.fail_next_state_current = False
             raise RuntimeError("injected canonical state persistence failure")
+        if (
+            self.fail_event_key is not None
+            and namespace.endswith(":events")
+            and key == self.fail_event_key
+        ):
+            self.fail_event_key = None
+            raise RuntimeError("injected Demand event persistence failure")
         return self.delegate.save(
             namespace,
             key,
@@ -265,3 +274,42 @@ def test_repository_rejects_persistence_for_another_demand(
 
     with pytest.raises(ValueError, match="persistence id"):
         DemandRepository(tmp_path, demand.id, persistence=persistence)
+
+
+
+def test_durable_initialization_rolls_back_metadata_state_and_events_together(
+    tmp_path: Path,
+) -> None:
+    observed = ObservedDurableStore(InMemoryDurableRecordStore())
+    observed.fail_event_key = "00000000000000000002"
+    demand = synthetic_demand()
+    persistence = DurableDemandAggregatePersistence(observed, demand.id)
+    repository = DemandRepository(tmp_path, demand.id, persistence=persistence)
+
+    with pytest.raises(RuntimeError, match="injected Demand event persistence failure"):
+        repository.ensure(
+            demand=demand,
+            lifecycle=synthetic_lifecycle(),
+            run_id="run-initialization",
+        )
+
+    assert persistence.exists() is False
+    assert repository.events.read_all() == ()
+    with pytest.raises(ValueError, match="has not been initialized"):
+        repository.states.load()
+
+
+def test_file_backend_replay_does_not_hide_a_corrupt_persisted_state(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    repository = DemandRepository(tmp_path, demand.id)
+    repository.ensure(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        run_id="run-1",
+    )
+    repository.states.current_path.write_text("{not-json", encoding="utf-8")
+
+    with pytest.raises(json.JSONDecodeError):
+        repository.replay()
