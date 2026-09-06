@@ -1423,7 +1423,7 @@ class FileDemandAggregatePersistence:
         )
 
     def save_lifecycle(self, lifecycle: LifecycleDefinition) -> None:
-        self._persistence.save_lifecycle(lifecycle)
+        _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
 
     def load_lifecycle_instance(self) -> LifecycleInstance:
         return LifecycleInstance.from_mapping(
