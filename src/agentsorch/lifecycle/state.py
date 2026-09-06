@@ -1766,7 +1766,8 @@ class DemandRepository:
         try:
             current = self.states.load()
         except ValueError:
-            self.states.save(replayed)
+            with self._persistence.transaction():
+                self.states.save(replayed)
             return replayed
         if current.event_sequence > replayed.event_sequence:
             raise ValueError("canonical demand state is ahead of the event stream")
@@ -1775,7 +1776,8 @@ class DemandRepository:
             or current.state_version != replayed.state_version
             or current.checksum != replayed.checksum
         ):
-            self.states.save(replayed)
+            with self._persistence.transaction():
+                self.states.save(replayed)
             return replayed
         return current
 
