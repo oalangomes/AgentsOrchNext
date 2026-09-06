@@ -443,7 +443,7 @@ def test_vector_backend_consumes_neutral_dense_embedding_identity() -> None:
         (),
     )
 
-    assert response.status == "success"
+    assert response.status == "found"
     assert response.metadata["embedding_provider"] == "fake-embedding"
     assert response.metadata["embedding_model"] == "fixture-model"
 
