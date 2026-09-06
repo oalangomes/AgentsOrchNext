@@ -57,7 +57,7 @@ persistence to a typed `DemandAggregatePersistence` boundary.
 | AC | Proof |
 |---|---|
 | same Demand progression | file vs durable semantic state/checksum equivalence |
-| event ordering | identical ordered event mappings |
+| event ordering | identical event-type ordering with validated monotonic sequences |
 | optimistic concurrency | stale expected state/event version rejected without orphan event/state |
 | currentness atomicity | existing Demand mutation lock + durable transaction encloses governed append |
 | replay checksum | durable reopen/replay equals committed canonical state |
