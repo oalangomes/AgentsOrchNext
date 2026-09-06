@@ -10,7 +10,6 @@ from agentsorch.contracts import Demand
 from agentsorch.lifecycle import LifecycleDefinition, LifecycleInstance
 from agentsorch.lifecycle.state import (
     CanonicalDemandState,
-    DemandAggregatePersistence,
     DemandEvent,
     DemandEventPersistence,
     DemandStatePersistence,
