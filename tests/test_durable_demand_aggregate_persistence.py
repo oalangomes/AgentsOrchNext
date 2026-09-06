@@ -176,8 +176,17 @@ def test_file_and_durable_backends_preserve_full_lifecycle_progression(
         transition.terminal_status for transition in file_state.transitions
     ]
     assert durable_state.semantic_checksum == file_state.semantic_checksum
-    assert durable_repository.replay().semantic_checksum == durable_state.semantic_checksum
-    assert file_repository.replay().semantic_checksum == file_state.semantic_checksum
+
+    durable_events = durable_repository.events.read_all()
+    file_events = file_repository.events.read_all()
+    assert [event.sequence for event in durable_events] == list(
+        range(1, len(durable_events) + 1)
+    )
+    assert [event.sequence for event in file_events] == list(
+        range(1, len(file_events) + 1)
+    )
+    assert durable_repository.replay().checksum == durable_state.checksum
+    assert file_repository.replay().checksum == file_state.checksum
 
 
 def test_durable_repository_reopens_without_file_backed_aggregate_state(
