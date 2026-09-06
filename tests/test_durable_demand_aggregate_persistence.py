@@ -1,0 +1,267 @@
+"""Executable contract for backend-neutral durable Demand aggregate persistence."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+from agentsorch.lifecycle.durable_persistence import DurableDemandAggregatePersistence
+from agentsorch.lifecycle.state import DemandRepository
+from agentsorch.persistence import (
+    DurableRecord,
+    DurableRecordStore,
+    InMemoryDurableRecordStore,
+    SQLiteDurableRecordStore,
+)
+from agentsorch.state import StateConflictError
+from tests.harness.builders import synthetic_demand, synthetic_lifecycle
+
+
+class ObservedDurableStore:
+    """Delegate store that can inject one state-current failure and count writes."""
+
+    def __init__(self, delegate: DurableRecordStore) -> None:
+        self.delegate = delegate
+        self.fail_next_state_current = False
+        self.save_calls = 0
+
+    def save(
+        self,
+        namespace: str,
+        key: str,
+        payload: Mapping[str, object],
+        *,
+        schema_version: int = 1,
+    ) -> DurableRecord:
+        self.save_calls += 1
+        if self.fail_next_state_current and namespace.endswith(":state") and key == "current":
+            self.fail_next_state_current = False
+            raise RuntimeError("injected canonical state persistence failure")
+        return self.delegate.save(
+            namespace,
+            key,
+            payload,
+            schema_version=schema_version,
+        )
+
+    def load(self, namespace: str, key: str) -> DurableRecord | None:
+        return self.delegate.load(namespace, key)
+
+    def delete(self, namespace: str, key: str) -> bool:
+        return self.delegate.delete(namespace, key)
+
+    def list(self, namespace: str) -> tuple[DurableRecord, ...]:
+        return self.delegate.list(namespace)
+
+    @contextmanager
+    def transaction(self) -> Iterator[DurableRecordStore]:
+        with self.delegate.transaction():
+            yield self
+
+
+@pytest.fixture(params=("memory", "sqlite"))
+def durable_store(
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+) -> Iterator[DurableRecordStore]:
+    if request.param == "memory":
+        yield InMemoryDurableRecordStore()
+        return
+
+    store = SQLiteDurableRecordStore(tmp_path / "runtime.db")
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def _durable_repository(
+    workspace: Path,
+    store: DurableRecordStore,
+) -> DemandRepository:
+    demand = synthetic_demand()
+    return DemandRepository(
+        workspace,
+        demand.id,
+        persistence=DurableDemandAggregatePersistence(store, demand.id),
+    )
+
+
+def test_file_and_durable_backends_preserve_the_same_demand_progression(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    lifecycle = synthetic_lifecycle()
+    file_repository = DemandRepository(tmp_path / "file", demand.id)
+    durable_repository = _durable_repository(
+        tmp_path / "durable",
+        InMemoryDurableRecordStore(),
+    )
+
+    file_state = file_repository.ensure(
+        demand=demand,
+        lifecycle=lifecycle,
+        run_id="run-1",
+    )
+    durable_state = durable_repository.ensure(
+        demand=demand,
+        lifecycle=lifecycle,
+        run_id="run-1",
+    )
+
+    file_state = file_repository.ensure(
+        demand=demand,
+        lifecycle=lifecycle,
+        run_id="run-2",
+    )
+    durable_state = durable_repository.ensure(
+        demand=demand,
+        lifecycle=lifecycle,
+        run_id="run-2",
+    )
+
+    assert [event.type for event in file_repository.events.read_all()] == [
+        event.type for event in durable_repository.events.read_all()
+    ]
+    assert file_state.state_version == durable_state.state_version
+    assert file_state.event_sequence == durable_state.event_sequence
+    assert file_state.demand_status == durable_state.demand_status
+    assert file_state.run_ids == durable_state.run_ids
+    assert file_repository.replay().checksum == file_state.checksum
+    assert durable_repository.replay().checksum == durable_state.checksum
+
+
+def test_durable_repository_reopens_without_file_backed_aggregate_state(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    lifecycle = synthetic_lifecycle()
+    database = tmp_path / "runtime.db"
+    workspace = tmp_path / "workspace"
+
+    first_store = SQLiteDurableRecordStore(database)
+    try:
+        first_repository = DemandRepository(
+            workspace,
+            demand.id,
+            persistence=DurableDemandAggregatePersistence(first_store, demand.id),
+        )
+        committed = first_repository.ensure(
+            demand=demand,
+            lifecycle=lifecycle,
+            run_id="run-1",
+        )
+    finally:
+        first_store.close()
+
+    second_store = SQLiteDurableRecordStore(database)
+    try:
+        reopened = DemandRepository(
+            workspace,
+            demand.id,
+            persistence=DurableDemandAggregatePersistence(second_store, demand.id),
+        )
+        assert reopened.current().checksum == committed.checksum
+        assert reopened.replay().checksum == committed.checksum
+        assert reopened.events.read_all()[-1].sequence == committed.event_sequence
+    finally:
+        second_store.close()
+
+    aggregate_directory = workspace / ".agentsorch" / "demands" / demand.id
+    assert not (aggregate_directory / "demand.json").exists()
+    assert not (aggregate_directory / "lifecycle-definition.json").exists()
+    assert not (aggregate_directory / "lifecycle-instance.json").exists()
+    assert not (aggregate_directory / "events.jsonl").exists()
+    assert not (aggregate_directory / "state" / "current.json").exists()
+
+
+def test_stale_durable_writer_leaves_no_orphan_event_or_state(
+    tmp_path: Path,
+    durable_store: DurableRecordStore,
+) -> None:
+    demand = synthetic_demand()
+    repository = _durable_repository(tmp_path, durable_store)
+    state = repository.ensure(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        run_id="run-1",
+    )
+    before_events = repository.events.read_all()
+    before_checksum = state.checksum
+
+    with pytest.raises(StateConflictError, match="event sequence conflict"):
+        repository.append(
+            event_type="run.resumed",
+            payload={},
+            run_id="stale-run",
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence - 1,
+        )
+
+    assert repository.events.read_all() == before_events
+    assert repository.current().checksum == before_checksum
+
+
+def test_durable_event_and_state_write_roll_back_as_one_transaction(
+    tmp_path: Path,
+) -> None:
+    delegate = InMemoryDurableRecordStore()
+    observed = ObservedDurableStore(delegate)
+    repository = _durable_repository(tmp_path, observed)
+    demand = synthetic_demand()
+    state = repository.ensure(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        run_id="run-1",
+    )
+    before_events = repository.events.read_all()
+    before_checksum = state.checksum
+    observed.fail_next_state_current = True
+
+    with pytest.raises(RuntimeError, match="injected canonical state persistence failure"):
+        repository.append(
+            event_type="run.resumed",
+            payload={},
+            run_id="run-rollback",
+            expected_state_version=state.state_version,
+            expected_event_sequence=state.event_sequence,
+        )
+
+    assert repository.events.read_all() == before_events
+    assert repository.current().checksum == before_checksum
+    assert "run-rollback" not in repository.current().run_ids
+
+
+def test_durable_replay_is_read_only_against_the_persistence_backend(
+    tmp_path: Path,
+) -> None:
+    observed = ObservedDurableStore(InMemoryDurableRecordStore())
+    repository = _durable_repository(tmp_path, observed)
+    demand = synthetic_demand()
+    committed = repository.ensure(
+        demand=demand,
+        lifecycle=synthetic_lifecycle(),
+        run_id="run-1",
+    )
+    writes_before_replay = observed.save_calls
+
+    replayed = repository.replay()
+
+    assert replayed.checksum == committed.checksum
+    assert observed.save_calls == writes_before_replay
+
+
+def test_repository_rejects_persistence_for_another_demand(
+    tmp_path: Path,
+) -> None:
+    demand = synthetic_demand()
+    persistence = DurableDemandAggregatePersistence(
+        InMemoryDurableRecordStore(),
+        "different-demand",
+    )
+
+    with pytest.raises(ValueError, match="persistence id"):
+        DemandRepository(tmp_path, demand.id, persistence=persistence)
