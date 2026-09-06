@@ -1284,6 +1284,12 @@ class DemandStateStore:
             raise ValueError("canonical demand state checksum mismatch")
         return state
 
+    def state_schema_version_hint(self) -> int | None:
+        if not self.current_path.is_file():
+            return None
+        persisted = _read_json_mapping(self.current_path)
+        return int(str(persisted.get("state_schema_version", 3)))
+
     def save(
         self,
         state: CanonicalDemandState,
@@ -1333,6 +1339,10 @@ class DemandStatePersistence(Protocol):
     """Physical persistence contract for the canonical Demand projection."""
 
     def load(self) -> CanonicalDemandState:
+        ...
+
+    def state_schema_version_hint(self) -> int | None:
+        """Read the persisted state schema hint without reconstructing the aggregate."""
         ...
 
     def save(
@@ -1561,24 +1571,25 @@ class DemandRepository:
                 lifecycle_instance=instance,
                 state_schema_version=state_schema_version,
             )
-            self._persistence.initialize(
-                demand=demand,
-                lifecycle=lifecycle,
-                lifecycle_instance=instance,
-                initial_state=initial_state,
-            )
-            self._append_locked(
-                event_type="lifecycle.started",
-                payload={"state_schema_version": state_schema_version},
-                run_id=run_id,
-                lifecycle_instance_id=instance.id,
-            )
-            self._append_locked(
-                event_type="run.started",
-                payload={},
-                run_id=run_id,
-                lifecycle_instance_id=instance.id,
-            )
+            with self._persistence.transaction():
+                self._persistence.initialize(
+                    demand=demand,
+                    lifecycle=lifecycle,
+                    lifecycle_instance=instance,
+                    initial_state=initial_state,
+                )
+                self._append_locked(
+                    event_type="lifecycle.started",
+                    payload={"state_schema_version": state_schema_version},
+                    run_id=run_id,
+                    lifecycle_instance_id=instance.id,
+                )
+                self._append_locked(
+                    event_type="run.started",
+                    payload={},
+                    run_id=run_id,
+                    lifecycle_instance_id=instance.id,
+                )
             return self._current_locked()
 
         persisted = self._read_pinned_lifecycle()
@@ -1727,22 +1738,23 @@ class DemandRepository:
                         "supersedes_artifact_ref": item.get("supersedes_artifact_ref"),
                     }
                 )
-            self._append_locked(
-                event_type="lifecycle.definition.migrated",
-                payload={
-                    "from_definition_checksum": persisted.checksum,
-                    "to_definition_checksum": lifecycle.checksum,
-                    "definition_version": lifecycle.version,
-                    "state_schema_version": target_state_schema_version,
-                    "stage_instances": list(upgraded_stages),
-                    "artifact_refs": upgraded_artifacts,
-                },
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                expected_state_version=state.state_version,
-                expected_event_sequence=state.event_sequence,
-            )
-            self._persistence.save_lifecycle(lifecycle)
+            with self._persistence.transaction():
+                self._append_locked(
+                    event_type="lifecycle.definition.migrated",
+                    payload={
+                        "from_definition_checksum": persisted.checksum,
+                        "to_definition_checksum": lifecycle.checksum,
+                        "definition_version": lifecycle.version,
+                        "state_schema_version": target_state_schema_version,
+                        "stage_instances": list(upgraded_stages),
+                        "artifact_refs": upgraded_artifacts,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    expected_state_version=state.state_version,
+                    expected_event_sequence=state.event_sequence,
+                )
+                self._persistence.save_lifecycle(lifecycle)
             return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
@@ -2940,12 +2952,9 @@ class DemandRepository:
         if started is not None and started.payload.get("state_schema_version") is not None:
             state_schema_version = int(str(started.payload["state_schema_version"]))
         else:
-            try:
-                persisted_state = self.states.load()
-            except ValueError:
-                persisted_state = None
-            if persisted_state is not None:
-                state_schema_version = persisted_state.state_schema_version
+            persisted_schema_version = self.states.state_schema_version_hint()
+            if persisted_schema_version is not None:
+                state_schema_version = persisted_schema_version
             else:
                 v6_types = {
                     "implementation-unit.identified",
