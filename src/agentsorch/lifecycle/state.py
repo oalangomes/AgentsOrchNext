@@ -1538,6 +1538,11 @@ class DemandRepository:
         self.reducer = DemandStateReducer()
         self._lock = DemandMutationLock(self.directory)
 
+    def exists(self) -> bool:
+        """Report whether this Demand aggregate has been initialized."""
+        with self._lock:
+            return self._persistence.exists()
+
     def ensure(
         self,
         *,
