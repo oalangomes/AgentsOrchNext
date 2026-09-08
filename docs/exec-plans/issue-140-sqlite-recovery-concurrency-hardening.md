@@ -4,7 +4,7 @@ status: active
 issue: #140
 parent_epic: #136
 branch: feat/issue-140-sqlite-recovery-concurrency-hardening
-pr: pending
+pr: #158
 owner: ChatGPT / Alan
 
 ## Goal
