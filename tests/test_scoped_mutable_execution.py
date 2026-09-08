@@ -106,7 +106,14 @@ def _ready(tmp_path, *, shared=False, release=True):
     return runtime, resolver, provider, adapter
 
 
-def _fake(unit="A", *, path=None, result_factory=_proposal, on_enter=None):
+def _fake(
+    unit="A",
+    *,
+    path=None,
+    result_factory=_proposal,
+    on_enter=None,
+    on_operation_complete=None,
+):
     return DeterministicMutableFake(
         (
             FakeMutableOperation(
@@ -117,6 +124,7 @@ def _fake(unit="A", *, path=None, result_factory=_proposal, on_enter=None):
         ),
         result_factory=result_factory,
         on_enter=on_enter,
+        on_operation_complete=on_operation_complete,
     )
 
 
@@ -747,6 +755,82 @@ def test_source_revision_drift_rejects_before_coder_call(tmp_path):
     _assert_stop(DemandRepository(tmp_path, _demand().id), proposals=0)
 
 
+def test_source_drift_after_executor_entry_rejects_before_first_governed_write(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    external = adapter.workspace / "changed-by-other.txt"
+    fake = _fake(on_enter=lambda: external.write_text("external source revision"))
+
+    _run(runtime, resolver, adapter, fake)
+
+    repository = DemandRepository(tmp_path, _demand().id)
+    state = _assert_stop(repository, proposals=0)
+    execution = next(
+        event for event in reversed(repository.events.read_all()) if event.type == "execution.recorded"
+    )
+    assert fake.calls == 1
+    assert adapter.mutations == 0
+    assert state.execution_refs[-1]["status"] == "policy_violation"
+    assert not execution.payload["accepted_result"]["evidence"]
+    assert external.read_text() == "external source revision"
+
+
+def test_external_drift_between_executor_operations_is_not_absorbed(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    external = adapter.workspace / "component/a/changed-by-other.py"
+
+    def mutate_after_first(operation):
+        if operation.path == "component/a/first.py":
+            external.write_text("EXTERNAL = True\n", encoding="utf-8")
+
+    fake = DeterministicMutableFake(
+        (
+            FakeMutableOperation("code-editing", "component/a/first.py", "FIRST = True\n"),
+            FakeMutableOperation("code-editing", "component/a/second.py", "SECOND = True\n"),
+        ),
+        result_factory=_proposal,
+        on_operation_complete=mutate_after_first,
+    )
+
+    _run(runtime, resolver, adapter, fake)
+
+    repository = DemandRepository(tmp_path, _demand().id)
+    state = _assert_stop(repository, proposals=0)
+    execution = next(
+        event for event in reversed(repository.events.read_all()) if event.type == "execution.recorded"
+    )
+    facts = execution.payload["accepted_result"]["evidence"][0]
+    assert fake.calls == 1
+    assert adapter.mutations == 1
+    assert state.execution_refs[-1]["status"] == "policy_violation"
+    assert facts["touched_refs"] == ["component/a/first.py"]
+    assert facts["result_revision"] != adapter.revision
+    assert external.read_text() == "EXTERNAL = True\n"
+    assert not (adapter.workspace / "component/a/second.py").exists()
+
+
+def test_source_drift_before_read_is_rejected_without_consuming_new_source(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    target = adapter.workspace / "unchanged.txt"
+    fake = DeterministicMutableFake(
+        (FakeMutableOperation("inspect-targeted-source", "unchanged.txt"),),
+        result_factory=_proposal,
+        on_enter=lambda: target.write_text("external source revision", encoding="utf-8"),
+    )
+
+    _run(runtime, resolver, adapter, fake)
+
+    repository = DemandRepository(tmp_path, _demand().id)
+    state = _assert_stop(repository, proposals=0)
+    execution = next(
+        event for event in reversed(repository.events.read_all()) if event.type == "execution.recorded"
+    )
+    assert fake.calls == 1
+    assert adapter.mutations == 0
+    assert state.execution_refs[-1]["status"] == "policy_violation"
+    assert not execution.payload["accepted_result"]["evidence"]
+    assert target.read_text() == "external source revision"
+
+
 def test_source_links_cannot_escape_write_scope_or_fabricate_isolation(tmp_path):
     root = tmp_path / "source"
     root.mkdir()
@@ -927,6 +1011,7 @@ def test_read_and_write_permissions_are_enforced_by_capability_operations(tmp_pa
         adapter,
         replace(
             envelope,
+            base_revision=adapter.revision,
             read_scope=("component/a/**",),
             effective_permissions={"workspace_write": False},
         ),

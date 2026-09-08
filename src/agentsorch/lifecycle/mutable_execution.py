@@ -192,6 +192,8 @@ def execute_mutable_proposal(
     mutable = policy.mutable_execution
     if mutable is None or policy.attempt_policy is None:
         raise MutablePolicyViolation("mutable_policy_missing")
+    proposal_scope_field = mutable.scope_field
+    proposal_change_refs_field = mutable.change_refs_field
     if type(executor) is not DeterministicMutableFake:
         raise MutablePolicyViolation("only_deterministic_mutable_fake_supported")
     selection = runtime.catalog.select_binding(policy, binding_availability)
@@ -393,9 +395,9 @@ def execute_mutable_proposal(
                 payload = deepcopy(payload)
                 for secret in secrets:
                     payload = json.loads(json.dumps(payload).replace(secret, "[REDACTED]"))
-                if payload.get(mutable.scope_field) != stage.scope_ref:
+                if payload.get(proposal_scope_field) != stage.scope_ref:
                     raise MutablePolicyViolation("mutable_proposal_scope_mismatch")
-                if payload.get(mutable.change_refs_field) != [facts["change_ref"]]:
+                if payload.get(proposal_change_refs_field) != [facts["change_ref"]]:
                     raise MutablePolicyViolation("mutable_proposal_change_ref_mismatch")
                 claimed = proposal.get("provenance", {})
                 if isinstance(claimed, dict) and any(

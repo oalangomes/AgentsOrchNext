@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from click.testing import CliRunner
 
 import agentsorch.knowledge.backends.qdrant_vector as qdrant_backend
-from agentsorch import qdrant_cli
+import agentsorch.qdrant_cli as qdrant_cli
 from agentsorch.knowledge.backends.qdrant_vector import (
     QdrantVectorCleanupResult,
     QdrantVectorCollectionState,

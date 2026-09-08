@@ -62,8 +62,29 @@ Each requires negative as well as positive regression proof.
 
 ## Acceptance evidence
 
-One row per AC will record implementation, semantic test names and executed results
-before completion. No AC is currently claimed complete.
+Executed evidence is in `tests/test_scoped_mutable_execution.py`; the focused
+Harness completed with 37 passing tests and no skip/xfail.
+
+| AC | Implementation | Behavioral tests | Evidence |
+|---|---|---|---|
+| AC-01 | current-stage/join guards in `handoff_inputs()` and `execute_mutable_proposal()` | `test_before_join_has_zero_coder_calls_and_source_writes`; `test_superseded_stage_cannot_execute_even_when_historical_status_is_ready`; `test_fabricated_ready_stage_still_requires_the_current_upstream_join` | zero coder calls, writes and proposals for inapplicable occurrences |
+| AC-02 | approved handoff selection and scoped `ContextView` composition | `test_current_handoff_mutates_real_source_and_proposes_addressable_result`; `test_wrong_unit_or_unapproved_current_handoff_prevents_coder_and_source_effects` | current IUC is primary input; sufficient handoff leaves provider call count unchanged |
+| AC-03 | governed targeted-need continuation in the same StageInstance | `test_required_targeted_need_blocks_mutation_then_resolves_in_same_stage` | unresolved need has zero mutation; resolved need produces a new Envelope for the same stage |
+| AC-04 | `ExecutionPolicy`/binding selection outside semantic Envelope inputs | `test_unrelated_binding_and_run_change_does_not_change_semantic_work`; `test_mutable_envelope_roundtrip_and_semantic_checksum_boundaries` | executor/binding/run metadata does not become Envelope authority |
+| AC-05 | canonical Envelope v5 mutable coordinates and compatibility reader | `test_mutable_envelope_roundtrip_and_semantic_checksum_boundaries` | source/workspace/base/read/write/isolation round-trip and old-version readability |
+| AC-06 | Envelope v5 semantic projection/checksum | `test_mutable_envelope_roundtrip_and_semantic_checksum_boundaries`; `test_unrelated_binding_and_run_change_does_not_change_semantic_work` | semantic inputs change checksum; correlation/executor-only inputs do not |
+| AC-07 | `MutableCapabilities.require()` | `test_scope_escape_and_unauthorized_capability_are_policy_violations` | unauthorized capability records policy violation without a valid proposal |
+| AC-08 | `scope_contains()` plus read/write capability enforcement | `test_scope_escape_and_unauthorized_capability_are_policy_violations`; `test_read_and_write_permissions_are_enforced_by_capability_operations` | in-scope write succeeds; out-of-scope/read-permission violations fail closed |
+| AC-09 | `LocalMutableSource` OS identity, alias checks and host-wide lock key | `test_resource_identity_rejects_spoofed_coordinates_and_detects_aliases`; `test_source_links_cannot_escape_write_scope_or_fabricate_isolation`; `test_resource_serialization_is_process_safe_and_alias_independent` | identity is inode/device-backed rather than caller text |
+| AC-10 | `LocalMutableSource.locked()` serialization | `test_conflicting_same_resource_executions_serialize`; `test_resource_serialization_is_process_safe_and_alias_independent` | conflicting same-resource writes never overlap across threads/processes |
+| AC-11 | explicit verified isolation plus policy permission | `test_explicit_isolated_sources_execute_in_parallel_under_policy`; `test_isolated_parallel_permission_false_serializes_even_distinct_workspaces` | isolated workspaces parallelize only when policy allows |
+| AC-12 | source-owned addressable snapshots; Demand state stores refs/checksums | `test_current_handoff_mutates_real_source_and_proposes_addressable_result` | real source changes while source text is absent from state/events |
+| AC-13 | `_MutableTarget` normalization keeps operational result separate from Artifact | `test_current_handoff_mutates_real_source_and_proposes_addressable_result`; `test_untrusted_proposal_cannot_rewrite_scope_base_grants_or_change_evidence` | raw `ExecutionResult` is not copied into Artifact payload or granted authority |
+| AC-14 | normalized `implementation-result@1` proposal and verified `change_ref` | `test_current_handoff_mutates_real_source_and_proposes_addressable_result`; `test_untrusted_proposal_cannot_rewrite_scope_base_grants_or_change_evidence` | real schema/unit/change/provenance emitted with proposed status only |
+| AC-15 | secret handles in Envelope plus write/persistence redaction guards | `test_secret_environment_uses_handles_and_sentinel_never_reaches_records` | sentinel absent from source, events, state, audit and proposal |
+| **AC-16** | **session expected-manifest fence in `MutableCapabilities`; accepted governed state alone advances provenance** | **`test_source_revision_drift_rejects_before_coder_call`; `test_source_drift_after_executor_entry_rejects_before_first_governed_write`; `test_external_drift_between_executor_operations_is_not_absorbed`; `test_source_drift_before_read_is_rejected_without_consuming_new_source`; `test_partial_write_followed_by_denied_capability_keeps_mutation_provenance`** | **R1 drift before entry gives 0 calls/0 writes; drift after entry gives 1 call/0 governed writes; drift after write A blocks operation B and excludes the external delta from accepted facts; read drift is rejected; no valid ImplementationResult is proposed** |
+| AC-17 | pure reducer replay and proposal-only recovery | `test_replay_has_zero_executor_source_event_and_audit_rewrite`; `test_recovery_after_accepted_result_stops_at_proposal_without_source_access` | replay/recovery repeats no executor, source, event or audit effect |
+| AC-18 | proposal-only stop boundary and `_assert_stop()` negative proof | `test_current_handoff_mutates_real_source_and_proposes_addressable_result`; `test_recovery_after_accepted_result_stops_at_proposal_without_source_access` | no approval, completion Gate, StageOutcome, implementation join or QA release |
 
 ## Open questions
 
@@ -72,12 +93,26 @@ approval-required authority and multi-provider remote isolation belong to #84.
 
 ## Validation
 
-Baseline branch coverage captured before implementation; compare final coverage.
-Run focused harness, full pytest, ruff, mypy, build, diff-check, branch coverage,
-repository-guidance verifier and required GitHub Actions. No AC skips/xfails.
+- `git diff --check`: passed.
+- focused Harness: `37 passed in 166.09s`; no skip/xfail.
+- full pytest: `1338 passed, 2 skipped in 358.15s`; the two skips are the
+  explicitly opt-in real Solr integration tests, unrelated to #44.
+- branch coverage: `83.89%` (`1338 passed, 2 skipped`), above the configured 70% floor.
+- `mypy src/agentsorch`: passed with both the host and isolated dev environments
+  (`90 source files`).
+- `python -m build`: sdist and wheel built successfully.
+- `python scripts/verify_repository_guidance.py`: passed.
+- `ruff check src/agentsorch tests/test_scoped_mutable_execution.py`: passed.
+- `ruff check src tests`: one PLR0402 remains at
+  `tests/test_qdrant_collection_lifecycle.py:9`; this is the exact import from
+  `origin/main`, restored because the inverse rewrite was unrelated to #44.
+- no skip/xfail/TODO/placeholder satisfies an AC.
 
 ## Completion record
 
-- final status: pending
-- PR: pending
-- Architecture Guardian AUDIT: pending
+- final status: revision-fencing correction behaviorally validated; repository-wide
+  lint exception documented above.
+- PR: not created or merged in this round.
+- Architecture Guardian AUDIT: PASS. AG-04/05/08/13/14/19/20 checked; no
+  architecture finding or #84 scope expansion. The expected manifest remains an
+  adapter-local session guard, not a new canonical authority.

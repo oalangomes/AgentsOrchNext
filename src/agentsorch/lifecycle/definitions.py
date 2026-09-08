@@ -968,11 +968,11 @@ class _FrozenEnvelopeMap(dict[str, object]):
     __setitem__ = _deny
     __delitem__ = _deny
     clear = _deny
-    pop = _deny
+    pop = _deny  # type: ignore[assignment, unused-ignore]
     popitem = _deny
-    setdefault = _deny
-    update = _deny
-    __ior__ = _deny
+    setdefault = _deny  # type: ignore[assignment, unused-ignore]
+    update = _deny  # type: ignore[assignment, unused-ignore]
+    __ior__ = _deny  # type: ignore[assignment, unused-ignore]
 
     def __deepcopy__(self, memo: dict[int, object]) -> _FrozenEnvelopeMap:
         return self

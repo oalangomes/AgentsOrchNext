@@ -11,11 +11,10 @@ import json
 import os
 import shutil
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from collections.abc import Callable
 
 from agentsorch.contracts import ExecutionResult, content_checksum
 from agentsorch.file_lock import ProcessFileLock
@@ -321,9 +320,22 @@ class MutableCapabilities:
         self._fenced_write = fenced_write
         self._secret_values = secret_values
         self._envelope = envelope
-        self._before = source.manifest()
+        self._expected_manifest = source.manifest()
+        if content_checksum(self._expected_manifest) != envelope.base_revision:
+            raise MutablePolicyViolation("source_base_revision_changed")
+        self._before = dict(self._expected_manifest)
         self.change_facts: dict[str, object] = {}
         self.used: list[str] = []
+
+    def _assert_expected_source(self) -> dict[str, str]:
+        actual = self._source.manifest()
+        if actual != self._expected_manifest:
+            raise MutablePolicyViolation("mutable_source_state_changed")
+        return actual
+
+    @staticmethod
+    def _content_checksum(content: str) -> str:
+        return content_checksum(content.encode("utf-8").hex())
 
     def require(self, capability: str) -> None:
         if capability not in self._grants:
@@ -334,8 +346,12 @@ class MutableCapabilities:
         self.require("inspect-targeted-source")
         if not scope_contains(self._read_scope, path):
             raise MutablePolicyViolation("read_scope_violation")
-        self._source.manifest()
-        return self._source.read(path)
+        self._assert_expected_source()
+        content = self._source.read(path)
+        if self._content_checksum(content) != self._expected_manifest.get(path):
+            raise MutablePolicyViolation("mutable_source_state_changed")
+        self._assert_expected_source()
+        return content
 
     def write(self, path: str, content: str) -> None:
         self.require("code-editing")
@@ -345,25 +361,42 @@ class MutableCapabilities:
             raise MutablePolicyViolation("secret_in_source_write")
 
         def write() -> None:
-            self._source.manifest()
+            self._assert_expected_source()
+            expected_after = dict(self._expected_manifest)
+            expected_after[path] = self._content_checksum(content)
             self._source.write(path, content)
+            actual_after = self._source.manifest()
+            if actual_after != expected_after:
+                raise MutablePolicyViolation("mutable_source_state_changed")
+            self._expected_manifest = expected_after
 
         self._fenced_write(write)
 
     def finish(self) -> dict[str, object]:
+        self._assert_expected_source()
         self.change_facts = self._source.change(before=self._before, envelope=self._envelope)
+        expected_touched = sorted(
+            path
+            for path in self._before.keys() | self._expected_manifest.keys()
+            if self._before.get(path) != self._expected_manifest.get(path)
+        )
+        if (
+            self.change_facts.get("result_revision")
+            != content_checksum(self._expected_manifest)
+            or self.change_facts.get("touched_refs") != expected_touched
+            or self.change_facts.get("file_checksums")
+            != {path: self._expected_manifest.get(path) for path in expected_touched}
+        ):
+            raise MutablePolicyViolation("mutable_source_state_changed")
+        self._assert_expected_source()
         return dict(self.change_facts)
 
     def failure_facts(self) -> tuple[dict[str, object], ...]:
-        """Retain actual partial writes when a later operation is denied."""
-        try:
-            after = self._source.manifest()
-        except (OSError, MutablePolicyViolation):
-            return ()
+        """Retain accepted governed writes without absorbing external drift."""
         touched = sorted(
             path
-            for path in self._before.keys() | after.keys()
-            if self._before.get(path) != after.get(path)
+            for path in self._before.keys() | self._expected_manifest.keys()
+            if self._before.get(path) != self._expected_manifest.get(path)
         )
         if not touched:
             return ()
@@ -372,9 +405,11 @@ class MutableCapabilities:
                 "source_ref": self._envelope.source_ref,
                 "workspace_ref": self._envelope.workspace_ref,
                 "base_revision": self._envelope.base_revision,
-                "result_revision": content_checksum(after),
+                "result_revision": content_checksum(self._expected_manifest),
                 "touched_refs": touched,
-                "file_checksums": {path: after.get(path) for path in touched},
+                "file_checksums": {
+                    path: self._expected_manifest.get(path) for path in touched
+                },
                 "isolation_ref": self._envelope.isolation_ref,
             },
         )
@@ -398,6 +433,7 @@ class DeterministicMutableFake:
     calls: int = 0
     envelopes: list[ExecutionContextEnvelope] = field(default_factory=list)
     on_enter: Callable[[], None] | None = None
+    on_operation_complete: Callable[[FakeMutableOperation], None] | None = None
     result_factory: (
         Callable[[ExecutionContextEnvelope, dict[str, object]], ExecutionResult] | None
     ) = None
@@ -419,6 +455,8 @@ class DeterministicMutableFake:
                 capabilities.read(operation.path)
             else:
                 capabilities.require(operation.capability)
+            if self.on_operation_complete is not None:
+                self.on_operation_complete(operation)
         facts = capabilities.finish()
         if self.result_factory is not None:
             return self.result_factory(envelope, facts)
