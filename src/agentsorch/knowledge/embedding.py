@@ -75,6 +75,7 @@ _DOCUMENT_SOURCE_FIELDS = {"identifiers": "identifiers_exact"}
 def vector_embedding_serializer_fingerprint(
     mode: ProjectionEmbeddingMode | str = ProjectionEmbeddingMode.PROJECTION_V3,
 ) -> str:
+    """Return the deterministic fingerprint of the embedding serialization contract."""
     parsed_mode = ProjectionEmbeddingMode(mode)
     payload = {
         "fields": _DOCUMENT_FIELDS_BY_MODE[parsed_mode],
@@ -86,10 +87,13 @@ def vector_embedding_serializer_fingerprint(
 
 
 class EmbeddingProvider(Protocol):
+    """Backend-neutral contract for deterministic text embedding providers."""
     provider_id: str
     model_id: str
 
-    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]: ...
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        """Embed the supplied texts using the configured embedding identity."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,7 @@ class OllamaEmbeddingProvider:
         model: str | None = None,
         timeout_seconds: float | None = None,
     ) -> None:
+        """Initialize OllamaEmbeddingProvider with its explicit dependencies."""
         resolved = settings or OllamaEmbeddingSettings()
         self.url = (url or resolved.url).rstrip("/")
         self.model_id = (model or resolved.model).strip()
@@ -132,6 +137,7 @@ class OllamaEmbeddingProvider:
             )
 
     def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        """Embed the supplied texts using the configured embedding identity."""
         if not texts:
             return ()
         request = Request(
@@ -201,6 +207,7 @@ class ProjectionV3EmbeddingSerializer:
         projection_version: str = PROJECTION_VERSION,
         mode: ProjectionEmbeddingMode | str = ProjectionEmbeddingMode.PROJECTION_V3,
     ) -> None:
+        """Initialize ProjectionV3EmbeddingSerializer with its explicit dependencies."""
         self.projection_version = projection_version
         self.projection_fingerprint = projection_contract_fingerprint(projection_version)
         self.mode = ProjectionEmbeddingMode(mode)
@@ -208,6 +215,7 @@ class ProjectionV3EmbeddingSerializer:
         self.serializer_fingerprint = vector_embedding_serializer_fingerprint(self.mode)
 
     def serialize_record(self, record: ProjectedKnowledgeRecord) -> str:
+        """Serialize one Projection v3 record into deterministic embedding text."""
         fields = record.to_mapping()
         self._validate_projection(fields)
         if self.mode is ProjectionEmbeddingMode.RAW:
@@ -235,6 +243,7 @@ class ProjectionV3EmbeddingSerializer:
         return rendered
 
     def serialize_query(self, intent: SearchIntent) -> str:
+        """Serialize search intent into deterministic embedding query text."""
         groups: dict[str, list[str]] = {
             "exact": [],
             "reference": [],
@@ -291,6 +300,7 @@ class ProjectionV3EmbeddingSerializer:
 def validate_vector_dimensions(
     vectors: tuple[tuple[float, ...], ...],
 ) -> int:
+    """Validate vector shape consistency and return the shared dimensions."""
     if not vectors or not vectors[0]:
         raise KnowledgeSearchError(
             "embedding provider returned no usable vectors",

@@ -76,6 +76,7 @@ class QdrantVectorSettings:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> QdrantVectorSettings:
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         url = _absolute_http_url(str(data.get("url", cls.url)), "Qdrant")
         embedding_url = _absolute_http_url(
@@ -141,18 +142,22 @@ class QdrantVectorSettings:
 
 
 class QdrantTransport(Protocol):
+    """Transport contract used by Qdrant vector search and index lifecycle operations."""
     def request(
         self,
         method: str,
         path: str,
         payload: object | None = None,
-    ) -> dict[str, object]: ...
+    ) -> dict[str, object]:
+        """Execute a backend request and return the decoded response."""
+        ...
 
 
 class UrllibQdrantTransport:
     """Dependency-free Qdrant REST transport."""
 
     def __init__(self, settings: QdrantVectorSettings) -> None:
+        """Initialize UrllibQdrantTransport with its explicit dependencies."""
         self.settings = settings
 
     def request(
@@ -161,6 +166,7 @@ class UrllibQdrantTransport:
         path: str,
         payload: object | None = None,
     ) -> dict[str, object]:
+        """Execute a backend request and return the decoded response."""
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if self.settings.api_key:
             headers["api-key"] = self.settings.api_key
@@ -208,6 +214,7 @@ class UrllibQdrantTransport:
 
 @dataclass(frozen=True)
 class QdrantVectorSnapshot:
+    """Persisted identity and embedding metadata for a Qdrant repository snapshot."""
     repository: str
     branch: str | None
     revision: str
@@ -226,9 +233,11 @@ class QdrantVectorSnapshot:
 
     @property
     def point_id(self) -> str:
+        """Return the deterministic persisted snapshot point identifier."""
         return _snapshot_point_id(self.repository)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "id": self.point_id,
             "record_kind": "snapshot",
@@ -251,6 +260,7 @@ class QdrantVectorSnapshot:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> QdrantVectorSnapshot:
+        """Build the value from a mapping while validating its public contract."""
         try:
             return cls(
                 repository=str(value["repository"]),
@@ -280,12 +290,14 @@ class QdrantVectorSnapshot:
 
 @dataclass(frozen=True)
 class QdrantVectorIndexSyncResult:
+    """Observable result of a Qdrant vector index synchronization."""
     mode: str
     snapshot: QdrantVectorSnapshot
     added: int
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "mode": self.mode,
             "snapshot": self.snapshot.to_mapping(),
@@ -308,6 +320,7 @@ class QdrantVectorCollectionState:
     orphaned_collections: tuple[str, ...]
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "repository": self.repository,
             "alias": self.alias,
@@ -328,6 +341,7 @@ class QdrantVectorCleanupResult:
     remaining_orphaned_collections: tuple[str, ...]
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "repository": self.repository,
             "alias": self.alias,
@@ -351,6 +365,7 @@ class QdrantVectorIndexStore:
         clock: Callable[[], str],
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize QdrantVectorIndexStore with its explicit dependencies."""
         self.transport = transport
         self.settings = settings
         self.embedder = embedder
@@ -366,6 +381,7 @@ class QdrantVectorIndexStore:
         self.timer = timer
 
     def health(self) -> dict[str, object]:
+        """Return backend health information required by the lifecycle."""
         qdrant = self.transport.request("GET", "collections")
         probe = self.embedder.embed(("agentsorch embedding probe",))
         dimensions = _validate_vector_dimensions(probe)
@@ -414,6 +430,7 @@ class QdrantVectorIndexStore:
         )
 
     def load_snapshot(self, repository: str) -> QdrantVectorSnapshot:
+        """Load and validate the active repository snapshot."""
         alias = _repository_alias(self.settings, repository)
         try:
             payload = self.transport.request(
@@ -444,6 +461,7 @@ class QdrantVectorIndexStore:
         return snapshot
 
     def full_rebuild(self, result: RepositoryIndexResult) -> QdrantVectorIndexSyncResult:
+        """Replace the repository projection with a complete rebuild."""
         self._ensure_complete(result)
         if not result.documents:
             raise KnowledgeSearchError(
@@ -770,13 +788,16 @@ class QdrantVectorKnowledgeIndex:
     """Canonical RepositoryIndexer coordinator for the vector benchmark."""
 
     def __init__(self, store: QdrantVectorIndexStore, indexer: RepositoryIndexer) -> None:
+        """Initialize QdrantVectorKnowledgeIndex with its explicit dependencies."""
         self.store = store
         self.indexer = indexer
 
     def rebuild(self, workspace: Path) -> QdrantVectorIndexSyncResult:
+        """Rebuild the repository projection from canonical source state."""
         return self.store.full_rebuild(self.indexer.index(workspace))
 
     def sync(self, workspace: Path) -> QdrantVectorIndexSyncResult:
+        """Synchronize the repository projection with canonical source state."""
         # Deliberately safe/full for the parity experiment; no second incremental runtime.
         return self.rebuild(workspace)
 
@@ -810,6 +831,7 @@ class QdrantVectorBackend:
         ] = _qdrant_ollama_embedding_provider,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize QdrantVectorBackend with its explicit dependencies."""
         self.transport_factory = transport_factory
         self.embedding_factory = embedding_factory
         self.timer = timer
@@ -820,6 +842,7 @@ class QdrantVectorBackend:
         scope: SearchScope,
         requirements: tuple[SearchRequirement, ...],
     ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
         started = self.timer()
         if scope.max_results < 1:
             raise KnowledgeSearchError(

@@ -98,6 +98,7 @@ class OpenSearchSettings:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> OpenSearchSettings:
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         url = str(data.get("url", cls.url)).rstrip("/")
         parsed = urlparse(url)
@@ -154,6 +155,7 @@ class OpenSearchSettings:
 
 
 class OpenSearchTransport(Protocol):
+    """Transport contract used by OpenSearch search and index lifecycle operations."""
     def request(
         self,
         method: str,
@@ -161,13 +163,16 @@ class OpenSearchTransport(Protocol):
         payload: object | bytes | None = None,
         *,
         content_type: str = "application/json",
-    ) -> dict[str, object]: ...
+    ) -> dict[str, object]:
+        """Execute a backend request and return the decoded response."""
+        ...
 
 
 class UrllibOpenSearchTransport:
     """Dependency-free REST transport for local or remote OpenSearch."""
 
     def __init__(self, settings: OpenSearchSettings) -> None:
+        """Initialize UrllibOpenSearchTransport with its explicit dependencies."""
         self.settings = settings
 
     def request(
@@ -178,6 +183,7 @@ class UrllibOpenSearchTransport:
         *,
         content_type: str = "application/json",
     ) -> dict[str, object]:
+        """Execute a backend request and return the decoded response."""
         url = f"{self.settings.url}/{path.lstrip('/')}"
         if isinstance(payload, bytes):
             body = payload
@@ -239,6 +245,7 @@ class UrllibOpenSearchTransport:
 
 @dataclass(frozen=True)
 class OpenSearchIndexSnapshot:
+    """Persisted identity and compatibility metadata for an OpenSearch repository snapshot."""
     repository: str
     branch: str | None
     revision: str
@@ -253,10 +260,12 @@ class OpenSearchIndexSnapshot:
 
     @property
     def id(self) -> str:
+        """Return the deterministic persisted snapshot identifier."""
         digest = hashlib.sha256(self.repository.encode("utf-8")).hexdigest()
         return f"snapshot:{digest}"
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "id": self.id,
             "record_kind": "snapshot",
@@ -273,6 +282,7 @@ class OpenSearchIndexSnapshot:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> OpenSearchIndexSnapshot:
+        """Build the value from a mapping while validating its public contract."""
         try:
             return cls(
                 repository=str(value["repository"]),
@@ -298,6 +308,7 @@ class OpenSearchIndexSnapshot:
 
 @dataclass(frozen=True)
 class OpenSearchIndexSyncResult:
+    """Observable result of an OpenSearch index synchronization."""
     mode: str
     snapshot: OpenSearchIndexSnapshot
     added: int
@@ -307,6 +318,7 @@ class OpenSearchIndexSyncResult:
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "mode": self.mode,
             "snapshot": self.snapshot.to_mapping(),
@@ -414,6 +426,7 @@ class OpenSearchIndexStore:
         clock: Callable[[], str],
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize OpenSearchIndexStore with its explicit dependencies."""
         self.transport = transport
         self.settings = settings
         self.compiler = ProjectionV3Compiler(settings.projection_version)
@@ -425,9 +438,11 @@ class OpenSearchIndexStore:
         self.timer = timer
 
     def health(self) -> dict[str, object]:
+        """Return backend health information required by the lifecycle."""
         return self.transport.request("GET", "_cluster/health")
 
     def load_snapshot(self, repository: str) -> OpenSearchIndexSnapshot:
+        """Load and validate the active repository snapshot."""
         alias = _repository_alias(self.settings, repository)
         body = {
             "size": 2,
@@ -468,6 +483,7 @@ class OpenSearchIndexStore:
         return snapshot
 
     def full_rebuild(self, result: RepositoryIndexResult) -> OpenSearchIndexSyncResult:
+        """Replace the repository projection with a complete rebuild."""
         self._ensure_complete(result)
         started = self.timer()
         indexed_at = self.clock()
@@ -524,6 +540,7 @@ class OpenSearchIndexStore:
         )
 
     def reset(self, repository: str) -> None:
+        """Remove persisted projection state for the requested repository."""
         alias = _repository_alias(self.settings, repository)
         for index in self._alias_indexes(alias):
             self._delete_index_if_present(index)
@@ -678,13 +695,16 @@ class OpenSearchKnowledgeIndex:
     """RepositoryIndexer coordinator for the blue/green OpenSearch store."""
 
     def __init__(self, store: OpenSearchIndexStore, indexer: RepositoryIndexer) -> None:
+        """Initialize OpenSearchKnowledgeIndex with its explicit dependencies."""
         self.store = store
         self.indexer = indexer
 
     def rebuild(self, workspace: Path) -> OpenSearchIndexSyncResult:
+        """Rebuild the repository projection from canonical source state."""
         return self.store.full_rebuild(self.indexer.index(workspace))
 
     def sync(self, workspace: Path) -> OpenSearchIndexSyncResult:
+        """Synchronize the repository projection with canonical source state."""
         # The parity slice intentionally prefers a safe full blue/green replacement
         # over duplicating Solr's incremental persistence before backend value is proven.
         return self.rebuild(workspace)
@@ -704,6 +724,7 @@ class OpenSearchBackend:
         ] = UrllibOpenSearchTransport,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize OpenSearchBackend with its explicit dependencies."""
         self.transport_factory = transport_factory
         self.timer = timer
 
@@ -713,6 +734,7 @@ class OpenSearchBackend:
         scope: KnowledgeSearchScope,
         requirements: tuple[SearchRequirement, ...],
     ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
         started = self.timer()
         if scope.max_results < 1:
             raise KnowledgeSearchError(

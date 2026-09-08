@@ -20,6 +20,7 @@ class RetrievalConfigurationError(ValueError):
         category: str = "schema_mismatch",
         metadata: dict[str, object] | None = None,
     ) -> None:
+        """Initialize RetrievalConfigurationError with its explicit dependencies."""
         super().__init__(message)
         self.category = category
         self.metadata = dict(metadata or {})
@@ -27,11 +28,13 @@ class RetrievalConfigurationError(ValueError):
 
 @dataclass(frozen=True)
 class EmbeddingConfig:
+    """Backend-neutral embedding provider and model identity."""
     provider: str = "ollama"
     model: str = "embeddinggemma"
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> "EmbeddingConfig":
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         provider = str(data.get("provider", cls.provider)).strip()
         model = str(data.get("model", cls.model)).strip()
@@ -42,16 +45,19 @@ class EmbeddingConfig:
         return cls(provider=provider, model=model)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {"provider": self.provider, "model": self.model}
 
 
 @dataclass(frozen=True)
 class DenseRetrievalConfig:
+    """Configuration for opt-in dense retrieval."""
     enabled: bool = False
     embedding: EmbeddingConfig = EmbeddingConfig()
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> "DenseRetrievalConfig":
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         enabled = _bool_value(data.get("enabled", False), "retrieval.dense.enabled")
         embedding = _mapping_value(
@@ -65,6 +71,7 @@ class DenseRetrievalConfig:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "enabled": self.enabled,
             "embedding": self.embedding.to_mapping(),
@@ -73,11 +80,13 @@ class DenseRetrievalConfig:
 
 @dataclass(frozen=True)
 class HybridRetrievalConfig:
+    """Configuration for opt-in hybrid retrieval and fusion."""
     enabled: bool = False
     strategy: FusionStrategy = "rrf"
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> "HybridRetrievalConfig":
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         enabled = _bool_value(data.get("enabled", False), "retrieval.hybrid.enabled")
         strategy = str(data.get("strategy", "rrf")).strip().casefold()
@@ -89,11 +98,13 @@ class HybridRetrievalConfig:
         return cls(enabled=enabled, strategy="rrf")
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {"enabled": self.enabled, "strategy": self.strategy}
 
 
 @dataclass(frozen=True)
 class RetrievalToggleConfig:
+    """Boolean configuration for retrieval capabilities that remain opt-in."""
     enabled: bool = False
 
     @classmethod
@@ -103,10 +114,12 @@ class RetrievalToggleConfig:
         *,
         path: str,
     ) -> "RetrievalToggleConfig":
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         return cls(enabled=_bool_value(data.get("enabled", False), f"{path}.enabled"))
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {"enabled": self.enabled}
 
 
@@ -121,6 +134,7 @@ class RetrievalConfig:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> "RetrievalConfig":
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         allowed = {"dense", "hybrid", "reranking", "ltr"}
         unknown = sorted(set(data) - allowed)
@@ -150,6 +164,7 @@ class RetrievalConfig:
 
     @property
     def mode(self) -> RetrievalMode:
+        """Return the effective retrieval mode selected by configuration."""
         if self.hybrid.enabled:
             return "hybrid"
         if self.dense.enabled:
@@ -157,6 +172,7 @@ class RetrievalConfig:
         return "lexical"
 
     def validate_semantics(self) -> None:
+        """Validate cross-capability retrieval configuration semantics."""
         if self.hybrid.enabled and not self.dense.enabled:
             raise RetrievalConfigurationError(
                 "retrieval.hybrid.enabled requires retrieval.dense.enabled",
@@ -164,6 +180,7 @@ class RetrievalConfig:
             )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "dense": self.dense.to_mapping(),
             "hybrid": self.hybrid.to_mapping(),
@@ -175,6 +192,7 @@ class RetrievalConfig:
 
 @dataclass(frozen=True)
 class RetrievalBackendCapabilities:
+    """Capabilities explicitly advertised by a retrieval backend."""
     lexical: bool = False
     dense: bool = False
     hybrid: bool = False
@@ -182,6 +200,7 @@ class RetrievalBackendCapabilities:
     ltr: bool = False
 
     def to_mapping(self) -> dict[str, bool]:
+        """Return a stable mapping representation of this value."""
         return {
             "lexical": self.lexical,
             "dense": self.dense,

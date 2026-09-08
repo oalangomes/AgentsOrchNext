@@ -20,6 +20,7 @@ from agentsorch.knowledge.retrieval import RetrievalConfig, RetrievalConfigurati
 
 @dataclass(frozen=True)
 class AgentsOrchConfig:
+    """Resolved AgentsOrch configuration assembled from layered sources."""
     context_profiles: dict[str, ContextProfileDefinition]
     coders: dict[str, CoderDefinition]
     context_providers: dict[str, ContextProviderDefinition]
@@ -93,6 +94,7 @@ def config_template() -> dict[str, object]:
 
 
 def dump_json(data: object) -> str:
+    """Serialize configuration data as deterministic human-readable JSON."""
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
 
 

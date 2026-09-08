@@ -45,6 +45,7 @@ class KnowledgeSearchError(ValueError):
         category: str = "failed",
         metadata: dict[str, object] | None = None,
     ) -> None:
+        """Initialize KnowledgeSearchError with its explicit dependencies."""
         super().__init__(message)
         self.category = category
         self.metadata = dict(metadata or {})
@@ -61,9 +62,11 @@ class SearchIntent:
 
     @property
     def terms(self) -> tuple[str, ...]:
+        """Return deduplicated query terms in stable order."""
         return tuple(dict.fromkeys((*self.exact_terms, *self.semantic_terms)))
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "exact_terms": list(self.exact_terms),
             "semantic_terms": list(self.semantic_terms),
@@ -85,6 +88,7 @@ class SearchRequirement:
     priority: int = 0
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
         return data
@@ -110,6 +114,7 @@ class SearchScope:
     retrieval: RetrievalConfig | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "workspace": str(self.workspace),
             "revision": self.revision,
@@ -129,6 +134,7 @@ class SearchScope:
 
 @dataclass(frozen=True)
 class SearchRelationship:
+    """Normalized relationship evidence attached to a search result."""
     type: str
     target: str
     confidence: float = 1.0
@@ -171,9 +177,11 @@ class SearchResult:
 
     @property
     def source_identity(self) -> str:
+        """Return the canonical source identity for this result."""
         return self.source_ref or self.source
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
         data["matched_terms"] = list(self.matched_terms)
@@ -186,6 +194,7 @@ class SearchResult:
 
 @dataclass(frozen=True)
 class KnowledgeSearchResponse:
+    """Backend-neutral response returned by knowledge-search backends."""
     backend: str
     status: str
     results: tuple[SearchResult, ...] = ()
@@ -193,6 +202,7 @@ class KnowledgeSearchResponse:
     duration_ms: int = 0
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "backend": self.backend,
             "status": self.status,
@@ -203,6 +213,7 @@ class KnowledgeSearchResponse:
 
 
 class KnowledgeSearchBackend(Protocol):
+    """Protocol implemented by backend-neutral knowledge-search adapters."""
     backend_id: str
     retrieval_capabilities: RetrievalBackendCapabilities
 
@@ -211,7 +222,9 @@ class KnowledgeSearchBackend(Protocol):
         intent: SearchIntent,
         scope: SearchScope,
         requirements: tuple[SearchRequirement, ...],
-    ) -> KnowledgeSearchResponse: ...
+    ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
+        ...
 
 
 _SEARCH_BACKENDS: dict[str, KnowledgeSearchBackend] = {}
@@ -222,12 +235,14 @@ def register_knowledge_search_backend(
     *,
     replace: bool = False,
 ) -> None:
+    """Register a knowledge-search backend under its stable backend identifier."""
     if not replace and backend.backend_id in _SEARCH_BACKENDS:
         raise ValueError(f"knowledge search backend {backend.backend_id!r} already registered")
     _SEARCH_BACKENDS[backend.backend_id] = backend
 
 
 def get_knowledge_search_backend(backend_id: str) -> KnowledgeSearchBackend:
+    """Return the registered knowledge-search backend for an identifier."""
     _ensure_builtin_backends()
     try:
         return _SEARCH_BACKENDS[backend_id]
@@ -250,6 +265,7 @@ class KnowledgeSearchProvider:
         definition: ContextProviderDefinition,
         request: ContextResolutionRequest,
     ) -> ContextProviderResult:
+        """Resolve a provider request through the selected knowledge-search backend."""
         if request.mode == "reference":
             return ContextProviderResult(
                 provider=definition.id,

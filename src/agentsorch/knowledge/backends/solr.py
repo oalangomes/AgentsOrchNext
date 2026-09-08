@@ -311,6 +311,7 @@ class SolrSettings:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> SolrSettings:
+        """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         url = str(data.get("url", cls.url)).rstrip("/")
         parsed = urlparse(url)
@@ -365,20 +366,25 @@ class SolrTransport(Protocol):
         self,
         path: str,
         params: Mapping[str, object] | None = None,
-    ) -> dict[str, object]: ...
+    ) -> dict[str, object]:
+        """Execute a GET request against the configured backend."""
+        ...
 
     def post(
         self,
         path: str,
         payload: object,
         params: Mapping[str, object] | None = None,
-    ) -> dict[str, object]: ...
+    ) -> dict[str, object]:
+        """Execute a POST request against the configured backend."""
+        ...
 
 
 class UrllibSolrTransport:
     """Dependency-free JSON transport with stable error categorization."""
 
     def __init__(self, settings: SolrSettings) -> None:
+        """Initialize UrllibSolrTransport with its explicit dependencies."""
         self.settings = settings
         self.base_url = f"{settings.url}/{quote(settings.collection, safe='')}"
 
@@ -387,6 +393,7 @@ class UrllibSolrTransport:
         path: str,
         params: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
+        """Execute a GET request against the configured backend."""
         return self._request("GET", path, params=params)
 
     def post(
@@ -395,6 +402,7 @@ class UrllibSolrTransport:
         payload: object,
         params: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
+        """Execute a POST request against the configured backend."""
         return self._request("POST", path, payload=payload, params=params)
 
     def _request(
@@ -467,6 +475,7 @@ class SolrDocumentMapper:
     """Compatibility facade over the explicit compiler and canonical reader."""
 
     def __init__(self, projection_version: str = SOLR_PROJECTION_VERSION) -> None:
+        """Initialize SolrDocumentMapper with its explicit dependencies."""
         self.projection_version = projection_version
         self.compiler = ProjectionV3Compiler(projection_version)
         self.reader = ProjectionV3CanonicalDocumentReader(projection_version)
@@ -475,14 +484,17 @@ class SolrDocumentMapper:
         self,
         document: KnowledgeDocument,
     ) -> dict[str, object]:
+        """Serialize canonical knowledge into the compatibility Solr representation."""
         return self.compiler.compile(document).to_solr()
 
     def from_solr(self, value: Mapping[str, object]) -> KnowledgeDocument:
+        """Read canonical knowledge from the compatibility Solr representation."""
         return self.reader.read(value)
 
 
 @dataclass(frozen=True)
 class SolrIndexSnapshot:
+    """Persisted identity and compatibility metadata for a Solr repository snapshot."""
     repository: str
     branch: str | None
     revision: str
@@ -503,10 +515,12 @@ class SolrIndexSnapshot:
 
     @property
     def id(self) -> str:
+        """Return the deterministic persisted snapshot identifier."""
         digest = hashlib.sha256(self.repository.encode("utf-8")).hexdigest()
         return f"snapshot:{digest}"
 
     def to_solr(self) -> dict[str, object]:
+        """Serialize canonical knowledge into the compatibility Solr representation."""
         return {
             "id": self.id,
             "record_kind": "snapshot",
@@ -553,6 +567,7 @@ class SolrIndexSnapshot:
 
     @classmethod
     def from_solr(cls, value: Mapping[str, object]) -> SolrIndexSnapshot:
+        """Read canonical knowledge from the compatibility Solr representation."""
         try:
             return cls(
                 repository=str(value["repository"]),
@@ -608,6 +623,7 @@ class SolrIndexSnapshot:
 
 @dataclass(frozen=True)
 class SolrIndexSyncResult:
+    """Observable result of a Solr index synchronization."""
     mode: str
     snapshot: SolrIndexSnapshot
     added: int
@@ -617,6 +633,7 @@ class SolrIndexSyncResult:
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "mode": self.mode,
             "snapshot": self.snapshot.to_solr(),
@@ -662,6 +679,7 @@ class SolrIndexStore:
         clock: Callable[[], str] = _utc_now,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize SolrIndexStore with its explicit dependencies."""
         self.transport = transport
         self.settings = settings
         self.mapper = SolrDocumentMapper(settings.projection_version)
@@ -682,9 +700,11 @@ class SolrIndexStore:
         self.timer = timer
 
     def health(self) -> dict[str, object]:
+        """Return backend health information required by the lifecycle."""
         return self.transport.get("admin/ping", {"wt": "json"})
 
     def validate_schema(self, *, require_vectors: bool = False) -> None:
+        """Execute the public validate_schema operation."""
         response = self.transport.get("schema", {"wt": "json"})
         schema = response.get("schema")
         if not isinstance(schema, dict) or schema.get("uniqueKey") != "id":
@@ -806,6 +826,7 @@ class SolrIndexStore:
             )
 
     def load_snapshot(self, repository: str) -> SolrIndexSnapshot:
+        """Load and validate the active repository snapshot."""
         if not repository.strip():
             raise KnowledgeSearchError(
                 "Solr snapshot lookup requires a repository identity",
@@ -885,6 +906,7 @@ class SolrIndexStore:
         )
 
     def load_documents(self, repository: str) -> tuple[KnowledgeDocument, ...]:
+        """Load canonical documents persisted for the repository snapshot."""
         docs: list[KnowledgeDocument] = []
         start = 0
         while True:
@@ -929,6 +951,7 @@ class SolrIndexStore:
         return tuple(records)
 
     def full_rebuild(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
+        """Replace the repository projection with a complete rebuild."""
         self._ensure_complete(result)
         if self.embedding_provider is not None:
             self.validate_schema(require_vectors=True)
@@ -977,6 +1000,7 @@ class SolrIndexStore:
         )
 
     def incremental_sync(self, result: RepositoryIndexResult) -> SolrIndexSyncResult:
+        """Persist a validated incremental repository index update."""
         self._ensure_complete(result)
         if self.embedding_provider is not None:
             self.validate_schema(require_vectors=True)
@@ -1026,6 +1050,7 @@ class SolrIndexStore:
         )
 
     def reset(self, repository: str | None = None) -> None:
+        """Remove persisted projection state for the requested repository."""
         query = "*:*" if repository is None else _term_filter("repository", repository)
         self.transport.post(
             "update", {"delete": {"query": query}}, {"commit": "true", "wt": "json"}
@@ -1384,6 +1409,7 @@ class SolrIndexStore:
         )
 
     def embedding_snapshot_matches(self, snapshot: SolrIndexSnapshot) -> bool:
+        """Return whether persisted embedding identity matches the active configuration."""
         expected = self._embedding_snapshot_identity()
         if expected is None:
             return all(
@@ -1459,10 +1485,12 @@ class SolrKnowledgeIndex:
     """Coordinates RepositoryIndexer with persisted Solr previous state."""
 
     def __init__(self, store: SolrIndexStore, indexer: RepositoryIndexer) -> None:
+        """Initialize SolrKnowledgeIndex with its explicit dependencies."""
         self.store = store
         self.indexer = indexer
 
     def sync(self, workspace: Path) -> SolrIndexSyncResult:
+        """Synchronize the repository projection with canonical source state."""
         repository = self.indexer.resolve_repository_identity(workspace)
         try:
             snapshot = self.store.load_snapshot(repository)
@@ -1487,6 +1515,7 @@ class SolrKnowledgeIndex:
         return self.store.incremental_sync(result)
 
     def rebuild(self, workspace: Path) -> SolrIndexSyncResult:
+        """Rebuild the repository projection from canonical source state."""
         return self.store.full_rebuild(self.indexer.index(workspace))
 
 
@@ -1528,6 +1557,7 @@ class SolrBackend:
         embedding_factory: Callable[[RetrievalConfig], EmbeddingProvider] = solr_embedding_provider,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize SolrBackend with its explicit dependencies."""
         self.transport_factory = transport_factory
         self.embedding_factory = embedding_factory
         self.timer = timer
@@ -1538,6 +1568,7 @@ class SolrBackend:
         scope: KnowledgeSearchScope,
         requirements: tuple[SearchRequirement, ...],
     ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
         started = self.timer()
         if scope.max_results < 1:
             raise KnowledgeSearchError(
