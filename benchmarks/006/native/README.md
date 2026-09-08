@@ -293,7 +293,19 @@ writes `retrieval-arm.json` beside the execution/index artifacts so the
 backend mode, fusion strategy, and embedding identity used by the measurement
 remain auditable.
 
-**No new NeuroTrack measurement is claimed by this implementation.** The
-wrappers and invariants prepare the controlled comparison; results become
-verified evidence only after those commands are actually executed against the
-frozen corpus.
+## Measured Solr retrieval comparison — 2026-09-08
+
+The first controlled #112 Solr lexical/dense/hybrid measurement has now been
+executed against the frozen NeuroTrack corpus. The evidence is recorded in
+[`docs/benchmarks/benchmark-006-solr-dense-hybrid-2026-09-08.md`](../../../docs/benchmarks/benchmark-006-solr-dense-hybrid-2026-09-08.md).
+
+Summary:
+
+- lexical: 1/3 initial -> 3/3 final, FC0;
+- dense-only: 3/3 initial -> 3/3 final, FC0;
+- hybrid/RRF: 3/3 initial -> 3/3 final, FC0.
+
+Dense improved initial GT acquisition. Hybrid preserved 3/3 but did not add
+recall over dense-only in this corpus. The measured record also preserves the
+separate unresolved-context finding at the RequirementSatisfaction/grounding
+boundary; no benchmark-driven tuning is authorized by that observation.
