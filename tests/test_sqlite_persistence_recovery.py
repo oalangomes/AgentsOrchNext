@@ -88,12 +88,14 @@ def test_sqlite_lock_contention_is_bounded_and_reports_path_and_timeout(
         with first.transaction():
             first.save("lock-proof", "holder", {"status": "open"})
             started = time.monotonic()
-            with pytest.raises(
-                RuntimeError,
-                match=r"durable SQLite store is busy after 20 ms: .*runtime\.db",
+            with (
+                pytest.raises(
+                    RuntimeError,
+                    match=r"durable SQLite store is busy after 20 ms: .*runtime\.db",
+                ),
+                second.transaction(),
             ):
-                with second.transaction():
-                    pass
+                pytest.fail("SQLite lock unexpectedly acquired")
             elapsed = time.monotonic() - started
 
         assert elapsed < 1.0

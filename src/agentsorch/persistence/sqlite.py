@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
+from typing import Self
 
 from agentsorch.persistence.store import (
     DurableRecord,
@@ -189,7 +190,7 @@ class SQLiteDurableRecordStore:
             self._connection.close()
             self._closed = True
 
-    def __enter__(self) -> SQLiteDurableRecordStore:
+    def __enter__(self) -> Self:
         """Return this open store for context-manager use."""
 
         self._ensure_open()

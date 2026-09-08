@@ -7,10 +7,10 @@ import os
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import ContextManager, Protocol, Self, TypeVar
+from typing import Protocol, Self, TypeVar
 
 from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
@@ -33,7 +33,6 @@ _EffectResult = TypeVar("_EffectResult")
 
 class CurrentApplicabilityConflictError(RuntimeError):
     """Raised when governed state has more than one current applicable value."""
-    pass
 
 
 DEMAND_EVENT_TYPES = frozenset(
@@ -1421,7 +1420,7 @@ class DemandAggregatePersistence(Protocol):
         """Load the persisted LifecycleInstance."""
         ...
 
-    def transaction(self) -> ContextManager[None]:
+    def transaction(self) -> AbstractContextManager[None]:
         """Return a transaction context for aggregate persistence operations."""
         ...
 
