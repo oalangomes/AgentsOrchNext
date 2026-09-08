@@ -175,7 +175,6 @@ def local_persistence_report(
         )
     return LocalPersistenceReport(
         backend="sqlite",
-        explicitly_configured=config.explicitly_configured,
         location=path,
         schema=f"sqlite-store-v{version}",
         available=True,
