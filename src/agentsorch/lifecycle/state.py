@@ -3086,6 +3086,13 @@ class DemandRepository:
             source_current = source.states.load()
             source_replayed = self._replay_persistence(source)
             if (
+                source_replayed.lifecycle_instance.definition_checksum
+                != source_lifecycle.checksum
+            ):
+                raise ValueError(
+                    "legacy replayed lifecycle definition does not match pinned lifecycle"
+                )
+            if (
                 source_current.state_schema_version != source_replayed.state_schema_version
                 or source_current.state_version != source_replayed.state_version
                 or source_current.event_sequence != source_replayed.event_sequence
