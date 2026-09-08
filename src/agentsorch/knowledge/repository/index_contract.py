@@ -69,6 +69,7 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
     indexing_fingerprint: str | None = None
 
     def to_solr(self) -> dict[str, object]:
+        """Serialize the snapshot with persisted indexing contract metadata."""
         payload = super().to_solr()
         payload["canonical_payload"] = json.dumps(
             {"indexing_fingerprint": self.indexing_fingerprint},
@@ -78,12 +79,14 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
         return payload
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of the index-contract snapshot."""
         payload = super().to_solr()
         payload["indexing_fingerprint"] = self.indexing_fingerprint
         return payload
 
     @classmethod
     def from_solr(cls, value: Mapping[str, object]) -> IndexContractSolrSnapshot:
+        """Rebuild an index-contract snapshot from persisted Solr state."""
         base = SolrIndexSnapshot.from_solr(value)
         fingerprint: str | None = None
         raw_payload = value.get("canonical_payload")
@@ -134,6 +137,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
     indexing_fingerprint: str | None = None
 
     def load_snapshot(self, repository: str) -> IndexContractSolrSnapshot:
+        """Load and validate the active repository snapshot and indexing contract."""
         if not repository.strip():
             raise KnowledgeSearchError(
                 "Solr snapshot lookup requires a repository identity",
@@ -215,10 +219,12 @@ def bind_indexing_contract_store(
 
 
 def snapshot_indexing_fingerprint(snapshot: SolrIndexSnapshot) -> str | None:
+    """Return the persisted indexing fingerprint when the snapshot provides one."""
     return cast(str | None, getattr(snapshot, "indexing_fingerprint", None))
 
 
 def snapshot_mapping(snapshot: SolrIndexSnapshot) -> dict[str, object]:
+    """Return a stable mapping for any supported Solr snapshot contract."""
     if isinstance(snapshot, IndexContractSolrSnapshot):
         return snapshot.to_mapping()
     return snapshot.to_solr()

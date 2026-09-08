@@ -31,6 +31,7 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
     """
 
     def sync(self, workspace: Path) -> RepositorySyncOutcome:
+        """Synchronize repository state while preserving persistent index contracts."""
         repository = self.indexer.resolve_repository_identity(workspace)
         try:
             snapshot = self.store.load_snapshot(repository)
