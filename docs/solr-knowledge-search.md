@@ -1,9 +1,11 @@
 # Solr Knowledge Search
 
-The Solr backend is an optional, persistent lexical projection of the canonical
-repository corpus. It does not replace the repository as source of truth and it
-does not own authority, requirement satisfaction, coverage, or final context
-selection.
+The Solr backend is an optional, persistent projection of the canonical
+repository corpus. Its compatibility mode remains lexical/structured BM25; the
+same Projection v3 records can additionally carry opt-in dense vectors and be
+queried through dense-only or lexical+dense hybrid retrieval. It does not
+replace the repository as source of truth and it does not own authority,
+requirement satisfaction, coverage, or final context selection.
 
 ```text
 RepositoryIndexer
@@ -105,6 +107,19 @@ context_providers:
     enabled: true
     settings:
       backend: solr
+      retrieval:
+        dense:
+          enabled: false
+          embedding:
+            provider: ollama
+            model: embeddinggemma
+        hybrid:
+          enabled: false
+          strategy: rrf
+        reranking:
+          enabled: false
+        ltr:
+          enabled: false
       backend_settings:
         url: http://localhost:8983/solr
         collection: agentsorch-knowledge
@@ -135,8 +150,18 @@ context_providers:
 ```
 
 Repository configuration only needs to override the builtin provider when a
-different endpoint, collection, timeout or weighting is required. There is no
-automatic LocalSemantic fallback: Solr failures remain visible as Solr failures.
+different endpoint, collection, timeout, weighting, or opt-in retrieval mode is
+required. `settings.retrieval` is backend-neutral and is consumed by both
+search and vector-aware indexing; no `solr.enable_vectors`-style switch exists.
+Dense and hybrid remain disabled by default. There is no automatic
+LocalSemantic fallback: Solr failures remain visible as Solr failures.
+
+For operational indexing/search, `agentsorch-solr` reads the same provider
+retrieval policy from the repository config or from an explicit
+`--config-dir`/`--context-provider` pair. Dense/hybrid indexing and
+querying must therefore agree on provider/model/serializer identity. A mismatch
+fails closed and requires rebuild instead of silently using a stale vector
+snapshot.
 
 ## Projection and schema
 
@@ -169,6 +194,11 @@ adds only index fields:
   configuration, manifest and documentation-kind descriptors;
 - `canonical_payload`: stored-only lossless canonical document used as the
   previous state for incremental indexing;
+- `embedding_vector`: optional 768-dimensional `DenseVectorField` value
+  derived from the same deterministic Projection v3 embedding serializer used
+  by the neutral embedding contract;
+- vector snapshot identity fields: embedding provider/model, vector dimensions,
+  serializer mode/version/fingerprint;
 - `projection_version`: compatibility guard.
 
 The extractor recognizes ordinary programming identifiers, including
@@ -229,9 +259,12 @@ path, technical role and normal content. Exact signals are boosted but never
 turned into mandatory filters. Repository and requested knowledge types are
 structural filters; `language` and `source_type` may also be configured as
 backend filters. `code` and `tests` remain distinct types in the same core.
-Bootstrap validates every required knowledge/snapshot field plus the critical
-field types used by retrieval. It also verifies that `canonical_payload` remains
-stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
+Bootstrap validates the lexical/structured schema needed by the compatibility
+path. Vector fields are additionally required before any vector write. This
+keeps pre-vector Solr collections usable for lexical-only retrieval while dense
+indexing fails closed until the vector schema is present. Validation also
+verifies that `canonical_payload` remains stored but non-indexed; an
+incompatible projection fails with `schema_mismatch`.
 
 ## Typed Solr query mapping
 
@@ -298,13 +331,17 @@ Each repository has one deterministic `record_kind=snapshot` control document:
 ```text
 repository + branch + revision + corpus checksum
            + document count + projection version + indexed_at + status
+           + optional embedding provider/model/dimensions
+           + optional serializer mode/version/fingerprint
 ```
 
 Normal searches always filter `record_kind=knowledge`, so control documents
 cannot become candidates. `SearchScope.revision` is compared with the active
 snapshot revision. A mismatch raises `snapshot_revision_mismatch`; it is never a
-per-document revision filter. Consequently unchanged documents do not need to
-be rewritten when only Git HEAD changes.
+per-document revision filter. Dense KNN follows the same rule: repository scope
+is a Solr filter, while revision is proven by the active snapshot rather than
+`document_revision`. Consequently unchanged documents remain eligible and
+do not need to be rewritten when only Git HEAD changes.
 
 `SearchResult.revision` is the validated snapshot revision. The revision from
 the canonical document remains visible as `metadata.document_revision`.
@@ -332,14 +369,41 @@ publishes the new matching pair; a failed operation preserves the previous pair.
 If removal detection or repository traversal is incomplete, synchronization
 fails with `unsafe_snapshot` before any update request. The active documents and
 snapshot remain unchanged. Full rebuild uses the same staging, validation and
-compensating rollback contract as incremental synchronization. The standalone
-standalone lifecycle assumes one index writer per repository; it does not claim
-distributed transactions or SolrCloud coordination.
+compensating rollback contract as incremental synchronization.
+
+Vector identity is also part of the safe incremental boundary. Enabling or
+disabling vectors, or changing provider/model/dimensions/serializer identity,
+forces a full rebuild before a Git-aware no-op or incremental write can be
+accepted. Direct and targeted incremental APIs fail closed on the same mismatch,
+so unchanged chunks can never inherit a newly stamped vector snapshot without
+being embedded consistently.
+
+The standalone lifecycle assumes one index writer per repository; it does not
+claim distributed transactions or SolrCloud coordination.
 
 ## Relevance and telemetry
 
+The lexical/structured path retains the existing BM25 semantics. Dense-only
+retrieval serializes the structured `SearchIntent` with
+`ProjectionV3EmbeddingSerializer`, obtains one query vector through the
+neutral `EmbeddingProvider`, and sends the 768-dimensional native KNN query
+through Solr's JSON Request API via POST. Repository, knowledge-type, path and
+other configured corpus filters remain bounded Solr filters; snapshot revision
+is validated before query execution.
+
+Dense similarity is retrieval evidence only. Dense-only results never fabricate
+`matched_terms`, `matched_signals` or `QueryMatchEvidence`. Canonical
+Projection v3 structural observations/relationships and query-independent
+provider classification remain available.
+
+Hybrid mode executes lexical/structured and dense retrieval independently and
+fuses their bounded ranks with RRF (`k=60`). Telemetry preserves
+`lexical_rank`, `dense_rank`, `fused_rank` and each channel's RRF
+contribution. Dense-only candidates entering the fused list still carry no
+lexical query evidence.
+
 Raw BM25 is retained only as `metadata.raw_solr_score` and telemetry. Core
-relevance is bounded to `[0, 1]`:
+lexical relevance is bounded to `[0, 1]`:
 
 ```text
 relative_bm25 = raw_score / max_observed_raw_score
@@ -432,6 +496,12 @@ custom-configset `solr-precreate` flow. The pinned image is the official Apache
 Solr image, not `latest`.
 
 ## Validation record (2026-08-14)
+
+The record below is historical lexical validation and predates the #112
+dense/hybrid slice. It is retained as baseline evidence, not rewritten as a new
+vector measurement. #112 adds dedicated real-Solr dense/hybrid integration
+coverage and isolated Benchmark 006 runners; no new NeuroTrack result is claimed
+until those controlled runners are executed.
 
 The versioned configset was exercised both through the pinned Docker Compose
 service and against the SHA-512-verified official Solr 9.10.1 slim distribution
