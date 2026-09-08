@@ -1863,13 +1863,15 @@ class DemandRepository:
         self,
         state: CanonicalDemandState,
         payload: Mapping[str, object],
+        *,
+        lifecycle: LifecycleDefinition | None = None,
     ) -> None:
         artifact = ArtifactCandidate.from_mapping(_mapping(payload.get("artifact", {})))
         if not artifact.stage_instance_id:
             raise StateConflictError("v5 artifact requires a governed producer StageInstance")
         stage = state.stage(artifact.stage_instance_id)
-        lifecycle = self._read_pinned_lifecycle()
-        definition = lifecycle.stage(stage.stage_id)
+        pinned_lifecycle = lifecycle or self._read_pinned_lifecycle()
+        definition = pinned_lifecycle.stage(stage.stage_id)
         contract_ref = f"{artifact.contract_id}@{artifact.contract_version}"
         if contract_ref not in definition.outputs:
             raise StateConflictError("artifact proposal contract is not a configured Stage output")
@@ -2950,16 +2952,24 @@ class DemandRepository:
             return self._replay_locked()
 
     def _replay_locked(self) -> CanonicalDemandState:
-        demand = self._persistence.load_demand()
-        instance = self._persistence.load_lifecycle_instance()
-        self._read_pinned_lifecycle()
-        events = self.events.read_all()
+        return self._replay_persistence(self._persistence)
+
+    def _replay_persistence(
+        self,
+        persistence: DemandAggregatePersistence,
+    ) -> CanonicalDemandState:
+        """Replay one aggregate persistence without repairing or mutating it."""
+
+        demand = persistence.load_demand()
+        instance = persistence.load_lifecycle_instance()
+        lifecycle = persistence.load_lifecycle()
+        events = persistence.events.read_all()
         state_schema_version: int | None = None
         started = next((event for event in events if event.type == "lifecycle.started"), None)
         if started is not None and started.payload.get("state_schema_version") is not None:
             state_schema_version = int(str(started.payload["state_schema_version"]))
         else:
-            persisted_schema_version = self.states.state_schema_version_hint()
+            persisted_schema_version = persistence.states.state_schema_version_hint()
             if persisted_schema_version is not None:
                 state_schema_version = persisted_schema_version
             else:
@@ -2996,9 +3006,158 @@ class DemandRepository:
         state = initial
         for event in events:
             if event.type == "artifact.proposed" and state.state_schema_version >= 5:
-                self._validate_artifact_proposal_policy(state, event.payload)
+                self._validate_artifact_proposal_policy(
+                    state,
+                    event.payload,
+                    lifecycle=lifecycle,
+                )
             state = self.reducer.reduce(state, event)
         return state
+
+    def import_legacy_persistence(
+        self,
+        source_directory: Path,
+    ) -> CanonicalDemandState:
+        """Atomically promote one validated file-backed Demand aggregate.
+
+        The source JSON/JSONL files remain compatibility artifacts and are only
+        read. Existing target data is accepted only when it is semantically and
+        historically identical, making repeated imports idempotent.
+        """
+
+        source_directory = source_directory.resolve()
+        required_paths = (
+            source_directory / "demand.json",
+            source_directory / "lifecycle-definition.json",
+            source_directory / "lifecycle-instance.json",
+            source_directory / "events.jsonl",
+            source_directory / "state" / "current.json",
+        )
+        missing = tuple(path.name for path in required_paths if not path.is_file())
+        if missing:
+            raise ValueError(
+                "legacy Demand aggregate is incomplete; missing: "
+                + ", ".join(sorted(missing))
+            )
+
+        demand_mapping = _read_json_mapping(source_directory / "demand.json")
+        demand_schema_version = int(str(demand_mapping.get("schema_version", 1)))
+        if demand_schema_version != 1:
+            raise ValueError(
+                "unsupported legacy Demand schema version: "
+                f"{demand_schema_version}"
+            )
+
+        state_mapping = _read_json_mapping(source_directory / "state" / "current.json")
+        state_schema_version = int(str(state_mapping.get("state_schema_version", 3)))
+        if state_schema_version not in {3, 4, 5, 6}:
+            raise ValueError(
+                "unsupported legacy canonical state schema version: "
+                f"{state_schema_version}"
+            )
+
+        source = FileDemandAggregatePersistence(source_directory, self.demand_id)
+        with self._lock:
+            source_demand = source.load_demand()
+            if source_demand.id != self.demand_id:
+                raise ValueError("legacy Demand aggregate id does not match repository id")
+            source_lifecycle = source.load_lifecycle()
+            source_instance = source.load_lifecycle_instance()
+            if source_instance.demand_id != self.demand_id:
+                raise ValueError(
+                    "legacy LifecycleInstance does not belong to the Demand aggregate"
+                )
+            source_events = source.events.read_all()
+            unsupported_event_versions = tuple(
+                sorted(
+                    {
+                        event.event_schema_version
+                        for event in source_events
+                        if event.event_schema_version != 1
+                    }
+                )
+            )
+            if unsupported_event_versions:
+                raise ValueError(
+                    "unsupported legacy Demand event schema version(s): "
+                    + ", ".join(str(item) for item in unsupported_event_versions)
+                )
+
+            source_current = source.states.load()
+            source_replayed = self._replay_persistence(source)
+            if (
+                source_current.state_schema_version != source_replayed.state_schema_version
+                or source_current.state_version != source_replayed.state_version
+                or source_current.event_sequence != source_replayed.event_sequence
+                or source_current.checksum != source_replayed.checksum
+            ):
+                raise ValueError(
+                    "legacy canonical state does not match deterministic event replay"
+                )
+
+            if self._persistence.exists():
+                return self._validate_import_target(
+                    demand=source_demand,
+                    lifecycle=source_lifecycle,
+                    lifecycle_instance=source_instance,
+                    events=source_events,
+                    current_state=source_current,
+                )
+
+            initial_state = CanonicalDemandState.initial(
+                demand=source_demand,
+                lifecycle_instance=source_instance,
+                state_schema_version=source_current.state_schema_version,
+            )
+            with self._persistence.transaction():
+                self._persistence.initialize(
+                    demand=source_demand,
+                    lifecycle=source_lifecycle,
+                    lifecycle_instance=source_instance,
+                    initial_state=initial_state,
+                )
+                for event in source_events:
+                    self.events.append_prebuilt(event)
+                self.states.save(source_current)
+                imported = self._validate_import_target(
+                    demand=source_demand,
+                    lifecycle=source_lifecycle,
+                    lifecycle_instance=source_instance,
+                    events=source_events,
+                    current_state=source_current,
+                )
+            return imported
+
+    def _validate_import_target(
+        self,
+        *,
+        demand: Demand,
+        lifecycle: LifecycleDefinition,
+        lifecycle_instance: LifecycleInstance,
+        events: tuple[DemandEvent, ...],
+        current_state: CanonicalDemandState,
+    ) -> CanonicalDemandState:
+        """Return an identical target aggregate or fail closed without rewriting it."""
+
+        target_demand = self._persistence.load_demand()
+        target_lifecycle = self._persistence.load_lifecycle()
+        target_instance = self._persistence.load_lifecycle_instance()
+        target_events = self.events.read_all()
+        target_current = self.states.load()
+        target_replayed = self._replay_locked()
+        identical = (
+            target_demand == demand
+            and target_lifecycle == lifecycle
+            and target_instance == lifecycle_instance
+            and target_events == events
+            and target_current == current_state
+            and target_replayed == current_state
+        )
+        if not identical:
+            raise StateConflictError(
+                "initialized Demand aggregate differs from legacy import source"
+            )
+        return target_current
 
     def import_legacy_run(
         self,
