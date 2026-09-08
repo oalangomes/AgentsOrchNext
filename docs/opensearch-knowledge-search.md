@@ -9,10 +9,9 @@ knowledge model.
 ```text
 RepositoryIndexer
     -> KnowledgeDocument
-        -> SolrProjectionCompiler (Projection v3)
+        -> ProjectionV3Compiler
             -> ProjectedKnowledgeRecord
-                -> Solr
-                -> OpenSearch
+                -> OpenSearch lexical / dense / hybrid
 ```
 
 No OpenSearch-specific `ContextNeed`, query plan, evidence type, Resolver rule,
@@ -75,6 +74,64 @@ For parity experiments, `OpenSearchSettings` also accepts the existing
 `collection` setting as an alias for `index`. This permits a controlled
 backend-only substitution of the frozen Benchmark 006 provider configuration.
 
+
+## Backend-neutral dense and hybrid retrieval
+
+OpenSearch consumes the same retrieval intent as Solr and Qdrant. No
+OpenSearch-specific product flag is introduced:
+
+```yaml
+retrieval:
+  dense:
+    enabled: false
+    embedding:
+      provider: ollama
+      model: embeddinggemma
+  hybrid:
+    enabled: false
+    strategy: rrf
+  reranking:
+    enabled: false
+  ltr:
+    enabled: false
+```
+
+The mode contract remains:
+
+- dense off + hybrid off -> existing lexical/structured path;
+- dense on + hybrid off -> native OpenSearch dense-only retrieval;
+- dense on + hybrid on -> lexical/structured + dense candidates fused with RRF;
+- hybrid on + dense off -> invalid configuration.
+
+Dense and hybrid remain opt-in. The default lexical path does not create vector
+fields and does not call an embedding provider.
+
+Embeddings are produced by the backend-neutral `EmbeddingProvider` contract.
+OpenSearch owns only its physical vector mapping, indexing lifecycle, native
+ANN query and backend telemetry. Engine-native neural inference is not part of
+this capability and remains outside #114.
+
+Vector-aware rebuilds persist provider, model, dimensions and Projection v3
+serializer identity in the active snapshot. Query-time identity must match that
+snapshot exactly; provider/model/dimension/serializer drift fails closed with a
+rebuild requirement.
+
+The vector mapping is enabled only for a dense-capable rebuild and uses a
+768-dimensional `knn_vector` with HNSW/cosine semantics. Dense queries use the
+native OpenSearch KNN query with the same repository/type/path/language/source
+scope used by lexical retrieval.
+
+Vector similarity never fabricates lexical grounding. Dense-only results retain
+query-independent structural observations, relationships and capability
+classification, but expose empty `matched_terms`, `matched_signals` and
+`query_matches`. Hybrid results inherit lexical match evidence only when the
+candidate actually appeared in the lexical channel.
+
+The initial hybrid strategy is backend-neutral RRF with `k=60`. Telemetry
+preserves `lexical_rank`, `dense_rank`, `fused_rank`, per-channel RRF
+contributions and embedding identity. #119 remains responsible for comparing
+fusion strategies; #114 does not tune RRF against Benchmark 006.
+
 ## Projection v3 mapping
 
 Exact/structural Projection v3 channels are mapped as keyword fields, with a
@@ -122,6 +179,26 @@ The parity implementation currently makes `sync` perform a safe full
 blue/green replacement. Solr's incremental persistence is not duplicated until
 the OpenSearch backend proves enough value to justify that additional
 complexity.
+
+## Benchmark 006 dense/hybrid comparison
+
+The explicit #114 controlled arms are:
+
+```bash
+bash benchmarks/006/native/run-opensearch-lexical.sh /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-opensearch-dense.sh   /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-opensearch-hybrid.sh  /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+```
+
+The wrappers preserve the frozen Benchmark 006 corpus, Projection v3,
+ContextNeeds, QueryPlanning, Resolver/P6, satisfaction thresholds and candidate
+budgets. Dense/hybrid rebuilds must prove the expected embedding and serializer
+identity before the lifecycle measurement begins. Each explicit arm writes a
+`retrieval-arm.json` beside the execution and index artifacts.
+
+The runners are implementation evidence only until those commands are executed
+against the frozen corpus. No new OpenSearch dense/hybrid NeuroTrack result is
+claimed by this implementation.
 
 ## Benchmark 006 parity
 

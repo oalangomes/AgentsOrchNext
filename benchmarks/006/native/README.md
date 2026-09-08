@@ -287,6 +287,22 @@ bash benchmarks/006/native/run-solr-dense.sh   /path/to/NeuroTrack_MS /path/to/.
 bash benchmarks/006/native/run-solr-hybrid.sh  /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
 ```
 
+
+The controlled OpenSearch #114 comparison uses the same frozen lifecycle
+controls with an explicit backend substitution and the same neutral retrieval
+policy:
+
+```bash
+bash benchmarks/006/native/run-opensearch-lexical.sh /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-opensearch-dense.sh   /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-opensearch-hybrid.sh  /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+```
+
+The OpenSearch dense/hybrid wrappers are prepared but do not claim a new
+NeuroTrack measurement until they are actually executed. Dense and hybrid use
+the same `EmbeddingProvider`, `embeddinggemma`, Projection v3 serializer
+identity and frozen candidate budgets as the Solr comparison.
+
 The final `80` remains the frozen request-global cumulative per-provider
 admission limit. Other values fail explicitly. Each explicit retrieval arm
 writes `retrieval-arm.json` beside the execution/index artifacts so the
