@@ -763,36 +763,36 @@ class SolrIndexStore:
                 actual_similarity = str(vector_type.get("similarityFunction", ""))
                 actual_algorithm = str(vector_type.get("knnAlgorithm", "hnsw"))
                 actual_encoding = str(vector_type.get("vectorEncoding", "FLOAT32"))
-                mismatches: dict[str, dict[str, object]] = {}
+                vector_type_mismatches: dict[str, dict[str, object]] = {}
                 if not actual_class.endswith(".DenseVectorField"):
-                    mismatches["class"] = {
+                    vector_type_mismatches["class"] = {
                         "expected": "DenseVectorField",
                         "actual": actual_class,
                     }
                 if vector_dimension != SOLR_VECTOR_DIMENSIONS:
-                    mismatches["vectorDimension"] = {
+                    vector_type_mismatches["vectorDimension"] = {
                         "expected": SOLR_VECTOR_DIMENSIONS,
                         "actual": vector_type.get("vectorDimension"),
                     }
                 if actual_similarity.casefold() != "cosine":
-                    mismatches["similarityFunction"] = {
+                    vector_type_mismatches["similarityFunction"] = {
                         "expected": "cosine",
                         "actual": actual_similarity,
                     }
                 if actual_algorithm.casefold() != "hnsw":
-                    mismatches["knnAlgorithm"] = {
+                    vector_type_mismatches["knnAlgorithm"] = {
                         "expected": "hnsw",
                         "actual": actual_algorithm,
                     }
                 if actual_encoding.upper() != "FLOAT32":
-                    mismatches["vectorEncoding"] = {
+                    vector_type_mismatches["vectorEncoding"] = {
                         "expected": "FLOAT32",
                         "actual": actual_encoding,
                     }
-                if mismatches:
+                if vector_type_mismatches:
                     vector_field_type_mismatch = {
                         "field_type": SOLR_VECTOR_FIELD_TYPE,
-                        "properties": mismatches,
+                        "properties": vector_type_mismatches,
                     }
         if missing or incompatible or vector_field_type_mismatch is not None:
             raise KnowledgeSearchError(
@@ -2402,7 +2402,8 @@ def _projected_dense_capabilities(
         item in _EXECUTABLE_SYMBOL_TYPES for item in symbol_types
     )
     if executable or any(
-        pattern.search(content) for pattern in _EXECUTABLE_DECLARATION_PATTERNS
+        pattern.search(content)
+        for _, pattern in _EXECUTABLE_DECLARATION_PATTERNS
     ):
         return ("implementation",)
     return ()
@@ -2439,7 +2440,7 @@ def _comparable_projection_record(value: Mapping[str, object]) -> dict[str, obje
 
 
 def _float32(value: float) -> float:
-    return struct.unpack("!f", struct.pack("!f", value))[0]
+    return float(struct.unpack("!f", struct.pack("!f", value))[0])
 
 
 def _projection_records_checksum(records: Iterable[Mapping[str, object]]) -> str:
