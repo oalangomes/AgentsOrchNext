@@ -6,10 +6,10 @@ import json
 import math
 import threading
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import ContextManager, Protocol
+from typing import Protocol
 
 
 class UnsupportedStoreSchemaError(RuntimeError):
@@ -59,7 +59,7 @@ class DurableRecordStore(Protocol):
         """List one namespace ordered lexicographically by record key."""
         ...
 
-    def transaction(self) -> ContextManager[DurableRecordStore]:
+    def transaction(self) -> AbstractContextManager[DurableRecordStore]:
         """Commit all enclosed operations together, or roll them all back."""
         ...
 
