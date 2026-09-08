@@ -212,9 +212,9 @@ jobs:
 
   solr-integration:
     name: Solr integration
-    needs: [classify, route-runner, fast-feedback]
+    needs: [classify, fast-feedback]
     if: needs.classify.outputs.solr_impact == 'true'
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SOLR_PORT: '18983'
@@ -222,10 +222,9 @@ jobs:
       SOLR_COLLECTION: agentsorch-ci
     steps:
       - uses: actions/checkout@v5
-      - name: Show selected runner
+      - name: Show integration runner
         shell: bash
         run: |
-          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
           echo "Solr collection: $SOLR_COLLECTION"
