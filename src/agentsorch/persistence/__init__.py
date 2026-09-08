@@ -12,10 +12,10 @@ from agentsorch.persistence.store import (
 )
 
 __all__ = [
+    "SQLITE_STORE_SCHEMA_VERSION",
     "DurableRecord",
     "DurableRecordStore",
     "InMemoryDurableRecordStore",
-    "SQLITE_STORE_SCHEMA_VERSION",
     "SQLiteDurableRecordStore",
     "UnsupportedStoreSchemaError",
 ]
