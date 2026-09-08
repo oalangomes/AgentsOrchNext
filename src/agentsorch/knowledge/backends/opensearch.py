@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -13,7 +14,16 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
+from agentsorch.knowledge.embedding import (
+    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    EmbeddingProvider,
+    OllamaEmbeddingProvider,
+    OllamaEmbeddingSettings,
+    ProjectionEmbeddingMode,
+    ProjectionV3EmbeddingSerializer,
+    validate_vector_dimensions,
+)
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities, RetrievalConfig
 from agentsorch.knowledge.projection import (
     PROJECTION_VERSION,
     ProjectionV3CanonicalDocumentReader,
@@ -26,6 +36,7 @@ from agentsorch.knowledge.projection_semantics import (
     DEFAULT_SIGNAL_TYPE_BOOSTS,
     QUERY_FIELDS_BY_SIGNAL_TYPE,
     SIGNAL_FIELD_FACTORS,
+    ProjectionV3MatchResult,
     bounded_diagnostic_metadata,
     classify_capabilities,
     distribution,
@@ -40,6 +51,7 @@ from agentsorch.knowledge.projection_semantics import (
     relationships,
     repository_source_documents,
     score_distribution,
+    structural_candidate_evidence,
     structural_observations,
     technical_role_value,
     typed_query_entries,
@@ -47,6 +59,7 @@ from agentsorch.knowledge.projection_semantics import (
     validate_projection_v3_controls,
 )
 from agentsorch.knowledge.repository.indexing import (
+    KnowledgeDocument,
     RepositoryIndexer,
     RepositoryIndexResult,
 )
@@ -77,6 +90,9 @@ _EXACT_FIELDS = frozenset(
     }
 )
 _TEXT_FIELDS = frozenset({"content", "path_text", "documentation_text"})
+OPENSEARCH_VECTOR_FIELD = "embedding_vector"
+OPENSEARCH_VECTOR_DIMENSIONS = 768
+_RRF_K = 60
 
 
 @dataclass(frozen=True)
@@ -254,6 +270,12 @@ class OpenSearchIndexSnapshot:
     projection_version: str
     indexed_at: str
     status: str = "ready"
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    vector_dimensions: int | None = None
+    embedding_serializer_mode: str | None = None
+    embedding_serializer_version: str | None = None
+    embedding_serializer_fingerprint: str | None = None
     projection_fingerprint: str | None = field(
         default_factory=projection_contract_fingerprint
     )
@@ -274,6 +296,36 @@ class OpenSearchIndexSnapshot:
             "snapshot_revision": self.revision,
             "corpus_checksum": self.corpus_checksum,
             "document_count": self.document_count,
+            **(
+                {"embedding_provider": self.embedding_provider}
+                if self.embedding_provider is not None
+                else {}
+            ),
+            **(
+                {"embedding_model": self.embedding_model}
+                if self.embedding_model is not None
+                else {}
+            ),
+            **(
+                {"vector_dimensions": self.vector_dimensions}
+                if self.vector_dimensions is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_mode": self.embedding_serializer_mode}
+                if self.embedding_serializer_mode is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_version": self.embedding_serializer_version}
+                if self.embedding_serializer_version is not None
+                else {}
+            ),
+            **(
+                {"embedding_serializer_fingerprint": self.embedding_serializer_fingerprint}
+                if self.embedding_serializer_fingerprint is not None
+                else {}
+            ),
             "projection_fingerprint": self.projection_fingerprint,
             "projection_version": self.projection_version,
             "snapshot_indexed_at": self.indexed_at,
@@ -293,6 +345,36 @@ class OpenSearchIndexSnapshot:
                 projection_version=str(value["projection_version"]),
                 indexed_at=str(value["snapshot_indexed_at"]),
                 status=str(value["snapshot_status"]),
+                embedding_provider=(
+                    None
+                    if value.get("embedding_provider") is None
+                    else str(value["embedding_provider"])
+                ),
+                embedding_model=(
+                    None
+                    if value.get("embedding_model") is None
+                    else str(value["embedding_model"])
+                ),
+                vector_dimensions=(
+                    None
+                    if value.get("vector_dimensions") is None
+                    else int(cast(float | int | str, value["vector_dimensions"]))
+                ),
+                embedding_serializer_mode=(
+                    None
+                    if value.get("embedding_serializer_mode") is None
+                    else str(value["embedding_serializer_mode"])
+                ),
+                embedding_serializer_version=(
+                    None
+                    if value.get("embedding_serializer_version") is None
+                    else str(value["embedding_serializer_version"])
+                ),
+                embedding_serializer_fingerprint=(
+                    None
+                    if value.get("embedding_serializer_fingerprint") is None
+                    else str(value["embedding_serializer_fingerprint"])
+                ),
                 projection_fingerprint=(
                     None
                     if value.get("projection_fingerprint") is None
@@ -330,7 +412,7 @@ class OpenSearchIndexSyncResult:
         }
 
 
-def _index_mapping() -> dict[str, object]:
+def _index_mapping(*, include_vectors: bool = False) -> dict[str, object]:
     keyword_fields = {
         "id",
         "record_kind",
@@ -369,6 +451,11 @@ def _index_mapping() -> dict[str, object]:
         "corpus_checksum",
         "snapshot_indexed_at",
         "snapshot_status",
+        "embedding_provider",
+        "embedding_model",
+        "embedding_serializer_mode",
+        "embedding_serializer_version",
+        "embedding_serializer_fingerprint",
     }
     properties: dict[str, object] = {
         name: {"type": "keyword"} for name in sorted(keyword_fields)
@@ -380,18 +467,31 @@ def _index_mapping() -> dict[str, object]:
     properties["line_start"] = {"type": "integer"}
     properties["line_end"] = {"type": "integer"}
     properties["document_count"] = {"type": "integer"}
+    properties["vector_dimensions"] = {"type": "integer"}
     properties["canonical_payload"] = {"type": "text", "index": False}
-    return {
-        "settings": {
-            "analysis": {
-                "normalizer": {
-                    "agentsorch_identifier_ci": {
-                        "type": "custom",
-                        "filter": ["lowercase"],
-                    }
+    settings: dict[str, object] = {
+        "analysis": {
+            "normalizer": {
+                "agentsorch_identifier_ci": {
+                    "type": "custom",
+                    "filter": ["lowercase"],
                 }
             }
-        },
+        }
+    }
+    if include_vectors:
+        settings["index"] = {"knn": True}
+        properties[OPENSEARCH_VECTOR_FIELD] = {
+            "type": "knn_vector",
+            "dimension": OPENSEARCH_VECTOR_DIMENSIONS,
+            "method": {
+                "name": "hnsw",
+                "space_type": "cosinesimil",
+                "engine": "lucene",
+            },
+        }
+    return {
+        "settings": settings,
         "mappings": {"dynamic": "strict", "properties": properties},
     }
 
@@ -425,6 +525,7 @@ class OpenSearchIndexStore:
         *,
         clock: Callable[[], str],
         timer: Callable[[], float] = time.monotonic,
+        embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         """Initialize OpenSearchIndexStore with its explicit dependencies."""
         self.transport = transport
@@ -433,6 +534,15 @@ class OpenSearchIndexStore:
         self.reader = ProjectionV3CanonicalDocumentReader(settings.projection_version)
         self.projection_fingerprint = projection_contract_fingerprint(
             settings.projection_version
+        )
+        self.embedding_provider = embedding_provider
+        self.embedding_serializer = (
+            ProjectionV3EmbeddingSerializer(
+                settings.projection_version,
+                ProjectionEmbeddingMode.PROJECTION_V3,
+            )
+            if embedding_provider is not None
+            else None
         )
         self.clock = clock
         self.timer = timer
@@ -487,24 +597,17 @@ class OpenSearchIndexStore:
         self._ensure_complete(result)
         started = self.timer()
         indexed_at = self.clock()
-        snapshot = OpenSearchIndexSnapshot(
-            repository=result.repository,
-            branch=result.branch,
-            revision=result.revision,
-            corpus_checksum=corpus_checksum(result.documents),
-            document_count=len(result.documents),
-            projection_version=self.settings.projection_version,
-            indexed_at=indexed_at,
-            projection_fingerprint=self.projection_fingerprint,
-        )
+        snapshot = self._snapshot(result, indexed_at=indexed_at)
         concrete = _concrete_index(self.settings, result, indexed_at)
         alias = _repository_alias(self.settings, result.repository)
 
         self._delete_index_if_present(concrete)
-        self.transport.request("PUT", concrete, _index_mapping())
-        projected = tuple(
-            self.compiler.compile(document).to_mapping() for document in result.documents
+        self.transport.request(
+            "PUT",
+            concrete,
+            _index_mapping(include_vectors=self.embedding_provider is not None),
         )
+        projected = self._project_documents(result.documents)
         self._bulk_upsert(concrete, (*projected, snapshot.to_mapping()))
         self.transport.request("POST", f"{concrete}/_refresh", {})
         self._validate_staged(concrete, snapshot)
@@ -597,6 +700,75 @@ class OpenSearchIndexStore:
                 category="index_update_failure",
                 metadata={"expected": snapshot.document_count, "actual": count},
             )
+
+    def _project_documents(
+        self,
+        documents: Iterable[KnowledgeDocument],
+    ) -> tuple[dict[str, object], ...]:
+        source = tuple(documents)
+        if not source:
+            return ()
+        projected: list[dict[str, object]] = []
+        for offset in range(0, len(source), self.settings.batch_size):
+            batch = source[offset : offset + self.settings.batch_size]
+            records = tuple(self.compiler.compile(document) for document in batch)
+            payloads = [record.to_mapping() for record in records]
+            if self.embedding_provider is not None:
+                assert self.embedding_serializer is not None
+                texts = tuple(
+                    self.embedding_serializer.serialize_record(record)
+                    for record in records
+                )
+                vectors = self.embedding_provider.embed(texts)
+                if len(vectors) != len(records):
+                    raise KnowledgeSearchError(
+                        "embedding provider returned an incomplete OpenSearch vector batch",
+                        category="embedding_failed",
+                    )
+                dimensions = validate_vector_dimensions(vectors)
+                if dimensions != OPENSEARCH_VECTOR_DIMENSIONS:
+                    raise KnowledgeSearchError(
+                        "OpenSearch embedding dimensions do not match the frozen vector mapping",
+                        category="schema_mismatch",
+                        metadata={
+                            "expected_dimensions": OPENSEARCH_VECTOR_DIMENSIONS,
+                            "actual_dimensions": dimensions,
+                            "rebuild_required": True,
+                        },
+                    )
+                for payload, vector in zip(payloads, vectors, strict=True):
+                    payload[OPENSEARCH_VECTOR_FIELD] = list(vector)
+            projected.extend(payloads)
+        return tuple(projected)
+
+    def _snapshot(
+        self,
+        result: RepositoryIndexResult,
+        *,
+        indexed_at: str,
+    ) -> OpenSearchIndexSnapshot:
+        serializer = self.embedding_serializer
+        provider = self.embedding_provider
+        return OpenSearchIndexSnapshot(
+            repository=result.repository,
+            branch=result.branch,
+            revision=result.revision,
+            corpus_checksum=corpus_checksum(result.documents),
+            document_count=len(result.documents),
+            projection_version=self.settings.projection_version,
+            indexed_at=indexed_at,
+            embedding_provider=None if provider is None else provider.provider_id,
+            embedding_model=None if provider is None else provider.model_id,
+            vector_dimensions=None if provider is None else OPENSEARCH_VECTOR_DIMENSIONS,
+            embedding_serializer_mode=None if serializer is None else serializer.mode.value,
+            embedding_serializer_version=(
+                None if serializer is None else VECTOR_EMBEDDING_SERIALIZATION_VERSION
+            ),
+            embedding_serializer_fingerprint=(
+                None if serializer is None else serializer.serializer_fingerprint
+            ),
+            projection_fingerprint=self.projection_fingerprint,
+        )
 
     def _bulk_upsert(
         self,
@@ -710,11 +882,36 @@ class OpenSearchKnowledgeIndex:
         return self.rebuild(workspace)
 
 
+def opensearch_embedding_provider(retrieval: RetrievalConfig) -> EmbeddingProvider:
+    """Resolve the neutral embedding identity used by OpenSearch dense retrieval."""
+
+    embedding = retrieval.dense.embedding
+    if embedding.provider != "ollama":
+        raise KnowledgeSearchError(
+            "configured embedding provider is not supported by OpenSearch dense retrieval",
+            category="unsupported_capability",
+            metadata={
+                "backend": "opensearch",
+                "capability": f"embedding_provider:{embedding.provider}",
+            },
+        )
+    return OllamaEmbeddingProvider(
+        OllamaEmbeddingSettings(
+            url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+            model=embedding.model,
+        )
+    )
+
+
 class OpenSearchBackend:
-    """Projection v3 structured search implemented with OpenSearch BM25."""
+    """Projection v3 lexical, dense and hybrid retrieval implemented with OpenSearch."""
 
     backend_id = "opensearch"
-    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
+    retrieval_capabilities = RetrievalBackendCapabilities(
+        lexical=True,
+        dense=True,
+        hybrid=True,
+    )
 
     def __init__(
         self,
@@ -722,10 +919,14 @@ class OpenSearchBackend:
         transport_factory: Callable[
             [OpenSearchSettings], OpenSearchTransport
         ] = UrllibOpenSearchTransport,
+        embedding_factory: Callable[
+            [RetrievalConfig], EmbeddingProvider
+        ] = opensearch_embedding_provider,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
         """Initialize OpenSearchBackend with its explicit dependencies."""
         self.transport_factory = transport_factory
+        self.embedding_factory = embedding_factory
         self.timer = timer
 
     def search(
@@ -768,6 +969,20 @@ class OpenSearchBackend:
                 "active OpenSearch snapshot contains no knowledge documents",
                 category="empty_index",
                 metadata={"repository": snapshot.repository},
+            )
+
+        retrieval = scope.retrieval
+        if retrieval is not None and retrieval.mode in {"dense", "hybrid"}:
+            return _dense_or_hybrid_search(
+                backend=self,
+                started=started,
+                intent=intent,
+                scope=scope,
+                requirements=requirements,
+                settings=settings,
+                transport=transport,
+                snapshot=snapshot,
+                retrieval=retrieval,
             )
 
         body = _search_body(intent, scope, snapshot, settings)
@@ -956,6 +1171,714 @@ class OpenSearchBackend:
         )
 
 
+
+@dataclass(frozen=True)
+class _OpenSearchLexicalCandidate:
+    rank: int
+    item: dict[str, object]
+    match: ProjectionV3MatchResult
+    raw_score: float
+    score: float
+
+
+@dataclass(frozen=True)
+class _OpenSearchDenseCandidate:
+    rank: int
+    item: dict[str, object]
+    raw_score: float
+    score: float
+
+
+def _dense_or_hybrid_search(
+    *,
+    backend: OpenSearchBackend,
+    started: float,
+    intent: SearchIntent,
+    scope: KnowledgeSearchScope,
+    requirements: tuple[SearchRequirement, ...],
+    settings: OpenSearchSettings,
+    transport: OpenSearchTransport,
+    snapshot: OpenSearchIndexSnapshot,
+    retrieval: RetrievalConfig,
+) -> KnowledgeSearchResponse:
+    embedder, serializer, vector, query_text = _prepare_dense_query(
+        backend=backend,
+        intent=intent,
+        snapshot=snapshot,
+        retrieval=retrieval,
+    )
+    dense_candidates, dense_num_found, dense_telemetry = _opensearch_dense_candidates(
+        transport=transport,
+        scope=scope,
+        snapshot=snapshot,
+        settings=settings,
+        vector=vector,
+    )
+    if retrieval.mode == "dense":
+        results = tuple(
+            _dense_search_result(
+                candidate,
+                snapshot=snapshot,
+                scope=scope,
+            )
+            for candidate in dense_candidates[: scope.max_results]
+        )
+        return KnowledgeSearchResponse(
+            backend=backend.backend_id,
+            status="found" if results else "not_found",
+            results=results,
+            duration_ms=max(0, round((backend.timer() - started) * 1_000)),
+            metadata={
+                "backend": backend.backend_id,
+                "repository": snapshot.repository,
+                "snapshot_revision": snapshot.revision,
+                "snapshot_status": snapshot.status,
+                "projection_version": snapshot.projection_version,
+                "projection_fingerprint": snapshot.projection_fingerprint,
+                "embedding_provider": embedder.provider_id,
+                "embedding_model": embedder.model_id,
+                "vector_dimensions": len(vector),
+                "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+                "embedding_serializer_mode": serializer.mode.value,
+                "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+                "retrieval_mode": "dense",
+                "vector_only": True,
+                "lexical_fallback": False,
+                "hybrid_fusion": False,
+                "reranker": False,
+                "opensearch_dense_query": dense_telemetry,
+                "query_embedding_text_sha256": hashlib.sha256(
+                    query_text.encode("utf-8")
+                ).hexdigest(),
+                "candidates_found": dense_num_found,
+                "candidates_considered": len(dense_candidates),
+                "candidates_returned": len(results),
+                "output_limit": scope.max_results,
+                "output_truncated": len(dense_candidates) > scope.max_results,
+                "candidate_order_before_cutoff": [
+                    {
+                        "id": candidate.item.get("id"),
+                        "source": candidate.item.get("path"),
+                        "pre_cutoff_rank": candidate.rank,
+                        "dense_rank": candidate.rank,
+                        "raw_score": candidate.raw_score,
+                        "score": candidate.score,
+                        "returned": candidate.rank <= scope.max_results,
+                    }
+                    for candidate in dense_candidates
+                ],
+                "search_requirements": [item.to_mapping() for item in requirements],
+                "requirement_allocation": "disabled_v1",
+            },
+        )
+
+    lexical_candidates, lexical_num_found, lexical_body = _opensearch_lexical_candidates(
+        transport=transport,
+        intent=intent,
+        scope=scope,
+        snapshot=snapshot,
+        settings=settings,
+    )
+    return _hybrid_response(
+        backend=backend,
+        started=started,
+        scope=scope,
+        requirements=requirements,
+        snapshot=snapshot,
+        embedder=embedder,
+        serializer=serializer,
+        query_text=query_text,
+        lexical_candidates=lexical_candidates,
+        dense_candidates=dense_candidates,
+        lexical_num_found=lexical_num_found,
+        dense_num_found=dense_num_found,
+        lexical_body=lexical_body,
+        dense_telemetry=dense_telemetry,
+    )
+
+
+def _prepare_dense_query(
+    *,
+    backend: OpenSearchBackend,
+    intent: SearchIntent,
+    snapshot: OpenSearchIndexSnapshot,
+    retrieval: RetrievalConfig,
+) -> tuple[
+    EmbeddingProvider,
+    ProjectionV3EmbeddingSerializer,
+    tuple[float, ...],
+    str,
+]:
+    embedder = backend.embedding_factory(retrieval)
+    requested = retrieval.dense.embedding
+    if embedder.provider_id != requested.provider:
+        raise KnowledgeSearchError(
+            "configured embedding provider is not supported by OpenSearch dense retrieval",
+            category="unsupported_capability",
+            metadata={
+                "backend": backend.backend_id,
+                "capability": f"embedding_provider:{requested.provider}",
+            },
+        )
+    if embedder.model_id != requested.model:
+        raise KnowledgeSearchError(
+            "OpenSearch embedding factory returned a different model than requested",
+            category="schema_mismatch",
+            metadata={
+                "requested_embedding_model": requested.model,
+                "actual_embedding_model": embedder.model_id,
+            },
+        )
+    serializer = ProjectionV3EmbeddingSerializer(
+        snapshot.projection_version,
+        ProjectionEmbeddingMode.PROJECTION_V3,
+    )
+    _validate_dense_snapshot_identity(
+        snapshot=snapshot,
+        embedder=embedder,
+        serializer=serializer,
+    )
+    query_text = serializer.serialize_query(intent)
+    vectors = embedder.embed((query_text,))
+    dimensions = validate_vector_dimensions(vectors)
+    if (
+        dimensions != snapshot.vector_dimensions
+        or dimensions != OPENSEARCH_VECTOR_DIMENSIONS
+    ):
+        raise KnowledgeSearchError(
+            "query embedding dimensions do not match the active OpenSearch vector snapshot",
+            category="schema_mismatch",
+            metadata={
+                "expected_dimensions": snapshot.vector_dimensions,
+                "mapping_dimensions": OPENSEARCH_VECTOR_DIMENSIONS,
+                "actual_dimensions": dimensions,
+                "rebuild_required": True,
+            },
+        )
+    return embedder, serializer, vectors[0], query_text
+
+
+def _validate_dense_snapshot_identity(
+    *,
+    snapshot: OpenSearchIndexSnapshot,
+    embedder: EmbeddingProvider,
+    serializer: ProjectionV3EmbeddingSerializer,
+) -> None:
+    expected: dict[str, object] = {
+        "embedding_provider": embedder.provider_id,
+        "embedding_model": embedder.model_id,
+        "vector_dimensions": OPENSEARCH_VECTOR_DIMENSIONS,
+        "embedding_serializer_mode": serializer.mode.value,
+        "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+        "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+    }
+    actual: dict[str, object] = {
+        "embedding_provider": snapshot.embedding_provider,
+        "embedding_model": snapshot.embedding_model,
+        "vector_dimensions": snapshot.vector_dimensions,
+        "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+        "embedding_serializer_version": snapshot.embedding_serializer_version,
+        "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
+    }
+    mismatches = {
+        key: {"expected": value, "actual": actual[key]}
+        for key, value in expected.items()
+        if actual[key] != value
+    }
+    if mismatches:
+        raise KnowledgeSearchError(
+            "active OpenSearch vector snapshot does not match the requested embedding identity",
+            category="index_stale",
+            metadata={
+                "rebuild_required": True,
+                "embedding_identity_mismatches": mismatches,
+            },
+        )
+
+
+def _opensearch_dense_candidates(
+    *,
+    transport: OpenSearchTransport,
+    scope: KnowledgeSearchScope,
+    snapshot: OpenSearchIndexSnapshot,
+    settings: OpenSearchSettings,
+    vector: tuple[float, ...],
+) -> tuple[tuple[_OpenSearchDenseCandidate, ...], int, dict[str, object]]:
+    query_limit = max(
+        scope.max_results,
+        settings.diagnostic_candidate_window or scope.max_results,
+    )
+    filters = _scope_filters(scope, snapshot)
+    body: dict[str, object] = {
+        "size": query_limit,
+        "query": {
+            "knn": {
+                OPENSEARCH_VECTOR_FIELD: {
+                    "vector": list(vector),
+                    "k": query_limit,
+                    "filter": {"bool": {"filter": filters}},
+                }
+            }
+        },
+        "_source": {"excludes": [OPENSEARCH_VECTOR_FIELD]},
+        "track_total_hits": True,
+    }
+    alias = _repository_alias(settings, snapshot.repository)
+    payload = transport.request("POST", f"{alias}/_search", body)
+    docs, num_found = _search_documents(payload)
+    if scope.repository_paths:
+        docs = repository_source_documents(docs, scope.repository_paths)
+    docs.sort(
+        key=lambda item: (
+            -float_value(item.get("score")),
+            str(item.get("id", "")),
+        )
+    )
+    candidates = tuple(
+        _OpenSearchDenseCandidate(
+            rank=rank,
+            item=item,
+            raw_score=float_value(item.get("score")),
+            score=_clamp(float_value(item.get("score"))),
+        )
+        for rank, item in enumerate(docs, start=1)
+    )
+    telemetry = {
+        "field": OPENSEARCH_VECTOR_FIELD,
+        "k": query_limit,
+        "vector_dimensions": len(vector),
+        "filter": {"bool": {"filter": filters}},
+    }
+    return candidates, num_found, telemetry
+
+
+def _opensearch_lexical_candidates(
+    *,
+    transport: OpenSearchTransport,
+    intent: SearchIntent,
+    scope: KnowledgeSearchScope,
+    snapshot: OpenSearchIndexSnapshot,
+    settings: OpenSearchSettings,
+) -> tuple[tuple[_OpenSearchLexicalCandidate, ...], int, dict[str, object]]:
+    body = _search_body(intent, scope, snapshot, settings)
+    alias = _repository_alias(settings, snapshot.repository)
+    payload = transport.request("POST", f"{alias}/_search", body)
+    docs, num_found = _search_documents(payload)
+    if scope.repository_paths:
+        docs = repository_source_documents(docs, scope.repository_paths)
+    max_raw_score = max(
+        (float_value(item.get("score")) for item in docs),
+        default=0.0,
+    )
+    matches = tuple(match_projection_record(intent, item, settings) for item in docs)
+    scores = normalize_provider_scores(docs, matches, max_raw_score)
+    candidates = tuple(
+        _OpenSearchLexicalCandidate(
+            rank=rank,
+            item=item,
+            match=match,
+            raw_score=float_value(item.get("score")),
+            score=score,
+        )
+        for rank, (item, match, score) in enumerate(
+            zip(docs, matches, scores, strict=True),
+            start=1,
+        )
+    )
+    return candidates, num_found, body
+
+
+def _dense_search_result(
+    candidate: _OpenSearchDenseCandidate,
+    *,
+    snapshot: OpenSearchIndexSnapshot,
+    scope: KnowledgeSearchScope,
+) -> SearchResult:
+    item = candidate.item
+    source_ref = str(item.get("source_ref", ""))
+    capabilities = _projected_dense_capabilities(item)
+    return SearchResult(
+        id=str(item["id"]),
+        source=str(item.get("path", source_ref)),
+        source_ref=source_ref,
+        knowledge_type=str(item.get("knowledge_type", "unknown")),
+        content=str(item.get("content", "")),
+        score=candidate.score,
+        query_alignment_score=candidate.score,
+        capabilities=capabilities,
+        capability_sources={
+            capability: "provider_classification" for capability in capabilities
+        },
+        matched_terms=(),
+        matched_signals=(),
+        reasons=("opensearch_dense_vector_similarity",),
+        line_start=optional_int(item.get("line_start")),
+        line_end=optional_int(item.get("line_end")),
+        revision=snapshot.revision,
+        checksum=optional_str(item.get("checksum")),
+        source_type=str(item.get("source_type", "repository")),
+        observations=structural_observations(
+            item,
+            source_ref=source_ref,
+            revision=snapshot.revision,
+        ),
+        relationships=relationships(item),
+        query_matches=(),
+        metadata={
+            "raw_opensearch_vector_score": candidate.raw_score,
+            "provider_relevance_score": candidate.score,
+            "pre_cutoff_rank": candidate.rank,
+            "dense_rank": candidate.rank,
+            "document_revision": item.get("document_revision"),
+            "snapshot_revision": snapshot.revision,
+            "snapshot_corpus_checksum": snapshot.corpus_checksum,
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": snapshot.embedding_provider,
+            "embedding_model": snapshot.embedding_model,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+            "embedding_serializer_version": snapshot.embedding_serializer_version,
+            "embedding_serializer_fingerprint": snapshot.embedding_serializer_fingerprint,
+            "chunk_ref": item.get("chunk_ref"),
+            "branch": item.get("branch"),
+            "path": item.get("path"),
+            "filename": item.get("filename"),
+            "technical_role": item.get("technical_role"),
+            "symbols": item.get("symbols", []),
+            "source_checksum": item.get("source_checksum"),
+            "matched_channels": [],
+            "matched_query_signal_channels": [],
+            "implementation_evidence": [],
+            "returned": candidate.rank <= scope.max_results,
+            "output_limit": scope.max_results,
+            "vector_only": True,
+            "lexical_fallback": False,
+            "hybrid_fusion": False,
+            "reranker": False,
+        },
+    )
+
+
+def _hybrid_response(
+    *,
+    backend: OpenSearchBackend,
+    started: float,
+    scope: KnowledgeSearchScope,
+    requirements: tuple[SearchRequirement, ...],
+    snapshot: OpenSearchIndexSnapshot,
+    embedder: EmbeddingProvider,
+    serializer: ProjectionV3EmbeddingSerializer,
+    query_text: str,
+    lexical_candidates: tuple[_OpenSearchLexicalCandidate, ...],
+    dense_candidates: tuple[_OpenSearchDenseCandidate, ...],
+    lexical_num_found: int,
+    dense_num_found: int,
+    lexical_body: Mapping[str, object],
+    dense_telemetry: Mapping[str, object],
+) -> KnowledgeSearchResponse:
+    lexical_fusion_candidates = lexical_candidates[: scope.max_results]
+    dense_fusion_candidates = dense_candidates[: scope.max_results]
+    lexical_by_id = {
+        str(item.item["id"]): item for item in lexical_fusion_candidates
+    }
+    dense_by_id = {
+        str(item.item["id"]): item for item in dense_fusion_candidates
+    }
+    fused: list[
+        tuple[
+            str,
+            float,
+            float,
+            float,
+            _OpenSearchLexicalCandidate | None,
+            _OpenSearchDenseCandidate | None,
+        ]
+    ] = []
+    for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id)):
+        lexical = lexical_by_id.get(candidate_id)
+        dense = dense_by_id.get(candidate_id)
+        lexical_contribution = (
+            0.0 if lexical is None else 1.0 / (_RRF_K + lexical.rank)
+        )
+        dense_contribution = (
+            0.0 if dense is None else 1.0 / (_RRF_K + dense.rank)
+        )
+        rrf_score = lexical_contribution + dense_contribution
+        fused.append(
+            (
+                candidate_id,
+                rrf_score,
+                lexical_contribution,
+                dense_contribution,
+                lexical,
+                dense,
+            )
+        )
+    fused.sort(
+        key=lambda item: (
+            -item[1],
+            min(
+                item[4].rank if item[4] is not None else 10**9,
+                item[5].rank if item[5] is not None else 10**9,
+            ),
+            item[0],
+        )
+    )
+    maximum_rrf_score = 2.0 / (_RRF_K + 1)
+    results: list[SearchResult] = []
+    candidate_order: list[dict[str, object]] = []
+    for fused_rank, (
+        candidate_id,
+        rrf_score,
+        lexical_contribution,
+        dense_contribution,
+        lexical,
+        dense,
+    ) in enumerate(fused, start=1):
+        item = (
+            lexical.item
+            if lexical is not None
+            else cast(_OpenSearchDenseCandidate, dense).item
+        )
+        source_ref = str(item.get("source_ref", ""))
+        knowledge_type = str(item.get("knowledge_type", "unknown"))
+        dense_capabilities = _projected_dense_capabilities(item)
+        lexical_match = None if lexical is None else lexical.match
+        lexical_capabilities = (
+            ()
+            if lexical_match is None
+            else classify_capabilities(
+                knowledge_type,
+                lexical_match,
+            )
+        )
+        capabilities = tuple(
+            dict.fromkeys((*lexical_capabilities, *dense_capabilities))
+        )
+        normalized_rrf = _clamp(rrf_score / maximum_rrf_score)
+        matched_terms = (
+            ()
+            if lexical_match is None
+            else lexical_match.matched_terms
+        )
+        matched_signals = (
+            ()
+            if lexical_match is None
+            else lexical_match.matched_signals
+        )
+        query_matches = (
+            ()
+            if lexical_match is None
+            else query_match_evidence(
+                lexical_match,
+                source_ref=source_ref,
+                provenance="opensearch_projection_v3_match",
+            )
+        )
+        candidate_order.append(
+            {
+                "id": candidate_id,
+                "source": item.get("path"),
+                "fused_rank": fused_rank,
+                "lexical_rank": None if lexical is None else lexical.rank,
+                "dense_rank": None if dense is None else dense.rank,
+                "rrf_score": rrf_score,
+                "rrf_lexical_contribution": lexical_contribution,
+                "rrf_dense_contribution": dense_contribution,
+                "returned": fused_rank <= scope.max_results,
+            }
+        )
+        if fused_rank > scope.max_results:
+            continue
+        lexical_alignment = (
+            None
+            if lexical_match is None
+            else lexical_match.alignment
+        )
+        results.append(
+            SearchResult(
+                id=candidate_id,
+                source=str(item.get("path", source_ref)),
+                source_ref=source_ref,
+                knowledge_type=knowledge_type,
+                content=str(item.get("content", "")),
+                score=normalized_rrf,
+                query_alignment_score=(
+                    cast(float, lexical_alignment)
+                    if lexical_alignment is not None
+                    else cast(_OpenSearchDenseCandidate, dense).score
+                ),
+                capabilities=capabilities,
+                capability_sources={
+                    capability: "provider_classification"
+                    for capability in capabilities
+                },
+                matched_terms=matched_terms,
+                matched_signals=matched_signals,
+                reasons=tuple(
+                    [
+                        "opensearch_hybrid_rrf",
+                        *(
+                            []
+                            if lexical_match is None
+                            else [
+                                f"opensearch_match:{channel}"
+                                for channel in lexical_match.channels
+                            ]
+                        ),
+                        *(
+                            []
+                            if dense is None
+                            else ["opensearch_dense_vector_similarity"]
+                        ),
+                    ]
+                ),
+                line_start=optional_int(item.get("line_start")),
+                line_end=optional_int(item.get("line_end")),
+                revision=snapshot.revision,
+                checksum=optional_str(item.get("checksum")),
+                source_type=str(item.get("source_type", "repository")),
+                observations=structural_observations(
+                    item,
+                    source_ref=source_ref,
+                    revision=snapshot.revision,
+                ),
+                relationships=relationships(item),
+                query_matches=query_matches,
+                metadata={
+                    "provider_relevance_score": normalized_rrf,
+                    "fused_rank": fused_rank,
+                    "lexical_rank": None if lexical is None else lexical.rank,
+                    "dense_rank": None if dense is None else dense.rank,
+                    "raw_opensearch_score": (
+                        None if lexical is None else lexical.raw_score
+                    ),
+                    "raw_opensearch_vector_score": (
+                        None if dense is None else dense.raw_score
+                    ),
+                    "rrf_score": rrf_score,
+                    "rrf_k": _RRF_K,
+                    "rrf_lexical_contribution": lexical_contribution,
+                    "rrf_dense_contribution": dense_contribution,
+                    "document_revision": item.get("document_revision"),
+                    "snapshot_revision": snapshot.revision,
+                    "snapshot_corpus_checksum": snapshot.corpus_checksum,
+                    "projection_version": snapshot.projection_version,
+                    "projection_fingerprint": snapshot.projection_fingerprint,
+                    "embedding_provider": snapshot.embedding_provider,
+                    "embedding_model": snapshot.embedding_model,
+                    "vector_dimensions": snapshot.vector_dimensions,
+                    "embedding_serializer_mode": snapshot.embedding_serializer_mode,
+                    "embedding_serializer_version": snapshot.embedding_serializer_version,
+                    "embedding_serializer_fingerprint": (
+                        snapshot.embedding_serializer_fingerprint
+                    ),
+                    "chunk_ref": item.get("chunk_ref"),
+                    "branch": item.get("branch"),
+                    "path": item.get("path"),
+                    "filename": item.get("filename"),
+                    "technical_role": item.get("technical_role"),
+                    "symbols": item.get("symbols", []),
+                    "source_checksum": item.get("source_checksum"),
+                    "matched_channels": (
+                        []
+                        if lexical_match is None
+                        else list(lexical_match.channels)
+                    ),
+                    "matched_query_signal_channels": (
+                        []
+                        if lexical_match is None
+                        else list(lexical_match.signal_matches)
+                    ),
+                    "implementation_evidence": (
+                        []
+                        if lexical_match is None
+                        else list(lexical_match.implementation_evidence)
+                    ),
+                    "returned": True,
+                    "output_limit": scope.max_results,
+                    "vector_only": False,
+                    "lexical_fallback": False,
+                    "hybrid_fusion": True,
+                    "reranker": False,
+                },
+            )
+        )
+    return KnowledgeSearchResponse(
+        backend=backend.backend_id,
+        status="found" if results else "not_found",
+        results=tuple(results),
+        duration_ms=max(0, round((backend.timer() - started) * 1_000)),
+        metadata={
+            "backend": backend.backend_id,
+            "repository": snapshot.repository,
+            "snapshot_revision": snapshot.revision,
+            "snapshot_status": snapshot.status,
+            "projection_version": snapshot.projection_version,
+            "projection_fingerprint": snapshot.projection_fingerprint,
+            "embedding_provider": embedder.provider_id,
+            "embedding_model": embedder.model_id,
+            "vector_dimensions": snapshot.vector_dimensions,
+            "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+            "embedding_serializer_mode": serializer.mode.value,
+            "embedding_serializer_fingerprint": serializer.serializer_fingerprint,
+            "retrieval_mode": "hybrid",
+            "vector_only": False,
+            "lexical_fallback": False,
+            "hybrid_fusion": True,
+            "fusion_strategy": "rrf",
+            "rrf_k": _RRF_K,
+            "reranker": False,
+            "opensearch_lexical_query": lexical_body,
+            "opensearch_dense_query": dict(dense_telemetry),
+            "query_embedding_text_sha256": hashlib.sha256(
+                query_text.encode("utf-8")
+            ).hexdigest(),
+            "lexical_candidates_found": lexical_num_found,
+            "dense_candidates_found": dense_num_found,
+            "lexical_candidates_observed": len(lexical_candidates),
+            "dense_candidates_observed": len(dense_candidates),
+            "lexical_candidates_considered": len(lexical_fusion_candidates),
+            "dense_candidates_considered": len(dense_fusion_candidates),
+            "candidates_considered": len(fused),
+            "candidates_returned": len(results),
+            "output_limit": scope.max_results,
+            "output_truncated": len(fused) > scope.max_results,
+            "candidate_order_before_cutoff": candidate_order,
+            "normalized_score_distribution": score_distribution(
+                [item.score for item in results]
+            ),
+            "search_requirements": [item.to_mapping() for item in requirements],
+            "requirement_allocation": "disabled_v1",
+        },
+    )
+
+
+def _projected_dense_capabilities(
+    document: Mapping[str, object],
+) -> tuple[str, ...]:
+    knowledge_type = str(document.get("knowledge_type", "unknown"))
+    _, evidence = structural_candidate_evidence(document)
+    if knowledge_type == "tests":
+        return ("tests",)
+    if knowledge_type == "code" and evidence:
+        return ("implementation",)
+    return ()
+
+
+def _scope_filters(
+    scope: KnowledgeSearchScope,
+    snapshot: OpenSearchIndexSnapshot,
+) -> list[dict[str, object]]:
+    filters = _scope_filters(scope, snapshot)
+    return filters
+
+
+def _clamp(value: float) -> float:
+    return max(0.0, min(1.0, value))
+
+
 def _search_body(
     intent: SearchIntent,
     scope: KnowledgeSearchScope,
@@ -1061,6 +1984,7 @@ def _search_body(
         "query": query,
         "sort": [{"_score": {"order": "desc"}}, {"id": {"order": "asc"}}],
         "track_total_hits": True,
+        "_source": {"excludes": [OPENSEARCH_VECTOR_FIELD]},
     }
 
 
