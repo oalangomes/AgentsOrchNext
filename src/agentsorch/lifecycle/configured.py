@@ -1049,7 +1049,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         repository = DemandRepository(self.workspace, demand.id)
         if (
             not self.catalog.executable_stage_refs
-            and (repository.directory / "demand.json").is_file()
+            and repository.exists()
         ):
             existing = repository.current()
             try:
@@ -1079,7 +1079,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
             else 5 if executable_refs else 4
         )
-        if self.catalog.executable_stage_refs and (repository.directory / "demand.json").is_file():
+        if self.catalog.executable_stage_refs and repository.exists():
             repository.migrate_lifecycle_definition(
                 lifecycle=self.catalog.lifecycle,
                 run_id=run_id,

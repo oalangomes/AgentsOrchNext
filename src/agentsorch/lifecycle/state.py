@@ -6,10 +6,11 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Self
+from typing import ContextManager, Protocol, Self
 
 from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
@@ -1283,6 +1284,12 @@ class DemandStateStore:
             raise ValueError("canonical demand state checksum mismatch")
         return state
 
+    def state_schema_version_hint(self) -> int | None:
+        if not self.current_path.is_file():
+            return None
+        persisted = _read_json_mapping(self.current_path)
+        return int(str(persisted.get("state_schema_version", 3)))
+
     def save(
         self,
         state: CanonicalDemandState,
@@ -1316,6 +1323,126 @@ class DemandStateStore:
         _write_atomic_text(snapshot, rendered)
         _write_atomic_text(self.current_path, rendered)
         return snapshot
+
+
+class DemandEventPersistence(Protocol):
+    """Physical persistence contract for one ordered Demand event stream."""
+
+    def append_prebuilt(self, event: DemandEvent) -> DemandEvent:
+        ...
+
+    def read_all(self) -> tuple[DemandEvent, ...]:
+        ...
+
+
+class DemandStatePersistence(Protocol):
+    """Physical persistence contract for the canonical Demand projection."""
+
+    def load(self) -> CanonicalDemandState:
+        ...
+
+    def state_schema_version_hint(self) -> int | None:
+        """Read the persisted state schema hint without reconstructing the aggregate."""
+        ...
+
+    def save(
+        self,
+        state: CanonicalDemandState,
+        *,
+        expected_state_version: int | None = None,
+        expected_event_sequence: int | None = None,
+    ) -> object:
+        ...
+
+
+class DemandAggregatePersistence(Protocol):
+    """Backend-neutral physical boundary owned by DemandRepository."""
+
+    demand_id: str
+    events: DemandEventPersistence
+    states: DemandStatePersistence
+
+    def exists(self) -> bool:
+        ...
+
+    def initialize(
+        self,
+        *,
+        demand: Demand,
+        lifecycle: LifecycleDefinition,
+        lifecycle_instance: LifecycleInstance,
+        initial_state: CanonicalDemandState,
+    ) -> None:
+        ...
+
+    def load_demand(self) -> Demand:
+        ...
+
+    def load_lifecycle(self) -> LifecycleDefinition:
+        ...
+
+    def save_lifecycle(self, lifecycle: LifecycleDefinition) -> None:
+        ...
+
+    def load_lifecycle_instance(self) -> LifecycleInstance:
+        ...
+
+    def transaction(self) -> ContextManager[None]:
+        ...
+
+
+class FileDemandAggregatePersistence:
+    """Existing Demand persistence layout exposed through the neutral boundary."""
+
+    def __init__(self, directory: Path, demand_id: str) -> None:
+        self.directory = directory
+        self.demand_id = demand_id
+        self.events: DemandEventPersistence = DemandEventStore(
+            self.directory / "events.jsonl", demand_id
+        )
+        self.states: DemandStatePersistence = DemandStateStore(self.directory / "state")
+
+    def exists(self) -> bool:
+        return (self.directory / "demand.json").is_file()
+
+    def initialize(
+        self,
+        *,
+        demand: Demand,
+        lifecycle: LifecycleDefinition,
+        lifecycle_instance: LifecycleInstance,
+        initial_state: CanonicalDemandState,
+    ) -> None:
+        _write_json(self.directory / "demand.json", demand.to_mapping())
+        _write_json(
+            self.directory / "lifecycle-definition.json",
+            lifecycle.to_mapping(),
+        )
+        _write_json(
+            self.directory / "lifecycle-instance.json",
+            lifecycle_instance.to_mapping(),
+        )
+        self.states.save(initial_state)
+
+    def load_demand(self) -> Demand:
+        return Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
+
+    def load_lifecycle(self) -> LifecycleDefinition:
+        return LifecycleDefinition.from_mapping(
+            _read_json_mapping(self.directory / "lifecycle-definition.json")
+        )
+
+    def save_lifecycle(self, lifecycle: LifecycleDefinition) -> None:
+        _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+
+    def load_lifecycle_instance(self) -> LifecycleInstance:
+        return LifecycleInstance.from_mapping(
+            _read_json_mapping(self.directory / "lifecycle-instance.json")
+        )
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        yield
 
 
 @dataclass(frozen=True)
@@ -1391,14 +1518,30 @@ def read_legacy_run_history(run_directory: Path) -> LegacyDemandHistory:
 class DemandRepository:
     """Coordinates demand-owned events, snapshots and separately addressable run audit."""
 
-    def __init__(self, workspace: Path, demand_id: str) -> None:
+    def __init__(
+        self,
+        workspace: Path,
+        demand_id: str,
+        *,
+        persistence: DemandAggregatePersistence | None = None,
+    ) -> None:
         self.directory = workspace.resolve() / ".agentsorch" / "demands" / demand_id
         self.directory.mkdir(parents=True, exist_ok=True)
         self.demand_id = demand_id
-        self.events = DemandEventStore(self.directory / "events.jsonl", demand_id)
-        self.states = DemandStateStore(self.directory / "state")
+        self._persistence = persistence or FileDemandAggregatePersistence(
+            self.directory, demand_id
+        )
+        if self._persistence.demand_id != demand_id:
+            raise ValueError("Demand persistence id does not match repository id")
+        self.events = self._persistence.events
+        self.states = self._persistence.states
         self.reducer = DemandStateReducer()
         self._lock = DemandMutationLock(self.directory)
+
+    def exists(self) -> bool:
+        """Report whether this Demand aggregate has been initialized."""
+        with self._lock:
+            return self._persistence.exists()
 
     def ensure(
         self,
@@ -1426,31 +1569,32 @@ class DemandRepository:
     ) -> CanonicalDemandState:
         if demand.id != self.demand_id:
             raise ValueError("demand repository id does not match supplied demand")
-        demand_path = self.directory / "demand.json"
-        if not demand_path.is_file():
+        if not self._persistence.exists():
             instance = LifecycleInstance.create(demand, lifecycle)
-            _write_json(demand_path, demand.to_mapping())
-            _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
-            _write_json(self.directory / "lifecycle-instance.json", instance.to_mapping())
-            self.states.save(
-                CanonicalDemandState.initial(
+            initial_state = CanonicalDemandState.initial(
+                demand=demand,
+                lifecycle_instance=instance,
+                state_schema_version=state_schema_version,
+            )
+            with self._persistence.transaction():
+                self._persistence.initialize(
                     demand=demand,
+                    lifecycle=lifecycle,
                     lifecycle_instance=instance,
-                    state_schema_version=state_schema_version,
+                    initial_state=initial_state,
                 )
-            )
-            self._append_locked(
-                event_type="lifecycle.started",
-                payload={"state_schema_version": state_schema_version},
-                run_id=run_id,
-                lifecycle_instance_id=instance.id,
-            )
-            self._append_locked(
-                event_type="run.started",
-                payload={},
-                run_id=run_id,
-                lifecycle_instance_id=instance.id,
-            )
+                self._append_locked(
+                    event_type="lifecycle.started",
+                    payload={"state_schema_version": state_schema_version},
+                    run_id=run_id,
+                    lifecycle_instance_id=instance.id,
+                )
+                self._append_locked(
+                    event_type="run.started",
+                    payload={},
+                    run_id=run_id,
+                    lifecycle_instance_id=instance.id,
+                )
             return self._current_locked()
 
         persisted = self._read_pinned_lifecycle()
@@ -1520,7 +1664,7 @@ class DemandRepository:
                 )
                 if migration is None or state.state_schema_version != target_state_schema_version:
                     raise StateConflictError("migrated lifecycle state lacks a governed migration event")
-                _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+                self._persistence.save_lifecycle(lifecycle)
                 return self._current_locked()
             supported_contract_upgrade = (
                 persisted.schema_version == 2
@@ -1599,22 +1743,23 @@ class DemandRepository:
                         "supersedes_artifact_ref": item.get("supersedes_artifact_ref"),
                     }
                 )
-            self._append_locked(
-                event_type="lifecycle.definition.migrated",
-                payload={
-                    "from_definition_checksum": persisted.checksum,
-                    "to_definition_checksum": lifecycle.checksum,
-                    "definition_version": lifecycle.version,
-                    "state_schema_version": target_state_schema_version,
-                    "stage_instances": list(upgraded_stages),
-                    "artifact_refs": upgraded_artifacts,
-                },
-                run_id=run_id,
-                lifecycle_instance_id=state.lifecycle_instance.id,
-                expected_state_version=state.state_version,
-                expected_event_sequence=state.event_sequence,
-            )
-            _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
+            with self._persistence.transaction():
+                self._append_locked(
+                    event_type="lifecycle.definition.migrated",
+                    payload={
+                        "from_definition_checksum": persisted.checksum,
+                        "to_definition_checksum": lifecycle.checksum,
+                        "definition_version": lifecycle.version,
+                        "state_schema_version": target_state_schema_version,
+                        "stage_instances": list(upgraded_stages),
+                        "artifact_refs": upgraded_artifacts,
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    expected_state_version=state.state_version,
+                    expected_event_sequence=state.event_sequence,
+                )
+                self._persistence.save_lifecycle(lifecycle)
             return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
@@ -1626,7 +1771,8 @@ class DemandRepository:
         try:
             current = self.states.load()
         except ValueError:
-            self.states.save(replayed)
+            with self._persistence.transaction():
+                self.states.save(replayed)
             return replayed
         if current.event_sequence > replayed.event_sequence:
             raise ValueError("canonical demand state is ahead of the event stream")
@@ -1635,7 +1781,8 @@ class DemandRepository:
             or current.state_version != replayed.state_version
             or current.checksum != replayed.checksum
         ):
-            self.states.save(replayed)
+            with self._persistence.transaction():
+                self.states.save(replayed)
             return replayed
         return current
 
@@ -1648,9 +1795,7 @@ class DemandRepository:
             return lifecycle
 
     def _read_pinned_lifecycle(self) -> LifecycleDefinition:
-        return LifecycleDefinition.from_mapping(
-            _read_json_mapping(self.directory / "lifecycle-definition.json")
-        )
+        return self._persistence.load_lifecycle()
 
     def append(
         self,
@@ -1768,6 +1913,34 @@ class DemandRepository:
             raise StateConflictError("singleton artifact revision must increment its predecessor")
 
     def _append_locked(
+        self,
+        *,
+        event_type: str,
+        payload: Mapping[str, object],
+        run_id: str,
+        lifecycle_instance_id: str | None = None,
+        stage_instance_id: str | None = None,
+        execution_id: str | None = None,
+        causation_id: str | None = None,
+        correlation_id: str | None = None,
+        expected_state_version: int | None = None,
+        expected_event_sequence: int | None = None,
+    ) -> CanonicalDemandState:
+        with self._persistence.transaction():
+            return self._append_in_transaction_locked(
+                event_type=event_type,
+                payload=payload,
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=execution_id,
+                causation_id=causation_id,
+                correlation_id=correlation_id,
+                expected_state_version=expected_state_version,
+                expected_event_sequence=expected_event_sequence,
+            )
+
+    def _append_in_transaction_locked(
         self,
         *,
         event_type: str,
@@ -2777,43 +2950,42 @@ class DemandRepository:
             return self._replay_locked()
 
     def _replay_locked(self) -> CanonicalDemandState:
-        demand = Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
-        instance = LifecycleInstance.from_mapping(
-            _read_json_mapping(self.directory / "lifecycle-instance.json")
-        )
+        demand = self._persistence.load_demand()
+        instance = self._persistence.load_lifecycle_instance()
         self._read_pinned_lifecycle()
         events = self.events.read_all()
         state_schema_version: int | None = None
         started = next((event for event in events if event.type == "lifecycle.started"), None)
         if started is not None and started.payload.get("state_schema_version") is not None:
             state_schema_version = int(str(started.payload["state_schema_version"]))
-        elif self.states.current_path.is_file():
-            persisted_state = _read_json_mapping(self.states.current_path)
-            state_schema_version = int(str(persisted_state.get("state_schema_version", 3)))
         else:
-            v6_types = {
-                "implementation-unit.identified",
-                "implementation-unit-set.activated",
-            }
-            v5_types = {
-                "gap.recorded", "gap.resolved", "transition.use.recorded",
-                "decision.recorded", "pending.decision.resolved",
-                "lifecycle.definition.migrated",
-            }
-            v4_types = {
-                "context.need.recorded", "context.need.status.updated",
-                "pending.action.created", "pending.action.resolved",
-                "human.input.recorded", "context.view.recorded",
-                "stage.correction.recorded",
-            }
-            if any(event.type in v6_types for event in events):
-                state_schema_version = 6
-            elif any(event.type in v5_types for event in events):
-                state_schema_version = 5
-            elif any(event.type in v4_types for event in events):
-                state_schema_version = 4
+            persisted_schema_version = self.states.state_schema_version_hint()
+            if persisted_schema_version is not None:
+                state_schema_version = persisted_schema_version
             else:
-                state_schema_version = 3
+                v6_types = {
+                    "implementation-unit.identified",
+                    "implementation-unit-set.activated",
+                }
+                v5_types = {
+                    "gap.recorded", "gap.resolved", "transition.use.recorded",
+                    "decision.recorded", "pending.decision.resolved",
+                    "lifecycle.definition.migrated",
+                }
+                v4_types = {
+                    "context.need.recorded", "context.need.status.updated",
+                    "pending.action.created", "pending.action.resolved",
+                    "human.input.recorded", "context.view.recorded",
+                    "stage.correction.recorded",
+                }
+                if any(event.type in v6_types for event in events):
+                    state_schema_version = 6
+                elif any(event.type in v5_types for event in events):
+                    state_schema_version = 5
+                elif any(event.type in v4_types for event in events):
+                    state_schema_version = 4
+                else:
+                    state_schema_version = 3
         if state_schema_version not in {3, 4, 5, 6}:
             raise ValueError(f"unsupported replay state schema version: {state_schema_version}")
         initial = CanonicalDemandState.initial(
