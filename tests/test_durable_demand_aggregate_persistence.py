@@ -344,20 +344,22 @@ def test_durable_initialization_rolls_back_metadata_state_and_events_together(
         repository.states.load()
 
 
-def test_file_backend_replay_does_not_hide_a_corrupt_persisted_state(
+def test_file_backend_replay_repairs_a_corrupt_snapshot_from_event_truth(
     tmp_path: Path,
 ) -> None:
     demand = synthetic_demand()
     repository = DemandRepository(tmp_path, demand.id)
-    repository.ensure(
+    committed = repository.ensure(
         demand=demand,
         lifecycle=synthetic_lifecycle(),
         run_id="run-1",
     )
     repository.states.current_path.write_text("{not-json", encoding="utf-8")
 
-    with pytest.raises(json.JSONDecodeError):
-        repository.replay()
+    assert repository.replay().checksum == committed.checksum
+    assert repository.current().checksum == committed.checksum
+    repaired = json.loads(repository.states.current_path.read_text(encoding="utf-8"))
+    assert repaired["checksum"] == committed.checksum
 
 
 
@@ -380,3 +382,13 @@ def test_repository_existence_is_backend_neutral_for_durable_aggregate(
 
     assert repository.exists() is True
     assert not (repository.directory / "demand.json").exists()
+
+
+
+def test_demand_mapping_is_json_compatible_for_durable_persistence() -> None:
+    demand = synthetic_demand()
+
+    mapping = demand.to_mapping()
+
+    assert mapping["constraints"] == []
+    assert isinstance(mapping["constraints"], list)
