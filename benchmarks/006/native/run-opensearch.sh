@@ -13,6 +13,9 @@ REPOSITORY_ID="${BENCHMARK_REPOSITORY_ID:-oalangomes/NeuroTrack_MS}"
 OPENSEARCH_URL="${OPENSEARCH_URL:-http://localhost:9200}"
 OPENSEARCH_INDEX="${OPENSEARCH_INDEX:-agentsorch-knowledge}"
 DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
+RETRIEVAL_MODE="${BENCHMARK_OPENSEARCH_RETRIEVAL_MODE:-}"
+EMBEDDING_PROVIDER="${BENCHMARK_EMBEDDING_PROVIDER:-ollama}"
+EMBEDDING_MODEL="${BENCHMARK_EMBEDDING_MODEL:-embeddinggemma}"
 
 usage() {
   echo "usage: bash benchmarks/006/native/run-opensearch.sh NEUROTRACK_REPOSITORY [PYTHON] [80]" >&2
@@ -34,6 +37,13 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   echo "Benchmark 006 native max_candidates_per_provider is frozen at 80" >&2
   exit 2
 fi
+case "$RETRIEVAL_MODE" in
+  ""|lexical|dense|hybrid) ;;
+  *)
+    echo "Unsupported BENCHMARK_OPENSEARCH_RETRIEVAL_MODE: $RETRIEVAL_MODE" >&2
+    exit 2
+    ;;
+esac
 
 WORKTREE_PARENT="$(mktemp -d)"
 WORKTREE="$WORKTREE_PARENT/neurotrack"
@@ -64,12 +74,16 @@ export SOLR_URL="$OPENSEARCH_URL"
 export SOLR_COLLECTION="$OPENSEARCH_INDEX"
 export OPENSEARCH_URL
 export OPENSEARCH_INDEX
+export BENCHMARK_OPENSEARCH_RETRIEVAL_MODE="$RETRIEVAL_MODE"
+export BENCHMARK_EMBEDDING_PROVIDER="$EMBEDDING_PROVIDER"
+export BENCHMARK_EMBEDDING_MODEL="$EMBEDDING_MODEL"
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
 export PYTHONPATH="$AGENTSORCH_ROOT/src:$NATIVE_ROOT"
 
 "$AGENTSORCH_PYTHON" - "$BENCHMARK_ROOT/config" "$TEMP_CONFIG" "$WORKTREE" <<'PY'
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -77,6 +91,7 @@ import yaml
 
 from harness import (
     assert_native_defaults,
+    configure_solr_retrieval_arm,
     create_temporary_benchmark_config,
     load_native_config,
 )
@@ -92,21 +107,65 @@ target.write_text(
     yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
     encoding="utf-8",
 )
+mode = os.environ.get("BENCHMARK_OPENSEARCH_RETRIEVAL_MODE", "").strip()
+if mode:
+    configure_solr_retrieval_arm(
+        target,
+        mode=mode,
+        embedding_provider=os.environ["BENCHMARK_EMBEDDING_PROVIDER"],
+        embedding_model=os.environ["BENCHMARK_EMBEDDING_MODEL"],
+    )
 assert_native_defaults()
 config = load_native_config(workspace, target_dir)
-if config.context_providers["solr-knowledge"].settings.get("backend") != "opensearch":
+settings = config.context_providers["solr-knowledge"].settings
+if settings.get("backend") != "opensearch":
     raise SystemExit("Benchmark 006 OpenSearch backend substitution did not apply")
+if mode:
+    retrieval = settings.get("retrieval")
+    if not isinstance(retrieval, dict):
+        raise SystemExit("OpenSearch retrieval arm lacks neutral retrieval config")
+    dense = retrieval.get("dense")
+    hybrid = retrieval.get("hybrid")
+    if not isinstance(dense, dict) or not isinstance(hybrid, dict):
+        raise SystemExit("OpenSearch retrieval arm has invalid dense/hybrid config")
+    actual_mode = (
+        "hybrid"
+        if hybrid.get("enabled") is True
+        else "dense"
+        if dense.get("enabled") is True
+        else "lexical"
+    )
+    if actual_mode != mode:
+        raise SystemExit(
+            f"OpenSearch retrieval mode drift: {actual_mode!r}, expected {mode!r}"
+        )
 PY
 
 "$AGENTSORCH_PYTHON" -m agentsorch.opensearch_cli bootstrap
-"$AGENTSORCH_PYTHON" -m agentsorch.opensearch_cli rebuild   --workspace "$WORKTREE"   --repository "$REPOSITORY_ID"   --revision "$EXPECTED_REVISION"   >"$INDEX_RESULT"
+REBUILD_ARGS=(
+  --workspace "$WORKTREE"
+  --repository "$REPOSITORY_ID"
+  --revision "$EXPECTED_REVISION"
+)
+if [[ -n "$RETRIEVAL_MODE" ]]; then
+  REBUILD_ARGS+=(
+    --config-dir "$TEMP_CONFIG"
+    --context-provider solr-knowledge
+  )
+fi
+"$AGENTSORCH_PYTHON" -m agentsorch.opensearch_cli rebuild "${REBUILD_ARGS[@]}" >"$INDEX_RESULT"
 
-"$AGENTSORCH_PYTHON" -   "$INDEX_RESULT"   "$EXPECTED_REVISION"   "$EXPECTED_CORPUS_CHECKSUM"   "$EXPECTED_PROJECTION_FINGERPRINT" <<'PY'
+"$AGENTSORCH_PYTHON" -   "$INDEX_RESULT"   "$EXPECTED_REVISION"   "$EXPECTED_CORPUS_CHECKSUM"   "$EXPECTED_PROJECTION_FINGERPRINT"   "$RETRIEVAL_MODE"   "$EMBEDDING_PROVIDER"   "$EMBEDDING_MODEL" <<'PY'
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+
+from agentsorch.knowledge.embedding import (
+    VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+    vector_embedding_serializer_fingerprint,
+)
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 snapshot = payload.get("snapshot")
@@ -125,6 +184,37 @@ for key, value in expected.items():
             f"frozen OpenSearch snapshot drift: {key}={snapshot.get(key)!r}, "
             f"expected {value!r}"
         )
+
+mode = sys.argv[5]
+if mode in {"dense", "hybrid"}:
+    vector_expected = {
+        "embedding_provider": sys.argv[6],
+        "embedding_model": sys.argv[7],
+        "vector_dimensions": 768,
+        "embedding_serializer_mode": "projection-v3",
+        "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
+        "embedding_serializer_fingerprint": vector_embedding_serializer_fingerprint(),
+    }
+    for key, value in vector_expected.items():
+        if snapshot.get(key) != value:
+            raise SystemExit(
+                f"OpenSearch vector snapshot drift: {key}={snapshot.get(key)!r}, "
+                f"expected {value!r}"
+            )
+elif mode == "lexical":
+    forbidden = (
+        "embedding_provider",
+        "embedding_model",
+        "vector_dimensions",
+        "embedding_serializer_mode",
+        "embedding_serializer_version",
+        "embedding_serializer_fingerprint",
+    )
+    leaked = [key for key in forbidden if snapshot.get(key) is not None]
+    if leaked:
+        raise SystemExit(
+            f"lexical OpenSearch arm leaked vector snapshot identity: {leaked!r}"
+        )
 PY
 
 mkdir -p "$RUN_OUTPUT"
@@ -135,6 +225,28 @@ ARTIFACT_DIR="$NATIVE_ROOT/artifacts/$RUN_ID-opensearch"
 mkdir -p "$ARTIFACT_DIR"
 cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$INDEX_RESULT" "$ARTIFACT_DIR/opensearch-index.json"
+"$AGENTSORCH_PYTHON" -   "$ARTIFACT_DIR/retrieval-arm.json"   "$RETRIEVAL_MODE"   "$EMBEDDING_PROVIDER"   "$EMBEDDING_MODEL" <<'PY'
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+mode = sys.argv[2] or "legacy-lexical"
+payload = {
+    "backend": "opensearch",
+    "retrieval_mode": mode,
+    "dense_enabled": mode in {"dense", "hybrid"},
+    "hybrid_enabled": mode == "hybrid",
+    "fusion_strategy": "rrf" if mode == "hybrid" else None,
+    "embedding_provider": sys.argv[3] if mode in {"dense", "hybrid"} else None,
+    "embedding_model": sys.argv[4] if mode in {"dense", "hybrid"} else None,
+}
+Path(sys.argv[1]).write_text(
+    json.dumps(payload, indent=2, sort_keys=True) + "\n",
+    encoding="utf-8",
+)
+PY
 
 "$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py"   "$ARTIFACT_DIR/execution.json"   "$BENCHMARK_ROOT/ground-truth.json"   --output "$ARTIFACT_DIR/validation.json"
 
