@@ -983,6 +983,59 @@ def test_partial_write_followed_by_denied_capability_keeps_mutation_provenance(t
     assert adapter.mutations == 1
 
 
+def test_unexpected_executor_failure_after_write_is_recorded_without_message_leak(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    sentinel = "SECRET-EXECUTOR-FAILURE-123"
+
+    def fail_after_write(operation):
+        del operation
+        raise RuntimeError(sentinel)
+
+    fake = _fake(on_operation_complete=fail_after_write)
+    base = adapter.revision
+    _run(runtime, resolver, adapter, fake)
+
+    repository = DemandRepository(tmp_path, _demand().id)
+    state = _assert_stop(repository, proposals=0)
+    events = repository.events.read_all()
+    execution = next(
+        event for event in reversed(events) if event.type == "execution.recorded"
+    )
+    accepted_result = execution.payload["accepted_result"]
+    facts = accepted_result["evidence"][0]
+    envelope = fake.envelopes[0]
+
+    assert fake.calls == adapter.mutations == 1
+    assert accepted_result["status"] == "failed"
+    assert accepted_result["summary"] == "mutable execution failed"
+    assert facts["source_ref"] == envelope.source_ref
+    assert facts["workspace_ref"] == envelope.workspace_ref
+    assert facts["base_revision"] == base
+    assert facts["result_revision"] == adapter.revision
+    assert facts["touched_refs"] == ["component/a/feature.py"]
+    assert facts["file_checksums"] == {
+        "component/a/feature.py": adapter.manifest()["component/a/feature.py"]
+    }
+    assert facts["isolation_ref"] is None
+    assert state.stage(envelope.stage_instance_id).status == "blocked"
+
+    result_audit_path = (
+        repository.directory
+        / "runs"
+        / "mutable"
+        / "results"
+        / f"{envelope.execution_id}.json"
+    )
+    assert json.loads(result_audit_path.read_text(encoding="utf-8")) == accepted_result
+    audit_records = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (repository.directory / "runs").rglob("*.json")
+    )
+    assert sentinel not in audit_records
+    assert sentinel not in json.dumps([event.to_mapping() for event in events])
+    assert sentinel not in json.dumps(state.to_mapping())
+
+
 @pytest.mark.parametrize("field", ["base_revision", "effective_permissions"])
 def test_mutating_the_envelope_object_is_a_policy_violation(tmp_path, field):
     runtime, resolver, _, adapter = _ready(tmp_path)

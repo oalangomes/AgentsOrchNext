@@ -179,6 +179,14 @@ class _MutableTarget:
                 if self.capabilities.change_facts
                 else self.capabilities.failure_facts(),
             )
+        except Exception:  # noqa: BLE001 - executor boundary must yield an auditable result
+            return ExecutionResult(
+                status="failed",
+                summary="mutable execution failed",
+                evidence=(dict(self.capabilities.change_facts),)
+                if self.capabilities.change_facts
+                else self.capabilities.failure_facts(),
+            )
 
 
 def execute_mutable_proposal(
