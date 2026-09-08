@@ -25,7 +25,110 @@ permissions:
   contents: read
 
 jobs:
+  classify:
+    name: Classify change impact
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+      prod_python_changed: ${{ steps.classify.outputs.prod_python_changed }}
+      solr_impact: ${{ steps.classify.outputs.solr_impact }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "prod_python_changed=false" >> "$GITHUB_OUTPUT"
+            echo "solr_impact=true" >> "$GITHUB_OUTPUT"
+            echo "Non-PR event: using conservative full validation."
+            exit 0
+          fi
+
+          changed_file="$(mktemp)"
+          git diff --name-only --diff-filter=ACMRD "${BASE_SHA}" "${HEAD_SHA}" > "${changed_file}"
+
+          docs_only=true
+          prod_python_changed=false
+          solr_impact=false
+
+          echo "Changed paths:"
+          cat "${changed_file}"
+
+          while IFS= read -r path; do
+            [ -n "${path}" ] || continue
+
+            case "${path}" in
+              docs/*|*.md|AGENTS.md|CODEX_RULES.md|LICENSE*|.github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*)
+                ;;
+              *)
+                docs_only=false
+                ;;
+            esac
+
+            case "${path}" in
+              src/agentsorch/*.py)
+                prod_python_changed=true
+                ;;
+            esac
+
+            case "${path}" in
+              src/agentsorch/knowledge/*|src/agentsorch/solr_cli.py|src/agentsorch/defaults/context-providers/solr-knowledge.json|infra/solr/*|docker-compose.yml|docker-compose.yaml|compose.yml|compose.yaml|tests/*solr*|pyproject.toml|.github/workflows/*)
+                solr_impact=true
+                ;;
+            esac
+          done < "${changed_file}"
+
+          echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
+          echo "prod_python_changed=${prod_python_changed}" >> "$GITHUB_OUTPUT"
+          echo "solr_impact=${solr_impact}" >> "$GITHUB_OUTPUT"
+
+          echo "docs_only=${docs_only}"
+          echo "prod_python_changed=${prod_python_changed}"
+          echo "solr_impact=${solr_impact}"
+
+  docs-lint:
+    name: Documentation lint
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Diff whitespace check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --check "${BASE_SHA}" "${HEAD_SHA}"
+      - name: Validate changed JSON documents
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r path; do
+            if [[ "${path}" == *.json && -f "${path}" ]]; then
+              python -m json.tool "${path}" >/dev/null
+            fi
+          done < <(git diff --name-only --diff-filter=ACMR "${BASE_SHA}" "${HEAD_SHA}")
+      - name: Verify repository guidance
+        run: python scripts/verify_repository_guidance.py
+
   route-runner:
+    needs: classify
+    if: needs.classify.outputs.docs_only != 'true'
     uses: ./.github/workflows/runner-routing.yml
     with:
       runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
@@ -36,11 +139,14 @@ jobs:
 
   fast-feedback:
     name: Fast feedback gate
-    needs: route-runner
+    needs: [classify, route-runner]
+    if: needs.classify.outputs.docs_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Show selected runner
         shell: bash
         run: |
@@ -56,6 +162,23 @@ jobs:
         run: python -m pip install -e '.[dev]'
       - name: Ruff
         run: ruff check src tests
+      - name: Required public Python docstrings
+        if: needs.classify.outputs.prod_python_changed == 'true'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mapfile -t changed_python < <(
+            git diff --name-only --diff-filter=ACMR "${BASE_SHA}" "${HEAD_SHA}"               | grep -E '^src/agentsorch/.*\.py$' || true
+          )
+          if [ "${#changed_python[@]}" -eq 0 ]; then
+            echo "No changed production Python files."
+            exit 0
+          fi
+          printf 'Checking public docstrings in:\n%s\n' "${changed_python[*]}"
+          ruff check             --select D100,D101,D102,D103,D104,D106,D107             "${changed_python[@]}"
       - name: Mypy core
         run: mypy src/agentsorch
       - name: Core contract tests
@@ -63,7 +186,8 @@ jobs:
 
   core:
     name: Full tests and package
-    needs: [route-runner, fast-feedback]
+    needs: [classify, route-runner, fast-feedback]
+    if: needs.classify.outputs.docs_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 45
     steps:
@@ -88,8 +212,9 @@ jobs:
 
   solr-integration:
     name: Solr integration
-    needs: [route-runner, fast-feedback]
-    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    needs: [classify, fast-feedback]
+    if: needs.classify.outputs.solr_impact == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SOLR_PORT: '18983'
@@ -97,10 +222,9 @@ jobs:
       SOLR_COLLECTION: agentsorch-ci
     steps:
       - uses: actions/checkout@v5
-      - name: Show selected runner
+      - name: Show integration runner
         shell: bash
         run: |
-          echo "Selected mode: ${{ needs.route-runner.outputs.mode }}"
           echo "Runner: ${{ runner.name }}"
           echo "OS: ${{ runner.os }}"
           echo "Solr collection: $SOLR_COLLECTION"
@@ -120,3 +244,60 @@ jobs:
       - name: Stop local Solr
         if: always()
         run: docker compose down --volumes
+
+  validation:
+    name: PR validation
+    if: always()
+    needs: [classify, docs-lint, route-runner, fast-feedback, core, solr-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate required path
+        shell: bash
+        env:
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          SOLR_IMPACT: ${{ needs.classify.outputs.solr_impact }}
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          DOCS_RESULT: ${{ needs.docs-lint.result }}
+          ROUTE_RESULT: ${{ needs.route-runner.result }}
+          FAST_RESULT: ${{ needs.fast-feedback.result }}
+          CORE_RESULT: ${{ needs.core.result }}
+          SOLR_RESULT: ${{ needs.solr-integration.result }}
+        run: |
+          set -euo pipefail
+
+          [ "${CLASSIFY_RESULT}" = "success" ] || {
+            echo "Change classification failed."
+            exit 1
+          }
+
+          if [ "${DOCS_ONLY}" = "true" ]; then
+            [ "${DOCS_RESULT}" = "success" ] || {
+              echo "Documentation lint failed."
+              exit 1
+            }
+            echo "Documentation-only PR validated without runtime tests or Solr."
+            exit 0
+          fi
+
+          [ "${ROUTE_RESULT}" = "success" ] || {
+            echo "Runner routing failed."
+            exit 1
+          }
+          [ "${FAST_RESULT}" = "success" ] || {
+            echo "Fast feedback failed."
+            exit 1
+          }
+          [ "${CORE_RESULT}" = "success" ] || {
+            echo "Full tests/package failed."
+            exit 1
+          }
+
+          if [ "${SOLR_IMPACT}" = "true" ]; then
+            [ "${SOLR_RESULT}" = "success" ] || {
+              echo "Solr integration was required and did not succeed."
+              exit 1
+            }
+          fi
+
+          echo "Required validation path succeeded."

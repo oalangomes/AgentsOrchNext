@@ -70,7 +70,13 @@ class Demand:
         )
 
     def to_mapping(self) -> dict[str, object]:
-        return _compact({"schema_version": 1, **asdict(self)})
+        return _compact(
+            {
+                "schema_version": 1,
+                **asdict(self),
+                "constraints": list(self.constraints),
+            }
+        )
 
 
 @dataclass(frozen=True)
