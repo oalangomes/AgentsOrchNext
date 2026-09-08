@@ -4,7 +4,7 @@ status: active
 issue: #139
 parent_epic: #136
 branch: feat/issue-139-legacy-persistence-import
-pr: pending
+pr: #154
 owner: ChatGPT / Alan
 
 ## Goal
