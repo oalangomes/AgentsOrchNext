@@ -535,6 +535,68 @@ def test_solr_retrieval_arms_change_only_neutral_retrieval_policy(
     }
 
 
+
+@pytest.mark.parametrize(
+    ("mode", "dense_enabled", "hybrid_enabled"),
+    (
+        ("lexical", False, False),
+        ("dense", True, False),
+        ("hybrid", True, True),
+    ),
+)
+def test_opensearch_retrieval_arms_change_only_backend_and_neutral_retrieval_policy(
+    tmp_path: Path,
+    mode: str,
+    dense_enabled: bool,
+    hybrid_enabled: bool,
+) -> None:
+    target_dir = tmp_path / mode
+    target = create_temporary_benchmark_config(ARM_A_CONFIG.parent, target_dir)
+    before = yaml.safe_load(target.read_text(encoding="utf-8"))
+    provider_before = copy.deepcopy(
+        before["context_providers"]["solr-knowledge"]
+    )
+    backend_settings_before = copy.deepcopy(provider_before["settings"]["backend_settings"])
+
+    payload = yaml.safe_load(target.read_text(encoding="utf-8"))
+    provider = payload["context_providers"]["solr-knowledge"]
+    provider["settings"]["backend"] = "opensearch"
+    target.write_text(
+        yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    configure_solr_retrieval_arm(
+        target,
+        mode=mode,
+        embedding_provider="ollama",
+        embedding_model="embeddinggemma",
+    )
+
+    after = yaml.safe_load(target.read_text(encoding="utf-8"))
+    provider_after = after["context_providers"]["solr-knowledge"]
+    settings = provider_after["settings"]
+
+    assert settings["backend"] == "opensearch"
+    assert settings["backend_settings"] == backend_settings_before
+    assert settings["retrieval"] == {
+        "dense": {
+            "enabled": dense_enabled,
+            "embedding": {
+                "provider": "ollama",
+                "model": "embeddinggemma",
+            },
+        },
+        "hybrid": {
+            "enabled": hybrid_enabled,
+            "strategy": "rrf",
+        },
+        "reranking": {"enabled": False},
+        "ltr": {"enabled": False},
+    }
+    assert provider_after["adapter"] == provider_before["adapter"]
+    assert provider_after["enabled"] == provider_before["enabled"]
+
+
 def test_execution_modules_do_not_import_validator_or_ground_truth() -> None:
     for filename in ("run.py", "harness.py"):
         source = (HERE / filename).read_text(encoding="utf-8")
