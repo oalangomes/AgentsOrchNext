@@ -159,10 +159,12 @@ class RoleProfile:
 
     @property
     def ref(self) -> str:
+        """Return the versioned reference."""
         return f"{self.id}@{self.version}"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> RoleProfile:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             version=int(str(data.get("version", 1))),
@@ -173,6 +175,7 @@ class RoleProfile:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "schema_version": 2,
             "id": self.id,
@@ -204,6 +207,7 @@ class MutableExecutionPolicy:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> MutableExecutionPolicy:
+        """Create an instance from a mapping."""
         parallel = data.get("allow_isolated_parallel")
         if not isinstance(parallel, bool):
             raise ValueError("mutable parallel permission must be explicit")
@@ -217,6 +221,7 @@ class MutableExecutionPolicy:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
@@ -254,6 +259,7 @@ class ExecutionPolicy:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionPolicy:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         raw_attempt = data.get("attempt_policy")
         return cls(
@@ -274,6 +280,7 @@ class ExecutionPolicy:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         result: dict[str, object] = {
             "schema_version": self.schema_version,
             "id": self.id,
@@ -320,6 +327,7 @@ class ContextNeed:
             raise ValueError("ContextNeed v3 requires typed semantics")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
+        """Return the governed context-resolution requirement."""
         explicit = (
             self.semantics.satisfaction.evidence_requirement(
                 requirement_id=self.id,
@@ -348,6 +356,7 @@ class ContextNeed:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ContextNeed:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 2)))
         raw_semantics = data.get("semantics")
         return cls(
@@ -370,6 +379,7 @@ class ContextNeed:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "schema_version": self.schema_version,
             "id": self.id,
@@ -400,6 +410,7 @@ class ImplementationUnitCandidate:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ImplementationUnitCandidate:
+        """Create an instance from a mapping."""
         repository_ref = data.get("repository_ref")
         return cls(
             id=str(data.get("id", "")).strip(),
@@ -411,6 +422,7 @@ class ImplementationUnitCandidate:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         result: dict[str, object] = {
             "id": self.id,
             "scope": self.scope,
@@ -422,6 +434,7 @@ class ImplementationUnitCandidate:
 
 @dataclass(frozen=True)
 class HumanInput:
+    """Represent governed human-provided context."""
     id: str
     context_need_id: str
     source_ref: str
@@ -433,6 +446,7 @@ class HumanInput:
     def create(
         cls, *, context_need_id: str, source_ref: str, content: str, provenance: Mapping[str, object]
     ) -> HumanInput:
+        """Create a validated instance."""
         canonical = {
             "context_need_id": context_need_id,
             "source_ref": source_ref,
@@ -449,11 +463,13 @@ class HumanInput:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
 @dataclass(frozen=True)
 class AdmissionEvaluation:
+    """Represent the result of lifecycle admission."""
     id: str
     demand_id: str
     lifecycle_id: str
@@ -475,6 +491,7 @@ class AdmissionEvaluation:
         outcome: str,
         reason_codes: tuple[str, ...],
     ) -> AdmissionEvaluation:
+        """Create a validated instance."""
         source_refs = tuple(
             {
                 "id": source.id,
@@ -512,6 +529,7 @@ class AdmissionEvaluation:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {**asdict(self), "source_refs": list(self.source_refs), "reason_codes": list(self.reason_codes)}
 
 
@@ -519,11 +537,13 @@ class AdmissionStore:
     """Minimal pre-aggregate audit record; it never creates lifecycle state."""
 
     def __init__(self, workspace: Path, demand_id: str) -> None:
+        """Initialize the AdmissionStore."""
         self.directory = workspace.resolve() / ".agentsorch" / "demands" / demand_id
         self.directory.mkdir(parents=True, exist_ok=True)
         self.path = self.directory / "admission.jsonl"
 
     def record(self, evaluation: AdmissionEvaluation) -> AdmissionEvaluation:
+        """Record the supplied governed value."""
         with DemandMutationLock(self.directory):
             existing = self.read_all()
             if any(item.id == evaluation.id for item in existing):
@@ -533,6 +553,7 @@ class AdmissionStore:
         return evaluation
 
     def read_all(self) -> tuple[AdmissionEvaluation, ...]:
+        """Return all persisted records in deterministic order."""
         if not self.path.is_file():
             return ()
         values: list[AdmissionEvaluation] = []
@@ -591,6 +612,7 @@ class LifecycleContextView:
         limits: Mapping[str, int],
         provenance: Mapping[str, object],
     ) -> LifecycleContextView:
+        """Create a validated instance."""
         evidence_refs = tuple(item.id for item in items)
         canonical = {
             "schema_version": 2,
@@ -630,6 +652,7 @@ class LifecycleContextView:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         if self.schema_version == 1:
             return {"id": self.id, "checksum": self.checksum, "evidence_refs": list(self.evidence_refs), "coverage_lost": list(self.coverage_lost)}
         return {
@@ -691,6 +714,7 @@ ResolvedContextView = LifecycleContextView
 
 @dataclass(frozen=True)
 class BindingSelection:
+    """Represent a governed capability-binding selection."""
     binding: CapabilityBinding | None
     reason: str
 
@@ -734,18 +758,21 @@ class LifecycleConfigurationCatalog:
             raise ValueError(f"{kind} configuration ids must be unique")
 
     def role(self, ref: str) -> RoleProfile:
+        """Return the configured role profile."""
         for item in self.roles:
             if item.ref == ref:
                 return item
         raise ValueError(f"unknown RoleProfile ref: {ref}")
 
     def policy(self, identifier: str) -> ExecutionPolicy:
+        """Return the configured execution policy."""
         for item in self.policies:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown ExecutionPolicy: {identifier}")
 
     def contract(self, ref: str) -> ArtifactContract:
+        """Return the configured artifact contract."""
         identifier, version = _contract_parts(ref)
         for item in self.contracts:
             if item.id == identifier and item.version == version:
@@ -753,18 +780,21 @@ class LifecycleConfigurationCatalog:
         raise ValueError(f"unknown ArtifactContract ref: {ref}")
 
     def gate(self, identifier: str) -> GateDefinition:
+        """Return the configured Gate definition."""
         for item in self.gates:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown GateDefinition: {identifier}")
 
     def binding(self, identifier: str) -> CapabilityBinding:
+        """Return the configured capability binding."""
         for item in self.bindings:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown CapabilityBinding: {identifier}")
 
     def select_binding(self, policy: ExecutionPolicy, availability: Mapping[str, bool]) -> BindingSelection:
+        """Select an eligible capability binding."""
         eligible = tuple(
             self.binding(identifier)
             for identifier in policy.eligible_binding_refs
@@ -833,6 +863,7 @@ class LifecycleConfigurationCatalog:
     def from_reference_pack(
         cls, root: Path, *, executable_stage_refs: tuple[str, ...] = ()
     ) -> LifecycleConfigurationCatalog:
+        """Load lifecycle configuration from a reference pack."""
         root = root.resolve()
         lifecycle_raw = _yaml_mapping(root / "lifecycle.yaml")
         lifecycle_schema_version = _schema_version(lifecycle_raw)
@@ -939,6 +970,7 @@ def _yaml_list_value(value: object) -> tuple[dict[str, object], ...]:
 
 @dataclass(frozen=True)
 class Slice01AdvanceResult:
+    """Represent the result of a configured lifecycle advance."""
     admission: AdmissionEvaluation
     state: CanonicalDemandState | None
 
@@ -981,6 +1013,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         follow_up_policy: ContextFollowUpPolicy | None = None,
         follow_up_planner: ContextFollowUpPlanner | None = None,
     ) -> None:
+        """Initialize the ConfiguredLifecycleRuntime."""
         self.workspace = workspace.resolve()
         self.catalog = catalog
         self.projector = projector or ContextProjector()
@@ -993,6 +1026,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         self.transition_resolver = TransitionResolver()
 
     def admit(self, *, demand: Demand, sources: tuple[SourceArtifact, ...]) -> AdmissionEvaluation:
+        """Evaluate whether a Demand may enter the lifecycle."""
         reasons: list[str] = []
         for requirement in self.catalog.lifecycle.entry_requirements:
             expected_id, expected_version = _contract_parts(requirement.contract_ref)
@@ -2103,6 +2137,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         made_by: str,
         evidence_refs: tuple[str, ...] = (),
     ) -> CanonicalDemandState:
+        """Record a governed human decision."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         action = next(
@@ -2155,6 +2190,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
     def resolve_gap(
         self, *, demand_id: str, run_id: str, gap_id: str, resolved_by_ref: str
     ) -> CanonicalDemandState:
+        """Resolve an open lifecycle gap."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         gap = next(
@@ -2176,6 +2212,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         )
 
     def record_human_input(self, *, demand_id: str, run_id: str, context_need_id: str, content: str, source_ref: str, provenance: Mapping[str, object]) -> CanonicalDemandState:
+        """Record governed human-provided context."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         need = next((item for item in state.context_need_refs if item.get("id") == context_need_id), None)

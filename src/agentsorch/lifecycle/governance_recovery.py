@@ -65,12 +65,16 @@ class _RecoveredNeed:
 
 class _RecoveryCatalog(Protocol):
     @property
-    def lifecycle(self) -> LifecycleDefinition: ...
+    def lifecycle(self) -> LifecycleDefinition:
+        """Return the lifecycle definition used for recovery."""
+        ...
 
 
 class _Runtime(Protocol):
     @property
-    def catalog(self) -> _RecoveryCatalog: ...
+    def catalog(self) -> _RecoveryCatalog:
+        """Return the lifecycle configuration catalog used for recovery."""
+        ...
 
     def _contracts_for_execution(
         self,
@@ -167,6 +171,7 @@ class _IdempotentGovernanceRepository:
     """
 
     def __init__(self, repository: DemandRepository, *, min_sequence: int) -> None:
+        """Initialize the _IdempotentGovernanceRepository."""
         self._repository = repository
         self._min_sequence = min_sequence
 
@@ -174,6 +179,7 @@ class _IdempotentGovernanceRepository:
         return getattr(self._repository, name)
 
     def append(self, **kwargs: object) -> CanonicalDemandState:
+        """Append one governed Demand event."""
         event_type = str(kwargs.get("event_type", ""))
         payload = _mapping(kwargs.get("payload", {}))
         stage_instance_id = kwargs.get("stage_instance_id")

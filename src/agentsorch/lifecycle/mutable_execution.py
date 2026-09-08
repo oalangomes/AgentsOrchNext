@@ -41,6 +41,7 @@ def handoff_inputs(
     stage: StageInstance,
     definition: StageDefinition,
 ) -> tuple[ArtifactCandidate, ...]:
+    """Return current governed handoff artifacts for mutable execution."""
     policy = runtime.catalog.policy(definition.execution_policy_ref).mutable_execution
     if policy is None or not runtime.is_stage_instance_applicable(repository, state, stage):
         raise MutablePolicyViolation("noncurrent_mutable_stage")
@@ -75,6 +76,7 @@ def handoff_inputs(
 
 
 def handoff_evidence(artifacts: tuple[ArtifactCandidate, ...]) -> tuple[EvidenceCandidate, ...]:
+    """Project governed handoff artifacts into ContextView evidence."""
     return tuple(
         EvidenceCandidate(
             id=item.id,
@@ -123,6 +125,7 @@ class _GuardedProposals:
     def __init__(
         self, repository: DemandRepository, guard: Callable[[CanonicalDemandState], None]
     ) -> None:
+        """Initialize the _GuardedProposals."""
         self.repository = repository
         self.guard = guard
 
@@ -137,6 +140,7 @@ class _GuardedProposals:
         execution_id: str | None = None,
         causation_id: str | None = None,
     ) -> CanonicalDemandState:
+        """Append one governed Demand event."""
         return self.repository.append_if_semantic_checksum(
             expected_semantic_checksum="",
             current_guard=self.guard,
@@ -157,6 +161,7 @@ class _MutableTarget:
     normalize: Callable[[ExecutionResult], ExecutionResult]
 
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        """Execute the configured operation."""
         transport = deepcopy(envelope)
         before = deepcopy(transport.to_mapping())
         try:
@@ -188,6 +193,7 @@ def execute_mutable_proposal(
     executor: DeterministicMutableFake,
     binding_availability: Mapping[str, bool],
 ) -> CanonicalDemandState:
+    """Execute a proposal-only governed mutable implementation step."""
     policy = runtime.catalog.policy(definition.execution_policy_ref)
     mutable = policy.mutable_execution
     if mutable is None or policy.attempt_policy is None:

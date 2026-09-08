@@ -51,15 +51,21 @@ def _aggregate_all(outcomes: tuple[str, ...]) -> str:
 
 class _RecoveryCatalog(Protocol):
     @property
-    def lifecycle(self) -> LifecycleDefinition: ...
+    def lifecycle(self) -> LifecycleDefinition:
+        """Return the lifecycle definition used for recovery."""
+        ...
 
 
 class _RecoveryRuntimeDependencies(Protocol):
     @property
-    def catalog(self) -> _RecoveryCatalog: ...
+    def catalog(self) -> _RecoveryCatalog:
+        """Return the lifecycle configuration catalog used for recovery."""
+        ...
 
     @property
-    def transition_resolver(self) -> TransitionResolver: ...
+    def transition_resolver(self) -> TransitionResolver:
+        """Return the transition resolver used for recovery."""
+        ...
 
     def _transition_use_count(
         self, state: CanonicalDemandState, definition_id: str
@@ -78,14 +84,18 @@ class _RecoveryRuntimeDependencies(Protocol):
         state: CanonicalDemandState,
         stage: StageInstance,
         definition: StageDefinition | None = None,
-    ) -> bool: ...
+    ) -> bool:
+        """Return whether the StageInstance is currently applicable."""
+        ...
 
     def current_applicable_stage_instances_for_execution(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
         stage_ref: str | None = None,
-    ) -> tuple[StageInstance, ...]: ...
+    ) -> tuple[StageInstance, ...]:
+        """Return current applicable StageInstances for execution."""
+        ...
 
     def _release_target_stages(
         self,

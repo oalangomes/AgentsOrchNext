@@ -32,6 +32,7 @@ _EffectResult = TypeVar("_EffectResult")
 
 
 class CurrentApplicabilityConflictError(RuntimeError):
+    """Signal an inconsistent current-applicable lineage."""
     pass
 
 
@@ -83,6 +84,7 @@ SEMANTIC_DEMAND_EVENT_TYPES = frozenset(
 
 
 def is_semantic_event(event_type: str) -> bool:
+    """Return whether the event affects semantic Demand state."""
     return event_type in SEMANTIC_DEMAND_EVENT_TYPES
 
 _DEMAND_LOCKS: dict[Path, threading.RLock] = {}
@@ -103,6 +105,7 @@ class DemandMutationLock:
     """Local process-safe lock with a platform-specific implementation boundary."""
 
     def __init__(self, directory: Path) -> None:
+        """Initialize the DemandMutationLock."""
         self.path = directory / ".mutation.lock"
         self._thread_lock = _demand_lock(directory)
         self._process_lock = ProcessFileLock(self.path)
@@ -186,6 +189,7 @@ class DemandEvent:
         causation_id: str | None = None,
         correlation_id: str | None = None,
     ) -> DemandEvent:
+        """Create a validated instance."""
         if event_type not in DEMAND_EVENT_TYPES:
             raise ValueError(f"unsupported demand event type: {event_type}")
         return cls(
@@ -206,6 +210,7 @@ class DemandEvent:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> DemandEvent:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             sequence=int(str(data["sequence"])),
@@ -224,6 +229,7 @@ class DemandEvent:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         data = asdict(self)
         return {key: value for key, value in data.items() if value is not None}
 
@@ -273,6 +279,7 @@ class CanonicalDemandState:
         lifecycle_instance: LifecycleInstance,
         state_schema_version: int = 3,
     ) -> CanonicalDemandState:
+        """Create the initial canonical Demand state."""
         return cls(
             demand_id=demand.id,
             lifecycle_instance=lifecycle_instance,
@@ -283,6 +290,7 @@ class CanonicalDemandState:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> CanonicalDemandState:
+        """Create an instance from a mapping."""
         return cls(
             demand_id=str(data["demand_id"]),
             lifecycle_instance=LifecycleInstance.from_mapping(
@@ -335,6 +343,7 @@ class CanonicalDemandState:
         )
 
     def to_mapping(self, *, include_checksum: bool = True) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         data: dict[str, object] = {
             "state_schema_version": self.state_schema_version,
             "demand_id": self.demand_id,
@@ -387,6 +396,7 @@ class CanonicalDemandState:
         return {key: value for key, value in data.items() if key not in {"context_need_refs", "pending_actions", "human_input_refs", "context_view_refs", "correction_attempts"}}
 
     def with_checksum(self) -> CanonicalDemandState:
+        """Return a copy with a recomputed checksum."""
         return replace(self, checksum=content_checksum(self.to_mapping(include_checksum=False)))
 
     @property
@@ -439,6 +449,7 @@ class CanonicalDemandState:
         return content_checksum(semantic)
 
     def current_applicable_implementation_units(self) -> tuple[ImplementationUnit, ...]:
+        """Return the current applicable implementation units."""
         if self.state_schema_version < 6 or not self.implementation_unit_set_ref:
             return ()
         units = tuple(
@@ -514,6 +525,7 @@ class CanonicalDemandState:
         )
 
     def current_applicable_artifact_refs(self, stage_instance_id: str, contract_ref: str) -> tuple[dict[str, object], ...]:
+        """Return current applicable artifact references."""
         contract_id, contract_version = contract_ref.rsplit("@", 1)
         return tuple(
             item for item in self.artifact_refs
@@ -524,6 +536,7 @@ class CanonicalDemandState:
         )
 
     def stage(self, stage_id: str) -> StageInstance:
+        """Return the addressed Stage value."""
         for stage in self.stage_instances:
             if stage.id == stage_id:
                 return stage
@@ -534,6 +547,7 @@ class DemandStateReducer:
     """Pure reducer for all supported Demand lifecycle domain events."""
 
     def reduce(self, state: CanonicalDemandState, event: DemandEvent) -> CanonicalDemandState:
+        """Reduce one persisted event into CanonicalDemandState."""
         if event.demand_id != state.demand_id:
             raise ValueError("event demand does not match canonical demand state")
         expected_sequence = state.event_sequence + 1
@@ -1182,6 +1196,7 @@ class DemandStateReducer:
     def replay(
         self, initial: CanonicalDemandState, events: tuple[DemandEvent, ...]
     ) -> CanonicalDemandState:
+        """Replay persisted events deterministically."""
         state = initial
         for event in events:
             state = self.reduce(state, event)
@@ -1192,6 +1207,7 @@ class DemandEventStore:
     """Append-only demand event persistence with stream identity validation."""
 
     def __init__(self, path: Path, demand_id: str) -> None:
+        """Initialize the DemandEventStore."""
         self.path = path
         self.demand_id = demand_id
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -1210,6 +1226,7 @@ class DemandEventStore:
         causation_id: str | None = None,
         correlation_id: str | None = None,
     ) -> DemandEvent:
+        """Append one governed Demand event."""
         with self._lock:
             events = self.read_all()
             event = DemandEvent.create(
@@ -1246,6 +1263,7 @@ class DemandEventStore:
             return event
 
     def read_all(self) -> tuple[DemandEvent, ...]:
+        """Return all persisted records in deterministic order."""
         with self._lock:
             if not self.path.is_file():
                 return ()
@@ -1274,11 +1292,13 @@ class DemandStateStore:
     """JSON snapshots for a Demand aggregate, guarded by state version."""
 
     def __init__(self, directory: Path) -> None:
+        """Initialize the DemandStateStore."""
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
         self.current_path = directory / "current.json"
 
     def load(self) -> CanonicalDemandState:
+        """Load the persisted canonical value."""
         if not self.current_path.is_file():
             raise ValueError("canonical demand state has not been initialized")
         state = CanonicalDemandState.from_mapping(_read_json_mapping(self.current_path))
@@ -1287,6 +1307,7 @@ class DemandStateStore:
         return state
 
     def state_schema_version_hint(self) -> int | None:
+        """Return the persisted state schema-version hint."""
         if not self.current_path.is_file():
             return None
         persisted = _read_json_mapping(self.current_path)
@@ -1299,6 +1320,7 @@ class DemandStateStore:
         expected_state_version: int | None = None,
         expected_event_sequence: int | None = None,
     ) -> Path:
+        """Persist the supplied canonical value."""
         if self.current_path.is_file() and (
             expected_state_version is not None or expected_event_sequence is not None
         ):
@@ -1331,9 +1353,11 @@ class DemandEventPersistence(Protocol):
     """Physical persistence contract for one ordered Demand event stream."""
 
     def append_prebuilt(self, event: DemandEvent) -> DemandEvent:
+        """Append a prebuilt persisted event."""
         ...
 
     def read_all(self) -> tuple[DemandEvent, ...]:
+        """Return all persisted records in deterministic order."""
         ...
 
 
@@ -1341,6 +1365,7 @@ class DemandStatePersistence(Protocol):
     """Physical persistence contract for the canonical Demand projection."""
 
     def load(self) -> CanonicalDemandState:
+        """Load the persisted canonical value."""
         ...
 
     def state_schema_version_hint(self) -> int | None:
@@ -1354,6 +1379,7 @@ class DemandStatePersistence(Protocol):
         expected_state_version: int | None = None,
         expected_event_sequence: int | None = None,
     ) -> object:
+        """Persist the supplied canonical value."""
         ...
 
 
@@ -1365,6 +1391,7 @@ class DemandAggregatePersistence(Protocol):
     states: DemandStatePersistence
 
     def exists(self) -> bool:
+        """Return whether persisted aggregate state exists."""
         ...
 
     def initialize(
@@ -1375,21 +1402,27 @@ class DemandAggregatePersistence(Protocol):
         lifecycle_instance: LifecycleInstance,
         initial_state: CanonicalDemandState,
     ) -> None:
+        """Initialize persisted aggregate state."""
         ...
 
     def load_demand(self) -> Demand:
+        """Load the persisted Demand."""
         ...
 
     def load_lifecycle(self) -> LifecycleDefinition:
+        """Load the persisted Lifecycle definition."""
         ...
 
     def save_lifecycle(self, lifecycle: LifecycleDefinition) -> None:
+        """Persist the Lifecycle definition."""
         ...
 
     def load_lifecycle_instance(self) -> LifecycleInstance:
+        """Load the persisted LifecycleInstance."""
         ...
 
     def transaction(self) -> ContextManager[None]:
+        """Open an atomic persistence transaction."""
         ...
 
 
@@ -1397,6 +1430,7 @@ class FileDemandAggregatePersistence:
     """Existing Demand persistence layout exposed through the neutral boundary."""
 
     def __init__(self, directory: Path, demand_id: str) -> None:
+        """Initialize the FileDemandAggregatePersistence."""
         self.directory = directory
         self.demand_id = demand_id
         self.events: DemandEventPersistence = DemandEventStore(
@@ -1405,6 +1439,7 @@ class FileDemandAggregatePersistence:
         self.states: DemandStatePersistence = DemandStateStore(self.directory / "state")
 
     def exists(self) -> bool:
+        """Return whether persisted aggregate state exists."""
         return (self.directory / "demand.json").is_file()
 
     def initialize(
@@ -1415,6 +1450,7 @@ class FileDemandAggregatePersistence:
         lifecycle_instance: LifecycleInstance,
         initial_state: CanonicalDemandState,
     ) -> None:
+        """Initialize persisted aggregate state."""
         _write_json(self.directory / "demand.json", demand.to_mapping())
         _write_json(
             self.directory / "lifecycle-definition.json",
@@ -1427,28 +1463,34 @@ class FileDemandAggregatePersistence:
         self.states.save(initial_state)
 
     def load_demand(self) -> Demand:
+        """Load the persisted Demand."""
         return Demand.from_mapping(_read_json_mapping(self.directory / "demand.json"))
 
     def load_lifecycle(self) -> LifecycleDefinition:
+        """Load the persisted Lifecycle definition."""
         return LifecycleDefinition.from_mapping(
             _read_json_mapping(self.directory / "lifecycle-definition.json")
         )
 
     def save_lifecycle(self, lifecycle: LifecycleDefinition) -> None:
+        """Persist the Lifecycle definition."""
         _write_json(self.directory / "lifecycle-definition.json", lifecycle.to_mapping())
 
     def load_lifecycle_instance(self) -> LifecycleInstance:
+        """Load the persisted LifecycleInstance."""
         return LifecycleInstance.from_mapping(
             _read_json_mapping(self.directory / "lifecycle-instance.json")
         )
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
+        """Open an atomic persistence transaction."""
         yield
 
 
 @dataclass(frozen=True)
 class LegacyDemandHistory:
+    """Represent an upcast view of legacy Demand history."""
     demand: Demand
     events: tuple[DemandEvent, ...]
     receipts: tuple[dict[str, object], ...] = ()
@@ -1527,6 +1569,7 @@ class DemandRepository:
         *,
         persistence: DemandAggregatePersistence | None = None,
     ) -> None:
+        """Initialize the DemandRepository."""
         self.directory = workspace.resolve() / ".agentsorch" / "demands" / demand_id
         self.directory.mkdir(parents=True, exist_ok=True)
         self.demand_id = demand_id
@@ -1553,6 +1596,7 @@ class DemandRepository:
         run_id: str,
         state_schema_version: int = 3,
     ) -> CanonicalDemandState:
+        """Ensure the Demand aggregate is initialized."""
         with self._lock:
             return self._ensure_locked(
                 demand=demand,
@@ -1765,6 +1809,7 @@ class DemandRepository:
             return self._current_locked()
 
     def current(self) -> CanonicalDemandState:
+        """Return the current CanonicalDemandState."""
         with self._lock:
             return self._current_locked()
 
@@ -1789,6 +1834,7 @@ class DemandRepository:
         return current
 
     def pinned_lifecycle(self) -> LifecycleDefinition:
+        """Return the pinned Lifecycle definition."""
         with self._lock:
             lifecycle = self._read_pinned_lifecycle()
             state = self._current_locked()
@@ -1813,6 +1859,7 @@ class DemandRepository:
         expected_state_version: int | None = None,
         expected_event_sequence: int | None = None,
     ) -> CanonicalDemandState:
+        """Append one governed Demand event."""
         with self._lock:
             return self._append_locked(
                 event_type=event_type,
@@ -2166,6 +2213,7 @@ class DemandRepository:
             )
 
     def record_source(self, source: SourceArtifact, *, run_id: str) -> CanonicalDemandState:
+        """Record governed source-artifact provenance."""
         with self._lock:
             return self._record_source_locked(source, run_id=run_id)
 
@@ -2214,6 +2262,7 @@ class DemandRepository:
         envelope: Mapping[str, object],
         execution: Mapping[str, object],
     ) -> None:
+        """Persist the ExecutionContextEnvelope audit record."""
         with self._lock:
             self._write_execution_envelope_audit_locked(
                 run_id=run_id,
@@ -2240,6 +2289,7 @@ class DemandRepository:
         execution: Mapping[str, object],
         result: Mapping[str, object],
     ) -> None:
+        """Persist the ExecutionResult audit record."""
         with self._lock:
             self._write_execution_result_audit_locked(
                 run_id=run_id,
@@ -2596,6 +2646,7 @@ class DemandRepository:
         run_id: str,
         plan_ref: str,
     ) -> dict[str, object]:
+        """Read persisted context-query-plan audit data."""
         _safe_audit_ref(run_id, "run_id")
         _safe_audit_ref(plan_ref, "plan_ref")
         record = _read_json_mapping(
@@ -2960,6 +3011,7 @@ class DemandRepository:
         }
 
     def replay(self) -> CanonicalDemandState:
+        """Replay persisted events deterministically."""
         with self._lock:
             return self._replay_locked()
 

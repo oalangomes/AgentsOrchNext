@@ -89,6 +89,7 @@ class LocalMutableSource:
     """Real source files with content-addressed change snapshots and OS locks."""
 
     def __init__(self, source: Path, workspace: Path | None = None) -> None:
+        """Initialize the LocalMutableSource."""
         self.source = source.resolve(strict=True)
         self.workspace = (workspace or source).resolve(strict=True)
         self.source_identity = _identity(self.source)
@@ -111,11 +112,13 @@ class LocalMutableSource:
         self.mutations = 0
 
     def isolate(self, destination: Path) -> LocalMutableSource:
+        """Create an explicitly isolated mutable workspace."""
         self.manifest()  # fail closed on linked/unsupported resources before copy
         shutil.copytree(self.workspace, destination)
         return LocalMutableSource(self.source, destination)
 
     def verify_identity(self) -> None:
+        """Verify that source and workspace identities remain stable."""
         if (
             _identity(self.source) != self.source_identity
             or _identity(self.workspace) != self.workspace_identity
@@ -123,6 +126,7 @@ class LocalMutableSource:
             raise MutablePolicyViolation("mutable_resource_identity_changed")
 
     def manifest(self) -> dict[str, str]:
+        """Return the current content-addressed workspace manifest."""
         self.verify_identity()
         files: dict[str, str] = {}
         for path in sorted(self.workspace.rglob("*")):
@@ -139,6 +143,7 @@ class LocalMutableSource:
 
     @property
     def revision(self) -> str:
+        """Return the current workspace revision checksum."""
         return content_checksum(self.manifest())
 
     def resolve(
@@ -148,6 +153,7 @@ class LocalMutableSource:
         write_scope: tuple[str, ...],
         base_revision: str | None = None,
     ) -> ResolvedMutableSource:
+        """Resolve the requested value."""
         for scope in (*read_scope, *write_scope):
             scope_contains((scope,), "scope-probe")
         if not read_scope or not write_scope:
@@ -163,6 +169,7 @@ class LocalMutableSource:
 
     @contextmanager
     def locked(self, *, allow_isolated_parallel: bool) -> Iterator[None]:
+        """Lock the mutable resource according to isolation policy."""
         self.verify_identity()
         if os.name != "posix":
             raise MutablePolicyViolation("safe_local_mutation_unavailable")
@@ -178,6 +185,7 @@ class LocalMutableSource:
                 yield
 
     def verify(self, coordinates: ResolvedMutableSource) -> None:
+        """Verify the addressed mutable resource."""
         actual = (self.source_ref, self.workspace_ref, self.isolation_ref)
         expected = (coordinates.source_ref, coordinates.workspace_ref, coordinates.isolation_ref)
         if actual != expected:
@@ -226,6 +234,7 @@ class LocalMutableSource:
             os.close(directory)
 
     def read(self, path: str) -> str:
+        """Read the addressed value through the governed boundary."""
         with (
             self._opened_file(path, write=False) as descriptor,
             os.fdopen(os.dup(descriptor), "r", encoding="utf-8") as stream,
@@ -233,6 +242,7 @@ class LocalMutableSource:
             return stream.read()
 
     def write(self, path: str, content: str) -> None:
+        """Write the addressed value through the governed boundary."""
         with self._opened_file(path, write=True) as descriptor:
             os.ftruncate(descriptor, 0)
             with os.fdopen(os.dup(descriptor), "w", encoding="utf-8") as stream:
@@ -244,6 +254,7 @@ class LocalMutableSource:
     def change(
         self, *, before: dict[str, str], envelope: ExecutionContextEnvelope
     ) -> dict[str, object]:
+        """Materialize verifiable change facts for governed mutations."""
         after = self.manifest()
         touched = sorted(
             path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
@@ -278,6 +289,7 @@ class LocalMutableSource:
         }
 
     def verify_change(self, facts: dict[str, object]) -> bool:
+        """Return whether persisted change facts remain verifiable."""
         expected = {
             key: value
             for key, value in facts.items()
@@ -312,6 +324,7 @@ class MutableCapabilities:
         fenced_write: Callable[[Callable[[], None]], None],
         secret_values: tuple[str, ...] = (),
     ) -> None:
+        """Initialize the MutableCapabilities."""
         self._source = source
         self._grants = frozenset(envelope.capability_grants)
         self._read_scope = envelope.read_scope
@@ -338,11 +351,13 @@ class MutableCapabilities:
         return content_checksum(content.encode("utf-8").hex())
 
     def require(self, capability: str) -> None:
+        """Require a capability grant before an operation."""
         if capability not in self._grants:
             raise MutablePolicyViolation("unauthorized_capability")
         self.used.append(capability)
 
     def read(self, path: str) -> str:
+        """Read the addressed value through the governed boundary."""
         self.require("inspect-targeted-source")
         if not scope_contains(self._read_scope, path):
             raise MutablePolicyViolation("read_scope_violation")
@@ -354,6 +369,7 @@ class MutableCapabilities:
         return content
 
     def write(self, path: str, content: str) -> None:
+        """Write the addressed value through the governed boundary."""
         self.require("code-editing")
         if not self._writable or not scope_contains(self._write_scope, path):
             raise MutablePolicyViolation("write_scope_violation")
@@ -373,6 +389,7 @@ class MutableCapabilities:
         self._fenced_write(write)
 
     def finish(self) -> dict[str, object]:
+        """Finalize and verify governed mutation facts."""
         self._assert_expected_source()
         self.change_facts = self._source.change(before=self._before, envelope=self._envelope)
         expected_touched = sorted(
@@ -417,6 +434,7 @@ class MutableCapabilities:
 
 @dataclass(frozen=True)
 class FakeMutableOperation:
+    """Describe one deterministic mutable fake operation."""
     capability: str
     path: str = ""
     content: str = ""
@@ -439,11 +457,13 @@ class DeterministicMutableFake:
     ) = None
 
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        """Execute the configured operation."""
         raise MutablePolicyViolation("mutable_fake_requires_governed_capabilities")
 
     def execute_mutable(
         self, envelope: ExecutionContextEnvelope, capabilities: MutableCapabilities
     ) -> ExecutionResult:
+        """Execute the deterministic fake through governed mutable capabilities."""
         self.calls += 1
         self.envelopes.append(envelope)
         if self.on_enter is not None:

@@ -82,6 +82,7 @@ def to_canonical_capability_binding(binding: CapabilityBinding) -> dict[str, obj
 
 
 def from_canonical_capability_binding(mapping: Mapping[str, object]) -> CapabilityBinding:
+    """Create capability binding from canonical data."""
     validate_canonical_contract("capability-binding.schema.json", mapping)
     return CapabilityBinding.from_mapping(mapping)
 
@@ -109,6 +110,7 @@ def to_canonical_gate_definition(gate: GateDefinition) -> dict[str, object]:
 
 
 def from_canonical_gate_definition(mapping: Mapping[str, object]) -> GateDefinition:
+    """Create gate definition from canonical data."""
     version = int(str(mapping.get("schema_version", 1)))
     validate_canonical_contract("gate-definition.schema.json", mapping, version=version)
     return GateDefinition.from_mapping(mapping)
@@ -149,6 +151,7 @@ def to_canonical_stage_definition(stage: StageDefinition) -> dict[str, object]:
 
 
 def from_canonical_stage_definition(mapping: Mapping[str, object]) -> StageDefinition:
+    """Create stage definition from canonical data."""
     version = int(str(mapping.get("schema_version", 1)))
     validate_canonical_contract("stage-definition.schema.json", mapping, version=version)
     return StageDefinition.from_mapping(mapping)
@@ -198,6 +201,7 @@ def to_canonical_execution_context_envelope(
 def from_canonical_execution_context_envelope(
     mapping: Mapping[str, object],
 ) -> ExecutionContextEnvelope:
+    """Create execution context envelope from canonical data."""
     version = int(str(mapping.get("schema_version", 2)))
     validate_canonical_contract("execution-context-envelope.schema.json", mapping, version=version)
     if "legacy_v1" in mapping:
@@ -227,6 +231,7 @@ def upcast_canonical_execution_context_envelope_v1(
 def read_canonical_execution_context_envelope(
     mapping: Mapping[str, object],
 ) -> dict[str, object]:
+    """Read and validate canonical execution context envelope."""
     version = mapping.get("schema_version")
     if version == 1:
         return upcast_canonical_execution_context_envelope_v1(mapping)
@@ -383,10 +388,12 @@ def from_canonical_demand_state(mapping: Mapping[str, object]) -> CanonicalDeman
 
 
 def upcast_canonical_demand_state_v1(mapping: Mapping[str, object]) -> dict[str, object]:
+    """Upcast legacy canonical demand state v1."""
     return _upcast_canonical_demand_state_legacy(mapping, version=1)
 
 
 def upcast_canonical_demand_state_v2(mapping: Mapping[str, object]) -> dict[str, object]:
+    """Upcast legacy canonical demand state v2."""
     return _upcast_canonical_demand_state_legacy(mapping, version=2)
 
 
@@ -489,6 +496,7 @@ def to_canonical_gate_evaluation(
 
 
 def from_canonical_gate_evaluation(mapping: Mapping[str, object]) -> GateEvaluation:
+    """Create gate evaluation from canonical data."""
     version = int(str(mapping.get("schema_version", 1)))
     if version in {2, 3}:
         validate_canonical_contract("gate-evaluation.schema.json", mapping, version=version)
@@ -497,6 +505,7 @@ def from_canonical_gate_evaluation(mapping: Mapping[str, object]) -> GateEvaluat
 
 
 def read_canonical_gate_evaluation(mapping: Mapping[str, object]) -> dict[str, object]:
+    """Read and validate canonical gate evaluation."""
     version = mapping.get("schema_version")
     if isinstance(version, int) and version in {1, 2, 3}:
         validate_canonical_contract(

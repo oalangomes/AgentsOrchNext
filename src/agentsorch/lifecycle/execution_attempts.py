@@ -141,6 +141,7 @@ class ExecutionAttemptPolicy:
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttemptPolicy:
+        """Create an instance from a mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("execution attempt policy must be an object")
         allowed = {
@@ -175,6 +176,7 @@ class ExecutionAttemptPolicy:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "lease_seconds": self.lease_seconds,
             "heartbeat_seconds": self.heartbeat_seconds,
@@ -298,6 +300,7 @@ class ExecutionAttempt:
         cycle_number: int = 0,
         reservation_number: int = 1,
     ) -> ExecutionAttempt:
+        """Create a validated instance."""
         started_at = now or utc_now()
         identity = {
             "stage_instance_id": stage_instance_id,
@@ -326,6 +329,7 @@ class ExecutionAttempt:
 
     @classmethod
     def from_mapping(cls, data: object) -> ExecutionAttempt:
+        """Create an instance from a mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("ExecutionAttempt must be an object")
         status = str(data["status"])
@@ -371,6 +375,7 @@ class ExecutionAttempt:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         result: dict[str, object] = {
             "id": self.id,
             "stage_instance_id": self.stage_instance_id,
@@ -400,6 +405,7 @@ class ExecutionAttempt:
         return result
 
     def expired(self, *, now: str | None = None) -> bool:
+        """Return whether the execution-attempt lease has expired."""
         return _timestamp(now or utc_now()) >= _timestamp(
             self.lease_expires_at
         )
@@ -411,6 +417,7 @@ class ExecutionAttemptStore:
     schema_version = 1
 
     def __init__(self, demand_directory: Path) -> None:
+        """Initialize the ExecutionAttemptStore."""
         self.directory = demand_directory.resolve()
         self.path = self.directory / "execution-attempts.json"
         self._thread_lock = _attempt_lock(self.path)
@@ -500,12 +507,14 @@ class ExecutionAttemptStore:
         )
 
     def read_all(self) -> tuple[ExecutionAttempt, ...]:
+        """Return all persisted records in deterministic order."""
         with self._locked():
             return self._read_locked()
 
     def attempts_for_stage(
         self, stage_instance_id: str
     ) -> tuple[ExecutionAttempt, ...]:
+        """Return attempts associated with a StageInstance."""
         return tuple(
             item
             for item in self.read_all()
@@ -515,12 +524,14 @@ class ExecutionAttemptStore:
     def latest(
         self, stage_instance_id: str
     ) -> ExecutionAttempt | None:
+        """Return the latest execution attempt when present."""
         values = self.attempts_for_stage(stage_instance_id)
         return values[-1] if values else None
 
     def active_stage_ids(
         self, *, now: str | None = None
     ) -> frozenset[str]:
+        """Return StageInstance identifiers with active attempts."""
         current_time = now or utc_now()
         return frozenset(
             item.stage_instance_id
@@ -570,6 +581,7 @@ class ExecutionAttemptStore:
         policy: ExecutionAttemptPolicy,
         now: str | None = None,
     ) -> ExecutionAttempt:
+        """Start a governed execution attempt."""
         if cycle_number < 0:
             raise ValueError("execution attempt cycle_number must not be negative")
         with self._locked():
@@ -688,6 +700,7 @@ class ExecutionAttemptStore:
     def heartbeat(
         self, attempt_id: str, *, now: str | None = None
     ) -> ExecutionAttempt:
+        """Refresh the active execution-attempt lease."""
         requested_heartbeat_at = now
         with self._locked():
             values = self._read_locked()
@@ -1143,6 +1156,7 @@ class ExecutionAttemptHeartbeat:
         store: ExecutionAttemptStore,
         attempt: ExecutionAttempt,
     ) -> None:
+        """Initialize the ExecutionAttemptHeartbeat."""
         self.store = store
         self.attempt = attempt
         self._stop = Event()
@@ -1187,6 +1201,7 @@ def execute_with_heartbeat(
     attempt: ExecutionAttempt,
     invoke: Callable[[], ExecutionResult],
 ) -> ExecutionResult:
+    """Execute a callable while maintaining its attempt heartbeat."""
     with ExecutionAttemptHeartbeat(store=store, attempt=attempt):
         result = invoke()
         store.stage_result(attempt.id, result)

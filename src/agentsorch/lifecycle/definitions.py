@@ -84,6 +84,7 @@ class SourceArtifact:
     checksum_version: int = 2
 
     def with_checksum(self) -> SourceArtifact:
+        """Return a copy with a recomputed checksum."""
         return replace(
             self, checksum=content_checksum(self._checksum_payload()), checksum_version=2
         )
@@ -130,6 +131,7 @@ class SourceArtifact:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> SourceArtifact:
+        """Create an instance from a mapping."""
         artifact = cls(
             id=str(data["id"]),
             type=str(data["type"]),
@@ -153,6 +155,7 @@ class SourceArtifact:
         return artifact.with_checksum() if not artifact.checksum else artifact
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self if self.checksum else self.with_checksum())
 
 
@@ -166,6 +169,7 @@ class EntryRequirement:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> EntryRequirement:
+        """Create an instance from a mapping."""
         return cls(
             contract_ref=str(data["contract_ref"]),
             required=bool(data.get("required", True)),
@@ -173,6 +177,7 @@ class EntryRequirement:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "contract_ref": self.contract_ref,
             "required": self.required,
@@ -193,9 +198,11 @@ class OutputContract:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> OutputContract:
+        """Create an instance from a mapping."""
         return cls(contract_ref=str(data["contract_ref"]), cardinality=str(data["cardinality"]))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {"contract_ref": self.contract_ref, "cardinality": self.cardinality}
 
 
@@ -220,6 +227,7 @@ class ArtifactContract:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ArtifactContract:
+        """Create an instance from a mapping."""
         payload_schema = str(data.get("payload_schema", ""))
         required_fields = _string_tuple(data.get("required_fields", []))
         return cls(
@@ -234,6 +242,7 @@ class ArtifactContract:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "version": self.version,
@@ -276,10 +285,12 @@ class CapabilityBinding:
             raise ValueError("a capability binding must declare an availability probe")
 
     def supports(self, capability: str) -> bool:
+        """Return whether this definition supports the requested capability."""
         return capability in self.capabilities
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> CapabilityBinding:
+        """Create an instance from a mapping."""
         legacy_capability = data.get("capability")
         capabilities = _string_tuple(data.get("capabilities", []))
         if not capabilities and legacy_capability is not None:
@@ -295,6 +306,7 @@ class CapabilityBinding:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
@@ -342,6 +354,7 @@ class GateDefinition:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateDefinition:
+        """Create an instance from a mapping."""
         threshold = data.get("threshold")
         return cls(
             id=str(data["id"]),
@@ -355,6 +368,7 @@ class GateDefinition:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "kind": self.kind,
@@ -446,6 +460,7 @@ class StageDefinition:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageDefinition:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         allowed_fields = {
             "schema_version", "id", "role_profile_ref", "execution_policy_ref",
@@ -489,6 +504,7 @@ class StageDefinition:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "role_profile_ref": self.role_profile_ref,
@@ -515,6 +531,7 @@ class StageDefinition:
         return mapping
 
     def output_contract(self, contract_ref: str) -> OutputContract:
+        """Return the declared output contract."""
         if self.schema_version not in {2, 3, 4, 5}:
             raise ValueError("output cardinality is not expressed by a v1 StageDefinition")
         for output in self.output_contracts:
@@ -539,12 +556,14 @@ class StageResolutionRegistry:
     """Explicit Harness/runtime configuration for resolving canonical stages."""
 
     def __init__(self, resolutions: tuple[ResolvedStageExecutionContract, ...]) -> None:
+        """Initialize the StageResolutionRegistry."""
         stage_refs = [item.stage_ref for item in resolutions]
         if len(stage_refs) != len(set(stage_refs)):
             raise ValueError("stage resolutions must have unique stage_ref values")
         self._resolutions = {item.stage_ref: item for item in resolutions}
 
     def resolve(self, stage: StageDefinition) -> ResolvedStageExecutionContract:
+        """Resolve the requested value."""
         try:
             resolved = self._resolutions[stage.id]
         except KeyError as exc:
@@ -595,10 +614,12 @@ class TransitionDefinition:
 
     @property
     def identity(self) -> str:
+        """Return the stable identity tuple."""
         return stable_id("transition-definition", self.to_mapping())
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> TransitionDefinition:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}
         if schema_version == 2:
@@ -621,6 +642,7 @@ class TransitionDefinition:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         data: dict[str, object] = {"from_stage_id": self.from_stage_id, "outcome": self.outcome}
         if self.target_stage_id is not None:
             data["target_stage_id"] = self.target_stage_id
@@ -693,6 +715,7 @@ class LifecycleDefinition:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleDefinition:
+        """Create an instance from a mapping."""
         entry_stage = data.get("entry_stage")
         if not isinstance(entry_stage, str) or not entry_stage:
             raise ValueError("lifecycle entry_stage is required")
@@ -718,6 +741,7 @@ class LifecycleDefinition:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "version": self.version,
@@ -736,15 +760,18 @@ class LifecycleDefinition:
 
     @property
     def checksum(self) -> str:
+        """Return the canonical checksum."""
         return content_checksum(self.to_mapping())
 
     def stage(self, stage_id: str) -> StageDefinition:
+        """Return the addressed Stage value."""
         for stage in self.stages:
             if stage.id == stage_id:
                 return stage
         raise ValueError(f"unknown lifecycle stage: {stage_id}")
 
     def transition_for(self, stage_id: str, outcome: str) -> TransitionDefinition:
+        """Return the transition matching the requested outcome."""
         for transition in self.transitions:
             if transition.from_stage_id == stage_id and transition.outcome == outcome:
                 return transition
@@ -753,6 +780,7 @@ class LifecycleDefinition:
 
 @dataclass(frozen=True)
 class LifecycleInstance:
+    """Represent one lifecycle instance for a Demand."""
     id: str
     demand_id: str
     definition_id: str
@@ -763,6 +791,7 @@ class LifecycleInstance:
 
     @classmethod
     def create(cls, demand: Demand, definition: LifecycleDefinition) -> LifecycleInstance:
+        """Create a validated instance."""
         return cls(
             id=stable_id(
                 "lifecycle",
@@ -781,6 +810,7 @@ class LifecycleInstance:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> LifecycleInstance:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             demand_id=str(data["demand_id"]),
@@ -792,11 +822,13 @@ class LifecycleInstance:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
 @dataclass(frozen=True)
 class StageInstance:
+    """Represent one scoped lifecycle stage occurrence."""
     id: str
     lifecycle_instance_id: str
     stage_id: str
@@ -813,6 +845,7 @@ class StageInstance:
         scope_ref: str = "", supersedes_stage_instance_ref: str | None = None,
         schema_version: int | None = None,
     ) -> StageInstance:
+        """Create a validated instance."""
         if schema_version not in {None, 1, 2}:
             raise ValueError("unsupported StageInstance schema version")
         if schema_version == 1 and (scope_ref or supersedes_stage_instance_ref):
@@ -832,6 +865,7 @@ class StageInstance:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageInstance:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         if schema_version not in {1, 2}:
             raise ValueError("unsupported StageInstance schema version")
@@ -847,6 +881,7 @@ class StageInstance:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping = {
             "id": self.id, "lifecycle_instance_id": self.lifecycle_instance_id,
             "stage_id": self.stage_id, "visit": self.visit, "status": self.status,
@@ -897,6 +932,7 @@ class ImplementationUnit:
         provenance: Mapping[str, object],
         repository_ref: str | None = None,
     ) -> ImplementationUnit:
+        """Create a validated instance."""
         canonical: dict[str, object] = {
             "id": id,
             "demand_ref": demand_ref,
@@ -922,6 +958,7 @@ class ImplementationUnit:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ImplementationUnit:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             demand_ref=str(data["demand_ref"]),
@@ -939,11 +976,13 @@ class ImplementationUnit:
         )
 
     def checksum_is_valid(self) -> bool:
+        """Return whether the stored checksum is valid."""
         mapping = self.to_mapping()
         checksum = str(mapping.pop("checksum"))
         return checksum == content_checksum(mapping)
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "demand_ref": self.demand_ref,
@@ -1079,6 +1118,7 @@ class ExecutionContextEnvelope:
         write_scope: tuple[str, ...] = (),
         isolation_ref: str | None = None,
     ) -> ExecutionContextEnvelope:
+        """Create a validated instance."""
         if not execution_id:
             raise ValueError("an execution context envelope requires an execution id")
         contracts = expected_artifact_contracts or (
@@ -1198,6 +1238,7 @@ class ExecutionContextEnvelope:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionContextEnvelope:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 2)))
         contracts = tuple(
             ArtifactContract.from_mapping(item)
@@ -1247,6 +1288,7 @@ class ExecutionContextEnvelope:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "execution_id": self.execution_id,
@@ -1297,6 +1339,7 @@ class ExecutionContextEnvelope:
         return mapping
 
     def semantic_checksum_is_valid(self) -> bool:
+        """Return whether the semantic checksum is valid."""
         if self.schema_version != 5:
             raise ValueError("semantic verification uses the v5 projection only")
         content = self.to_mapping()
@@ -1356,6 +1399,7 @@ class ArtifactCandidate:
         artifact_revision: int = 1,
         supersedes_artifact_ref: str | None = None,
     ) -> ArtifactCandidate:
+        """Create a validated instance."""
         if artifact_revision < 1:
             raise ValueError("artifact revision must be positive")
         canonical: dict[str, object] = {
@@ -1390,6 +1434,7 @@ class ArtifactCandidate:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ArtifactCandidate:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             execution_id=str(data["execution_id"]),
@@ -1409,6 +1454,7 @@ class ArtifactCandidate:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "execution_id": self.execution_id,
@@ -1468,6 +1514,7 @@ class Gap:
         provenance: Mapping[str, object],
         causation_ref: str,
     ) -> Gap:
+        """Create a validated instance."""
         canonical = {
             "type": type,
             "origin_stage_instance_ref": origin_stage_instance_ref,
@@ -1504,14 +1551,17 @@ class Gap:
         }
 
     def with_status(self, status: str) -> Gap:
+        """Perform the with status operation."""
         canonical = self._canonical_payload(status=status)
         return replace(self, status=status, checksum=content_checksum(canonical))
 
     def checksum_is_valid(self) -> bool:
+        """Return whether the stored checksum is valid."""
         return self.checksum == content_checksum(self._canonical_payload())
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> Gap:
+        """Create an instance from a mapping."""
         gap = cls(
             id=str(data["id"]),
             type=str(data["type"]),
@@ -1529,6 +1579,7 @@ class Gap:
         return gap
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "schema_version": 1,
             "id": self.id,
@@ -1545,6 +1596,7 @@ class Gap:
 
 @dataclass(frozen=True)
 class ValidationReport:
+    """Represent artifact-contract validation evidence."""
     id: str
     artifact_id: str
     contract_id: str
@@ -1555,6 +1607,7 @@ class ValidationReport:
 
     @classmethod
     def for_candidate(cls, candidate: ArtifactCandidate, contract: ArtifactContract) -> ValidationReport:
+        """Validate an artifact candidate against its contract."""
         schema_path = _payload_schema_path(contract.payload_schema)
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         if not isinstance(schema, dict):
@@ -1595,6 +1648,7 @@ class ValidationReport:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ValidationReport:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             artifact_id=str(data["artifact_id"]),
@@ -1606,6 +1660,7 @@ class ValidationReport:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "id": self.id,
             "artifact_id": self.artifact_id,
@@ -1619,6 +1674,7 @@ class ValidationReport:
 
 @dataclass(frozen=True)
 class GateEvaluation:
+    """Represent the result of evaluating a lifecycle Gate."""
     id: str
     gate_id: str
     stage_instance_id: str
@@ -1646,6 +1702,7 @@ class GateEvaluation:
         evaluated_input_refs: tuple[str, ...] = (),
         diagnostics: tuple[Mapping[str, object], ...] = (),
     ) -> GateEvaluation:
+        """Create a validated instance."""
         if outcome not in GATE_OUTCOMES:
             raise ValueError(f"invalid gate outcome: {outcome}")
         is_v2 = bool(child_evaluation_ids or evaluated_input_refs or diagnostics or artifact_id is None)
@@ -1681,6 +1738,7 @@ class GateEvaluation:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> GateEvaluation:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             gate_id=str(data["gate_id"]),
@@ -1697,6 +1755,7 @@ class GateEvaluation:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "id": self.id,
             "gate_id": self.gate_id,
@@ -1733,6 +1792,7 @@ class GateEvaluation:
 
 @dataclass(frozen=True)
 class StageOutcome:
+    """Represent the governed outcome of a StageInstance."""
     id: str
     stage_instance_id: str
     outcome: str
@@ -1740,6 +1800,7 @@ class StageOutcome:
 
     @classmethod
     def create(cls, stage_instance_id: str, outcome: str) -> StageOutcome:
+        """Create a validated instance."""
         return cls(
             id=stable_id(
                 "stage-outcome",
@@ -1751,6 +1812,7 @@ class StageOutcome:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> StageOutcome:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             stage_instance_id=str(data["stage_instance_id"]),
@@ -1759,11 +1821,13 @@ class StageOutcome:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
 @dataclass(frozen=True)
 class Transition:
+    """Represent a resolved lifecycle transition."""
     id: str
     stage_instance_id: str
     outcome_id: str
@@ -1774,6 +1838,7 @@ class Transition:
     def from_definition(
         cls, stage_instance: StageInstance, outcome: StageOutcome, definition: TransitionDefinition
     ) -> Transition:
+        """Create a transition from its definition."""
         canonical = {
             "stage_instance_id": stage_instance.id,
             "outcome_id": outcome.id,
@@ -1790,6 +1855,7 @@ class Transition:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> Transition:
+        """Create an instance from a mapping."""
         target = data.get("target_stage_id")
         terminal = data.get("terminal_status")
         return cls(
@@ -1801,6 +1867,7 @@ class Transition:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         data: dict[str, object] = {
             "id": self.id,
             "stage_instance_id": self.stage_instance_id,
@@ -1824,6 +1891,7 @@ class TransitionResolver:
         stage_outcome: StageOutcome,
         gate_evaluations: tuple[GateEvaluation, ...],
     ) -> Transition:
+        """Resolve the requested value."""
         if stage_outcome.stage_instance_id != stage_instance.id:
             raise ValueError("stage outcome does not belong to the stage instance")
         if not gate_evaluations or any(item.outcome != "PASS" for item in gate_evaluations):

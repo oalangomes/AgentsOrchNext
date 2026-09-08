@@ -11,6 +11,7 @@ class ProcessFileLock:
     """Exclusive advisory lock without importing a platform module eagerly."""
 
     def __init__(self, path: Path, *, shared: bool = False) -> None:
+        """Initialize the ProcessFileLock."""
         self.path = path
         self.shared = shared
         self._handle: BinaryIO | None = None
