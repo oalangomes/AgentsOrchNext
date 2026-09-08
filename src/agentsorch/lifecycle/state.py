@@ -6,11 +6,11 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import ContextManager, Protocol, Self
+from typing import ContextManager, Protocol, Self, TypeVar
 
 from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
@@ -27,6 +27,8 @@ from agentsorch.lifecycle import (
 )
 from agentsorch.state import StateConflictError
 from agentsorch.file_lock import ProcessFileLock
+
+_EffectResult = TypeVar("_EffectResult")
 
 
 class CurrentApplicabilityConflictError(RuntimeError):
@@ -1884,12 +1886,15 @@ class DemandRepository:
         execution_id: str | None = None,
         causation_id: str | None = None,
         correlation_id: str | None = None,
+        current_guard: Callable[[CanonicalDemandState], None] | None = None,
     ) -> CanonicalDemandState:
         """Atomically accept a governed event if semantic state is unchanged."""
 
         with self._lock:
             state = self._current_locked()
-            if state.semantic_checksum != expected_semantic_checksum:
+            if current_guard is not None:
+                current_guard(state)
+            elif state.semantic_checksum != expected_semantic_checksum:
                 raise StateConflictError(
                     "execution result is stale against the current semantic demand state"
                 )
@@ -1905,6 +1910,15 @@ class DemandRepository:
                 expected_state_version=state.state_version,
                 expected_event_sequence=state.event_sequence,
             )
+
+    def run_if_current(
+        self, check: Callable[[CanonicalDemandState], None],
+        effect: Callable[[], _EffectResult],
+    ) -> _EffectResult:
+        """Fence a bounded external operation against concurrent Demand mutation."""
+        with self._lock:
+            check(self._current_locked())
+            return effect()
 
     def _validate_artifact_proposal_policy(
         self,
