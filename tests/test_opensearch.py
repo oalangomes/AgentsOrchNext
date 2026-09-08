@@ -486,7 +486,7 @@ def test_dense_search_is_native_vector_only_and_does_not_fabricate_grounding() -
     knn = cast(dict[str, object], query["knn"])
     vector_query = cast(dict[str, object], knn[OPENSEARCH_VECTOR_FIELD])
     assert len(cast(list[float], vector_query["vector"])) == 768
-    assert vector_query["k"] == 200
+    assert vector_query["k"] == 80
     assert "filter" in vector_query
 
 
