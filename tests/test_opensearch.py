@@ -18,6 +18,7 @@ from agentsorch.knowledge.backends.opensearch import (
     OpenSearchIndexStore,
     OpenSearchSettings,
     _index_mapping,
+    _scope_filters,
     _search_body,
 )
 from agentsorch.knowledge.projection import (
@@ -251,6 +252,40 @@ def test_projection_v3_mapping_keeps_exact_and_semantic_channels_distinct() -> N
     assert properties["content"] == {"type": "text"}
     assert properties["documentation_text"] == {"type": "text"}
     assert properties["canonical_payload"] == {"type": "text", "index": False}
+
+
+def test_scope_filters_are_built_once_for_dense_and_lexical_paths() -> None:
+    scope = SearchScope(
+        workspace=Path("."),
+        revision="rev-a",
+        repository="example/repo",
+        repository_paths=("src/MedicationUsageHistoryService.js",),
+        knowledge_types=("code",),
+        max_results=80,
+        settings={
+            "language": ["javascript"],
+            "source_type": "repository",
+        },
+    )
+
+    filters = _scope_filters(scope, _snapshot())
+
+    assert {"term": {"record_kind": "knowledge"}} in filters
+    assert {"term": {"repository": "example/repo"}} in filters
+    assert {"terms": {"knowledge_type": ["code"]}} in filters
+    assert {"terms": {"language": ["javascript"]}} in filters
+    assert {"terms": {"source_type": ["repository"]}} in filters
+    path_filter = next(item["bool"] for item in filters if "bool" in item)
+    assert path_filter["minimum_should_match"] == 1
+    assert path_filter["should"] == [
+        {
+            "match_phrase": {
+                "path_text": {
+                    "query": "src/medicationusagehistoryservice.js",
+                }
+            }
+        }
+    ]
 
 
 def test_query_compilation_preserves_typed_projection_v3_channels() -> None:
