@@ -248,3 +248,38 @@ See
 [`validation/benchmark-006-opensearch-parity/README.md`](validation/benchmark-006-opensearch-parity/README.md)
 for the two measured executions, root cause, fix, ledger, and Solr comparison.
 Backend-neutral naming cleanup exposed by this parity work is tracked in #104.
+
+## Controlled dense/hybrid measurement — 2026-09-08
+
+Issue #114 now has a measured Benchmark 006 lexical/dense/hybrid comparison on
+the frozen NeuroTrack_MS corpus.
+
+| Mode | Initial GT | Final GT | False coverage | Initial GT ranks |
+|---|---:|---:|---:|---|
+| lexical | 1/3 | 3/3 | 0 | — / — / 9 |
+| dense-only | 3/3 | 3/3 | 0 | 7 / 5 / 2 |
+| hybrid/RRF | 3/3 | 3/3 | 0 | 14 / 12 / 1 |
+
+Dense/hybrid used Ollama `embeddinggemma`, 768 dimensions and the
+Projection-v3 embedding serializer. Hybrid preserved channel provenance: the
+service/controller initial GT files were dense-only at ranks 7/5 and fused to
+14/12, while the test appeared at lexical rank 9 and dense rank 2 and fused to
+rank 1.
+
+The same initial GT ranks were measured by the Solr #112 comparison. That
+cross-backend reproduction supports the backend-neutral retrieval contract and
+current RRF implementation under the frozen Benchmark 006 controls.
+
+Observed end-to-end Context Resolution durations were 1.322 s lexical, 2.591 s
+dense-only and 2.593 s hybrid/RRF. Observed full rebuild durations were 6.521 s,
+331.688 s and 315.404 s respectively. These are execution observations, not an
+isolated backend-latency benchmark and not sufficient to claim a performance
+winner across engines.
+
+All three runs still ended with the required ContextNeeds unresolved and the
+stage blocked at the RequirementSatisfaction/grounding boundary. That remains
+separate evidence from retrieval quality: retrieval recovered final GT 3/3 with
+false coverage 0 in every arm.
+
+Full measured record:
+[`docs/benchmarks/benchmark-006-opensearch-dense-hybrid-2026-09-08.md`](benchmarks/benchmark-006-opensearch-dense-hybrid-2026-09-08.md).
