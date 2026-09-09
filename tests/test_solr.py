@@ -917,6 +917,11 @@ def test_hybrid_search_uses_rrf_and_preserves_channel_provenance(
 
     assert response.metadata["retrieval_mode"] == "hybrid"
     assert response.metadata["fusion_strategy"] == "rrf"
+    assert response.metadata["fusion_parameters"] == {"k": 60}
+    assert str(response.metadata["fusion_input_fingerprint"]).startswith("sha256:")
+    assert response.metadata["fusion_normalization_identity"] == (
+        "projection-v3-channel-scores-v1"
+    )
     assert response.metadata["rrf_k"] == 60
     assert response.metadata["lexical_candidates_considered"] == 2
     assert response.metadata["dense_candidates_considered"] == 2
@@ -950,6 +955,18 @@ def test_hybrid_search_uses_rrf_and_preserves_channel_provenance(
         ("alpha.py", 1, None, 2),
         ("gamma.py", None, 2, 3),
     ]
+    assert all(item["fusion_strategy"] == "rrf" for item in order)
+    assert all(item["fusion_parameters"] == {"k": 60} for item in order)
+    assert all(
+        item["fusion_input_fingerprint"]
+        == response.metadata["fusion_input_fingerprint"]
+        for item in order
+    )
+    beta_telemetry = order[0]
+    assert beta_telemetry["lexical_normalized_score"] is not None
+    assert beta_telemetry["dense_normalized_score"] is not None
+    assert beta_telemetry["lexical_raw_score"] == 5.0
+    assert beta_telemetry["dense_raw_score"] == 0.95
 
 
 def test_hybrid_diagnostic_window_does_not_expand_fusion_budget(

@@ -565,7 +565,24 @@ def test_hybrid_search_fuses_independent_lexical_and_dense_channels_with_rrf() -
 
     assert response.metadata["retrieval_mode"] == "hybrid"
     assert response.metadata["fusion_strategy"] == "rrf"
+    assert response.metadata["fusion_parameters"] == {"k": 60}
+    assert str(response.metadata["fusion_input_fingerprint"]).startswith("sha256:")
+    assert response.metadata["fusion_normalization_identity"] == (
+        "projection-v3-channel-scores-v1"
+    )
     assert response.metadata["rrf_k"] == 60
+    order = cast(
+        list[dict[str, object]],
+        response.metadata["candidate_order_before_cutoff"],
+    )
+    assert order
+    assert order[0]["fusion_strategy"] == "rrf"
+    assert order[0]["fusion_parameters"] == {"k": 60}
+    assert order[0]["fusion_input_fingerprint"] == (
+        response.metadata["fusion_input_fingerprint"]
+    )
+    assert order[0]["lexical_normalized_score"] is not None
+    assert order[0]["dense_normalized_score"] is not None
     assert response.results
     result = response.results[0]
     assert result.metadata["fused_rank"] == 1
