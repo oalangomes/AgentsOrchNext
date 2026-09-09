@@ -40,13 +40,36 @@ def replay(
         expected = str(raw.get("input_fingerprint", ""))
         if expected and expected != fusion_input.fingerprint:
             raise ValueError("fusion input fingerprint mismatch")
+        replay_parameters = {"k": rrf_k} if strategy == "rrf" else {}
         result = kernel.fuse(
             FusionRequest(
                 input=fusion_input,
                 strategy=strategy,  # type: ignore[arg-type]
-                parameters={"k": rrf_k} if strategy == "rrf" else {},
+                parameters=replay_parameters,
             )
         )
+        production = raw.get("production_fusion")
+        baseline_validation: str | None = None
+        if isinstance(production, Mapping):
+            production_strategy = str(production.get("strategy", ""))
+            raw_parameters = production.get("parameters", {})
+            production_parameters = (
+                dict(raw_parameters) if isinstance(raw_parameters, Mapping) else {}
+            )
+            if (
+                production_strategy == strategy
+                and production_parameters == replay_parameters
+            ):
+                expected_output = str(production.get("output_fingerprint", ""))
+                if not expected_output:
+                    raise ValueError(
+                        "captured production fusion is missing output fingerprint"
+                    )
+                if result.output_fingerprint != expected_output:
+                    raise ValueError(
+                        "fusion baseline replay does not reproduce captured production output"
+                    )
+                baseline_validation = "equivalent"
         outputs.append(
             {
                 "provider_call_ordinal": raw.get("provider_call_ordinal"),
@@ -54,6 +77,7 @@ def replay(
                 "mode": raw.get("mode"),
                 "need": raw.get("need"),
                 "input_fingerprint": fusion_input.fingerprint,
+                "baseline_validation": baseline_validation,
                 "fusion_result": result.to_mapping(),
             }
         )

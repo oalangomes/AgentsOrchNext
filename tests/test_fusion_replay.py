@@ -66,6 +66,15 @@ def _fusion_input() -> FusionInput:
 
 
 def _execution(fusion_input: FusionInput) -> dict[str, object]:
+    from agentsorch.knowledge.fusion import FusionKernel, FusionRequest
+
+    production = FusionKernel().fuse(
+        FusionRequest(
+            input=fusion_input,
+            strategy="rrf",
+            parameters={"k": 60},
+        )
+    )
     return {
         "production_audits": {
             "context_resolution": {
@@ -79,6 +88,11 @@ def _execution(fusion_input: FusionInput) -> dict[str, object]:
                                 "search_backend": "solr",
                                 "fusion_input": fusion_input.to_mapping(
                                     include_raw_scores=True
+                                ),
+                                "fusion_strategy": "rrf",
+                                "fusion_parameters": {"k": 60},
+                                "fusion_output_fingerprint": (
+                                    production.output_fingerprint
                                 ),
                             },
                         }
@@ -118,6 +132,7 @@ def test_capture_then_rrf_replay_preserves_frozen_input_and_order() -> None:
     result = replay_call["fusion_result"]
     assert result["input_fingerprint"] == fusion_input.fingerprint
     assert result["parameters"] == {"k": 60}
+    assert replay_call["baseline_validation"] == "equivalent"
     assert [
         item["candidate_id"] for item in result["candidates"]
     ] == ["beta", "alpha", "gamma"]
@@ -217,3 +232,30 @@ def test_same_frozen_input_replays_rrf_and_normalized_score() -> None:
     assert normalized_result["strategy"] == "normalized-score"
     assert rrf_result["parameters"] == {"k": 60}
     assert normalized_result["parameters"] == {}
+
+
+
+def test_rrf_replay_fails_when_production_output_fingerprint_does_not_match() -> None:
+    capture_module = _load_tool(
+        "fusion_capture_bad_baseline",
+        "benchmarks/tools/fusion-capture.py",
+    )
+    replay_module = _load_tool(
+        "fusion_replay_bad_baseline",
+        "benchmarks/tools/fusion-replay.py",
+    )
+    fusion_input = _fusion_input()
+    captured = capture_module.capture(
+        _execution(fusion_input),
+        source_sha256="execution-sha",
+    )
+    captured["calls"][0]["production_fusion"]["output_fingerprint"] = (
+        "sha256:not-the-production-output"
+    )
+
+    with pytest.raises(ValueError, match="baseline replay"):
+        replay_module.replay(
+            captured,
+            strategy="rrf",
+            rrf_k=60,
+        )

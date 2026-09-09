@@ -40,6 +40,21 @@ def capture(execution: Mapping[str, Any], *, source_sha256: str) -> dict[str, ob
         if not isinstance(captured, Mapping):
             raise FusionConfigurationError("captured fusion_input must be an object")
         fusion_input = FusionInput.from_mapping(captured)
+        production_output_fingerprint = metadata.get("fusion_output_fingerprint")
+        production_strategy = metadata.get("fusion_strategy")
+        production_parameters = metadata.get("fusion_parameters")
+        if not isinstance(production_output_fingerprint, str):
+            raise FusionConfigurationError(
+                "captured fusion telemetry is missing production output fingerprint"
+            )
+        if not isinstance(production_strategy, str):
+            raise FusionConfigurationError(
+                "captured fusion telemetry is missing production strategy"
+            )
+        if not isinstance(production_parameters, Mapping):
+            raise FusionConfigurationError(
+                "captured fusion telemetry is missing production parameters"
+            )
         calls.append(
             {
                 "provider_call_ordinal": ordinal,
@@ -49,6 +64,11 @@ def capture(execution: Mapping[str, Any], *, source_sha256: str) -> dict[str, ob
                 "backend": metadata.get("search_backend", metadata.get("backend")),
                 "input_fingerprint": fusion_input.fingerprint,
                 "fusion_input": fusion_input.to_mapping(include_raw_scores=True),
+                "production_fusion": {
+                    "strategy": production_strategy,
+                    "parameters": dict(production_parameters),
+                    "output_fingerprint": production_output_fingerprint,
+                },
             }
         )
     if not calls:
