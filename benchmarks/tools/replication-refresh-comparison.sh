@@ -33,3 +33,9 @@ for artifact in "${ARTIFACTS[@]}"; do
 done
 
 "$PYTHON" "$ROOT/benchmarks/tools/replication-compare.py"   "$BENCHMARK_DIR"   "${ARTIFACTS[0]}"   "${ARTIFACTS[1]}"   "${ARTIFACTS[2]}"
+
+"$PYTHON" "$ROOT/benchmarks/tools/replication-channel-audit.py" \
+  "${ARTIFACTS[0]}/execution.json" \
+  "${ARTIFACTS[2]}/execution.json" \
+  "$GROUND_TRUTH" \
+  --output "$BENCHMARK_DIR/channel-audit.json"

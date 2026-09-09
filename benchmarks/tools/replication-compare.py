@@ -21,6 +21,9 @@ def arm(name: str, artifact: Path):
             "best_fused_rank": pre.get("fused_rank"),
             "best_lexical_rank": pre.get("lexical_rank"),
             "best_dense_rank": pre.get("dense_rank"),
+            "best_pre_cutoff_mode": pre.get("mode"),
+            "best_pre_cutoff_need": pre.get("need"),
+            "best_pre_cutoff_call_index": pre.get("call_index"),
         })
     return {
         "arm":name,

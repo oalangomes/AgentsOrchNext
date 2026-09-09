@@ -46,3 +46,20 @@ def test_replication_comparison_preserves_fusion_provenance() -> None:
     assert '"best_fused_rank"' in comparison
     assert '"best_lexical_rank"' in comparison
     assert '"best_dense_rank"' in comparison
+
+
+def test_replication_comparison_preserves_call_origin_for_best_rank() -> None:
+    comparison = (ROOT / "benchmarks/tools/replication-compare.py").read_text(encoding="utf-8")
+    assert '"best_pre_cutoff_mode"' in comparison
+    assert '"best_pre_cutoff_need"' in comparison
+    assert '"best_pre_cutoff_call_index"' in comparison
+
+
+def test_replication_channel_audit_defines_logical_call_fingerprint() -> None:
+    audit = (ROOT / "benchmarks/tools/replication-channel-audit.py").read_text(encoding="utf-8")
+    assert '"search_intent"' in audit
+    assert '"search_scope"' in audit
+    assert 'scope.pop("workspace", None)' in audit
+    assert 'scope.pop("retrieval", None)' in audit
+    assert '"execution-diverged"' in audit
+    assert '"backend-inconsistent"' in audit
