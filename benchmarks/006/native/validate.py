@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 
-FROZEN_PROJECTION_FINGERPRINT = (
-    "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
+FROZEN_PROJECTION_FINGERPRINT = os.environ.get(
+    "BENCHMARK_EXPECTED_PROJECTION_FINGERPRINT",
+    "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
 )
+BENCHMARK_ID = os.environ.get("BENCHMARK_ID", "006")
 FROZEN_PROVIDERS = ["solr-knowledge", "repository-knowledge", "github-issues"]
 # Benchmark 006 currently authorizes no runtime reason for considering a provider
 # outside the frozen policy. Any future exception must be named and documented here.

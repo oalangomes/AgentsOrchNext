@@ -14,10 +14,18 @@ FREEZE="$BENCHMARK_DIR/freeze.json"
 [[ -f "$FREEZE" ]] || { echo "missing freeze.json; run freeze.sh first" >&2; exit 3; }
 
 mapfile -t META < <("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" "$FREEZE" <<'PY'
-import json,sys
-b=json.load(open(sys.argv[1],encoding="utf-8")); f=json.load(open(sys.argv[2],encoding="utf-8"))
+import hashlib,json,sys
+from pathlib import Path
+benchmark_path=Path(sys.argv[1]); freeze_path=Path(sys.argv[2]); root=benchmark_path.parent
+b=json.load(open(benchmark_path,encoding="utf-8")); f=json.load(open(freeze_path,encoding="utf-8"))
 for key in ("benchmark_id","repository","revision"):
     if b[key] != f[key]: raise SystemExit(f"freeze drift: {key}")
+digest=hashlib.sha256()
+for name in ("benchmark.json","demand.txt","context-needs.json","ground-truth.json"):
+    data=(root/name).read_bytes(); digest.update(name.encode()); digest.update(b"\\0"); digest.update(data)
+actual="sha256:"+digest.hexdigest()
+if actual != f.get("benchmark_definition_checksum"):
+    raise SystemExit("benchmark definition changed after freeze")
 print(b["benchmark_id"]); print(b["repository"]); print(b["revision"]); print(f["corpus_checksum"]); print(f["projection_fingerprint"])
 PY
 )
