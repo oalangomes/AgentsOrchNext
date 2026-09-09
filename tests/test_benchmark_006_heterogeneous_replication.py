@@ -212,3 +212,160 @@ def test_channel_audit_collapses_multiple_chunks_to_best_source_ranks() -> None:
     assert source["fused_rank"] == 1
     assert source["dense_rank"] == 2
     assert source["candidate_count_for_source"] == 3
+
+
+def _load_dense_hybrid_audit_module():
+    path = ROOT / "benchmarks/tools/replication-dense-hybrid-audit.py"
+    spec = importlib.util.spec_from_file_location("replication_dense_hybrid_audit", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _dense_hybrid_execution(
+    *,
+    arm: str,
+    intent: str,
+    dense_rank: int,
+    fused_rank: int | None = None,
+    lexical_rank: int | None = None,
+) -> dict[str, object]:
+    scope = {
+        "workspace": f"/tmp/{arm}",
+        "revision": "rev-a",
+        "repository": "owner/repo",
+        "knowledge_types": ["code"],
+        "max_results": 80,
+        "mode": "discovery",
+        "repository_paths": [],
+        "result_namespace": "solr-knowledge",
+        "retrieval": {
+            "dense": {"enabled": True},
+            "hybrid": {"enabled": arm == "hybrid", "strategy": "rrf"},
+        },
+    }
+    if arm == "dense":
+        order = [{
+            "id": "candidate-a",
+            "source": "src/target.py",
+            "pre_cutoff_rank": dense_rank,
+            "dense_rank": dense_rank,
+            "returned": True,
+        }]
+    else:
+        order = [{
+            "id": "candidate-a",
+            "source": "src/target.py",
+            "dense_rank": dense_rank,
+            "lexical_rank": lexical_rank,
+            "fused_rank": fused_rank if fused_rank is not None else dense_rank,
+            "returned": True,
+        }]
+    return {
+        "production_audits": {
+            "context_resolution": {
+                "report": {
+                    "providers": [{
+                        "provider": "solr-knowledge",
+                        "mode": "discovery",
+                        "status": "found",
+                        "metadata": {
+                            "context_need_ref": "need-implementation",
+                            "search_backend": "solr",
+                            "search_intent": {
+                                "exact_terms": [],
+                                "semantic_terms": [intent],
+                                "hints": [],
+                                "signals": [],
+                            },
+                            "search_scope": scope,
+                            "search_requirements": [{
+                                "id": "need-implementation",
+                                "knowledge_type": "code",
+                                "capabilities": ["implementation"],
+                                "required": True,
+                                "minimum_relevant": 1,
+                                "target": 2,
+                                "priority": 100,
+                            }],
+                            "candidate_order_before_cutoff": order,
+                        },
+                        "candidates": [],
+                    }]
+                }
+            }
+        }
+    }
+
+
+def test_dense_hybrid_audit_isolates_fusion_promotion_on_equivalent_call() -> None:
+    module = _load_dense_hybrid_audit_module()
+    payload = module.audit(
+        _dense_hybrid_execution(
+            arm="dense",
+            intent="context resolver",
+            dense_rank=4,
+        ),
+        _dense_hybrid_execution(
+            arm="hybrid",
+            intent="context resolver",
+            dense_rank=4,
+            lexical_rank=2,
+            fused_rank=2,
+        ),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "equivalent"
+    assert payload["summary"]["equivalent_pairs"] == 1
+    assert payload["summary"]["backend_inconsistent_pairs"] == 0
+    assert payload["summary"]["fusion_promotions_comparable"] == 1
+    effect = payload["ground_truth_effects"][0]
+    assert effect["dense_only_rank"] == 4
+    assert effect["hybrid_dense_rank"] == 4
+    assert effect["hybrid_fused_rank"] == 2
+    assert effect["fusion_delta"] == -2
+
+
+def test_dense_hybrid_audit_marks_different_query_as_trajectory_diverged() -> None:
+    module = _load_dense_hybrid_audit_module()
+    payload = module.audit(
+        _dense_hybrid_execution(
+            arm="dense",
+            intent="context resolver",
+            dense_rank=4,
+        ),
+        _dense_hybrid_execution(
+            arm="hybrid",
+            intent="git branch cache",
+            dense_rank=4,
+            lexical_rank=2,
+            fused_rank=2,
+        ),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "trajectory-diverged"
+    assert payload["summary"]["hybrid_only_calls"] == 1
+    assert payload["summary"]["dense_only_calls"] == 1
+    assert payload["summary"]["backend_inconsistent_pairs"] == 0
+
+
+def test_dense_hybrid_audit_flags_dense_subchannel_inconsistency() -> None:
+    module = _load_dense_hybrid_audit_module()
+    payload = module.audit(
+        _dense_hybrid_execution(
+            arm="dense",
+            intent="context resolver",
+            dense_rank=4,
+        ),
+        _dense_hybrid_execution(
+            arm="hybrid",
+            intent="context resolver",
+            dense_rank=7,
+            lexical_rank=2,
+            fused_rank=2,
+        ),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "backend-inconsistent"
+    assert payload["summary"]["backend_inconsistent_pairs"] == 1

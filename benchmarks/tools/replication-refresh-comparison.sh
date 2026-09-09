@@ -39,3 +39,9 @@ done
   "${ARTIFACTS[2]}/execution.json" \
   "$GROUND_TRUTH" \
   --output "$BENCHMARK_DIR/channel-audit.json"
+
+"$PYTHON" "$ROOT/benchmarks/tools/replication-dense-hybrid-audit.py" \
+  "${ARTIFACTS[1]}/execution.json" \
+  "${ARTIFACTS[2]}/execution.json" \
+  "$GROUND_TRUTH" \
+  --output "$BENCHMARK_DIR/dense-hybrid-audit.json"

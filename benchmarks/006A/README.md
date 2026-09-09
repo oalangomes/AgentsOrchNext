@@ -48,3 +48,19 @@ Classifications:
 
 This audit is evaluation-only and does not alter retrieval, planning, budgets, RRF,
 ground truth, thresholds, selection or satisfaction.
+
+
+## Dense-only versus hybrid trajectory audit
+
+The same refresh command also writes `dense-hybrid-audit.json`. It pairs
+dense-only and hybrid Solr calls by the same backend-neutral fingerprint used by the
+lexical-channel audit.
+
+For equivalent calls, the audit first verifies that the hybrid dense subchannel
+reproduces dense-only candidate ordering. Only then does it classify the fused rank
+relative to the dense rank as `promotion`, `demotion`, `unchanged` or
+`lexical-addition`.
+
+If the two arms execute different logical calls, the audit reports
+`trajectory-diverged` rather than attributing the difference to RRF. This keeps
+retrieval ranking effects separate from P6 query-evolution effects.
