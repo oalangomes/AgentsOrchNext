@@ -69,7 +69,11 @@ def replay(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Replay frozen fusion inputs")
     parser.add_argument("fusion_inputs", type=Path)
-    parser.add_argument("--strategy", default="rrf")
+    parser.add_argument(
+        "--strategy",
+        choices=("rrf", "normalized-score"),
+        default="rrf",
+    )
     parser.add_argument("--rrf-k", type=int, default=60)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

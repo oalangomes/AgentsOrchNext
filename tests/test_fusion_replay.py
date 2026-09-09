@@ -184,3 +184,36 @@ def test_replay_tool_has_no_backend_or_embedding_dependency() -> None:
     assert "OpenSearchBackend" not in source
     assert "EmbeddingProvider" not in source
     assert "FusionKernel" in source
+
+
+
+def test_same_frozen_input_replays_rrf_and_normalized_score() -> None:
+    capture_module = _load_tool(
+        "fusion_capture_multistrategy",
+        "benchmarks/tools/fusion-capture.py",
+    )
+    replay_module = _load_tool(
+        "fusion_replay_multistrategy",
+        "benchmarks/tools/fusion-replay.py",
+    )
+    fusion_input = _fusion_input()
+    captured = capture_module.capture(
+        _execution(fusion_input),
+        source_sha256="execution-sha",
+    )
+
+    rrf = replay_module.replay(captured, strategy="rrf", rrf_k=60)
+    normalized = replay_module.replay(
+        captured,
+        strategy="normalized-score",
+        rrf_k=60,
+    )
+
+    rrf_result = rrf["calls"][0]["fusion_result"]
+    normalized_result = normalized["calls"][0]["fusion_result"]
+    assert rrf_result["input_fingerprint"] == fusion_input.fingerprint
+    assert normalized_result["input_fingerprint"] == fusion_input.fingerprint
+    assert rrf_result["strategy"] == "rrf"
+    assert normalized_result["strategy"] == "normalized-score"
+    assert rrf_result["parameters"] == {"k": 60}
+    assert normalized_result["parameters"] == {}

@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from math import isfinite
 from typing import Literal, Mapping
 
 
 DEFAULT_RRF_K = 60
 FUSION_NORMALIZATION_IDENTITY = "projection-v3-channel-scores-v1"
-FusionStrategyId = Literal["rrf"]
+FusionStrategyId = Literal["rrf", "normalized-score"]
 
 
 class FusionConfigurationError(ValueError):
@@ -28,6 +29,14 @@ class FusionChannelSignal:
     def __post_init__(self) -> None:
         if self.rank < 1:
             raise FusionConfigurationError("fusion channel rank must be positive")
+        if (
+            not isfinite(self.normalized_score)
+            or self.normalized_score < 0.0
+            or self.normalized_score > 1.0
+        ):
+            raise FusionConfigurationError(
+                "fusion channel normalized_score must be finite and within [0, 1]"
+            )
 
 
 @dataclass(frozen=True)
@@ -239,53 +248,78 @@ class FusionKernel:
     """Pure backend-neutral fusion kernel with deterministic semantics."""
 
     def fuse(self, request: FusionRequest) -> FusionResult:
-        if request.strategy != "rrf":
-            raise FusionConfigurationError(
-                f"unsupported fusion strategy: {request.strategy!r}"
-            )
         parameters = dict(request.parameters or {})
-        unknown = sorted(set(parameters) - {"k"})
-        if unknown:
-            raise FusionConfigurationError(
-                f"unsupported RRF parameters: {unknown}"
-            )
-        raw_k = parameters.get("k", DEFAULT_RRF_K)
-        if isinstance(raw_k, bool) or not isinstance(raw_k, int) or raw_k < 1:
-            raise FusionConfigurationError("RRF k must be a positive integer")
-        k = raw_k
-
         ranked: list[
             tuple[float, int, str, FusionCandidate, float, float]
         ] = []
-        for candidate in request.input.candidates:
-            lexical_contribution = (
-                0.0
-                if candidate.lexical is None
-                else 1.0 / (k + candidate.lexical.rank)
-            )
-            dense_contribution = (
-                0.0
-                if candidate.dense is None
-                else 1.0 / (k + candidate.dense.rank)
-            )
-            score = lexical_contribution + dense_contribution
-            best_channel_rank = min(
-                candidate.lexical.rank if candidate.lexical is not None else 10**9,
-                candidate.dense.rank if candidate.dense is not None else 10**9,
-            )
-            ranked.append(
-                (
-                    score,
-                    best_channel_rank,
-                    candidate.candidate_id,
-                    candidate,
-                    lexical_contribution,
-                    dense_contribution,
+
+        if request.strategy == "rrf":
+            unknown = sorted(set(parameters) - {"k"})
+            if unknown:
+                raise FusionConfigurationError(
+                    f"unsupported RRF parameters: {unknown}"
                 )
+            raw_k = parameters.get("k", DEFAULT_RRF_K)
+            if isinstance(raw_k, bool) or not isinstance(raw_k, int) or raw_k < 1:
+                raise FusionConfigurationError("RRF k must be a positive integer")
+            k = raw_k
+            result_parameters: Mapping[str, object] = {"k": k}
+            maximum_score = 2.0 / (k + 1)
+
+            for candidate in request.input.candidates:
+                lexical_contribution = (
+                    0.0
+                    if candidate.lexical is None
+                    else 1.0 / (k + candidate.lexical.rank)
+                )
+                dense_contribution = (
+                    0.0
+                    if candidate.dense is None
+                    else 1.0 / (k + candidate.dense.rank)
+                )
+                score = lexical_contribution + dense_contribution
+                ranked.append(
+                    _ranked_candidate(
+                        candidate,
+                        score=score,
+                        lexical_contribution=lexical_contribution,
+                        dense_contribution=dense_contribution,
+                    )
+                )
+        elif request.strategy == "normalized-score":
+            if parameters:
+                raise FusionConfigurationError(
+                    "normalized-score does not accept strategy parameters"
+                )
+            result_parameters = {}
+            maximum_score = 1.0
+
+            for candidate in request.input.candidates:
+                lexical_contribution = (
+                    0.0
+                    if candidate.lexical is None
+                    else 0.5 * candidate.lexical.normalized_score
+                )
+                dense_contribution = (
+                    0.0
+                    if candidate.dense is None
+                    else 0.5 * candidate.dense.normalized_score
+                )
+                score = lexical_contribution + dense_contribution
+                ranked.append(
+                    _ranked_candidate(
+                        candidate,
+                        score=score,
+                        lexical_contribution=lexical_contribution,
+                        dense_contribution=dense_contribution,
+                    )
+                )
+        else:
+            raise FusionConfigurationError(
+                f"unsupported fusion strategy: {request.strategy!r}"
             )
 
         ranked.sort(key=lambda item: (-item[0], item[1], item[2]))
-        maximum_rrf_score = 2.0 / (k + 1)
         fused: list[FusedCandidate] = []
         for fused_rank, (
             score,
@@ -322,7 +356,7 @@ class FusionKernel:
                         None if candidate.dense is None else candidate.dense.raw_score
                     ),
                     fused_score=score,
-                    normalized_score=_clamp(score / maximum_rrf_score),
+                    normalized_score=_clamp(score / maximum_score),
                     fused_rank=fused_rank,
                     lexical_contribution=lexical_contribution,
                     dense_contribution=dense_contribution,
@@ -332,11 +366,32 @@ class FusionKernel:
 
         return FusionResult(
             candidates=tuple(fused),
-            strategy="rrf",
-            parameters={"k": k},
+            strategy=request.strategy,
+            parameters=result_parameters,
             input_fingerprint=request.input.fingerprint,
             normalization_identity=request.input.normalization_identity,
         )
+
+
+def _ranked_candidate(
+    candidate: FusionCandidate,
+    *,
+    score: float,
+    lexical_contribution: float,
+    dense_contribution: float,
+) -> tuple[float, int, str, FusionCandidate, float, float]:
+    best_channel_rank = min(
+        candidate.lexical.rank if candidate.lexical is not None else 10**9,
+        candidate.dense.rank if candidate.dense is not None else 10**9,
+    )
+    return (
+        score,
+        best_channel_rank,
+        candidate.candidate_id,
+        candidate,
+        lexical_contribution,
+        dense_contribution,
+    )
 
 
 def _fingerprint(value: object) -> str:

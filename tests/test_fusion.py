@@ -164,7 +164,7 @@ def test_fusion_kernel_fails_closed_for_invalid_input_or_strategy() -> None:
         FusionKernel().fuse(
             FusionRequest(
                 input=fusion_input,
-                strategy="normalized-score",  # type: ignore[arg-type]
+                strategy="weighted-score",  # type: ignore[arg-type]
             )
         )
 
@@ -225,3 +225,78 @@ def test_fusion_input_round_trip_fails_closed_on_tampered_fingerprint() -> None:
 
     with pytest.raises(FusionConfigurationError):
         FusionInput.from_mapping(captured)
+
+
+
+def test_normalized_score_uses_fixed_equal_channel_weights() -> None:
+    fusion_input = FusionInput(
+        candidates=(
+            FusionCandidate(
+                candidate_id="both",
+                source="both.py",
+                lexical=_signal(2, 0.90),
+                dense=_signal(4, 0.60),
+            ),
+            FusionCandidate(
+                candidate_id="dense-only",
+                source="dense.py",
+                dense=_signal(1, 0.95),
+            ),
+            FusionCandidate(
+                candidate_id="lexical-only",
+                source="lexical.py",
+                lexical=_signal(1, 1.0),
+            ),
+        ),
+        max_results=3,
+    )
+
+    result = FusionKernel().fuse(
+        FusionRequest(
+            input=fusion_input,
+            strategy="normalized-score",
+        )
+    )
+
+    assert [item.candidate_id for item in result.candidates] == [
+        "both",
+        "lexical-only",
+        "dense-only",
+    ]
+    both, lexical_only, dense_only = result.candidates
+    assert both.fused_score == pytest.approx(0.75)
+    assert both.lexical_contribution == pytest.approx(0.45)
+    assert both.dense_contribution == pytest.approx(0.30)
+    assert lexical_only.fused_score == pytest.approx(0.50)
+    assert lexical_only.dense_contribution == 0.0
+    assert dense_only.fused_score == pytest.approx(0.475)
+    assert dense_only.lexical_contribution == 0.0
+    assert result.parameters == {}
+
+
+def test_normalized_score_rejects_parameters_and_invalid_channel_scores() -> None:
+    fusion_input = FusionInput(
+        (
+            FusionCandidate(
+                candidate_id="a",
+                source="a.py",
+                dense=_signal(1, 0.8),
+            ),
+        ),
+        10,
+    )
+
+    with pytest.raises(FusionConfigurationError):
+        FusionKernel().fuse(
+            FusionRequest(
+                input=fusion_input,
+                strategy="normalized-score",
+                parameters={"dense_weight": 0.7},
+            )
+        )
+
+    with pytest.raises(FusionConfigurationError):
+        FusionChannelSignal(rank=1, normalized_score=1.01)
+
+    with pytest.raises(FusionConfigurationError):
+        FusionChannelSignal(rank=1, normalized_score=float("nan"))
