@@ -157,10 +157,20 @@ class OllamaEmbeddingProvider:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 raw = response.read()
         except HTTPError as exc:
+            metadata: dict[str, object] = {
+                "http_status": exc.code,
+                "embedding_model": self.model_id,
+                "input_count": len(texts),
+                "max_input_chars": max((len(text) for text in texts), default=0),
+                "total_input_chars": sum(len(text) for text in texts),
+            }
+            provider_error = _ollama_http_error_message(exc)
+            if provider_error is not None:
+                metadata["provider_error"] = provider_error
             raise KnowledgeSearchError(
                 f"embedding request failed with HTTP {exc.code}",
                 category="embedding_failed",
-                metadata={"http_status": exc.code, "embedding_model": self.model_id},
+                metadata=metadata,
             ) from exc
         except TimeoutError as exc:
             raise KnowledgeSearchError(
@@ -197,6 +207,26 @@ class OllamaEmbeddingProvider:
                 )
             vectors.append(vector)
         return tuple(vectors)
+
+
+def _ollama_http_error_message(exc: HTTPError) -> str | None:
+    try:
+        raw = exc.read(4096)
+    except OSError:
+        return None
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    value = payload.get("error")
+    if not isinstance(value, str):
+        return None
+    message = value.strip()
+    return message[:512] if message else None
 
 
 class ProjectionV3EmbeddingSerializer:
