@@ -1,0 +1,22 @@
+{
+  "added": 1982,
+  "deleted": 0,
+  "duration_ms": 92415,
+  "mode": "full_rebuild",
+  "snapshot": {
+    "branch": null,
+    "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+    "document_count": 1982,
+    "id": "snapshot:1fc1d34e22d125b8f4fcc5ed25a60575c86d89e9577514660c0361553f58fd8b",
+    "indexing_fingerprint": "sha256:2569e63039478bdc908d0235bb1878e3e6e546ce52187cb7a8f942524d17b094",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "projection_version": "3",
+    "record_kind": "snapshot",
+    "repository": "oalangomes/neurotrack-app",
+    "snapshot_indexed_at": "2026-09-09T17:02:34.533523+00:00",
+    "snapshot_revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+    "snapshot_status": "ready"
+  },
+  "unchanged": 0,
+  "updated": 0
+}

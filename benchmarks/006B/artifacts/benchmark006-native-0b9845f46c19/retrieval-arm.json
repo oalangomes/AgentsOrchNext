@@ -1,0 +1,9 @@
+{
+  "backend": "solr",
+  "dense_enabled": false,
+  "embedding_model": null,
+  "embedding_provider": null,
+  "fusion_strategy": null,
+  "hybrid_enabled": false,
+  "retrieval_mode": "lexical"
+}

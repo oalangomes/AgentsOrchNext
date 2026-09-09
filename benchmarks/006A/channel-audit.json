@@ -1,0 +1,145 @@
+{
+  "classification": "execution-diverged",
+  "ground_truth_hybrid_lexical_support": [
+    {
+      "call_fingerprint": "sha256:52d80dfb693c7858c1ab316c1c4ba1d79fe21eb22f48824c7a687e82bd47e429",
+      "candidate_count_for_source": 2,
+      "comparability": "execution-diverged",
+      "hybrid_call_ordinal": 11,
+      "hybrid_dense_rank": null,
+      "hybrid_fused_rank": 11,
+      "hybrid_lexical_rank": 5,
+      "lexical_only_rank": null,
+      "mode": "targeted",
+      "need": "benchmark006A-native-implementation",
+      "source": "src/components/neuro/neuro-page-header.tsx"
+    },
+    {
+      "call_fingerprint": "sha256:52d80dfb693c7858c1ab316c1c4ba1d79fe21eb22f48824c7a687e82bd47e429",
+      "candidate_count_for_source": 4,
+      "comparability": "execution-diverged",
+      "hybrid_call_ordinal": 11,
+      "hybrid_dense_rank": 1,
+      "hybrid_fused_rank": 1,
+      "hybrid_lexical_rank": 1,
+      "lexical_only_rank": null,
+      "mode": "targeted",
+      "need": "benchmark006A-native-implementation",
+      "source": "src/lib/store/subjectContextStore.ts"
+    },
+    {
+      "call_fingerprint": "sha256:fe54cb09a01f4e57e4a236b11f405a9f8123f36283e4f52d1cd6d5024adf0a1c",
+      "candidate_count_for_source": 1,
+      "comparability": "execution-diverged",
+      "hybrid_call_ordinal": 13,
+      "hybrid_dense_rank": 1,
+      "hybrid_fused_rank": 1,
+      "hybrid_lexical_rank": 2,
+      "lexical_only_rank": null,
+      "mode": "targeted",
+      "need": "benchmark006A-native-tests",
+      "source": "tests/subject-context-contract.test.mjs"
+    }
+  ],
+  "hybrid_only_calls": [
+    {
+      "fingerprint": "sha256:437eb35df862b097e7e87aa8e507ced17b6b33802d6b1100d2c02c679f07f24b",
+      "hybrid_call_ordinal": 3,
+      "mode": "discovery",
+      "need": "benchmark006A-native-tests",
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:52d80dfb693c7858c1ab316c1c4ba1d79fe21eb22f48824c7a687e82bd47e429",
+      "hybrid_call_ordinal": 11,
+      "mode": "targeted",
+      "need": "benchmark006A-native-implementation",
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:8ba91a6a909ec711b4de2a5cd47946aee58191b7475b88df78fea899743352a3",
+      "hybrid_call_ordinal": 6,
+      "mode": "repository_source",
+      "need": null,
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:99908e7357e49cca924e57792e7dbd456c363e0f99f8fe4db8c9ce117c479ea9",
+      "hybrid_call_ordinal": 7,
+      "mode": "repository_source",
+      "need": null,
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:d2fe7905221e269768bfe310c1f2f72f0bb4c2eec6e08d8c2386d19678876a0d",
+      "hybrid_call_ordinal": 8,
+      "mode": "repository_source",
+      "need": null,
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:f2ce91d7ff276a20ab8f8bf4dfa1cd285fc4c0da2df57e830edef291d79d974e",
+      "hybrid_call_ordinal": 9,
+      "mode": "repository_source",
+      "need": null,
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:fe54cb09a01f4e57e4a236b11f405a9f8123f36283e4f52d1cd6d5024adf0a1c",
+      "hybrid_call_ordinal": 13,
+      "mode": "targeted",
+      "need": "benchmark006A-native-tests",
+      "reason": "no equivalent lexical-only provider call"
+    }
+  ],
+  "interpretation": "No backend inconsistency was observed in equivalent calls, but at least one arm executed a different logical provider call. Lexical ranks from those calls must not be compared as if they came from lexical-only.",
+  "lexical_only_calls": [
+    {
+      "fingerprint": "sha256:00a1a3d18558e04adf2da3380d5138a4f8505d0a8f7b0de012dc0567c5026b4c",
+      "lexical_call_ordinal": 6,
+      "mode": "discovery",
+      "need": "benchmark006A-native-implementation",
+      "reason": "no equivalent hybrid provider call"
+    },
+    {
+      "fingerprint": "sha256:0da607f3fcab10fcf020c9b8808b858ce5b83912e81d460f3bd91939c64cb60b",
+      "lexical_call_ordinal": 8,
+      "mode": "discovery",
+      "need": "benchmark006A-native-tests",
+      "reason": "no equivalent hybrid provider call"
+    },
+    {
+      "fingerprint": "sha256:cfa8a4fc7708b558bd7e2407242f62de99b682266a2ad7d374c629086602792c",
+      "lexical_call_ordinal": 3,
+      "mode": "discovery",
+      "need": "benchmark006A-native-tests",
+      "reason": "no equivalent hybrid provider call"
+    }
+  ],
+  "paired_calls": [
+    {
+      "differences": [],
+      "fingerprint": "sha256:8142b82ee66cb6df6e6268cab80954cba39e1178159383264f43b84024365a4f",
+      "hybrid_call_ordinal": 0,
+      "hybrid_lexical_candidates_compared": 0,
+      "lexical_call_ordinal": 0,
+      "lexical_candidates_compared": 0,
+      "mode": "discovery",
+      "need": "benchmark006A-native-implementation",
+      "status": "equivalent"
+    }
+  ],
+  "schema_version": 1,
+  "summary": {
+    "backend_inconsistent_pairs": 0,
+    "equivalent_pairs": 1,
+    "ground_truth_hybrid_lexical_support_events": 3,
+    "ground_truth_support_backend_inconsistent": 0,
+    "ground_truth_support_equivalent": 0,
+    "ground_truth_support_execution_diverged": 3,
+    "hybrid_calls": 8,
+    "hybrid_only_calls": 7,
+    "lexical_calls": 4,
+    "lexical_only_calls": 3
+  }
+}

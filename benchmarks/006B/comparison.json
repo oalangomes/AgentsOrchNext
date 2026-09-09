@@ -1,0 +1,416 @@
+{
+  "arms": [
+    {
+      "arm": "lexical",
+      "artifact": "/home/alangomes/projetos/GitHub/agentsorch-next.worktrees/benchmark006/benchmarks/006B/artifacts/benchmark006-native-0b9845f46c19",
+      "classification": "valid",
+      "false_coverage_total": 0,
+      "final_gt": {
+        "metric_name": "Final GT recovery after bounded follow-up",
+        "recovered": 0,
+        "sources": [],
+        "total": 4
+      },
+      "ground_truth": [
+        {
+          "best_dense_rank": null,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": null,
+          "best_pre_cutoff_channel": null,
+          "best_pre_cutoff_mode": null,
+          "best_pre_cutoff_need": null,
+          "best_pre_cutoff_rank": null,
+          "final_recovered": false,
+          "initial_recovered": false,
+          "source": "lib/src/services/medication_service.dart"
+        },
+        {
+          "best_dense_rank": null,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": null,
+          "best_pre_cutoff_channel": null,
+          "best_pre_cutoff_mode": null,
+          "best_pre_cutoff_need": null,
+          "best_pre_cutoff_rank": null,
+          "final_recovered": false,
+          "initial_recovered": false,
+          "source": "lib/src/models/medication_model.dart"
+        },
+        {
+          "best_dense_rank": null,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": null,
+          "best_pre_cutoff_channel": null,
+          "best_pre_cutoff_mode": null,
+          "best_pre_cutoff_need": null,
+          "best_pre_cutoff_rank": null,
+          "final_recovered": false,
+          "initial_recovered": false,
+          "source": "lib/src/screens/medications_screen.dart"
+        },
+        {
+          "best_dense_rank": null,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": null,
+          "best_pre_cutoff_channel": null,
+          "best_pre_cutoff_mode": null,
+          "best_pre_cutoff_need": null,
+          "best_pre_cutoff_rank": null,
+          "final_recovered": false,
+          "initial_recovered": false,
+          "source": "test/services/medication_service_test.dart"
+        }
+      ],
+      "initial_gt": {
+        "metric_name": "Initial GT recovery under frozen native retrieval budgets",
+        "recovered": 0,
+        "sources": [],
+        "total": 4
+      },
+      "requirements": {
+        "implementation": {
+          "found": 0,
+          "knowledge_type": "code",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 100,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "required": true,
+          "requirement_id": "benchmark006B-native-implementation",
+          "selected": 0,
+          "status": "gap",
+          "target": 2,
+          "targeted_retrieval": false
+        },
+        "tests": {
+          "found": 0,
+          "knowledge_type": "tests",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 90,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "required": true,
+          "requirement_id": "benchmark006B-native-tests",
+          "selected": 0,
+          "status": "gap",
+          "target": 1,
+          "targeted_retrieval": false
+        }
+      },
+      "retrieval": {
+        "backend": "solr",
+        "dense_enabled": false,
+        "embedding_model": null,
+        "embedding_provider": null,
+        "fusion_strategy": null,
+        "hybrid_enabled": false,
+        "retrieval_mode": "lexical"
+      }
+    },
+    {
+      "arm": "dense",
+      "artifact": "/home/alangomes/projetos/GitHub/agentsorch-next.worktrees/benchmark006/benchmarks/006B/artifacts/benchmark006-native-f658ff9eec63",
+      "classification": "valid",
+      "false_coverage_total": 0,
+      "final_gt": {
+        "metric_name": "Final GT recovery after bounded follow-up",
+        "recovered": 4,
+        "sources": [
+          "lib/src/models/medication_model.dart",
+          "lib/src/screens/medications_screen.dart",
+          "lib/src/services/medication_service.dart",
+          "test/services/medication_service_test.dart"
+        ],
+        "total": 4
+      },
+      "ground_truth": [
+        {
+          "best_dense_rank": 2,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 7,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "targeted",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 2,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "lib/src/services/medication_service.dart"
+        },
+        {
+          "best_dense_rank": 16,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 7,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "targeted",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 16,
+          "final_recovered": true,
+          "initial_recovered": false,
+          "source": "lib/src/models/medication_model.dart"
+        },
+        {
+          "best_dense_rank": 1,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 0,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "discovery",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 1,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "lib/src/screens/medications_screen.dart"
+        },
+        {
+          "best_dense_rank": 1,
+          "best_fused_rank": null,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 3,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "discovery",
+          "best_pre_cutoff_need": "benchmark006B-native-tests",
+          "best_pre_cutoff_rank": 1,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "test/services/medication_service_test.dart"
+        }
+      ],
+      "initial_gt": {
+        "metric_name": "Initial GT recovery under frozen native retrieval budgets",
+        "recovered": 3,
+        "sources": [
+          "lib/src/screens/medications_screen.dart",
+          "lib/src/services/medication_service.dart",
+          "test/services/medication_service_test.dart"
+        ],
+        "total": 4
+      },
+      "requirements": {
+        "implementation": {
+          "found": 0,
+          "knowledge_type": "code",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 100,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "rejected_by_reason": {
+            "ineligible": 15,
+            "insufficient_alignment": 2,
+            "insufficient_grounding": 35
+          },
+          "required": true,
+          "requirement_id": "benchmark006B-native-implementation",
+          "selected": 0,
+          "status": "gap",
+          "target": 2,
+          "targeted_retrieval": false
+        },
+        "tests": {
+          "found": 0,
+          "knowledge_type": "tests",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 90,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "rejected_by_reason": {
+            "ineligible": 37,
+            "insufficient_grounding": 15
+          },
+          "required": true,
+          "requirement_id": "benchmark006B-native-tests",
+          "selected": 0,
+          "status": "gap",
+          "target": 1,
+          "targeted_retrieval": false
+        }
+      },
+      "retrieval": {
+        "backend": "solr",
+        "dense_enabled": true,
+        "embedding_model": "embeddinggemma",
+        "embedding_provider": "ollama",
+        "fusion_strategy": null,
+        "hybrid_enabled": false,
+        "retrieval_mode": "dense"
+      }
+    },
+    {
+      "arm": "hybrid",
+      "artifact": "/home/alangomes/projetos/GitHub/agentsorch-next.worktrees/benchmark006/benchmarks/006B/artifacts/benchmark006-native-8bed666458a3",
+      "classification": "valid",
+      "false_coverage_total": 0,
+      "final_gt": {
+        "metric_name": "Final GT recovery after bounded follow-up",
+        "recovered": 4,
+        "sources": [
+          "lib/src/models/medication_model.dart",
+          "lib/src/screens/medications_screen.dart",
+          "lib/src/services/medication_service.dart",
+          "test/services/medication_service_test.dart"
+        ],
+        "total": 4
+      },
+      "ground_truth": [
+        {
+          "best_dense_rank": 2,
+          "best_fused_rank": 2,
+          "best_lexical_rank": 2,
+          "best_pre_cutoff_call_index": 7,
+          "best_pre_cutoff_channel": "lexical+dense",
+          "best_pre_cutoff_mode": "targeted",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 2,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "lib/src/services/medication_service.dart"
+        },
+        {
+          "best_dense_rank": 16,
+          "best_fused_rank": 17,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 7,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "targeted",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 17,
+          "final_recovered": true,
+          "initial_recovered": false,
+          "source": "lib/src/models/medication_model.dart"
+        },
+        {
+          "best_dense_rank": 1,
+          "best_fused_rank": 1,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 0,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "discovery",
+          "best_pre_cutoff_need": "benchmark006B-native-implementation",
+          "best_pre_cutoff_rank": 1,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "lib/src/screens/medications_screen.dart"
+        },
+        {
+          "best_dense_rank": 1,
+          "best_fused_rank": 1,
+          "best_lexical_rank": null,
+          "best_pre_cutoff_call_index": 3,
+          "best_pre_cutoff_channel": "dense",
+          "best_pre_cutoff_mode": "discovery",
+          "best_pre_cutoff_need": "benchmark006B-native-tests",
+          "best_pre_cutoff_rank": 1,
+          "final_recovered": true,
+          "initial_recovered": true,
+          "source": "test/services/medication_service_test.dart"
+        }
+      ],
+      "initial_gt": {
+        "metric_name": "Initial GT recovery under frozen native retrieval budgets",
+        "recovered": 3,
+        "sources": [
+          "lib/src/screens/medications_screen.dart",
+          "lib/src/services/medication_service.dart",
+          "test/services/medication_service_test.dart"
+        ],
+        "total": 4
+      },
+      "requirements": {
+        "implementation": {
+          "found": 0,
+          "knowledge_type": "code",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 100,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "rejected_by_reason": {
+            "ineligible": 15,
+            "insufficient_alignment": 3,
+            "insufficient_grounding": 34
+          },
+          "required": true,
+          "requirement_id": "benchmark006B-native-implementation",
+          "selected": 0,
+          "status": "gap",
+          "target": 2,
+          "targeted_retrieval": false
+        },
+        "tests": {
+          "found": 0,
+          "knowledge_type": "tests",
+          "minimum_relevant": 1,
+          "missing": 1,
+          "priority": 90,
+          "providers_attempted": [
+            "solr-knowledge",
+            "repository-knowledge"
+          ],
+          "reason": "no_evidence_found",
+          "rejected_by_reason": {
+            "ineligible": 37,
+            "insufficient_grounding": 15
+          },
+          "required": true,
+          "requirement_id": "benchmark006B-native-tests",
+          "selected": 0,
+          "status": "gap",
+          "target": 1,
+          "targeted_retrieval": false
+        }
+      },
+      "retrieval": {
+        "backend": "solr",
+        "dense_enabled": true,
+        "embedding_model": "embeddinggemma",
+        "embedding_provider": "ollama",
+        "fusion_strategy": "rrf",
+        "hybrid_enabled": true,
+        "retrieval_mode": "hybrid"
+      }
+    }
+  ],
+  "benchmark_id": "006B",
+  "freeze": {
+    "agentsorch_commit": "fb086b6b095ee9eaf364bb987c89ef454e6f3270",
+    "benchmark_definition_checksum": "sha256:a0267787212943e9f18bee6534392349e5d5ae60a35175e00951f180b5f34448",
+    "benchmark_id": "006B",
+    "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+    "embedding_model": "embeddinggemma",
+    "embedding_provider": "ollama",
+    "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+    "embedding_serializer_version": "2",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "projection_version": "3",
+    "repository": "oalangomes/neurotrack-app",
+    "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+    "schema_version": 1,
+    "vector_dimensions": 768
+  },
+  "reference_benchmark": "006",
+  "schema_version": 1
+}

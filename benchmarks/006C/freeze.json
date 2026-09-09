@@ -1,0 +1,16 @@
+{
+  "agentsorch_commit": "fb086b6b095ee9eaf364bb987c89ef454e6f3270",
+  "benchmark_definition_checksum": "sha256:ff8b67d60a89391c30b9b6ba7d8e257148d62445ebd40538343a5f002bc51258",
+  "benchmark_id": "006C",
+  "corpus_checksum": "3d4f6ed1aaca89b18361e11f85abaf01366a56c6a8493150f67b862538f3ae33",
+  "embedding_model": "embeddinggemma",
+  "embedding_provider": "ollama",
+  "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+  "embedding_serializer_version": "2",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "projection_version": "3",
+  "repository": "oalangomes/agentsorch",
+  "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+  "schema_version": 1,
+  "vector_dimensions": 768
+}

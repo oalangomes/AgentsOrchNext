@@ -1,0 +1,9 @@
+{
+  "backend": "solr",
+  "dense_enabled": true,
+  "embedding_model": "embeddinggemma",
+  "embedding_provider": "ollama",
+  "fusion_strategy": null,
+  "hybrid_enabled": false,
+  "retrieval_mode": "dense"
+}

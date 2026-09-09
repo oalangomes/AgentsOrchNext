@@ -1,0 +1,104 @@
+{
+  "classification": "execution-diverged",
+  "ground_truth_hybrid_lexical_support": [
+    {
+      "call_fingerprint": "sha256:310b33af30431076b7f838ea29d57893b501e53864db8c74e4edbab7262cb1f6",
+      "candidate_count_for_source": 1,
+      "comparability": "execution-diverged",
+      "hybrid_call_ordinal": 7,
+      "hybrid_dense_rank": 4,
+      "hybrid_fused_rank": 2,
+      "hybrid_lexical_rank": 2,
+      "lexical_only_rank": null,
+      "mode": "targeted",
+      "need": "benchmark006C-native-implementation",
+      "source": "src/runtime/context_resolver.py"
+    },
+    {
+      "call_fingerprint": "sha256:236fbe5bddefa5349d2fdbf186e9484f5c1a212f7d1ef8ae47484ed73e1f8542",
+      "candidate_count_for_source": 2,
+      "comparability": "execution-diverged",
+      "hybrid_call_ordinal": 9,
+      "hybrid_dense_rank": 1,
+      "hybrid_fused_rank": 1,
+      "hybrid_lexical_rank": 1,
+      "lexical_only_rank": null,
+      "mode": "targeted",
+      "need": "benchmark006C-native-tests",
+      "source": "tests/unit/test_runtime/test_context_resolver.py"
+    }
+  ],
+  "hybrid_only_calls": [
+    {
+      "fingerprint": "sha256:1bed0a38ab301734c38a38359d6a2b6d40d2182bbba5c4be2bcfde30c422e2fe",
+      "hybrid_call_ordinal": 3,
+      "mode": "discovery",
+      "need": "benchmark006C-native-tests",
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:236fbe5bddefa5349d2fdbf186e9484f5c1a212f7d1ef8ae47484ed73e1f8542",
+      "hybrid_call_ordinal": 9,
+      "mode": "targeted",
+      "need": "benchmark006C-native-tests",
+      "reason": "no equivalent lexical-only provider call"
+    },
+    {
+      "fingerprint": "sha256:310b33af30431076b7f838ea29d57893b501e53864db8c74e4edbab7262cb1f6",
+      "hybrid_call_ordinal": 7,
+      "mode": "targeted",
+      "need": "benchmark006C-native-implementation",
+      "reason": "no equivalent lexical-only provider call"
+    }
+  ],
+  "interpretation": "No backend inconsistency was observed in equivalent calls, but at least one arm executed a different logical provider call. Lexical ranks from those calls must not be compared as if they came from lexical-only.",
+  "lexical_only_calls": [
+    {
+      "fingerprint": "sha256:736fa906a7057d7ec9d9acbf6b7f20ba898dec8f0b6e09443e6abf1ecd555dec",
+      "lexical_call_ordinal": 6,
+      "mode": "discovery",
+      "need": "benchmark006C-native-implementation",
+      "reason": "no equivalent hybrid provider call"
+    },
+    {
+      "fingerprint": "sha256:adb1df0aa00cf527b7b5fca57a3b4e1373facde34b850db0b7a4d29ea6ea5f90",
+      "lexical_call_ordinal": 8,
+      "mode": "discovery",
+      "need": "benchmark006C-native-tests",
+      "reason": "no equivalent hybrid provider call"
+    },
+    {
+      "fingerprint": "sha256:f1f349efc12384e0941a4e5485fb6064454b207f1796986432647468fc1aea1e",
+      "lexical_call_ordinal": 3,
+      "mode": "discovery",
+      "need": "benchmark006C-native-tests",
+      "reason": "no equivalent hybrid provider call"
+    }
+  ],
+  "paired_calls": [
+    {
+      "differences": [],
+      "fingerprint": "sha256:bb10f6cc324be0f9b1fef688ab8dd29b4c5dc685277d4cc3c60085e5977b5d6f",
+      "hybrid_call_ordinal": 0,
+      "hybrid_lexical_candidates_compared": 0,
+      "lexical_call_ordinal": 0,
+      "lexical_candidates_compared": 0,
+      "mode": "discovery",
+      "need": "benchmark006C-native-implementation",
+      "status": "equivalent"
+    }
+  ],
+  "schema_version": 1,
+  "summary": {
+    "backend_inconsistent_pairs": 0,
+    "equivalent_pairs": 1,
+    "ground_truth_hybrid_lexical_support_events": 2,
+    "ground_truth_support_backend_inconsistent": 0,
+    "ground_truth_support_equivalent": 0,
+    "ground_truth_support_execution_diverged": 2,
+    "hybrid_calls": 4,
+    "hybrid_only_calls": 3,
+    "lexical_calls": 4,
+    "lexical_only_calls": 3
+  }
+}
