@@ -1,4 +1,5 @@
 from __future__ import annotations
+import importlib.util
 import json
 from pathlib import Path
 
@@ -63,3 +64,117 @@ def test_replication_channel_audit_defines_logical_call_fingerprint() -> None:
     assert 'scope.pop("retrieval", None)' in audit
     assert '"execution-diverged"' in audit
     assert '"backend-inconsistent"' in audit
+
+
+def _load_channel_audit_module():
+    path = ROOT / "benchmarks/tools/replication-channel-audit.py"
+    spec = importlib.util.spec_from_file_location("replication_channel_audit", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _audit_execution(*, arm: str, intent: str, lexical_rank: int) -> dict[str, object]:
+    scope = {
+        "workspace": f"/tmp/{arm}",
+        "revision": "rev-a",
+        "repository": "owner/repo",
+        "knowledge_types": ["code"],
+        "max_results": 80,
+        "mode": "discovery",
+        "repository_paths": [],
+        "result_namespace": "solr-knowledge",
+        "retrieval": {
+            "dense": {"enabled": arm == "hybrid"},
+            "hybrid": {"enabled": arm == "hybrid", "strategy": "rrf"},
+        },
+    }
+    order = (
+        [{
+            "source": "src/target.py",
+            "lexical_rank": lexical_rank,
+            "fused_rank": lexical_rank,
+            "dense_rank": None,
+            "returned": True,
+        }]
+        if arm == "hybrid"
+        else [{
+            "source": "src/target.py",
+            "pre_cutoff_rank": lexical_rank,
+            "returned": True,
+        }]
+    )
+    return {
+        "production_audits": {
+            "context_resolution": {
+                "report": {
+                    "providers": [{
+                        "provider": "solr-knowledge",
+                        "mode": "discovery",
+                        "status": "found",
+                        "metadata": {
+                            "context_need_ref": "need-implementation",
+                            "search_backend": "solr",
+                            "search_intent": {
+                                "exact_terms": [],
+                                "semantic_terms": [intent],
+                                "hints": [],
+                                "signals": [],
+                            },
+                            "search_scope": scope,
+                            "search_requirements": [{
+                                "id": "need-implementation",
+                                "knowledge_type": "code",
+                                "capabilities": ["implementation"],
+                                "required": True,
+                                "minimum_relevant": 1,
+                                "target": 2,
+                                "priority": 100,
+                            }],
+                            "candidate_order_before_cutoff": order,
+                        },
+                        "candidates": [],
+                    }]
+                }
+            }
+        }
+    }
+
+
+def test_channel_audit_treats_same_logical_call_as_equivalent() -> None:
+    module = _load_channel_audit_module()
+    payload = module.audit(
+        _audit_execution(arm="lexical", intent="context resolver", lexical_rank=2),
+        _audit_execution(arm="hybrid", intent="context resolver", lexical_rank=2),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "equivalent"
+    assert payload["summary"]["equivalent_pairs"] == 1
+    assert payload["summary"]["ground_truth_support_equivalent"] == 1
+
+
+def test_channel_audit_marks_different_query_as_execution_divergence() -> None:
+    module = _load_channel_audit_module()
+    payload = module.audit(
+        _audit_execution(arm="lexical", intent="context resolver", lexical_rank=2),
+        _audit_execution(arm="hybrid", intent="git branch cache", lexical_rank=2),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "execution-diverged"
+    assert payload["summary"]["backend_inconsistent_pairs"] == 0
+    assert payload["summary"]["hybrid_only_calls"] == 1
+    assert payload["summary"]["lexical_only_calls"] == 1
+    assert payload["summary"]["ground_truth_support_execution_diverged"] == 1
+
+
+def test_channel_audit_flags_same_call_with_different_lexical_order() -> None:
+    module = _load_channel_audit_module()
+    payload = module.audit(
+        _audit_execution(arm="lexical", intent="context resolver", lexical_rank=2),
+        _audit_execution(arm="hybrid", intent="context resolver", lexical_rank=5),
+        ("src/target.py",),
+    )
+    assert payload["classification"] == "backend-inconsistent"
+    assert payload["summary"]["backend_inconsistent_pairs"] == 1
+    assert payload["summary"]["ground_truth_support_backend_inconsistent"] == 1
