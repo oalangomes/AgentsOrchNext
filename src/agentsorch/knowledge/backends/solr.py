@@ -18,6 +18,15 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from agentsorch.context.resolution import QueryMatchEvidence
+from agentsorch.knowledge.fusion import (
+    DEFAULT_RRF_K,
+    FUSION_NORMALIZATION_IDENTITY,
+    FusionCandidate,
+    FusionChannelSignal,
+    FusionInput,
+    FusionKernel,
+    FusionRequest,
+)
 from agentsorch.knowledge.embedding import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     EmbeddingProvider,
@@ -1774,7 +1783,7 @@ class SolrBackend:
 
 
 
-_RRF_K = 60
+_RRF_K = DEFAULT_RRF_K
 
 
 @dataclass(frozen=True)
@@ -2196,6 +2205,51 @@ def _hybrid_response(
     dense_by_id = {
         str(item.item["id"]): item for item in dense_fusion_candidates
     }
+    fusion_input = FusionInput(
+        candidates=tuple(
+            FusionCandidate(
+                candidate_id=candidate_id,
+                source=str(
+                    (
+                        lexical_by_id[candidate_id].item
+                        if candidate_id in lexical_by_id
+                        else dense_by_id[candidate_id].item
+                    ).get("path", "")
+                ),
+                lexical=(
+                    None
+                    if candidate_id not in lexical_by_id
+                    else FusionChannelSignal(
+                        rank=lexical_by_id[candidate_id].rank,
+                        normalized_score=lexical_by_id[candidate_id].score,
+                        raw_score=lexical_by_id[candidate_id].raw_score,
+                    )
+                ),
+                dense=(
+                    None
+                    if candidate_id not in dense_by_id
+                    else FusionChannelSignal(
+                        rank=dense_by_id[candidate_id].rank,
+                        normalized_score=dense_by_id[candidate_id].score,
+                        raw_score=dense_by_id[candidate_id].raw_score,
+                    )
+                ),
+            )
+            for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id))
+        ),
+        max_results=scope.max_results,
+        normalization_identity=FUSION_NORMALIZATION_IDENTITY,
+    )
+    fusion_result = FusionKernel().fuse(
+        FusionRequest(
+            input=fusion_input,
+            strategy="rrf",
+            parameters={"k": _RRF_K},
+        )
+    )
+    fused_item_by_id = {
+        item.candidate_id: item for item in fusion_result.candidates
+    }
     fused: list[
         tuple[
             str,
@@ -2205,36 +2259,17 @@ def _hybrid_response(
             _SolrLexicalCandidate | None,
             _SolrDenseCandidate | None,
         ]
-    ] = []
-    for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id)):
-        lexical = lexical_by_id.get(candidate_id)
-        dense = dense_by_id.get(candidate_id)
-        lexical_contribution = (
-            0.0 if lexical is None else 1.0 / (_RRF_K + lexical.rank)
+    ] = [
+        (
+            fused_item.candidate_id,
+            fused_item.fused_score,
+            fused_item.lexical_contribution,
+            fused_item.dense_contribution,
+            lexical_by_id.get(fused_item.candidate_id),
+            dense_by_id.get(fused_item.candidate_id),
         )
-        dense_contribution = 0.0 if dense is None else 1.0 / (_RRF_K + dense.rank)
-        rrf_score = lexical_contribution + dense_contribution
-        fused.append(
-            (
-                candidate_id,
-                rrf_score,
-                lexical_contribution,
-                dense_contribution,
-                lexical,
-                dense,
-            )
-        )
-    fused.sort(
-        key=lambda item: (
-            -item[1],
-            min(
-                item[4].rank if item[4] is not None else 10**9,
-                item[5].rank if item[5] is not None else 10**9,
-            ),
-            item[0],
-        )
-    )
-    maximum_rrf_score = 2.0 / (_RRF_K + 1)
+        for fused_item in fusion_result.candidates
+    ]
     results: list[SearchResult] = []
     candidate_order: list[dict[str, object]] = []
     for fused_rank, (
@@ -2255,7 +2290,7 @@ def _hybrid_response(
             else _capabilities(knowledge_type, lexical.match)
         )
         capabilities = tuple(dict.fromkeys((*lexical_capabilities, *dense_capabilities)))
-        normalized_rrf = _clamp(rrf_score / maximum_rrf_score)
+        fused_item = fused_item_by_id[candidate_id]\n        normalized_rrf = fused_item.normalized_score
         matched_terms = () if lexical is None else lexical.match.matched_terms
         matched_signals = () if lexical is None else lexical.match.matched_signals
         query_matches = (
@@ -2280,6 +2315,18 @@ def _hybrid_response(
                 "fused_rank": fused_rank,
                 "lexical_rank": None if lexical is None else lexical.rank,
                 "dense_rank": None if dense is None else dense.rank,
+                "lexical_normalized_score": (
+                    None if lexical is None else lexical.score
+                ),
+                "dense_normalized_score": None if dense is None else dense.score,
+                "lexical_raw_score": None if lexical is None else lexical.raw_score,
+                "dense_raw_score": None if dense is None else dense.raw_score,
+                "fusion_strategy": fusion_result.strategy,
+                "fusion_parameters": dict(fusion_result.parameters),
+                "fusion_score": fused_item.fused_score,
+                "fusion_normalized_score": fused_item.normalized_score,
+                "fusion_input_fingerprint": fusion_result.input_fingerprint,
+                "fusion_normalization_identity": fusion_result.normalization_identity,
                 "rrf_score": rrf_score,
                 "rrf_lexical_contribution": lexical_contribution,
                 "rrf_dense_contribution": dense_contribution,
@@ -2390,7 +2437,10 @@ def _hybrid_response(
             "vector_only": False,
             "lexical_fallback": False,
             "hybrid_fusion": True,
-            "fusion_strategy": "rrf",
+            "fusion_strategy": fusion_result.strategy,
+            "fusion_parameters": dict(fusion_result.parameters),
+            "fusion_input_fingerprint": fusion_result.input_fingerprint,
+            "fusion_normalization_identity": fusion_result.normalization_identity,
             "rrf_k": _RRF_K,
             "reranker": False,
             "solr_lexical_query": _safe_query_telemetry(lexical_params),
