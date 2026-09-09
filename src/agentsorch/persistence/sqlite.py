@@ -23,6 +23,7 @@ from agentsorch.persistence.store import (
 )
 
 SQLITE_STORE_SCHEMA_VERSION = 1
+DEFAULT_SQLITE_BUSY_TIMEOUT_MS = 5000
 
 _MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -44,9 +45,22 @@ _MIGRATIONS: dict[int, tuple[str, ...]] = {
 class SQLiteDurableRecordStore:
     """SQLite implementation with explicit schema migration and transaction boundaries."""
 
-    def __init__(self, path: Path) -> None:
-        """Open or initialize the SQLite durable record store."""
+    def __init__(
+        self,
+        path: Path,
+        *,
+        busy_timeout_ms: int = DEFAULT_SQLITE_BUSY_TIMEOUT_MS,
+    ) -> None:
+        """Initialize one SQLite store with bounded lock contention handling."""
+
+        if (
+            isinstance(busy_timeout_ms, bool)
+            or not isinstance(busy_timeout_ms, int)
+            or busy_timeout_ms < 0
+        ):
+            raise ValueError("SQLite busy_timeout_ms must be a non-negative integer")
         self.path = Path(path)
+        self.busy_timeout_ms = busy_timeout_ms
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._transaction_active = False
@@ -55,9 +69,10 @@ class SQLiteDurableRecordStore:
             self.path,
             isolation_level=None,
             check_same_thread=False,
+            timeout=busy_timeout_ms / 1000,
         )
         self._connection.row_factory = sqlite3.Row
-        self._connection.execute("PRAGMA busy_timeout = 5000")
+        self._connection.execute(f"PRAGMA busy_timeout = {busy_timeout_ms}")
         try:
             self._migrate()
         except BaseException:
@@ -73,7 +88,8 @@ class SQLiteDurableRecordStore:
         *,
         schema_version: int = 1,
     ) -> DurableRecord:
-        """Create or replace one SQLite-backed record."""
+        """Create or replace one durable record."""
+
         _validate_identity(namespace, key)
         _validate_record_schema_version(schema_version)
         _, rendered = canonicalize_payload(payload)
@@ -81,7 +97,7 @@ class SQLiteDurableRecordStore:
 
         with self._lock:
             self._ensure_open()
-            self._connection.execute(
+            self._execute(
                 """
                 INSERT INTO durable_records (
                     namespace,
@@ -105,29 +121,32 @@ class SQLiteDurableRecordStore:
             return record
 
     def load(self, namespace: str, key: str) -> DurableRecord | None:
-        """Load one SQLite-backed record when present."""
+        """Load one addressed durable record when it exists."""
+
         _validate_identity(namespace, key)
         with self._lock:
             self._ensure_open()
             return self._load_locked(namespace, key)
 
     def delete(self, namespace: str, key: str) -> bool:
-        """Delete one SQLite-backed record and report whether it existed."""
+        """Delete one addressed durable record and report whether it existed."""
+
         _validate_identity(namespace, key)
         with self._lock:
             self._ensure_open()
-            cursor = self._connection.execute(
+            cursor = self._execute(
                 "DELETE FROM durable_records WHERE namespace = ? AND record_key = ?",
                 (namespace, key),
             )
             return cursor.rowcount > 0
 
     def list(self, namespace: str) -> tuple[DurableRecord, ...]:
-        """List one SQLite namespace in key order."""
+        """List one namespace in deterministic record-key order."""
+
         _validate_namespace(namespace)
         with self._lock:
             self._ensure_open()
-            rows = self._connection.execute(
+            rows = self._execute(
                 """
                 SELECT namespace, record_key, schema_version, payload_json, created_at, updated_at
                 FROM durable_records
@@ -140,34 +159,40 @@ class SQLiteDurableRecordStore:
 
     @contextmanager
     def transaction(self) -> Iterator[DurableRecordStore]:
-        """Apply enclosed SQLite operations atomically."""
+        """Commit enclosed operations atomically or roll them all back."""
+
         with self._lock:
             self._ensure_open()
             if self._transaction_active:
                 raise RuntimeError("nested durable-record transactions are not supported")
-            self._connection.execute("BEGIN IMMEDIATE")
+            self._execute("BEGIN IMMEDIATE")
             self._transaction_active = True
             try:
                 yield self
             except BaseException:
-                self._connection.execute("ROLLBACK")
+                self._execute("ROLLBACK")
                 raise
             else:
-                self._connection.execute("COMMIT")
+                self._execute("COMMIT")
             finally:
                 self._transaction_active = False
 
     def close(self) -> None:
         """Close the SQLite connection when no transaction is active."""
+
         with self._lock:
             if self._closed:
                 return
             if self._transaction_active:
-                raise RuntimeError("cannot close durable record store during an active transaction")
+                raise RuntimeError(
+                    "cannot close durable record store during an active transaction"
+                )
             self._connection.close()
             self._closed = True
 
     def __enter__(self) -> Self:
+        """Return this open store for context-manager use."""
+
         self._ensure_open()
         return self
 
@@ -177,6 +202,8 @@ class SQLiteDurableRecordStore:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        """Close this store when leaving a context-manager scope."""
+
         del exc_type, exc, traceback
         self.close()
 
@@ -195,25 +222,25 @@ class SQLiteDurableRecordStore:
                     raise UnsupportedStoreSchemaError(
                         f"missing durable SQLite store migration for schema {target}"
                     )
-                self._connection.execute("BEGIN IMMEDIATE")
+                self._execute("BEGIN IMMEDIATE")
                 try:
                     for statement in statements:
-                        self._connection.execute(statement)
-                    self._connection.execute(f"PRAGMA user_version = {target}")
+                        self._execute(statement)
+                    self._execute(f"PRAGMA user_version = {target}")
                 except BaseException:
-                    self._connection.execute("ROLLBACK")
+                    self._execute("ROLLBACK")
                     raise
                 else:
-                    self._connection.execute("COMMIT")
+                    self._execute("COMMIT")
 
     def _schema_version(self) -> int:
-        row = self._connection.execute("PRAGMA user_version").fetchone()
+        row = self._execute("PRAGMA user_version").fetchone()
         if row is None:
             raise RuntimeError("could not read durable SQLite store schema version")
         return int(row[0])
 
     def _load_locked(self, namespace: str, key: str) -> DurableRecord | None:
-        row = self._connection.execute(
+        row = self._execute(
             """
             SELECT namespace, record_key, schema_version, payload_json, created_at, updated_at
             FROM durable_records
@@ -233,6 +260,24 @@ class SQLiteDurableRecordStore:
             created_at=str(row["created_at"]),
             updated_at=str(row["updated_at"]),
         )
+
+    def _execute(
+        self,
+        statement: str,
+        parameters: tuple[object, ...] = (),
+    ) -> sqlite3.Cursor:
+        try:
+            return self._connection.execute(statement, parameters)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) in {
+                sqlite3.SQLITE_BUSY,
+                sqlite3.SQLITE_LOCKED,
+            }:
+                raise RuntimeError(
+                    "durable SQLite store is busy after "
+                    f"{self.busy_timeout_ms} ms: {self.path}"
+                ) from exc
+            raise
 
     def _ensure_open(self) -> None:
         if self._closed:
