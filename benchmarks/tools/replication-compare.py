@@ -12,7 +12,16 @@ def arm(name: str, artifact: Path):
     gt=[]
     for row in metrics.get("ground_truth",[]):
         pre=row.get("best_pre_cutoff") or {}
-        gt.append({"source":row.get("source"),"initial_recovered":row.get("initial_recovered"),"final_recovered":row.get("final_recovered"),"best_pre_cutoff_rank":pre.get("pre_cutoff_rank"),"best_pre_cutoff_channel":pre.get("channel")})
+        gt.append({
+            "source": row.get("source"),
+            "initial_recovered": row.get("initial_recovered"),
+            "final_recovered": row.get("final_recovered"),
+            "best_pre_cutoff_rank": pre.get("pre_cutoff_rank"),
+            "best_pre_cutoff_channel": pre.get("channel"),
+            "best_fused_rank": pre.get("fused_rank"),
+            "best_lexical_rank": pre.get("lexical_rank"),
+            "best_dense_rank": pre.get("dense_rank"),
+        })
     return {
         "arm":name,
         "classification":validation.get("classification"),

@@ -33,3 +33,16 @@ def test_original_006_native_defaults_remain_present():
     assert "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4" in harness
     assert "BENCHMARK_EXPECTED_REVISION" in harness
     assert "BENCHMARK_ROOT_OVERRIDE" in runner
+
+
+def test_replication_validator_understands_hybrid_fused_ranks() -> None:
+    validator = (ROOT / "benchmarks/006/native/validate.py").read_text(encoding="utf-8")
+    assert 'item.get("fused_rank")' in validator
+    assert '"lexical+dense"' in validator
+
+
+def test_replication_comparison_preserves_fusion_provenance() -> None:
+    comparison = (ROOT / "benchmarks/tools/replication-compare.py").read_text(encoding="utf-8")
+    assert '"best_fused_rank"' in comparison
+    assert '"best_lexical_rank"' in comparison
+    assert '"best_dense_rank"' in comparison

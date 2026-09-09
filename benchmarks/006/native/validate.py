@@ -175,13 +175,31 @@ def _pre_cutoff_rows(report: Mapping[str, Any]) -> list[dict[str, Any]]:
         for item in ordered:
             if not isinstance(item, Mapping):
                 continue
+            pre_cutoff_rank = item.get("pre_cutoff_rank")
+            fused_rank = item.get("fused_rank")
+            lexical_rank = item.get("lexical_rank")
+            dense_rank = item.get("dense_rank")
+            if pre_cutoff_rank is None and fused_rank is not None:
+                pre_cutoff_rank = fused_rank
+            channel = item.get("channel")
+            if channel is None:
+                if lexical_rank is not None and dense_rank is not None:
+                    channel = "lexical+dense"
+                elif lexical_rank is not None:
+                    channel = "lexical"
+                elif dense_rank is not None:
+                    channel = "dense"
             rows.append(
                 {
                     "call_index": call_index,
                     "provider": str(raw.get("provider", "")),
                     "mode": str(raw.get("mode", "")),
                     "need": metadata.get("context_need_ref"),
-                    "pre_cutoff_rank": item.get("pre_cutoff_rank"),
+                    "pre_cutoff_rank": pre_cutoff_rank,
+                    "fused_rank": fused_rank,
+                    "lexical_rank": lexical_rank,
+                    "dense_rank": dense_rank,
+                    "channel": channel,
                     "returned": bool(item.get("returned")),
                     "source": str(item.get("source", "")),
                     "score": item.get(
