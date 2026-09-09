@@ -9,9 +9,10 @@ if [[ -z "$BENCHMARK_DIR" || -z "$CORPUS_REPOSITORY" ]]; then
 fi
 BENCHMARK_DIR="$(cd "$BENCHMARK_DIR" && pwd)"
 ROOT="$(cd "$BENCHMARK_DIR/../.." && pwd)"
-PYTHON="${3:-$ROOT/.venv/bin/python}"
-if [[ ! -x "$PYTHON" || ! -d "$CORPUS_REPOSITORY/.git" ]]; then
-  echo "invalid Python or corpus repository" >&2
+source "$ROOT/benchmarks/tools/replication-env.sh"
+PYTHON="$(benchmark_resolve_python "$ROOT" "${3:-}")" || exit 2
+if ! benchmark_is_git_worktree "$CORPUS_REPOSITORY"; then
+  echo "Corpus path is not a Git worktree: $CORPUS_REPOSITORY" >&2
   exit 2
 fi
 

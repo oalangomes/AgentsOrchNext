@@ -9,7 +9,12 @@ if [[ -z "$BENCHMARK_DIR" || -z "$CORPUS_REPOSITORY" || ! "$MODE" =~ ^(lexical|d
 fi
 BENCHMARK_DIR="$(cd "$BENCHMARK_DIR" && pwd)"
 ROOT="$(cd "$BENCHMARK_DIR/../.." && pwd)"
-PYTHON="${4:-$ROOT/.venv/bin/python}"
+source "$ROOT/benchmarks/tools/replication-env.sh"
+PYTHON="$(benchmark_resolve_python "$ROOT" "${4:-}")" || exit 2
+if ! benchmark_is_git_worktree "$CORPUS_REPOSITORY"; then
+  echo "Corpus path is not a Git worktree: $CORPUS_REPOSITORY" >&2
+  exit 2
+fi
 FREEZE="$BENCHMARK_DIR/freeze.json"
 [[ -f "$FREEZE" ]] || { echo "missing freeze.json; run freeze.sh first" >&2; exit 3; }
 

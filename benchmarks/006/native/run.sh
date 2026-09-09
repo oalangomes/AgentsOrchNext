@@ -28,15 +28,16 @@ usage() {
 }
 
 NEUROTRACK_REPOSITORY="${1:-}"
-AGENTSORCH_PYTHON="${2:-$AGENTSORCH_ROOT/.venv/bin/python}"
+source "$AGENTSORCH_ROOT/benchmarks/tools/replication-env.sh"
+AGENTSORCH_PYTHON="$(benchmark_resolve_python "$AGENTSORCH_ROOT" "${2:-}")" || exit 2
 CANDIDATE_BUDGET="${3:-80}"
 
-if [[ -z "$NEUROTRACK_REPOSITORY" || ! -d "$NEUROTRACK_REPOSITORY/.git" ]]; then
+if [[ -z "$NEUROTRACK_REPOSITORY" ]]; then
   usage
   exit 2
 fi
-if [[ ! -x "$AGENTSORCH_PYTHON" ]]; then
-  echo "Python executable not found: $AGENTSORCH_PYTHON" >&2
+if ! benchmark_is_git_worktree "$NEUROTRACK_REPOSITORY"; then
+  echo "Corpus path is not a Git worktree: $NEUROTRACK_REPOSITORY" >&2
   exit 2
 fi
 if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
