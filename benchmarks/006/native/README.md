@@ -298,10 +298,11 @@ bash benchmarks/006/native/run-opensearch-dense.sh   /path/to/NeuroTrack_MS /pat
 bash benchmarks/006/native/run-opensearch-hybrid.sh  /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
 ```
 
-The OpenSearch dense/hybrid wrappers are prepared but do not claim a new
-NeuroTrack measurement until they are actually executed. Dense and hybrid use
-the same `EmbeddingProvider`, `embeddinggemma`, Projection v3 serializer
-identity and frozen candidate budgets as the Solr comparison.
+The OpenSearch dense/hybrid wrappers use the same `EmbeddingProvider`,
+`embeddinggemma`, Projection v3 serializer identity and frozen candidate
+budgets as the Solr comparison. The first controlled lexical/dense/hybrid
+measurement was executed on 2026-09-08 and is recorded in
+[`docs/benchmarks/benchmark-006-opensearch-dense-hybrid-2026-09-08.md`](../../../docs/benchmarks/benchmark-006-opensearch-dense-hybrid-2026-09-08.md).
 
 The final `80` remains the frozen request-global cumulative per-provider
 admission limit. Other values fail explicitly. Each explicit retrieval arm
@@ -325,3 +326,22 @@ Dense improved initial GT acquisition. Hybrid preserved 3/3 but did not add
 recall over dense-only in this corpus. The measured record also preserves the
 separate unresolved-context finding at the RequirementSatisfaction/grounding
 boundary; no benchmark-driven tuning is authorized by that observation.
+
+## Measured OpenSearch retrieval comparison — 2026-09-08
+
+The controlled #114 OpenSearch lexical/dense/hybrid measurement completed
+against the same frozen NeuroTrack corpus and Projection v3 contract used by
+#112.
+
+Summary:
+
+- lexical: 1/3 initial -> 3/3 final, FC0;
+- dense-only: 3/3 initial -> 3/3 final, FC0;
+- hybrid/RRF: 3/3 initial -> 3/3 final, FC0;
+- dense initial GT ranks: 7 / 5 / 2;
+- hybrid initial GT ranks: 14 / 12 / 1.
+
+The dense and hybrid initial ranks exactly reproduce the Solr #112 measurement.
+This is evidence that the backend-neutral retrieval policy and RRF semantics are
+portable across the two backends for this frozen experiment. It is not evidence
+that either backend or retrieval mode is universally superior.
