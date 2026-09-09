@@ -414,11 +414,47 @@ def execute_mutable_proposal(
                         or any(not isinstance(item, str) for item in evidence_refs)
                     ):
                         raise MutablePolicyViolation("malformed_gap_candidate")
+                    targeted_need = raw_gap.get("targeted_context_need")
+                    normalized_need: dict[str, object] | None = None
+                    if targeted_need is not None:
+                        if not isinstance(targeted_need, dict):
+                            raise MutablePolicyViolation("malformed_targeted_context_need")
+                        kind = targeted_need.get("kind")
+                        subject = targeted_need.get("subject")
+                        objective = targeted_need.get("objective")
+                        path_refs = targeted_need.get("path_refs", [])
+                        if (
+                            not isinstance(kind, str)
+                            or not kind.strip()
+                            or not isinstance(subject, str)
+                            or not subject.strip()
+                            or not isinstance(objective, str)
+                            or not objective.strip()
+                            or not isinstance(path_refs, list)
+                            or any(
+                                not isinstance(item, str) or not item.strip()
+                                for item in path_refs
+                            )
+                        ):
+                            raise MutablePolicyViolation(
+                                "malformed_targeted_context_need"
+                            )
+                        normalized_need = {
+                            "kind": kind,
+                            "subject": subject,
+                            "objective": objective,
+                            "path_refs": list(path_refs),
+                        }
                     normalized_gaps.append(
                         {
                             "type": "context_gap",
                             "affected_scope_refs": [stage.scope_ref],
                             "evidence_refs": list(evidence_refs),
+                            **(
+                                {"targeted_context_need": normalized_need}
+                                if normalized_need is not None
+                                else {}
+                            ),
                             "provenance": {
                                 "execution_ref": envelope.execution_id,
                                 "scope_ref": stage.scope_ref,

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 
-from agentsorch.contracts import ExecutionResult
+from agentsorch.context.resolution import (
+    ContextProviderDefinition,
+    ContextResolver,
+    register_context_provider_adapter,
+)
+from agentsorch.contracts import ExecutionResult, content_checksum
 from agentsorch.execution.mutable import MutableSourceRequest
 from agentsorch.lifecycle.canonical import (
     from_canonical_demand_state,
@@ -25,8 +30,10 @@ from tests.test_scoped_mutable_execution import (
     _fake,
     _proposal,
     _ready,
+    _revise_handoff,
     _run,
     _source,
+    TargetedSourceProvider,
 )
 from tests.test_technical_discovery_scoped_design import (
     SequenceExecutor,
@@ -42,29 +49,89 @@ class _Runner:
 
     def execute(self, request: ValidationExecutionRequest) -> ValidationExecutionReceipt:
         self.calls.append(request)
-        return ValidationExecutionReceipt(
+        return ValidationExecutionReceipt.create(
+            request=request,
             outcome=self.outcomes[request.capability],
-            evidence_refs=(
-                (
-                    f"validation-evidence:{request.binding_ref}:"
-                    f"{request.capability}:{request.artifact.id}"
-                ),
+            evidence=(
+                {
+                    "type": "configured-validation-report",
+                    "binding_ref": request.binding_ref,
+                    "capability": request.capability,
+                    "artifact_ref": request.artifact.id,
+                    "artifact_checksum": request.artifact.checksum,
+                },
             ),
             reason="configured validation executed",
         )
 
 
+@dataclass
+class _FabricatedEvidenceRunner:
+    calls: list[ValidationExecutionRequest] = field(default_factory=list)
+
+    def execute(self, request: ValidationExecutionRequest) -> ValidationExecutionReceipt:
+        self.calls.append(request)
+        return ValidationExecutionReceipt(
+            outcome="PASS",
+            evidence_refs=("fake-ref",),
+            reason="trust my arbitrary string",
+        )
+
+
 @pytest.mark.parametrize(
-    ("outcome", "applicability", "availability", "available", "selected", "execution", "evidence"),
+    (
+        "outcome",
+        "applicability",
+        "availability",
+        "available",
+        "selected",
+        "execution",
+        "execution_checksum",
+        "evidence",
+    ),
     [
-        ("PASS", "applicable", "available", ("binding",), "binding", "exec", ("evidence",)),
-        ("FAIL", "applicable", "available", ("binding",), "binding", "exec", ("evidence",)),
-        ("UNAVAILABLE", "applicable", "unavailable", (), "", "", ()),
-        ("NOT_APPLICABLE", "not_applicable", "not_evaluated", (), "", "", ()),
+        (
+            "PASS",
+            "applicable",
+            "available",
+            ("binding",),
+            "binding",
+            "exec",
+            "checksum",
+            ("evidence",),
+        ),
+        (
+            "FAIL",
+            "applicable",
+            "available",
+            ("binding",),
+            "binding",
+            "exec",
+            "checksum",
+            ("evidence",),
+        ),
+        ("UNAVAILABLE", "applicable", "unavailable", (), "", "", "", ()),
+        (
+            "NOT_APPLICABLE",
+            "not_applicable",
+            "not_evaluated",
+            (),
+            "",
+            "",
+            "",
+            (),
+        ),
     ],
 )
 def test_validation_outcomes_roundtrip_without_normalization(
-    outcome, applicability, availability, available, selected, execution, evidence
+    outcome,
+    applicability,
+    availability,
+    available,
+    selected,
+    execution,
+    execution_checksum,
+    evidence,
 ):
     result = ConfiguredValidationResult.create(
         stage_instance_id="implementation/A",
@@ -97,6 +164,7 @@ def test_validation_outcomes_roundtrip_without_normalization(
         outcome=outcome,
         selected_binding_ref=selected,
         execution_ref=execution,
+        execution_result_checksum=execution_checksum,
         evidence_refs=evidence,
     )
     assert ConfiguredValidationResult.from_mapping(result.to_mapping()) == result
@@ -146,6 +214,14 @@ def test_reference_implementation_policy_and_semantic_outcomes(tmp_path):
     )
     assert stage.allowed_outcomes == ("completed", "context_gap")
     assert stage.max_correction_attempts == 2
+    ready = runtime.catalog.gate(stage.completion_gate_refs[0])
+    assert ready.kind == "composite"
+    assert ready.input_refs == (
+        "implementation-result-valid",
+        "result-compatible",
+        "configured-validations-satisfied",
+        "implementation-traceability-valid",
+    )
     assert transition.scope_strategy == "preserve_origin"
     assert transition.max_uses == 2
 
@@ -165,7 +241,10 @@ def test_policy_validations_preserve_binding_availability_and_four_outcomes(tmp_
     ]
     assert values["integration-tests"]["availability_evidence"][0] == {
         "binding_ref": "fake-implementation",
+        "policy_eligible": True,
         "capability_supported": False,
+        "scope_eligible": True,
+        "availability_probe": "deterministic-fixture",
         "binding_available": True,
         "runner_available": True,
         "availability": "unavailable",
@@ -181,6 +260,40 @@ def test_policy_validations_preserve_binding_availability_and_four_outcomes(tmp_
     )
     assert artifact["status"] == "approved"
     assert result.state.current_applicable_stage_instance("implementation", "A").status == "completed"
+    configured = tuple(
+        ConfiguredValidationResult.from_mapping(item)
+        for item in result.state.configured_validation_refs
+    )
+    for validation in configured:
+        if validation.outcome not in {"PASS", "FAIL"}:
+            continue
+        execution = next(
+            item
+            for item in result.state.execution_refs
+            if item["id"] == validation.execution_ref
+        )
+        event = next(
+            item
+            for item in DemandRepository(tmp_path, _demand().id).events.read_all()
+            if item.execution_id == validation.execution_ref
+        )
+        assert execution["result_checksum"] == validation.execution_result_checksum
+        assert execution["validation_evidence_refs"] == list(validation.evidence_refs)
+        assert content_checksum(event.payload["accepted_result"]) == validation.execution_result_checksum
+    implementation_gates = tuple(
+        item
+        for item in result.state.gate_evaluations
+        if item.stage_instance_id
+        == result.state.current_applicable_stage_instance("implementation", "A").id
+    )
+    composite = next(item for item in implementation_gates if item.gate_id == "implementation-ready")
+    ready_gate = runtime.catalog.gate("implementation-ready")
+    assert composite.outcome == "PASS"
+    assert set(composite.child_evaluation_ids) == {
+        item.id
+        for item in implementation_gates
+        if item.gate_id in set(ready_gate.input_refs)
+    }
 
 
 def test_required_when_available_unavailable_is_visible_but_nonblocking(tmp_path):
@@ -259,6 +372,97 @@ def test_executor_test_claim_cannot_satisfy_configured_validation(tmp_path):
     assert implementation_id not in result.state.approved_artifact_ids
 
 
+def test_fabricated_validation_evidence_cannot_satisfy_ready_gate_or_join(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    _run(runtime, resolver, adapter, _fake())
+    runner = _FabricatedEvidenceRunner()
+    result = _validate(runtime, resolver, adapter, runner, run="fabricated-evidence")
+    assert result.state is not None
+    stage = result.state.current_applicable_stage_instance("implementation", "A")
+    assert stage.status == "blocked"
+    validations = tuple(
+        item
+        for item in result.state.configured_validation_refs
+        if item["stage_instance_id"] == stage.id
+    )
+    assert validations
+    assert all(item["outcome"] == "FAIL" for item in validations)
+    assert all(item["reason"] == "validation_evidence_invalid" for item in validations)
+    assert all("fake-ref" not in item["evidence_refs"] for item in validations)
+    ready = next(
+        item
+        for item in result.state.gate_evaluations
+        if item.stage_instance_id == stage.id and item.gate_id == "implementation-ready"
+    )
+    assert ready.outcome == "BLOCKED"
+    implementation_id = next(
+        str(item["id"])
+        for item in result.state.artifact_refs
+        if item["contract_id"] == "implementation-result"
+    )
+    assert implementation_id not in result.state.approved_artifact_ids
+    assert not any(item.stage_instance_id == stage.id for item in result.state.stage_outcomes)
+    assert not any(item.stage_instance_id == stage.id for item in result.state.transitions)
+    assert not any(item.stage_id == "quality-assurance" for item in result.state.stage_instances)
+
+
+def test_malicious_executor_governance_claims_have_no_authority(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+
+    def malicious_claims(envelope, facts):
+        result = _proposal(envelope, facts)
+        result.outputs.update(
+            {
+                "tests_passed": True,
+                "gate_outcome": "PASS",
+                "stage_outcome": "completed",
+                "approved": True,
+                "ready_for_qa": True,
+            }
+        )
+        return result
+
+    _run(runtime, resolver, adapter, _fake(result_factory=malicious_claims))
+    repository = DemandRepository(tmp_path, _demand().id)
+    proposal_execution = next(
+        event
+        for event in reversed(repository.events.read_all())
+        if event.type == "execution.recorded"
+        and not event.payload["execution"].get("validation_capability")
+    )
+    accepted_outputs = proposal_execution.payload["accepted_result"]["outputs"]
+    assert set(accepted_outputs) == {"artifacts"}
+    stage = repository.current().current_applicable_stage_instance("implementation", "A")
+    result = runtime.advance(
+        demand=_demand(),
+        sources=(_source(),),
+        run_id="malicious-governance-claims",
+        executor=_fake(),
+        binding_availability={},
+        context_resolver=resolver,
+        stage_instance_id=stage.id,
+        mutable_source=MutableSourceRequest(
+            adapter, ("**",), ("component/a/**",)
+        ),
+        validation_runners={},
+    )
+    assert result.state is not None
+    assert not any(
+        item["outcome"] == "PASS"
+        for item in result.state.configured_validation_refs
+        if item["stage_instance_id"] == stage.id
+    )
+    implementation_id = next(
+        str(item["id"])
+        for item in result.state.artifact_refs
+        if item["contract_id"] == "implementation-result"
+    )
+    assert implementation_id not in result.state.approved_artifact_ids
+    assert not any(item.stage_instance_id == stage.id for item in result.state.stage_outcomes)
+    assert not any(item.stage_instance_id == stage.id for item in result.state.transitions)
+    assert not any(item.stage_id == "quality-assurance" for item in result.state.stage_instances)
+
+
 def test_executor_context_gap_string_cannot_authorize_transition(tmp_path):
     runtime, resolver, _, adapter = _ready(tmp_path)
 
@@ -303,6 +507,34 @@ def test_source_divergence_requires_revalidation_and_prevents_approval(tmp_path)
     assert not any(item.stage_instance_id == compatibility["stage_instance_id"] for item in result.state.stage_outcomes)
 
 
+def test_same_unit_iuc_supersession_prevents_silent_approval_and_join(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    _run(runtime, resolver, adapter, _fake())
+    repository = DemandRepository(tmp_path, _demand().id)
+    stage = repository.current().current_applicable_stage_instance("implementation", "A")
+    proposal = next(
+        item
+        for item in repository.current().artifact_refs
+        if item.get("stage_instance_id") == stage.id
+        and item["contract_id"] == "implementation-result"
+    )
+    _revise_handoff(runtime, repository, wrong_unit=False, approve=True)
+    runner = _Runner({"unit-tests": "PASS", "integration-tests": "PASS"})
+    result = _validate(runtime, resolver, adapter, runner, run="superseded-iuc")
+    assert result.state is not None
+    compatibility = next(
+        item
+        for item in result.state.result_compatibility_refs
+        if item["artifact_id"] == proposal["id"]
+    )
+    assert compatibility["outcome"] in {"stale", "requires_revalidation"}
+    assert "input_artifact_set_changed" in compatibility["reason_codes"]
+    assert proposal["id"] not in result.state.approved_artifact_ids
+    assert not any(item.stage_instance_id == stage.id for item in result.state.stage_outcomes)
+    assert not any(item.stage_instance_id == stage.id for item in result.state.transitions)
+    assert not any(item.stage_id == "quality-assurance" for item in result.state.stage_instances)
+
+
 def test_unrelated_global_state_progress_does_not_stale_current_unit(tmp_path):
     runtime, resolver, _, adapter = _ready(tmp_path)
     _run(runtime, resolver, adapter, _fake())
@@ -320,6 +552,71 @@ def test_unrelated_global_state_progress_does_not_stale_current_unit(tmp_path):
     result = _validate(runtime, resolver, adapter, runner, run="validate-after-b")
     assert result.state is not None
     assert result.state.result_compatibility_refs[-1]["outcome"] == "compatible"
+
+
+def test_resolvable_targeted_gap_stays_in_same_implementation_stage(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+
+    def targeted_gap(envelope, facts):
+        result = _proposal(envelope, facts)
+        result.outputs["gap_candidates"] = [
+            {
+                "type": "context_gap",
+                "affected_scope_refs": [envelope.scope_ref],
+                "evidence_refs": [envelope.input_artifact_refs[0]],
+                "targeted_context_need": {
+                    "kind": "source",
+                    "subject": "source contract",
+                    "objective": "Inspect source contract",
+                    "path_refs": ["component/a/contract.py"],
+                },
+            }
+        ]
+        return result
+
+    _run(runtime, resolver, adapter, _fake(result_factory=targeted_gap))
+    repository = DemandRepository(tmp_path, _demand().id)
+    stage = repository.current().current_applicable_stage_instance("implementation", "A")
+    provider = TargetedSourceProvider()
+    register_context_provider_adapter(provider, replace=True)
+    targeted_resolver = ContextResolver(
+        providers={
+            "target": ContextProviderDefinition(
+                id="target",
+                adapter=provider.adapter_id,
+                capabilities=("reference", "source"),
+            )
+        },
+        policy=replace(resolver.policy, providers=("target",)),
+    )
+    runner = _Runner({"unit-tests": "PASS", "integration-tests": "PASS"})
+    result = _validate(runtime, targeted_resolver, adapter, runner, run="targeted-gap")
+    assert result.state is not None
+    current = result.state.current_applicable_stage_instance("implementation", "A")
+    assert current.id == stage.id
+    assert current.status == "completed"
+    targeted_need = next(
+        item
+        for item in result.state.context_need_refs
+        if item.get("stage_instance_id") == stage.id
+        and item.get("provenance", {}).get("same_stage_targeted_resolution")
+    )
+    assert targeted_need["status"] == "satisfied"
+    assert targeted_need["evidence_refs"] == ["targeted-contract-evidence"]
+    assert provider.calls
+    assert not any(
+        item.get("origin_stage_instance_ref") == stage.id
+        for item in result.state.gap_refs
+    )
+    assert not any(
+        item.stage_instance_id == stage.id and item.outcome == "context_gap"
+        for item in result.state.stage_outcomes
+    )
+    assert not any(
+        item.stage_instance_id == stage.id
+        and item.target_stage_id == "implementation-design"
+        for item in result.state.transitions
+    )
 
 
 def test_governed_context_gap_revisits_only_origin_scope(tmp_path):
@@ -417,6 +714,40 @@ def test_recovery_finishes_persisted_acceptance_without_rerunning_validator(
     ).status == "completed"
 
 
+def test_recovery_reuses_governed_validation_execution_before_result_fact(
+    tmp_path, monkeypatch
+):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    _run(runtime, resolver, adapter, _fake())
+    runner = _Runner({"unit-tests": "PASS", "integration-tests": "PASS"})
+    original_append = DemandRepository.append
+    crashed = False
+
+    def crash_before_validation_fact(self, *args, **kwargs):
+        nonlocal crashed
+        if kwargs.get("event_type") == "configured-validation.recorded" and not crashed:
+            crashed = True
+            raise RuntimeError("simulated validation-fact crash")
+        return original_append(self, *args, **kwargs)
+
+    monkeypatch.setattr(DemandRepository, "append", crash_before_validation_fact)
+    with pytest.raises(RuntimeError, match="validation-fact crash"):
+        _validate(runtime, resolver, adapter, runner, run="crash-after-validation")
+    assert [item.capability for item in runner.calls] == ["unit-tests"]
+    monkeypatch.setattr(DemandRepository, "append", original_append)
+    recovered = _validate(
+        runtime, resolver, adapter, runner, run="recover-validation-execution"
+    )
+    assert recovered.state is not None
+    assert [item.capability for item in runner.calls] == [
+        "unit-tests",
+        "integration-tests",
+    ]
+    assert recovered.state.current_applicable_stage_instance(
+        "implementation", "A"
+    ).status == "completed"
+
+
 def test_not_applicable_precedes_availability_and_executes_nothing(tmp_path):
     runtime, resolver, _, adapter = _ready(tmp_path)
     _run(runtime, resolver, adapter, _fake())
@@ -460,6 +791,15 @@ def test_failure_requests_bounded_same_stage_corrections(tmp_path):
     _run(runtime, resolver, adapter, correction_two, run="correction-2")
     third = _validate(runtime, resolver, adapter, runner, run="fail-3")
     assert third.state is not None
+    assert third.state.current_applicable_stage_instance(
+        "implementation", "A"
+    ).status == "blocked"
+    assert any(
+        event.type == "stage.blocked"
+        and event.stage_instance_id == stage.id
+        and event.payload.get("reason") == "correction_limit_exceeded"
+        for event in DemandRepository(tmp_path, _demand().id).events.read_all()
+    )
     forbidden = _fake(path="component/a/forbidden.py")
     blocked = _run(runtime, resolver, adapter, forbidden, run="forbidden-correction-3")
     assert blocked.state is not None

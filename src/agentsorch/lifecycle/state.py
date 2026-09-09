@@ -910,6 +910,36 @@ class DemandStateReducer:
                 raise StateConflictError(
                     "configured validation capability already has a result for this artifact"
                 )
+            if configured_result.execution_ref:
+                validation_execution = next(
+                    (
+                        item
+                        for item in executions
+                        if item.get("id") == configured_result.execution_ref
+                    ),
+                    None,
+                )
+                if validation_execution is None:
+                    raise StateConflictError(
+                        "configured validation execution is not governed"
+                    )
+                if (
+                    validation_execution.get("stage_instance_id")
+                    != configured_result.stage_instance_id
+                    or validation_execution.get("binding_id")
+                    != configured_result.selected_binding_ref
+                    or validation_execution.get("validation_capability")
+                    != configured_result.capability
+                    or validation_execution.get("result_checksum")
+                    != configured_result.execution_result_checksum
+                    or _string_tuple(
+                        validation_execution.get("validation_evidence_refs", [])
+                    )
+                    != configured_result.evidence_refs
+                ):
+                    raise StateConflictError(
+                        "configured validation execution correlation is invalid"
+                    )
             configured_validations = _append_unique_mapping(
                 configured_validations, configured_result.to_mapping(), key="id"
             )

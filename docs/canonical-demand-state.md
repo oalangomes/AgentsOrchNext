@@ -434,7 +434,10 @@ immutable activated unit-set record, the current deterministic unit-set
 reference/member identity, and scoped LifecycleContextView v2 records. Native
 v7 adds configured-validation results and relevant-input compatibility
 decisions as separate facts; neither is collapsed into structural
-`ValidationReport.valid`. Versions v1-v6 remain readable and are not
+`ValidationReport.valid`. Executed validation results reference a governed
+Execution, its accepted-result checksum and content-addressed evidence refs;
+the reducer rejects cross-stage, cross-binding, cross-capability or checksum
+correlation mismatches. Versions v1-v6 remain readable and are not
 reinterpreted. Promotion is an explicit persisted lifecycle migration event;
 no lossy coercion exists.
 

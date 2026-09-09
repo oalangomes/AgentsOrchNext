@@ -1246,6 +1246,9 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 self,
                 repository=repository,
                 state=state,
+                demand=demand,
+                sources=sources,
+                context_resolver=context_resolver,
                 stage=validation_stage,
                 run_id=run_id,
                 source_request=mutable_source,
@@ -3662,6 +3665,11 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         refs.update(str(item["id"]) for item in state.decision_refs if item.get("id"))
         for view in state.context_view_refs:
             refs.update(_strings(view.get("evidence_refs", [])))
+        for execution in state.execution_refs:
+            if execution.get("validation_capability"):
+                refs.update(
+                    _strings(execution.get("validation_evidence_refs", []))
+                )
         return frozenset(refs)
 
     def _configured_gap_outcome_for_type(

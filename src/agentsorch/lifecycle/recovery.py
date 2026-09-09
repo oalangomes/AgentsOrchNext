@@ -262,6 +262,9 @@ class ConfiguredLifecycleRecoveryMixin:
                 if item.type == "execution.recorded"
                 and item.stage_instance_id == stage.id
                 and item.sequence > started.sequence
+                and not _mapping(item.payload.get("execution", {})).get(
+                    "validation_capability"
+                )
             ),
             None,
         )
@@ -286,6 +289,9 @@ class ConfiguredLifecycleRecoveryMixin:
                 if item.type == "execution.recorded"
                 and item.stage_instance_id == stage_instance_id
                 and item.sequence > execution_event.sequence
+                and not _mapping(item.payload.get("execution", {})).get(
+                    "validation_capability"
+                )
             ),
             None,
         )
@@ -729,6 +735,48 @@ class ConfiguredLifecycleRecoveryMixin:
                 )
 
             definition = lifecycle.stage(stage.stage_id)
+            if execution.get("envelope_schema_version") == 5:
+                proposal_present = any(
+                    item.get("stage_instance_id") == stage.id
+                    and (
+                        f"{item.get('contract_id')}@"
+                        f"{item.get('contract_version')}"
+                    )
+                    in definition.outputs
+                    and item.get("status") != "superseded"
+                    for item in state.artifact_refs
+                )
+                if not proposal_present:
+                    state, resumed_proposal = resume_incomplete_governance(
+                        self,
+                        repository=repository,
+                        state=state,
+                        stage=stage,
+                        definition=definition,
+                        execution_event=execution_event,
+                        run_id=run_id,
+                    )
+                    if resumed_proposal:
+                        return state, True
+                if any(
+                    item.stage_instance_id == stage.id
+                    and item.gate_id in definition.completion_gate_refs
+                    for item in state.gate_evaluations
+                ):
+                    state, progressed = reconcile_recorded_mutable_validation(
+                        cast("ConfiguredLifecycleRuntime", runtime),
+                        repository=repository,
+                        state=state,
+                        stage=stage,
+                        run_id=run_id,
+                    )
+                    if progressed:
+                        return state, True
+                # Mutable execution is proposal-only. Until the dedicated
+                # validation gate exists, leave it running so the configured
+                # validator path can resume from any governed validation
+                # executions without replaying the coder or a validator.
+                continue
             bundle = self._gate_bundle_for_execution(
                 events,
                 stage_instance_id=stage.id,
@@ -754,17 +802,6 @@ class ConfiguredLifecycleRecoveryMixin:
                     run_id=run_id,
                 )
                 if resumed_partial:
-                    if execution.get("envelope_schema_version") == 5:
-                        state, progressed = reconcile_recorded_mutable_validation(
-                            cast("ConfiguredLifecycleRuntime", runtime),
-                            repository=repository,
-                            state=state,
-                            stage=stage,
-                            run_id=run_id,
-                        )
-                        if progressed:
-                            return state, True
-                        continue
                     if state.stage(stage.id).status == "blocked":
                         return state, True
                     events = repository.events.read_all()

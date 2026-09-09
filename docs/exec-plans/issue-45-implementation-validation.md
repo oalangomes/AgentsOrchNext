@@ -124,26 +124,26 @@ or audit effects.
 | AC-04 | four validation outcomes remain distinct | `test_validation_outcomes_roundtrip_without_normalization` | typed round-trip | passed |
 | AC-05 | required unavailable blocks without StageOutcome/join | `test_required_unavailable_blocks_without_outcome_or_transition` | negative state assertions | passed |
 | AC-06 | required-when-available absence remains limitation | `test_required_when_available_unavailable_is_visible_but_nonblocking` | limitation refs | passed |
-| AC-07 | executor text is not verifiable validation evidence | `test_executor_test_claim_cannot_satisfy_configured_validation` | negative approval assertions | passed |
+| AC-07 | validation evidence is governed, content-addressed and correlated to a persisted Execution | `test_policy_validations_preserve_binding_availability_and_four_outcomes`, `test_fabricated_validation_evidence_cannot_satisfy_ready_gate_or_join` | accepted-result checksum + execution/evidence refs + negative approval assertions | passed |
 | AC-08 | approval occurs only after implementation-ready PASS | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | gate/artifact/outcome state | passed |
-| AC-09 | composite gate is unit-scoped and traceable | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects` | scoped gate diagnostics | passed |
+| AC-09 | composite gate is unit-scoped with four auditable children | `test_reference_implementation_policy_and_semantic_outcomes`, `test_policy_validations_preserve_binding_availability_and_four_outcomes` | configured GateDefinition + child evaluation identities/scope | passed |
 | AC-10 | allowed outcomes exclude revision/block | `test_reference_implementation_policy_and_semantic_outcomes` | reference stage/schema | passed |
 | AC-11 | failure schedules same-Stage correction only | `test_failure_requests_bounded_same_stage_corrections` | Stage identity/events | passed |
-| AC-12 | two configured corrections, no third | `test_failure_requests_bounded_same_stage_corrections` | call/event counts | passed |
-| AC-13 | context gap is first-class and scoped | `test_governed_context_gap_revisits_only_origin_scope` | Gap state | passed |
-| AC-14 | context outcome requires context-gap-valid PASS | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition` | Gate/outcome ordering | passed |
+| AC-12 | second failed correction blocks immediately and no third executes | `test_failure_requests_bounded_same_stage_corrections` | configured count, terminal reason and zero third call | passed |
+| AC-13 | targeted governed ContextNeed resolves in the same StageInstance before lifecycle gap | `test_resolvable_targeted_gap_stays_in_same_implementation_stage` | satisfied Need; no Gap/outcome/transition | passed |
+| AC-14 | genuinely unresolved gap is first-class, scoped and requires context-gap-valid PASS | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition` | Gap/Gate/outcome ordering | passed |
 | AC-15 | scope-preserving transition is limited to two uses | `test_reference_implementation_policy_and_semantic_outcomes`, `test_transition_max_uses_is_lifecycle_scoped_across_runs` | config + transition counter | passed |
 | AC-16 | recovered A occurrences supersede old A | `test_governed_context_gap_revisits_only_origin_scope` | design/implementation lineage | passed |
 | AC-17 | unrelated B/C current work is preserved | `test_governed_context_gap_revisits_only_origin_scope` | sibling identity assertions | passed |
-| AC-18 | compatibility decision records relevant inputs | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | v7 compatibility record | passed |
-| AC-19 | same-unit IUC supersession prevents silent approval | `test_superseded_stage_cannot_execute_even_when_historical_status_is_ready`, `test_compatibility_outcomes_roundtrip` | currentness + stale contract | passed |
+| AC-18 | compatibility is a persisted child of implementation-ready and records relevant inputs | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | v7 compatibility record + composite child | passed |
+| AC-19 | approved same-unit IUC supersession prevents silent approval/join | `test_same_unit_iuc_supersession_prevents_silent_approval_and_join` | stale decision + negative approval/outcome/transition/QA assertions | passed |
 | AC-20 | unrelated state drift does not stale A | `test_unrelated_global_state_progress_does_not_stale_current_unit` | compatible decision | passed |
 | AC-21 | source revision divergence prevents approval | `test_source_divergence_requires_revalidation_and_prevents_approval` | source compatibility | passed |
-| AC-22 | policy violation is not ordinary correction | `test_scope_escape_and_unauthorized_capability_are_policy_violations` | zero retry/correction effect | passed |
+| AC-22 | policy violation and malicious authority claims are not ordinary correction/governance | `test_scope_escape_and_unauthorized_capability_are_policy_violations`, `test_malicious_executor_governance_claims_have_no_authority` | zero retry/correction and zero approval/outcome/join effects | passed |
 | AC-23 | join ignores historical completed occurrences | `test_join_does_not_recover_transition_until_all_current_children_complete` | current cohort recovery | passed |
 | AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects` | QA Stage/event count | passed |
 | AC-25 | limitations retain original status/refs for QA | `test_required_when_available_unavailable_is_visible_but_nonblocking` | v7 validation state | passed |
-| AC-26 | replay reconstructs all new state with zero effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator` | checksum/call counts | passed |
+| AC-26 | replay/recovery reconstructs new state with zero repeated validation effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_reuses_governed_validation_execution_before_result_fact`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator` | canonical equality, checksum and per-capability runner call counts | passed |
 
 ## Negative assertions
 
@@ -166,6 +166,31 @@ Prefer one explicit post-proposal validation/acceptance boundary that reuses the
 existing configured Gate, Stage lineage, TransitionResolver, current-applicable
 join, ExecutionAttempt and reducer infrastructure. Any new persisted semantic
 record requires a native versioned contract rather than an untyped/lossy adapter.
+
+Validation availability proves policy membership, declared capability,
+`implementation-unit` scope eligibility, the binding's governed availability
+probe result and runner presence. `CapabilityBinding@1` has no permission or
+environment constraint fields, so this slice does not claim those dimensions;
+adding them belongs to separately governed operational-profile work, not to an
+invented #45 default.
+
+Executed validations reuse `execution.recorded` and its accepted-result/audit
+path. Evidence identities derive from the execution identity, ordinal and
+canonical evidence content; the reducer admits an executed
+`ConfiguredValidationResult` only when execution, binding, capability, result
+checksum and evidence refs correlate.
+
+`implementation-ready` is a configured `all` composite of
+`implementation-result-valid`, `result-compatible`,
+`configured-validations-satisfied` and `implementation-traceability-valid`.
+Each child evaluation is persisted before the composite evaluation and carries
+the same scoped StageInstance identity.
+
+For a structured `context_gap` candidate that supplies an applicable targeted
+ContextNeed, the runtime first records and resolves that Need through the
+existing Context Resolver on the same StageInstance. A satisfied Need continues
+local validation without a Gap, StageOutcome or Transition; only an unresolved
+Need enters the existing first-class governed Gap path.
 
 ## Validation
 

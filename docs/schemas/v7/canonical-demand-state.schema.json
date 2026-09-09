@@ -241,7 +241,7 @@
   "$defs": {
     "configured_validation_result": {
       "type": "object",
-      "required": ["schema_version", "id", "stage_instance_id", "artifact_id", "policy_ref", "capability", "requirement", "applicability", "availability", "eligible_binding_refs", "available_binding_refs", "availability_evidence", "outcome", "selected_binding_ref", "execution_ref", "evidence_refs", "limitation", "reason", "checksum"],
+      "required": ["schema_version", "id", "stage_instance_id", "artifact_id", "policy_ref", "capability", "requirement", "applicability", "availability", "eligible_binding_refs", "available_binding_refs", "availability_evidence", "outcome", "selected_binding_ref", "execution_ref", "execution_result_checksum", "evidence_refs", "limitation", "reason", "checksum"],
       "properties": {
         "schema_version": {"const": 1}, "id": {"type": "string", "minLength": 1},
         "stage_instance_id": {"type": "string", "minLength": 1}, "artifact_id": {"type": "string", "minLength": 1},
@@ -254,6 +254,7 @@
         "availability_evidence": {"type": "array", "items": {"type": "object"}},
         "outcome": {"enum": ["PASS", "FAIL", "UNAVAILABLE", "NOT_APPLICABLE"]},
         "selected_binding_ref": {"type": "string"}, "execution_ref": {"type": "string"},
+        "execution_result_checksum": {"type": "string"},
         "evidence_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
         "limitation": {"type": "string"}, "reason": {"type": "string"},
         "checksum": {"type": "string", "minLength": 8}
@@ -508,6 +509,18 @@
         },
         "selection_reason": {
           "type": "string"
+        },
+        "validation_capability": {
+          "type": "string"
+        },
+        "validation_evidence_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string"}
+        },
+        "validation_evidence_checksums": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 8}
         }
       },
       "additionalProperties": false

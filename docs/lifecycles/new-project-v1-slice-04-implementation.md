@@ -308,17 +308,22 @@ Uma validação indisponível deve permanecer visível downstream, especialmente
 
 ## Gate `implementation-ready`
 
-Gate composto conceitual:
+Gate composto configurado e auditável:
 
 ```text
 implementation-ready/<unit>
               ALL
        ┌───────┼─────────┬──────────────┐
-       ▼       ▼         ▼              ▼
- ImplResult  source   applicable       traceability
-   valid     change    validations        valid
-             valid      satisfied
+       ▼             ▼               ▼              ▼
+ ImplResult       result         configured     implementation
+   valid        compatible       validations     traceability
+                                  satisfied         valid
 ```
+
+Os quatro nós são `GateEvaluation`s filhos persistidos; o gate composite
+referencia seus IDs e só produz `PASS` quando todos passam para a mesma
+`StageInstance`/unit. Compatibility não é metadado lateral e evidência de outra
+unit não satisfaz o gate atual.
 
 `applicable validations satisfied` significa respeitar a policy configurada, não exigir universalmente unit/integration/contract/e2e tests.
 
@@ -360,9 +365,9 @@ Novo `ImplementationUnitContext` aprovado gera nova Execution/Envelope para aque
 
 ## Request-context antes do lifecycle gap
 
-Conforme policy, Developer pode usar `request-context` para tentar resolver conhecimento local/targeted através dos mecanismos governados de ContextNeed/Resolver.
+Conforme policy, Developer pode usar `request-context` para tentar resolver conhecimento local/targeted através dos mecanismos governados de ContextNeed/Resolver. Um candidato estruturado e aplicável cria o `ContextNeed` na mesma `implementation/<unit>`; se ele for satisfeito, a validação continua localmente sem `StageOutcome=context_gap` nem transition.
 
-Broad rediscovery não autorizado não deve ser executado silenciosamente. Se o Need real exige trabalho técnico upstream, o executor reporta `context_gap` e o lifecycle roteia.
+Broad rediscovery não autorizado não deve ser executado silenciosamente. Somente se o Need permanecer não resolvido o runtime registra o `Gap`, avalia `implementation-context-gap-valid` e permite que o lifecycle roteie.
 
 ## Policy violations
 

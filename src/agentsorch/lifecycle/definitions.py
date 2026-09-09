@@ -1699,6 +1699,7 @@ class ConfiguredValidationResult:
     outcome: str
     selected_binding_ref: str = ""
     execution_ref: str = ""
+    execution_result_checksum: str = ""
     evidence_refs: tuple[str, ...] = ()
     limitation: str = ""
     reason: str = ""
@@ -1747,20 +1748,36 @@ class ConfiguredValidationResult:
         if self.outcome == "NOT_APPLICABLE":
             if self.applicability != "not_applicable" or self.availability != "not_evaluated":
                 raise ValueError("NOT_APPLICABLE must precede availability evaluation")
-            if self.selected_binding_ref or self.execution_ref or self.evidence_refs:
+            if (
+                self.selected_binding_ref
+                or self.execution_ref
+                or self.execution_result_checksum
+                or self.evidence_refs
+            ):
                 raise ValueError("NOT_APPLICABLE cannot claim execution evidence")
         elif self.outcome == "UNAVAILABLE":
             if self.applicability != "applicable" or self.availability != "unavailable":
                 raise ValueError("UNAVAILABLE requires applicable but unavailable capability")
-            if self.available_binding_refs or self.selected_binding_ref or self.execution_ref:
+            if (
+                self.available_binding_refs
+                or self.selected_binding_ref
+                or self.execution_ref
+                or self.execution_result_checksum
+            ):
                 raise ValueError("UNAVAILABLE cannot claim an available execution")
         else:
             if self.applicability != "applicable" or self.availability != "available":
                 raise ValueError("executed validation requires applicable and available capability")
             if self.selected_binding_ref not in self.available_binding_refs:
                 raise ValueError("selected validation binding must be available")
-            if not self.execution_ref or not self.evidence_refs:
-                raise ValueError("executed validation requires execution and evidence refs")
+            if (
+                not self.execution_ref
+                or not self.execution_result_checksum
+                or not self.evidence_refs
+            ):
+                raise ValueError(
+                    "executed validation requires correlated execution and evidence refs"
+                )
 
     @classmethod
     def create(
@@ -1779,6 +1796,7 @@ class ConfiguredValidationResult:
         outcome: str,
         selected_binding_ref: str = "",
         execution_ref: str = "",
+        execution_result_checksum: str = "",
         evidence_refs: tuple[str, ...] = (),
         limitation: str = "",
         reason: str = "",
@@ -1798,6 +1816,7 @@ class ConfiguredValidationResult:
             "outcome": outcome,
             "selected_binding_ref": selected_binding_ref,
             "execution_ref": execution_ref,
+            "execution_result_checksum": execution_result_checksum,
             "evidence_refs": list(evidence_refs),
             "limitation": limitation,
             "reason": reason,
@@ -1817,6 +1836,7 @@ class ConfiguredValidationResult:
             outcome=outcome,
             selected_binding_ref=selected_binding_ref,
             execution_ref=execution_ref,
+            execution_result_checksum=execution_result_checksum,
             evidence_refs=evidence_refs,
             limitation=limitation,
             reason=reason,
@@ -1843,6 +1863,9 @@ class ConfiguredValidationResult:
             outcome=str(data["outcome"]),
             selected_binding_ref=str(data.get("selected_binding_ref", "")),
             execution_ref=str(data.get("execution_ref", "")),
+            execution_result_checksum=str(
+                data.get("execution_result_checksum", "")
+            ),
             evidence_refs=_string_tuple(data.get("evidence_refs", [])),
             limitation=str(data.get("limitation", "")),
             reason=str(data.get("reason", "")),
@@ -1878,6 +1901,7 @@ class ConfiguredValidationResult:
             "outcome": self.outcome,
             "selected_binding_ref": self.selected_binding_ref,
             "execution_ref": self.execution_ref,
+            "execution_result_checksum": self.execution_result_checksum,
             "evidence_refs": list(self.evidence_refs),
             "limitation": self.limitation,
             "reason": self.reason,

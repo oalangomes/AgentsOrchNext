@@ -42,14 +42,21 @@ Demand -> ExecutionPlan -> CanonicalContextState
   execution.recorded; replay nao executa coder/provider, toca source ou regrava audit.
 - Slice 04B: `ConfiguredValidationResult` preserva applicability, availability,
   binding/execution, outcomes e evidence/limitations sem usar texto do executor
-  como prova; `ResultCompatibility` compara Envelope/ContextView/IUC/scope/source/
-  policy, sem tornar uma unit stale por `state_version` global;
+  como prova; cada validation executada reutiliza `execution.recorded`, accepted
+  result checksumado e evidence content-addressed; refs arbitrarias bloqueiam;
+- `ResultCompatibility` compara Envelope/ContextView/IUC/scope/source/policy, sem
+  tornar uma unit stale por `state_version` global, e participa como filho
+  auditavel do gate composite `implementation-ready` junto de artifact validity,
+  configured validations e traceability;
 - `implementation-ready/<unit>` PASS governa approval e `completed`; FAIL solicita
-  correction no mesmo StageInstance com limite configurado de 2, e required
-  `UNAVAILABLE` bloqueia sem StageOutcome/Transition;
-- `context_gap` first-class exige gate PASS, preserva somente a scope de origem e
-  tem no maximo 2 usos configurados; join considera occurrences current e o
-  replay/recovery nao repetem validators nem efeitos externos.
+  correction no mesmo StageInstance ate o limite configurado de 2, bloqueando
+  imediatamente quando a segunda correction falha; required `UNAVAILABLE`
+  bloqueia sem StageOutcome/Transition;
+- um `context_gap` estruturado tenta primeiro uma ContextNeed targeted governada
+  na mesma StageInstance; somente o Need nao resolvido entra no Gap first-class,
+  cujo gate preserva a scope de origem e tem no maximo 2 usos configurados;
+  join considera occurrences current e replay/recovery nao repetem validators
+  nem efeitos externos.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;
