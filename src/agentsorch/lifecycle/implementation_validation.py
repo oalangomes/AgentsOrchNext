@@ -349,6 +349,8 @@ def _execute_or_recover_validation(
     else:
         diagnostic: dict[str, object] = {
             "type": "validation-evidence-rejected",
+            "artifact_ref": candidate.id,
+            "artifact_checksum": candidate.checksum,
             "capability": capability,
             "binding_ref": binding_ref,
             "receipt_checksum": content_checksum(

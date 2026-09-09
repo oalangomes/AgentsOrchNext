@@ -1,6 +1,6 @@
 # Exec plan — Implementation validation, acceptance, scoped recovery and join
 
-status: active
+status: complete
 issue: #45
 owner: Codex
 
@@ -209,8 +209,50 @@ Run the current official GitHub Actions checks and the real Solr integration
 only if the final changed paths bring repository knowledge/Solr/CI integration
 into scope.
 
+Final local evidence on the corrected HEAD:
+
+- `git diff --check`: passed;
+- `ruff check src tests`: passed;
+- changed-production-file public-docstring Ruff check: passed;
+- `mypy src/agentsorch`: passed;
+- focused acceptance Harness: 26 passed;
+- `pytest -q`: 1,419 passed, 2 skipped;
+- branch coverage: 83.87%, above the required 70% floor;
+- comparable successful `main` run `34293763533` at commit `52bbe44`:
+  1,393 passed, 2 skipped and 83.92% coverage. The commits through synced
+  `609674d` changed documentation only, so the code baseline is equivalent;
+  the measured delta is -0.05 percentage points;
+- `python -m build`: passed and produced both sdist and wheel;
+- packaged defaults smoke check: passed;
+- `python scripts/verify_repository_guidance.py`: passed;
+- official fast-check selection: 88 passed;
+- real Solr integration: not applicable because no repository-knowledge, Solr,
+  integration-workflow or dependency path changed.
+
+## Architecture Guardian AUDIT
+
+Verdict: `PASS`.
+
+Scope reviewed: configured validation execution/evidence, result compatibility,
+composite readiness gating, targeted context resolution, scoped recovery/join,
+canonical state v7 and the new acceptance Harness.
+
+Invariants checked: AG-03, AG-04, AG-05, AG-08, AG-10, AG-13, AG-17, AG-18,
+AG-20.
+
+Findings: none after correction. The audit identified and the implementation
+closed one recovery gap: governed rejection evidence now retains the artifact,
+binding and capability correlation needed to resume after a crash without
+rerunning the rejected validation. The dedicated regression proves that path.
+
+Missing regression proof: none for the issue boundary. Scope drift: none; in
+particular, the slice does not invent permission/environment fields absent from
+`CapabilityBinding@1`, does not add executor-specific policy, and does not alter
+repository knowledge or Solr behavior.
+
 ## Completion record
 
-- final status: pending
-- merged PR: pending
-- residual risks: pending
+- final status: complete
+- merged PR: not performed; the user explicitly requested PR creation without merge
+- residual risks: permission/environment availability cannot be claimed until a
+  separately versioned binding/operational contract represents it

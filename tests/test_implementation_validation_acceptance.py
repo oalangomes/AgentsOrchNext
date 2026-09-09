@@ -1,4 +1,4 @@
-"""Golden Harness for Slice 04B implementation validation and acceptance."""
+"""Acceptance tests for governed implementation validation and scoped recovery."""
 
 from __future__ import annotations
 
@@ -746,6 +746,46 @@ def test_recovery_reuses_governed_validation_execution_before_result_fact(
     assert recovered.state.current_applicable_stage_instance(
         "implementation", "A"
     ).status == "completed"
+
+
+def test_recovery_reuses_governed_rejection_of_fabricated_evidence(
+    tmp_path, monkeypatch
+):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+    _run(runtime, resolver, adapter, _fake())
+    runner = _FabricatedEvidenceRunner()
+    original_append = DemandRepository.append
+    crashed = False
+
+    def crash_before_validation_fact(self, *args, **kwargs):
+        nonlocal crashed
+        if kwargs.get("event_type") == "configured-validation.recorded" and not crashed:
+            crashed = True
+            raise RuntimeError("simulated rejected-validation-fact crash")
+        return original_append(self, *args, **kwargs)
+
+    monkeypatch.setattr(DemandRepository, "append", crash_before_validation_fact)
+    with pytest.raises(RuntimeError, match="rejected-validation-fact crash"):
+        _validate(runtime, resolver, adapter, runner, run="crash-after-rejection")
+    assert [item.capability for item in runner.calls] == ["unit-tests"]
+
+    monkeypatch.setattr(DemandRepository, "append", original_append)
+    recovered = _validate(runtime, resolver, adapter, runner, run="recover-rejection")
+    assert recovered.state is not None
+    assert [item.capability for item in runner.calls] == [
+        "unit-tests",
+        "integration-tests",
+    ]
+    stage = recovered.state.current_applicable_stage_instance("implementation", "A")
+    assert stage.status == "blocked"
+    validations = tuple(
+        item
+        for item in recovered.state.configured_validation_refs
+        if item["stage_instance_id"] == stage.id
+    )
+    assert validations
+    assert all(item["reason"] == "validation_evidence_invalid" for item in validations)
+    assert all("fake-ref" not in item["evidence_refs"] for item in validations)
 
 
 def test_not_applicable_precedes_availability_and_executes_nothing(tmp_path):
