@@ -16,12 +16,20 @@ if ! benchmark_is_git_worktree "$CORPUS_REPOSITORY"; then
   exit 2
 fi
 
-mapfile -t META < <("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" <<'PY'
+if ! META_OUTPUT="$("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" <<'PY'
 import json,sys
 p=json.load(open(sys.argv[1], encoding="utf-8"))
 print(p["benchmark_id"]); print(p["repository"]); print(p["revision"])
 PY
-)
+)"; then
+  echo "Benchmark definition metadata could not be loaded." >&2
+  exit 3
+fi
+mapfile -t META <<<"$META_OUTPUT"
+if [[ "${#META[@]}" -ne 3 ]]; then
+  echo "Benchmark definition metadata is incomplete." >&2
+  exit 3
+fi
 BENCHMARK_ID="${META[0]}"
 REPOSITORY_ID="${META[1]}"
 REVISION="${META[2]}"

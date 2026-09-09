@@ -18,25 +18,33 @@ fi
 FREEZE="$BENCHMARK_DIR/freeze.json"
 [[ -f "$FREEZE" ]] || { echo "missing freeze.json; run freeze.sh first" >&2; exit 3; }
 
-mapfile -t META < <("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" "$FREEZE" <<'PY'
-import hashlib,json,sys
+if ! META_OUTPUT="$("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" "$FREEZE" <<'PY'
+import hashlib,json,subprocess,sys
 from pathlib import Path
 benchmark_path=Path(sys.argv[1]); freeze_path=Path(sys.argv[2]); root=benchmark_path.parent
 b=json.load(open(benchmark_path,encoding="utf-8")); f=json.load(open(freeze_path,encoding="utf-8"))
-current=__import__("subprocess").check_output(["git","-C",str(root.parent.parent),"rev-parse","HEAD"],text=True).strip()
+current=subprocess.check_output(["git","-C",str(root.parent.parent),"rev-parse","HEAD"],text=True).strip()
 if current != f.get("agentsorch_commit"):
     raise SystemExit("AgentsOrch code drift after freeze; freeze again before running arms")
 for key in ("benchmark_id","repository","revision"):
     if b[key] != f[key]: raise SystemExit(f"freeze drift: {key}")
 digest=hashlib.sha256()
 for name in ("benchmark.json","demand.txt","context-needs.json","ground-truth.json"):
-    data=(root/name).read_bytes(); digest.update(name.encode()); digest.update(b"\\0"); digest.update(data)
+    data=(root/name).read_bytes(); digest.update(name.encode()); digest.update(b"\0"); digest.update(data)
 actual="sha256:"+digest.hexdigest()
 if actual != f.get("benchmark_definition_checksum"):
     raise SystemExit("benchmark definition changed after freeze")
 print(b["benchmark_id"]); print(b["repository"]); print(b["revision"]); print(f["corpus_checksum"]); print(f["projection_fingerprint"])
 PY
-)
+)"; then
+  echo "Benchmark freeze validation failed; no retrieval arm was started." >&2
+  exit 3
+fi
+mapfile -t META <<<"$META_OUTPUT"
+if [[ "${#META[@]}" -ne 5 ]]; then
+  echo "Benchmark freeze validation returned incomplete metadata." >&2
+  exit 3
+fi
 export BENCHMARK_ID="${META[0]}"
 export BENCHMARK_REPOSITORY_ID="${META[1]}"
 export BENCHMARK_EXPECTED_REVISION="${META[2]}"
