@@ -1689,7 +1689,8 @@ def _hybrid_response(
         capabilities = tuple(
             dict.fromkeys((*lexical_capabilities, *dense_capabilities))
         )
-        fused_item = fused_item_by_id[candidate_id]\n        normalized_rrf = fused_item.normalized_score
+        fused_item = fused_item_by_id[candidate_id]
+        normalized_rrf = fused_item.normalized_score
         matched_terms = (
             ()
             if lexical_match is None
