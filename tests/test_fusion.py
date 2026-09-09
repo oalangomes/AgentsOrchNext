@@ -167,3 +167,61 @@ def test_fusion_kernel_fails_closed_for_invalid_input_or_strategy() -> None:
                 strategy="normalized-score",  # type: ignore[arg-type]
             )
         )
+
+
+
+def test_fusion_input_round_trip_preserves_fingerprint() -> None:
+    original = FusionInput(
+        (
+            FusionCandidate(
+                candidate_id="a",
+                source="a.py",
+                lexical=_signal(2, 0.7, 12.0),
+                dense=_signal(1, 0.9, 0.91),
+            ),
+        ),
+        10,
+    )
+
+    restored = FusionInput.from_mapping(original.to_mapping())
+
+    assert restored == original
+    assert restored.fingerprint == original.fingerprint
+
+
+def test_fusion_result_output_fingerprint_is_deterministic() -> None:
+    fusion_input = FusionInput(
+        (
+            FusionCandidate(
+                candidate_id="a",
+                source="a.py",
+                dense=_signal(1, 0.9),
+            ),
+        ),
+        10,
+    )
+    kernel = FusionKernel()
+
+    first = kernel.fuse(FusionRequest(input=fusion_input, parameters={"k": 60}))
+    second = kernel.fuse(FusionRequest(input=fusion_input, parameters={"k": 60}))
+
+    assert first.output_fingerprint == second.output_fingerprint
+    assert first.to_mapping()["output_fingerprint"] == first.output_fingerprint
+
+
+def test_fusion_input_round_trip_fails_closed_on_tampered_fingerprint() -> None:
+    original = FusionInput(
+        (
+            FusionCandidate(
+                candidate_id="a",
+                source="a.py",
+                dense=_signal(1, 0.9),
+            ),
+        ),
+        10,
+    )
+    captured = original.to_mapping()
+    captured["max_results"] = 9
+
+    with pytest.raises(FusionConfigurationError):
+        FusionInput.from_mapping(captured)

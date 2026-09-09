@@ -71,7 +71,10 @@ class FusionInput:
     def fingerprint(self) -> str:
         """Return a canonical fingerprint independent from backend iteration order."""
 
-        payload = {
+        return _fingerprint(self._fingerprint_mapping())
+
+    def _fingerprint_mapping(self) -> dict[str, object]:
+        return {
             "schema_version": 1,
             "max_results": self.max_results,
             "normalization_identity": self.normalization_identity,
@@ -83,13 +86,55 @@ class FusionInput:
                 )
             ],
         }
-        encoded = json.dumps(
-            payload,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode("utf-8")
-        return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+    def to_mapping(self, *, include_raw_scores: bool = True) -> dict[str, object]:
+        """Serialize this bounded input for audit and deterministic replay."""
+
+        return {
+            "schema_version": 1,
+            "max_results": self.max_results,
+            "normalization_identity": self.normalization_identity,
+            "candidates": [
+                _candidate_mapping(
+                    candidate,
+                    include_raw_scores=include_raw_scores,
+                )
+                for candidate in sorted(
+                    self.candidates,
+                    key=lambda item: item.candidate_id,
+                )
+            ],
+            "fingerprint": self.fingerprint,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> "FusionInput":
+        """Restore and verify a captured fusion input."""
+
+        raw_candidates = value.get("candidates")
+        if not isinstance(raw_candidates, list):
+            raise FusionConfigurationError("fusion input candidates must be a list")
+        candidates = tuple(
+            _candidate_from_mapping(item)
+            for item in raw_candidates
+            if isinstance(item, Mapping)
+        )
+        if len(candidates) != len(raw_candidates):
+            raise FusionConfigurationError("fusion input candidate entry is invalid")
+        raw_max_results = value.get("max_results")
+        if isinstance(raw_max_results, bool) or not isinstance(raw_max_results, int):
+            raise FusionConfigurationError("fusion input max_results must be an integer")
+        fusion_input = cls(
+            candidates=candidates,
+            max_results=raw_max_results,
+            normalization_identity=str(value.get("normalization_identity", "")),
+        )
+        captured = value.get("fingerprint")
+        if captured is not None and str(captured) != fusion_input.fingerprint:
+            raise FusionConfigurationError(
+                "fusion input fingerprint does not match captured content"
+            )
+        return fusion_input
 
 
 @dataclass(frozen=True)
@@ -130,6 +175,64 @@ class FusionResult:
     parameters: Mapping[str, object]
     input_fingerprint: str
     normalization_identity: str
+
+    @property
+    def output_fingerprint(self) -> str:
+        """Fingerprint deterministic strategy output for replay validation."""
+
+        return _fingerprint(
+            {
+                "schema_version": 1,
+                "strategy": self.strategy,
+                "parameters": dict(self.parameters),
+                "input_fingerprint": self.input_fingerprint,
+                "normalization_identity": self.normalization_identity,
+                "candidates": [
+                    {
+                        "candidate_id": item.candidate_id,
+                        "source": item.source,
+                        "lexical_rank": item.lexical_rank,
+                        "dense_rank": item.dense_rank,
+                        "fused_score": item.fused_score,
+                        "normalized_score": item.normalized_score,
+                        "fused_rank": item.fused_rank,
+                        "returned": item.returned,
+                    }
+                    for item in self.candidates
+                ],
+            }
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        """Serialize deterministic fusion output for audit/replay artifacts."""
+
+        return {
+            "schema_version": 1,
+            "strategy": self.strategy,
+            "parameters": dict(self.parameters),
+            "input_fingerprint": self.input_fingerprint,
+            "normalization_identity": self.normalization_identity,
+            "output_fingerprint": self.output_fingerprint,
+            "candidates": [
+                {
+                    "candidate_id": item.candidate_id,
+                    "source": item.source,
+                    "lexical_rank": item.lexical_rank,
+                    "dense_rank": item.dense_rank,
+                    "lexical_normalized_score": item.lexical_normalized_score,
+                    "dense_normalized_score": item.dense_normalized_score,
+                    "lexical_raw_score": item.lexical_raw_score,
+                    "dense_raw_score": item.dense_raw_score,
+                    "fused_score": item.fused_score,
+                    "normalized_score": item.normalized_score,
+                    "fused_rank": item.fused_rank,
+                    "lexical_contribution": item.lexical_contribution,
+                    "dense_contribution": item.dense_contribution,
+                    "returned": item.returned,
+                }
+                for item in self.candidates
+            ],
+        }
 
 
 class FusionKernel:
@@ -234,6 +337,86 @@ class FusionKernel:
             input_fingerprint=request.input.fingerprint,
             normalization_identity=request.input.normalization_identity,
         )
+
+
+def _fingerprint(value: object) -> str:
+    encoded = json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def _candidate_mapping(
+    candidate: FusionCandidate,
+    *,
+    include_raw_scores: bool,
+) -> dict[str, object]:
+    return {
+        "candidate_id": candidate.candidate_id,
+        "source": candidate.source,
+        "lexical": _channel_mapping(
+            candidate.lexical,
+            include_raw_score=include_raw_scores,
+        ),
+        "dense": _channel_mapping(
+            candidate.dense,
+            include_raw_score=include_raw_scores,
+        ),
+    }
+
+
+def _channel_mapping(
+    signal: FusionChannelSignal | None,
+    *,
+    include_raw_score: bool,
+) -> dict[str, object] | None:
+    if signal is None:
+        return None
+    payload: dict[str, object] = {
+        "rank": signal.rank,
+        "normalized_score": signal.normalized_score,
+    }
+    if include_raw_score:
+        payload["raw_score"] = signal.raw_score
+    return payload
+
+
+def _candidate_from_mapping(value: Mapping[str, object]) -> FusionCandidate:
+    return FusionCandidate(
+        candidate_id=str(value.get("candidate_id", "")),
+        source=str(value.get("source", "")),
+        lexical=_channel_from_mapping(value.get("lexical")),
+        dense=_channel_from_mapping(value.get("dense")),
+    )
+
+
+def _channel_from_mapping(value: object) -> FusionChannelSignal | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise FusionConfigurationError("fusion channel signal must be an object or null")
+    raw_rank = value.get("rank")
+    raw_score = value.get("normalized_score")
+    if isinstance(raw_rank, bool) or not isinstance(raw_rank, int):
+        raise FusionConfigurationError("fusion channel rank must be an integer")
+    if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+        raise FusionConfigurationError(
+            "fusion channel normalized_score must be numeric"
+        )
+    raw_raw_score = value.get("raw_score")
+    if raw_raw_score is not None and (
+        isinstance(raw_raw_score, bool)
+        or not isinstance(raw_raw_score, (int, float))
+    ):
+        raise FusionConfigurationError("fusion channel raw_score must be numeric or null")
+    return FusionChannelSignal(
+        rank=raw_rank,
+        normalized_score=float(raw_score),
+        raw_score=None if raw_raw_score is None else float(raw_raw_score),
+    )
 
 
 def _candidate_fingerprint_mapping(candidate: FusionCandidate) -> dict[str, object]:

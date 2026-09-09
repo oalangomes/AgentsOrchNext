@@ -2442,6 +2442,8 @@ def _hybrid_response(
             "fusion_parameters": dict(fusion_result.parameters),
             "fusion_input_fingerprint": fusion_result.input_fingerprint,
             "fusion_normalization_identity": fusion_result.normalization_identity,
+            "fusion_input": fusion_input.to_mapping(include_raw_scores=True),
+            "fusion_output_fingerprint": fusion_result.output_fingerprint,
             "rrf_k": _RRF_K,
             "reranker": False,
             "solr_lexical_query": _safe_query_telemetry(lexical_params),
