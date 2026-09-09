@@ -145,13 +145,56 @@ def _rank_map(call: Mapping[str, Any]) -> dict[str, int]:
     order = call.get("lexical_order", [])
     if not isinstance(order, list):
         return {}
-    return {
-        str(item["source"]): int(item["lexical_rank"])
-        for item in order
-        if isinstance(item, Mapping)
-        and item.get("source")
-        and item.get("lexical_rank") is not None
-    }
+    best: dict[str, int] = {}
+    for item in order:
+        if (
+            not isinstance(item, Mapping)
+            or not item.get("source")
+            or item.get("lexical_rank") is None
+        ):
+            continue
+        source = str(item["source"])
+        rank = int(str(item["lexical_rank"]))
+        previous = best.get(source)
+        if previous is None or rank < previous:
+            best[source] = rank
+    return best
+
+
+def _best_optional_rank(
+    items: list[Mapping[str, Any]],
+    key: str,
+) -> int | None:
+    values: list[int] = []
+    for item in items:
+        value = item.get(key)
+        if value is None:
+            continue
+        try:
+            values.append(int(str(value)))
+        except ValueError:
+            continue
+    return min(values) if values else None
+
+
+def _source_rows(call: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    order = call.get("lexical_order", [])
+    if not isinstance(order, list):
+        return {}
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for item in order:
+        if isinstance(item, Mapping) and item.get("source"):
+            grouped[str(item["source"])].append(item)
+    rows: dict[str, dict[str, Any]] = {}
+    for source, items in grouped.items():
+        rows[source] = {
+            "source": source,
+            "lexical_rank": _best_optional_rank(items, "lexical_rank"),
+            "fused_rank": _best_optional_rank(items, "fused_rank"),
+            "dense_rank": _best_optional_rank(items, "dense_rank"),
+            "candidate_count_for_source": len(items),
+        }
+    return rows
 
 
 def _pair_status(lexical: Mapping[str, Any], hybrid: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -236,21 +279,18 @@ def audit(
     gt_set = set(ground_truth)
     for call in hybrid_calls:
         pair = pair_by_hybrid_ordinal.get(int(call["ordinal"]))
-        lexical_ranks = _rank_map(call)
-        for item in call["lexical_order"]:
-            if not isinstance(item, Mapping):
-                continue
-            source = str(item.get("source", ""))
-            if source not in gt_set:
-                continue
+        source_rows = _source_rows(call)
+        for source in sorted(gt_set & set(source_rows)):
+            item = source_rows[source]
             row: dict[str, Any] = {
                 "source": source,
                 "hybrid_call_ordinal": call["ordinal"],
                 "mode": call["mode"],
                 "need": call["need"],
-                "hybrid_lexical_rank": lexical_ranks.get(source),
+                "hybrid_lexical_rank": item.get("lexical_rank"),
                 "hybrid_fused_rank": item.get("fused_rank"),
                 "hybrid_dense_rank": item.get("dense_rank"),
+                "candidate_count_for_source": item.get("candidate_count_for_source"),
                 "call_fingerprint": call["fingerprint"],
             }
             if pair is None:

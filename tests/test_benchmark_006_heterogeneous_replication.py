@@ -178,3 +178,37 @@ def test_channel_audit_flags_same_call_with_different_lexical_order() -> None:
     assert payload["classification"] == "backend-inconsistent"
     assert payload["summary"]["backend_inconsistent_pairs"] == 1
     assert payload["summary"]["ground_truth_support_backend_inconsistent"] == 1
+
+
+def test_channel_audit_collapses_multiple_chunks_to_best_source_ranks() -> None:
+    module = _load_channel_audit_module()
+    execution = _audit_execution(
+        arm="hybrid",
+        intent="context resolver",
+        lexical_rank=5,
+    )
+    providers = execution["production_audits"]["context_resolution"]["report"]["providers"]
+    order = providers[0]["metadata"]["candidate_order_before_cutoff"]
+    order.extend([
+        {
+            "source": "src/target.py",
+            "lexical_rank": 2,
+            "fused_rank": 3,
+            "dense_rank": 4,
+            "returned": True,
+        },
+        {
+            "source": "src/target.py",
+            "lexical_rank": 7,
+            "fused_rank": 1,
+            "dense_rank": 2,
+            "returned": True,
+        },
+    ])
+    calls = module._calls(execution, arm="hybrid")
+    assert module._rank_map(calls[0])["src/target.py"] == 2
+    source = module._source_rows(calls[0])["src/target.py"]
+    assert source["lexical_rank"] == 2
+    assert source["fused_rank"] == 1
+    assert source["dense_rank"] == 2
+    assert source["candidate_count_for_source"] == 3
