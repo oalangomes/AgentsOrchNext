@@ -2,17 +2,17 @@
 set -euo pipefail
 
 NATIVE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BENCHMARK_ROOT="$(cd "$NATIVE_ROOT/.." && pwd)"
+DEFAULT_BENCHMARK_ROOT="$(cd "$NATIVE_ROOT/.." && pwd)"\nBENCHMARK_ROOT="${BENCHMARK_ROOT_OVERRIDE:-$DEFAULT_BENCHMARK_ROOT}"
 AGENTSORCH_ROOT="$(cd "$BENCHMARK_ROOT/../.." && pwd)"
 
-EXPECTED_REVISION="74ce3244956a65baed61f1dae6f498cb2be4f3b7"
-EXPECTED_CORPUS_CHECKSUM="f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
-EXPECTED_PROJECTION_FINGERPRINT="sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
+EXPECTED_REVISION="${BENCHMARK_EXPECTED_REVISION:-74ce3244956a65baed61f1dae6f498cb2be4f3b7}"
+EXPECTED_CORPUS_CHECKSUM="${BENCHMARK_EXPECTED_CORPUS_CHECKSUM:-f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4}"
+EXPECTED_PROJECTION_FINGERPRINT="${BENCHMARK_EXPECTED_PROJECTION_FINGERPRINT:-sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462}"
 EXPECTED_K=80
 REPOSITORY_ID="${BENCHMARK_REPOSITORY_ID:-oalangomes/NeuroTrack_MS}"
 SOLR_URL="${SOLR_URL:-http://localhost:8983/solr}"
 SOLR_COLLECTION="${SOLR_COLLECTION:-agentsorch-knowledge}"
-DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
+DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"\nCONFIG_SOURCE="${BENCHMARK_CONFIG_SOURCE:-$BENCHMARK_ROOT/config}"\nDEMAND_PATH="${BENCHMARK_DEMAND:-$BENCHMARK_ROOT/demand.txt}"\nCONTEXT_NEEDS_PATH="${BENCHMARK_CONTEXT_NEEDS:-$NATIVE_ROOT/context-needs.json}"\nGROUND_TRUTH_PATH="${BENCHMARK_GROUND_TRUTH:-$BENCHMARK_ROOT/ground-truth.json}"\nARTIFACT_ROOT="${BENCHMARK_ARTIFACT_ROOT:-$NATIVE_ROOT/artifacts}"
 RETRIEVAL_MODE="${BENCHMARK_SOLR_RETRIEVAL_MODE:-}"
 EMBEDDING_PROVIDER="${BENCHMARK_EMBEDDING_PROVIDER:-ollama}"
 EMBEDDING_MODEL="${BENCHMARK_EMBEDDING_MODEL:-embeddinggemma}"
@@ -77,7 +77,7 @@ export SOLR_COLLECTION
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
 export PYTHONPATH="$AGENTSORCH_ROOT/src:$NATIVE_ROOT"
 
-"$AGENTSORCH_PYTHON" - "$BENCHMARK_ROOT/config" "$TEMP_CONFIG" "$WORKTREE" <<'PY'
+"$AGENTSORCH_PYTHON" - "$CONFIG_SOURCE" "$TEMP_CONFIG" "$WORKTREE" <<'PY'
 from __future__ import annotations
 
 import os
@@ -200,10 +200,10 @@ elif mode == "lexical":
 PY
 
 mkdir -p "$RUN_OUTPUT"
-"$AGENTSORCH_PYTHON" "$NATIVE_ROOT/run.py"   --workspace "$WORKTREE"   --agentsorch-root "$AGENTSORCH_ROOT"   --config-dir "$TEMP_CONFIG"   --demand "$BENCHMARK_ROOT/demand.txt"   --fixture "$NATIVE_ROOT/context-needs.json"   --repository "$REPOSITORY_ID"   --solr-index "$SOLR_INDEX_RESULT"   --output-dir "$RUN_OUTPUT"   --candidate-budget "$CANDIDATE_BUDGET"
+"$AGENTSORCH_PYTHON" "$NATIVE_ROOT/run.py"   --workspace "$WORKTREE"   --agentsorch-root "$AGENTSORCH_ROOT"   --config-dir "$TEMP_CONFIG"   --demand "$DEMAND_PATH"   --fixture "$CONTEXT_NEEDS_PATH"   --repository "$REPOSITORY_ID"   --solr-index "$SOLR_INDEX_RESULT"   --output-dir "$RUN_OUTPUT"   --candidate-budget "$CANDIDATE_BUDGET"
 
 RUN_ID="$("$AGENTSORCH_PYTHON" -c   'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])'   "$RUN_OUTPUT/execution.json")"
-ARTIFACT_DIR="$NATIVE_ROOT/artifacts/$RUN_ID"
+ARTIFACT_DIR="$ARTIFACT_ROOT/$RUN_ID"
 mkdir -p "$ARTIFACT_DIR"
 cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$SOLR_INDEX_RESULT" "$ARTIFACT_DIR/solr-index.json"
@@ -235,6 +235,6 @@ Path(sys.argv[1]).write_text(
 PY
 
 # Ground truth enters only after the execution artifact is complete.
-"$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py"   "$ARTIFACT_DIR/execution.json"   "$BENCHMARK_ROOT/ground-truth.json"   --output "$ARTIFACT_DIR/validation.json"
+"$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py"   "$ARTIFACT_DIR/execution.json"   "$GROUND_TRUTH_PATH"   --output "$ARTIFACT_DIR/validation.json"
 
 echo "$ARTIFACT_DIR"

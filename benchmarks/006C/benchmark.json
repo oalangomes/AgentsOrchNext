@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "006C",
+  "issue": 166,
+  "kind": "heterogeneous-replication",
+  "label": "AgentsOrch legacy / Python tooling",
+  "repository": "oalangomes/agentsorch",
+  "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+  "reference_benchmark": "006",
+  "reference_backend": "solr",
+  "arms": [
+    "lexical",
+    "dense",
+    "hybrid"
+  ],
+  "candidate_budget": 80,
+  "rrf_k": 60,
+  "projection_version": "3",
+  "freeze_required": true
+}

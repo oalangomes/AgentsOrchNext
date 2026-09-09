@@ -1,0 +1,13 @@
+Evolua a tela de Medicações para apresentar um histórico de uso somente leitura usando os contratos de relatório já existentes no aplicativo.
+
+A implementação deve reutilizar o serviço e os modelos atuais, preservar filtros de medicação e período, não fabricar ocorrências a partir da definição recorrente do plano e manter o registro de tomada existente compatível.
+
+Inclua testes do contrato de serviço e do comportamento necessário.
+
+Antes de concluir:
+- execute os testes relevantes;
+- informe os arquivos alterados;
+- informe as fontes do repositório que fundamentaram a solução;
+- registre lacunas ou riscos encontrados.
+
+Não peça orientação adicional. Resolva a demanda usando as fontes de verdade existentes no repositório.

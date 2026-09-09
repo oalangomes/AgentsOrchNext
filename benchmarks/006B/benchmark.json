@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "006B",
+  "issue": 165,
+  "kind": "heterogeneous-replication",
+  "label": "NeuroTrack App / Flutter Dart",
+  "repository": "oalangomes/neurotrack-app",
+  "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+  "reference_benchmark": "006",
+  "reference_backend": "solr",
+  "arms": [
+    "lexical",
+    "dense",
+    "hybrid"
+  ],
+  "candidate_budget": 80,
+  "rrf_k": 60,
+  "projection_version": "3",
+  "freeze_required": true
+}

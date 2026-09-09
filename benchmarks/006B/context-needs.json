@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "needs": [
+    {
+      "id": "benchmark006B-native-implementation",
+      "schema_version": 3,
+      "kind": "code",
+      "requirement": "required",
+      "semantics": {
+        "subject": "read-only medication usage history",
+        "question": "Which existing service, model, and screen abstractions should be reused to expose read-only medication usage history without fabricating occurrences?",
+        "objective": "Reuse the existing medication API contracts and UI abstractions while preserving usage-recording behavior.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 2,
+          "priority": 100,
+          "min_alignment_score": 0.45,
+          "required_capabilities": [
+            "implementation"
+          ]
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006B/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "implementation"
+      }
+    },
+    {
+      "id": "benchmark006B-native-tests",
+      "schema_version": 3,
+      "kind": "tests",
+      "requirement": "required",
+      "semantics": {
+        "subject": "tests for read-only medication usage history",
+        "question": "Which existing tests and test patterns cover the medication service contracts and the report/history behavior needed by this change?",
+        "objective": "Extend the existing service contract tests and protect compatibility of current medication flows.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 1,
+          "priority": 90,
+          "min_alignment_score": 0.45,
+          "required_capabilities": []
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006B/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "tests"
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+Corrija o resolvedor de contexto para que uma troca de branch Git seja refletida imediatamente mesmo quando nenhum manifesto ou configuração observada tiver mudado.
+
+A solução deve preservar o cache, a resolução segura de workspaces repo/hub/mixed, o contrato público de resolve-context e sua auditoria. Não desabilite o cache como atalho.
+
+Adicione testes cobrindo mudança de branch e ausência de regressão no comportamento atual.
+
+Antes de concluir:
+- execute os testes relevantes;
+- informe os arquivos alterados;
+- informe as fontes do repositório que fundamentaram a solução;
+- registre lacunas ou riscos encontrados.
+
+Não peça orientação adicional. Resolva a demanda usando as fontes de verdade existentes no repositório.

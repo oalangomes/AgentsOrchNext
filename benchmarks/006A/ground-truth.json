@@ -1,0 +1,29 @@
+{
+  "baseline": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+  "identifier": "active_subject_context_presentation",
+  "protected_identifier_concepts": [
+    "subject",
+    "context",
+    "dependent"
+  ],
+  "ground_truth_sources": [
+    "src/lib/store/subjectContextStore.ts",
+    "src/components/neuro/neuro-page-header.tsx",
+    "src/app/dashboard/page.tsx",
+    "src/components/medications/MedicationRoutineManager.tsx",
+    "tests/subject-context-contract.test.mjs"
+  ],
+  "satisfying_sources": {
+    "implementation": [
+      "src/lib/store/subjectContextStore.ts",
+      "src/components/neuro/neuro-page-header.tsx",
+      "src/app/dashboard/page.tsx",
+      "src/components/medications/MedicationRoutineManager.tsx"
+    ],
+    "tests": [
+      "tests/subject-context-contract.test.mjs"
+    ]
+  },
+  "required_github_issues": [],
+  "contamination_markers": []
+}

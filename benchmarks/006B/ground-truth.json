@@ -1,0 +1,27 @@
+{
+  "baseline": "25700b6a9a866f404678e70669deba60e338e0a2",
+  "identifier": "read_only_medication_usage_history",
+  "protected_identifier_concepts": [
+    "medication",
+    "history",
+    "reports"
+  ],
+  "ground_truth_sources": [
+    "lib/src/services/medication_service.dart",
+    "lib/src/models/medication_model.dart",
+    "lib/src/screens/medications_screen.dart",
+    "test/services/medication_service_test.dart"
+  ],
+  "satisfying_sources": {
+    "implementation": [
+      "lib/src/services/medication_service.dart",
+      "lib/src/models/medication_model.dart",
+      "lib/src/screens/medications_screen.dart"
+    ],
+    "tests": [
+      "test/services/medication_service_test.dart"
+    ]
+  },
+  "required_github_issues": [],
+  "contamination_markers": []
+}

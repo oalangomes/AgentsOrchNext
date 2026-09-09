@@ -634,7 +634,7 @@ def validate(
 
     result = {
         "schema_version": 1,
-        "benchmark": "006-native-context-resolution-v2",
+        "benchmark": f"{BENCHMARK_ID}-native-context-resolution-v2",
         "classification": (
             "valid" if valid_harness else "E / invalid controlled measurement"
         ),

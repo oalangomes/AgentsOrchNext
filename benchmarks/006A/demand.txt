@@ -1,0 +1,13 @@
+Corrija a apresentação do sujeito ativo no Dashboard e na área de Medicações.
+
+Quando um dependente estiver ativo, a interface não pode atribuir os dados à conta pessoal. A solução deve reutilizar a fonte canônica de contexto do sujeito, atualizar os labels imediatamente após troca de contexto, preservar a distinção entre módulos do sujeito e configurações exclusivas da conta e manter o comportamento de autorização e headers existente.
+
+Implemente também os testes necessários sem criar uma segunda fonte de estado.
+
+Antes de concluir:
+- execute os testes relevantes;
+- informe os arquivos alterados;
+- informe as fontes do repositório que fundamentaram a solução;
+- registre lacunas ou riscos encontrados.
+
+Não peça orientação adicional. Resolva a demanda usando as fontes de verdade existentes no repositório.

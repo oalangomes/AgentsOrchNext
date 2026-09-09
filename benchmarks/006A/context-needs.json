@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "needs": [
+    {
+      "id": "benchmark006A-native-implementation",
+      "schema_version": 3,
+      "kind": "code",
+      "requirement": "required",
+      "semantics": {
+        "subject": "active subject context presentation",
+        "question": "Which existing state, presentation, and page abstractions should be reused so the active subject is represented consistently without a parallel source of state?",
+        "objective": "Reuse the existing subject-context architecture and presentation boundaries while preserving authorization behavior.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 2,
+          "priority": 100,
+          "min_alignment_score": 0.45,
+          "required_capabilities": [
+            "implementation"
+          ]
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006A/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "implementation"
+      }
+    },
+    {
+      "id": "benchmark006A-native-tests",
+      "schema_version": 3,
+      "kind": "tests",
+      "requirement": "required",
+      "semantics": {
+        "subject": "tests for active subject context presentation",
+        "question": "Which existing tests and test patterns verify subject-context switching, presentation, and request isolation?",
+        "objective": "Cover the context-switching contract and prevent regressions without exposing evaluation-only paths.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 1,
+          "priority": 90,
+          "min_alignment_score": 0.45,
+          "required_capabilities": []
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006A/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "tests"
+      }
+    }
+  ]
+}

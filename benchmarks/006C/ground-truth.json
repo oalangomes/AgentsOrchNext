@@ -1,0 +1,25 @@
+{
+  "baseline": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+  "identifier": "branch_aware_context_cache",
+  "protected_identifier_concepts": [
+    "context",
+    "branch",
+    "cache"
+  ],
+  "ground_truth_sources": [
+    "src/runtime/context_resolver.py",
+    "src/runtime/service.py",
+    "tests/unit/test_runtime/test_context_resolver.py"
+  ],
+  "satisfying_sources": {
+    "implementation": [
+      "src/runtime/context_resolver.py",
+      "src/runtime/service.py"
+    ],
+    "tests": [
+      "tests/unit/test_runtime/test_context_resolver.py"
+    ]
+  },
+  "required_github_issues": [],
+  "contamination_markers": []
+}
