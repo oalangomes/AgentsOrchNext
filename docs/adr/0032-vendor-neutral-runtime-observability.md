@@ -242,7 +242,7 @@ AgentsOrch -> OpenTelemetry -> OTLP -> other compatible backend
 ```
 
 The self-hosted Grafana reference stack is therefore not modeled as a single
-"Grafana/Tempo backend" for every signal. Tempo is the trace store; metrics use
+"single Grafana backend" for every signal. Tempo is the trace store; metrics use
 Prometheus or Mimir; Grafana is the visualization/query layer; Alloy or an OTel
 Collector handles ingestion/routing.
 
@@ -838,7 +838,7 @@ Costs:
 - semantic conventions require governance/version discipline;
 - high-cardinality traces and metrics require different attribute policies;
 - instrumentation adds runtime overhead that must be measured;
-- Grafana/Tempo/Prometheus/Mimir/Alloy, Grafana Cloud, Datadog and collector deployment remain operational concerns outside the base runtime;
+- Grafana OSS components (Grafana, Tempo, Prometheus/Mimir and Alloy), Grafana Cloud, Datadog and collector deployment remain operational concerns outside the base runtime;
 - dashboards are useful operational artifacts but are not canonical truth.
 
 ## Explicit non-goals
