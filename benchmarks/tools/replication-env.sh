@@ -45,3 +45,24 @@ benchmark_resolve_python() {
   echo "No usable Python found. Pass the AgentsOrch Python explicitly as the last argument." >&2
   return 1
 }
+
+benchmark_ensure_commit() {
+  local repository="$1"
+  local revision="$2"
+  local remote="${3:-origin}"
+
+  if git -C "$repository" cat-file -e "${revision}^{commit}" 2>/dev/null; then
+    return 0
+  fi
+
+  echo "Frozen revision $revision is not available locally; fetching from $remote..." >&2
+  git -C "$repository" fetch --no-tags "$remote" "$revision" >/dev/null 2>&1 || \
+    git -C "$repository" fetch --no-tags "$remote" >/dev/null 2>&1 || true
+
+  if git -C "$repository" cat-file -e "${revision}^{commit}" 2>/dev/null; then
+    return 0
+  fi
+
+  echo "Frozen revision is unavailable after fetch: $revision" >&2
+  return 1
+}

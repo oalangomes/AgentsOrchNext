@@ -34,6 +34,8 @@ BENCHMARK_ID="${META[0]}"
 REPOSITORY_ID="${META[1]}"
 REVISION="${META[2]}"
 
+benchmark_ensure_commit "$CORPUS_REPOSITORY" "$REVISION" || exit 3
+
 TMP="$(mktemp -d)"
 WORKTREE="$TMP/corpus"
 CONFIG="$TMP/config"

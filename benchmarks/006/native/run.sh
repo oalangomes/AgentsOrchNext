@@ -40,6 +40,7 @@ if ! benchmark_is_git_worktree "$NEUROTRACK_REPOSITORY"; then
   echo "Corpus path is not a Git worktree: $NEUROTRACK_REPOSITORY" >&2
   exit 2
 fi
+benchmark_ensure_commit "$NEUROTRACK_REPOSITORY" "$EXPECTED_REVISION" || exit 3
 if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   echo "Benchmark 006 native max_candidates_per_provider is frozen at 80" >&2
   exit 2
