@@ -66,10 +66,11 @@
   outputs: [implementation-result@1]
   output_contracts:
     - {contract_ref: implementation-result@1, cardinality: singleton}
-  max_correction_attempts: 0
+  max_correction_attempts: 2
   context_need_kinds: []
   completion_gate_refs: [implementation-ready]
-  outcome_gate_refs: {}
+  outcome_gate_refs:
+    context_gap: [implementation-context-gap-valid]
   allowed_outcomes: [completed, context_gap]
   fan_out_by: implementation_units
   join: all

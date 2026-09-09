@@ -118,32 +118,32 @@ or audit effects.
 
 | AC | Behavior to prove | Test(s) | Evidence/file | Status |
 |---|---|---|---|---|
-| AC-01 | validations derive from effective policy | `test_validation_plan_comes_from_effective_policy` | implementation validation Harness | pending |
-| AC-02 | non-applicable records `NOT_APPLICABLE` with zero execution | `test_not_applicable_validation_is_not_executed_or_rewritten_as_pass` | Harness call counts/state | pending |
-| AC-03 | availability spans all eligible bindings before selection | `test_weak_binding_cannot_mask_available_validation_capability` | Harness binding receipt | pending |
-| AC-04 | four validation outcomes remain distinct | `test_validation_outcomes_roundtrip_without_normalization` | state/schema round-trip | pending |
-| AC-05 | required unavailable blocks without StageOutcome/join | `test_required_unavailable_blocks_without_stage_outcome_or_join` | negative state assertions | pending |
-| AC-06 | required-when-available absence remains limitation | `test_required_when_available_unavailable_is_visible_and_nonblocking` | validation/limitation refs | pending |
-| AC-07 | executor text is not verifiable validation evidence | `test_executor_test_claim_cannot_satisfy_configured_validation` | negative approval assertions | pending |
-| AC-08 | approval occurs only after implementation-ready PASS | `test_implementation_ready_pass_approves_result_then_completes_stage` | events/state | pending |
-| AC-09 | composite gate is unit-scoped and traceable | `test_implementation_ready_evidence_cannot_cross_unit_scope` | Gate child refs | pending |
-| AC-10 | allowed outcomes exclude revision/block | `test_reference_implementation_stage_declares_only_semantic_outcomes` | reference pack/schema | pending |
-| AC-11 | failure schedules same-Stage correction only | `test_validation_failure_requests_same_stage_correction_without_transition` | Stage identity/events | pending |
-| AC-12 | two configured corrections, no third | `test_correction_limit_blocks_before_third_correction_execution` | call/event counts | pending |
-| AC-13 | context gap is first-class and scoped | `test_governed_context_gap_preserves_origin_and_unit_scope` | Gap state | pending |
-| AC-14 | context outcome requires context-gap-valid PASS | `test_context_gap_requires_passing_outcome_gate` | Gate/StageOutcome ordering | pending |
-| AC-15 | scope-preserving transition is limited to two uses | `test_context_gap_transition_blocks_on_third_configured_use` | transition counters | pending |
-| AC-16 | recovered A occurrences supersede old A | `test_scoped_recovery_creates_current_design_and_implementation_occurrences` | lineage assertions | pending |
-| AC-17 | unrelated B/C current work is preserved | `test_scoped_recovery_does_not_restart_unaffected_units` | currentness assertions | pending |
-| AC-18 | compatibility decision records relevant inputs | `test_compatibility_decision_preserves_relevant_input_fingerprint` | compatibility record | pending |
-| AC-19 | same-unit IUC supersession prevents silent approval | `test_superseded_same_unit_handoff_is_not_silently_approved` | stale/revalidation state | pending |
-| AC-20 | unrelated state drift does not stale A | `test_unrelated_unit_state_progress_keeps_result_compatible` | compatibility record | pending |
-| AC-21 | source revision divergence prevents approval | `test_source_revision_divergence_prevents_silent_approval` | source compatibility | pending |
-| AC-22 | policy violation is not ordinary correction | `test_policy_violation_never_schedules_normal_correction` | negative correction assertions | pending |
-| AC-23 | join ignores historical completed occurrences | `test_historical_completed_occurrence_cannot_satisfy_current_join` | join state | pending |
-| AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_one_quality_assurance_stage_idempotently` | Stage/event count | pending |
-| AC-25 | limitations retain original status/refs for QA | `test_validation_limitations_remain_available_to_quality_assurance` | state/context handoff | pending |
-| AC-26 | replay reconstructs all new state with zero effects | `test_implementation_acceptance_replay_is_deterministic_and_effect_free` | checksum/call/audit counts | pending |
+| AC-01 | validations derive from effective policy | `test_reference_implementation_policy_and_semantic_outcomes` | reference policy + Harness | passed |
+| AC-02 | non-applicable records `NOT_APPLICABLE` with zero execution | `test_not_applicable_precedes_availability_and_executes_nothing` | runner call counts/state | passed |
+| AC-03 | availability spans all eligible bindings before selection | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | binding receipts | passed |
+| AC-04 | four validation outcomes remain distinct | `test_validation_outcomes_roundtrip_without_normalization` | typed round-trip | passed |
+| AC-05 | required unavailable blocks without StageOutcome/join | `test_required_unavailable_blocks_without_outcome_or_transition` | negative state assertions | passed |
+| AC-06 | required-when-available absence remains limitation | `test_required_when_available_unavailable_is_visible_but_nonblocking` | limitation refs | passed |
+| AC-07 | executor text is not verifiable validation evidence | `test_executor_test_claim_cannot_satisfy_configured_validation` | negative approval assertions | passed |
+| AC-08 | approval occurs only after implementation-ready PASS | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | gate/artifact/outcome state | passed |
+| AC-09 | composite gate is unit-scoped and traceable | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects` | scoped gate diagnostics | passed |
+| AC-10 | allowed outcomes exclude revision/block | `test_reference_implementation_policy_and_semantic_outcomes` | reference stage/schema | passed |
+| AC-11 | failure schedules same-Stage correction only | `test_failure_requests_bounded_same_stage_corrections` | Stage identity/events | passed |
+| AC-12 | two configured corrections, no third | `test_failure_requests_bounded_same_stage_corrections` | call/event counts | passed |
+| AC-13 | context gap is first-class and scoped | `test_governed_context_gap_revisits_only_origin_scope` | Gap state | passed |
+| AC-14 | context outcome requires context-gap-valid PASS | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition` | Gate/outcome ordering | passed |
+| AC-15 | scope-preserving transition is limited to two uses | `test_reference_implementation_policy_and_semantic_outcomes`, `test_transition_max_uses_is_lifecycle_scoped_across_runs` | config + transition counter | passed |
+| AC-16 | recovered A occurrences supersede old A | `test_governed_context_gap_revisits_only_origin_scope` | design/implementation lineage | passed |
+| AC-17 | unrelated B/C current work is preserved | `test_governed_context_gap_revisits_only_origin_scope` | sibling identity assertions | passed |
+| AC-18 | compatibility decision records relevant inputs | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | v7 compatibility record | passed |
+| AC-19 | same-unit IUC supersession prevents silent approval | `test_superseded_stage_cannot_execute_even_when_historical_status_is_ready`, `test_compatibility_outcomes_roundtrip` | currentness + stale contract | passed |
+| AC-20 | unrelated state drift does not stale A | `test_unrelated_global_state_progress_does_not_stale_current_unit` | compatible decision | passed |
+| AC-21 | source revision divergence prevents approval | `test_source_divergence_requires_revalidation_and_prevents_approval` | source compatibility | passed |
+| AC-22 | policy violation is not ordinary correction | `test_scope_escape_and_unauthorized_capability_are_policy_violations` | zero retry/correction effect | passed |
+| AC-23 | join ignores historical completed occurrences | `test_join_does_not_recover_transition_until_all_current_children_complete` | current cohort recovery | passed |
+| AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects` | QA Stage/event count | passed |
+| AC-25 | limitations retain original status/refs for QA | `test_required_when_available_unavailable_is_visible_but_nonblocking` | v7 validation state | passed |
+| AC-26 | replay reconstructs all new state with zero effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator` | checksum/call counts | passed |
 
 ## Negative assertions
 

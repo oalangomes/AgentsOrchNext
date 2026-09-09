@@ -397,6 +397,34 @@ def execute_mutable_proposal(
             if not isinstance(proposals, list) or len(proposals) != len(contracts):
                 raise MutablePolicyViolation("mutable_proposal_missing")
             normalized: list[dict[str, object]] = []
+            normalized_gaps: list[dict[str, object]] = []
+            raw_gaps = raw.outputs.get("gap_candidates", [])
+            if isinstance(raw_gaps, list):
+                for raw_gap in raw_gaps:
+                    if not isinstance(raw_gap, dict):
+                        raise MutablePolicyViolation("malformed_gap_candidate")
+                    gap_type = raw_gap.get("type")
+                    affected = raw_gap.get("affected_scope_refs")
+                    evidence_refs = raw_gap.get("evidence_refs")
+                    if (
+                        gap_type != "context_gap"
+                        or (affected is not None and affected != [stage.scope_ref])
+                        or not isinstance(evidence_refs, list)
+                        or not evidence_refs
+                        or any(not isinstance(item, str) for item in evidence_refs)
+                    ):
+                        raise MutablePolicyViolation("malformed_gap_candidate")
+                    normalized_gaps.append(
+                        {
+                            "type": "context_gap",
+                            "affected_scope_refs": [stage.scope_ref],
+                            "evidence_refs": list(evidence_refs),
+                            "provenance": {
+                                "execution_ref": envelope.execution_id,
+                                "scope_ref": stage.scope_ref,
+                            },
+                        }
+                    )
             remaining = {f"{contract.id}@{contract.version}": contract for contract in contracts}
             for proposal in proposals:
                 if not isinstance(proposal, dict):
@@ -422,6 +450,8 @@ def execute_mutable_proposal(
                 provenance = {
                     **facts,
                     "envelope_checksum": envelope.checksum,
+                    "context_view_checksum": context_view.checksum,
+                    "effective_policy_checksum": content_checksum(policy.to_mapping()),
                     "binding_ref": selection.binding.id if selection.binding else "",
                     "execution_ref": envelope.execution_id,
                     "run_ref": run_id,
@@ -451,10 +481,13 @@ def execute_mutable_proposal(
                         "relations": list(relations),
                     }
                 )
+            outputs: dict[str, object] = {"artifacts": normalized}
+            if normalized_gaps:
+                outputs["gap_candidates"] = normalized_gaps
             return ExecutionResult(
                 status="succeeded",
                 summary="mutable source change proposed",
-                outputs={"artifacts": normalized},
+                outputs=outputs,
                 evidence=(facts,),
             )
 

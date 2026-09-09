@@ -11,7 +11,7 @@ transition authority merely because recovery recreated them.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from agentsorch.lifecycle.definitions import (
     ArtifactCandidate,
@@ -25,12 +25,18 @@ from agentsorch.lifecycle.definitions import (
     TransitionResolver,
 )
 from agentsorch.lifecycle.governance_recovery import resume_incomplete_governance
+from agentsorch.lifecycle.implementation_validation import (
+    reconcile_recorded_mutable_validation,
+)
 from agentsorch.lifecycle.state import (
     CanonicalDemandState,
     DemandEvent,
     DemandRepository,
 )
 from agentsorch.state import StateConflictError
+
+if TYPE_CHECKING:
+    from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -105,6 +111,8 @@ class _RecoveryRuntimeDependencies(Protocol):
         target_ref: str,
         run_id: str,
         causation_id: str,
+        origin_scope_ref: str = "",
+        scope_strategy: str = "",
     ) -> CanonicalDemandState: ...
 
     def _current_stage_candidates(
@@ -483,12 +491,23 @@ class ConfiguredLifecycleRecoveryMixin:
                 execution_id=execution_id,
                 causation_id=transition.id,
             )
+        target_definition = lifecycle.stage(str(transition.target_stage_id))
+        effective_scope_strategy = transition_definition.scope_strategy
+        if (
+            not effective_scope_strategy
+            and stage.scope_ref
+            and stage.supersedes_stage_instance_ref is not None
+            and target_definition.fan_out_by == "implementation_units"
+        ):
+            effective_scope_strategy = "preserve_origin"
         return runtime._release_target_stages(
             repository=repository,
             state=state,
             target_ref=str(transition.target_stage_id),
             run_id=run_id,
             causation_id=transition.id,
+            origin_scope_ref=stage.scope_ref,
+            scope_strategy=effective_scope_strategy,
         )
 
     def _governing_gates_for_recorded_outcome(
@@ -545,12 +564,30 @@ class ConfiguredLifecycleRecoveryMixin:
             )
         }
         outcomes = {item.id: item for item in state.stage_outcomes}
+        events = repository.events.read_all()
+        current_completion_sequences = {
+            str(event.stage_instance_id): event.sequence
+            for event in events
+            if event.type == "stage.outcome.recorded"
+            and event.stage_instance_id in cohort
+            and _mapping(event.payload.get("stage_outcome", {})).get("outcome")
+            == outcome.outcome
+        }
+        if set(current_completion_sequences) != cohort:
+            return False
+        cohort_completed_at = max(current_completion_sequences.values())
+        transition_sequences = {
+            str(_mapping(event.payload.get("transition", {})).get("id")): event.sequence
+            for event in events
+            if event.type == "transition.applied"
+        }
         return any(
             transition.stage_instance_id in cohort
             and transition.target_stage_id == transition_definition.target_stage_id
             and transition.terminal_status == transition_definition.terminal_status
             and (recorded := outcomes.get(transition.outcome_id)) is not None
             and recorded.outcome == outcome.outcome
+            and transition_sequences.get(transition.id, 0) > cohort_completed_at
             for transition in state.transitions
         )
 
@@ -718,6 +755,15 @@ class ConfiguredLifecycleRecoveryMixin:
                 )
                 if resumed_partial:
                     if execution.get("envelope_schema_version") == 5:
+                        state, progressed = reconcile_recorded_mutable_validation(
+                            cast("ConfiguredLifecycleRuntime", runtime),
+                            repository=repository,
+                            state=state,
+                            stage=stage,
+                            run_id=run_id,
+                        )
+                        if progressed:
+                            return state, True
                         continue
                     if state.stage(stage.id).status == "blocked":
                         return state, True

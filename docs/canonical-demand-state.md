@@ -431,9 +431,12 @@ Slice-01 context records, and v5 adds governed Gap/Decision/transition-loop
 state plus explicit StageInstance and Artifact currentness. Native v6 is the
 Slice-03 successor: it persists complete first-class ImplementationUnits, every
 immutable activated unit-set record, the current deterministic unit-set
-reference/member identity, and scoped LifecycleContextView v2 records. Versions
-v1-v5 remain readable and are not reinterpreted. Promotion from v5 to v6 is an
-explicit persisted lifecycle migration event; no lossy coercion exists.
+reference/member identity, and scoped LifecycleContextView v2 records. Native
+v7 adds configured-validation results and relevant-input compatibility
+decisions as separate facts; neither is collapsed into structural
+`ValidationReport.valid`. Versions v1-v6 remain readable and are not
+reinterpreted. Promotion is an explicit persisted lifecycle migration event;
+no lossy coercion exists.
 
 ## Conceptual shape
 

@@ -1,17 +1,18 @@
 # Estado atual
 
-Data de referencia: 2 de setembro de 2026.
+Data de referencia: 9 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
 e os Slices 01, 02 e 03 de New Project estao implementados. O recorte executavel
-agora executa Technical Discovery e Implementation Design por unidade, faz o
-join governado e libera `implementation/<unit>` READY. O Slice 04A agora permite
-execucao mutavel scoped com fake deterministico sobre arquivos reais e termina
-em `ImplementationResult` PROPOSED. Acceptance/validation de 04B, join de
-Implementation e liberacao de QA permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+agora executa Technical Discovery, Implementation Design e Implementation por
+unidade. O Slice 04A permite execucao mutavel scoped com fake deterministico
+sobre arquivos reais e termina em `ImplementationResult` PROPOSED. O Slice 04B
+avalia validations configuradas, compatibilidade relevante, aceite, correction
+e context gap scoped; o join current-only libera exatamente um
+`quality-assurance` READY. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -39,6 +40,16 @@ Demand -> ExecutionPlan -> CanonicalContextState
   snapshots/change refs verificaveis e proveniencia sem code dump em Demand;
 - resultado mutavel termina em Artifact proposed, inclusive na recuperacao apos
   execution.recorded; replay nao executa coder/provider, toca source ou regrava audit.
+- Slice 04B: `ConfiguredValidationResult` preserva applicability, availability,
+  binding/execution, outcomes e evidence/limitations sem usar texto do executor
+  como prova; `ResultCompatibility` compara Envelope/ContextView/IUC/scope/source/
+  policy, sem tornar uma unit stale por `state_version` global;
+- `implementation-ready/<unit>` PASS governa approval e `completed`; FAIL solicita
+  correction no mesmo StageInstance com limite configurado de 2, e required
+  `UNAVAILABLE` bloqueia sem StageOutcome/Transition;
+- `context_gap` first-class exige gate PASS, preserva somente a scope de origem e
+  tem no maximo 2 usos configurados; join considera occurrences current e o
+  replay/recovery nao repetem validators nem efeitos externos.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

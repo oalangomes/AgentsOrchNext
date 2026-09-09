@@ -39,6 +39,10 @@ from agentsorch.execution.mutable import DeterministicMutableFake, MutableSource
 from agentsorch.lifecycle.mutable_execution import (
     execute_mutable_proposal, handoff_evidence, handoff_inputs, restricted_resolver,
 )
+from agentsorch.lifecycle.implementation_validation import (
+    ConfiguredValidationRunner,
+    accept_mutable_proposal,
+)
 from agentsorch.context.query.strategies import (
     DeterministicQueryPlanningStrategy,
     QueryPlanningStrategyProtocol,
@@ -903,8 +907,8 @@ class LifecycleConfigurationCatalog:
                         if str(item["to"]) not in {"completed", "failed", "cancelled"}
                         else {"terminal_status": str(item["to"])}
                     ),
-                    **({"schema_version": 2, "scope_strategy": str(item["scope_strategy"])}
-                       if item.get("schema_version") == 2 or item.get("scope_strategy") is not None
+                    **({"schema_version": int(str(item.get("schema_version", 2))), "scope_strategy": str(item["scope_strategy"])}
+                       if item.get("schema_version") in {2, 3} or item.get("scope_strategy") is not None
                        else {}),
                     **({"max_uses": int(str(item["max_uses"]))}
                        if item.get("max_uses") is not None else {}),
@@ -1124,6 +1128,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         context_resolver: ContextResolver,
         stage_instance_id: str | None = None,
         mutable_source: MutableSourceRequest | None = None,
+        validation_runners: Mapping[str, ConfiguredValidationRunner] | None = None,
+        validation_applicability: Mapping[str, bool] | None = None,
     ) -> Slice01AdvanceResult:
         """Advance one current StageInstance through configured lifecycle semantics."""
         admission = self.admit(demand=demand, sources=sources)
@@ -1145,7 +1151,16 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 return Slice01AdvanceResult(admission=admission, state=existing)
         executable_refs = self.catalog.executable_stage_refs
         target_state_schema_version = (
-            6
+            7
+            if executable_refs
+            and any(
+                self.catalog.policy(
+                    self.catalog.lifecycle.stage(stage_ref).execution_policy_ref
+                ).mutable_execution
+                is not None
+                for stage_ref in executable_refs
+            )
+            else 6
             if executable_refs
             and any(
                 self.catalog.lifecycle.stage(stage_ref).fan_out_by is not None
@@ -1207,6 +1222,38 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             state=state,
             run_id=run_id,
         )
+        validation_stage = next(
+            (
+                candidate
+                for candidate in self.current_applicable_stage_instances_for_execution(
+                    repository, state
+                )
+                if candidate.status == "running"
+                and self.catalog.policy(
+                    self.catalog.lifecycle.stage(candidate.stage_id).execution_policy_ref
+                ).mutable_execution
+                is not None
+                and (stage_instance_id is None or candidate.id == stage_instance_id)
+            ),
+            None,
+        )
+        if (
+            validation_stage is not None
+            and validation_runners is not None
+            and mutable_source is not None
+        ):
+            state = accept_mutable_proposal(
+                self,
+                repository=repository,
+                state=state,
+                stage=validation_stage,
+                run_id=run_id,
+                source_request=mutable_source,
+                binding_availability=binding_availability,
+                validation_runners=validation_runners,
+                validation_applicability=validation_applicability or {},
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
         configured_order = self.catalog.executable_stage_refs or (
             self.catalog.lifecycle.entry_stage,
         )
@@ -1237,6 +1284,34 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
             mutable_inputs = handoff_inputs(self, repository, state, stage, definition)
             context_resolver = restricted_resolver(context_resolver)
+            if self._correction_needed(state, stage.id):
+                count = self._correction_count(state, stage.id)
+                if definition.max_correction_attempts is None:
+                    raise ValueError("configured stage requires correction policy")
+                if count >= definition.max_correction_attempts:
+                    state = repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "correction_limit_exceeded",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                    )
+                    return Slice01AdvanceResult(admission=admission, state=state)
+                state = repository.append(
+                    event_type="stage.correction.recorded",
+                    payload={
+                        "correction": {
+                            "stage_instance_id": stage.id,
+                            "count": count + 1,
+                        }
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                )
         blocked_with_pending_action = False
         if stage.status == "blocked":
             if self._blocked_is_terminal(state, stage.id):
@@ -1895,6 +1970,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         target_ref: str,
         run_id: str,
         causation_id: str,
+        origin_scope_ref: str = "",
+        scope_strategy: str = "",
     ) -> CanonicalDemandState:
         target = self.catalog.lifecycle.stage(target_ref)
         scopes: tuple[str, ...]
@@ -1902,9 +1979,14 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             scopes = ("",)
             set_ref = ""
         elif target.fan_out_by == "implementation_units":
-            scopes = tuple(
-                unit.id for unit in state.current_applicable_implementation_units()
-            )
+            if scope_strategy == "preserve_origin":
+                if not origin_scope_ref:
+                    raise ValueError("preserve_origin requires an origin scope")
+                scopes = (origin_scope_ref,)
+            else:
+                scopes = tuple(
+                    unit.id for unit in state.current_applicable_implementation_units()
+                )
             set_ref = state.implementation_unit_set_ref
         else:
             raise ValueError(f"unsupported configured fan-out: {target.fan_out_by!r}")
@@ -1916,10 +1998,11 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             same_release = prior is not None and (
                 (
                     bool(set_ref)
+                    and scope_strategy != "preserve_origin"
                     and self._stage_fan_out_set_ref(repository, prior.id) == set_ref
                 )
                 or (
-                    not set_ref
+                    (not set_ref or scope_strategy == "preserve_origin")
                     and self._stage_creation_causation(repository, prior.id)
                     == causation_id
                 )
@@ -3956,6 +4039,12 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                     and need.kind in gate.evidence_need_kinds
                     for evidence_ref in need.evidence_refs
                 }
+                supporting_refs.update(
+                    evidence_ref
+                    for view in state.context_view_refs
+                    if view.get("stage_instance_ref") == stage.id
+                    for evidence_ref in _strings(view.get("evidence_refs", []))
+                )
                 matching = tuple(
                     gap for gap in gaps
                     if gap.type == gate.gap_type

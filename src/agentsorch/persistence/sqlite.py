@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
+from typing import Self
 
 from agentsorch.persistence.store import (
     DurableRecord,
@@ -44,6 +45,7 @@ class SQLiteDurableRecordStore:
     """SQLite implementation with explicit schema migration and transaction boundaries."""
 
     def __init__(self, path: Path) -> None:
+        """Open or initialize the SQLite durable record store."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -71,6 +73,7 @@ class SQLiteDurableRecordStore:
         *,
         schema_version: int = 1,
     ) -> DurableRecord:
+        """Create or replace one SQLite-backed record."""
         _validate_identity(namespace, key)
         _validate_record_schema_version(schema_version)
         _, rendered = canonicalize_payload(payload)
@@ -102,12 +105,14 @@ class SQLiteDurableRecordStore:
             return record
 
     def load(self, namespace: str, key: str) -> DurableRecord | None:
+        """Load one SQLite-backed record when present."""
         _validate_identity(namespace, key)
         with self._lock:
             self._ensure_open()
             return self._load_locked(namespace, key)
 
     def delete(self, namespace: str, key: str) -> bool:
+        """Delete one SQLite-backed record and report whether it existed."""
         _validate_identity(namespace, key)
         with self._lock:
             self._ensure_open()
@@ -118,6 +123,7 @@ class SQLiteDurableRecordStore:
             return cursor.rowcount > 0
 
     def list(self, namespace: str) -> tuple[DurableRecord, ...]:
+        """List one SQLite namespace in key order."""
         _validate_namespace(namespace)
         with self._lock:
             self._ensure_open()
@@ -134,6 +140,7 @@ class SQLiteDurableRecordStore:
 
     @contextmanager
     def transaction(self) -> Iterator[DurableRecordStore]:
+        """Apply enclosed SQLite operations atomically."""
         with self._lock:
             self._ensure_open()
             if self._transaction_active:
@@ -151,6 +158,7 @@ class SQLiteDurableRecordStore:
                 self._transaction_active = False
 
     def close(self) -> None:
+        """Close the SQLite connection when no transaction is active."""
         with self._lock:
             if self._closed:
                 return
@@ -159,7 +167,7 @@ class SQLiteDurableRecordStore:
             self._connection.close()
             self._closed = True
 
-    def __enter__(self) -> SQLiteDurableRecordStore:
+    def __enter__(self) -> Self:
         self._ensure_open()
         return self
 

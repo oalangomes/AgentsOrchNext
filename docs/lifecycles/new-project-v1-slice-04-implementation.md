@@ -306,12 +306,12 @@ No reference pack, a recomendação normativa é:
 
 Uma validação indisponível deve permanecer visível downstream, especialmente para QA, como known limitation/coverage gap.
 
-## Gate `implementation-unit-complete`
+## Gate `implementation-ready`
 
 Gate composto conceitual:
 
 ```text
-implementation-unit-complete
+implementation-ready/<unit>
               ALL
        ┌───────┼─────────┬──────────────┐
        ▼       ▼         ▼              ▼
