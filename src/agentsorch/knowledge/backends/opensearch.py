@@ -1871,7 +1871,45 @@ def _scope_filters(
     scope: KnowledgeSearchScope,
     snapshot: OpenSearchIndexSnapshot,
 ) -> list[dict[str, object]]:
-    filters = _scope_filters(scope, snapshot)
+    filters: list[dict[str, object]] = [
+        {"term": {"record_kind": "knowledge"}},
+        {"term": {"repository": snapshot.repository}},
+    ]
+    if scope.repository_paths:
+        filters.append(
+            {
+                "bool": {
+                    "minimum_should_match": 1,
+                    "should": [
+                        {
+                            "match_phrase": {
+                                "path_text": {
+                                    "query": item.casefold(),
+                                }
+                            }
+                        }
+                        for item in scope.repository_paths
+                    ],
+                }
+            }
+        )
+    if scope.knowledge_types:
+        filters.append({"terms": {"knowledge_type": list(scope.knowledge_types)}})
+    for field_name in ("language", "source_type"):
+        raw = scope.settings.get(field_name)
+        if raw is None:
+            continue
+        if isinstance(raw, str):
+            values = [raw]
+        elif isinstance(raw, (list, tuple)):
+            values = [str(item) for item in raw if str(item).strip()]
+        else:
+            raise KnowledgeSearchError(
+                f"OpenSearch filter {field_name!r} must be a string or list",
+                category="schema_mismatch",
+            )
+        if values:
+            filters.append({"terms": {field_name: values}})
     return filters
 
 
