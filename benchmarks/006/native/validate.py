@@ -653,11 +653,15 @@ def validate(
         "provider_composition": provider_composition,
         "validity": validity,
         "metrics": {
-            "historical_arm_a": {
-                "historical_recall_at_80": "1/3",
-                "final_gt_recovery": "1/3",
-                "false_coverage": 1,
-            },
+            "historical_arm_a": (
+                {
+                    "historical_recall_at_80": "1/3",
+                    "final_gt_recovery": "1/3",
+                    "false_coverage": 1,
+                }
+                if BENCHMARK_ID == "006"
+                else None
+            ),
             "native_initial": {
                 "metric_name": (
                     "Initial GT recovery under frozen native retrieval budgets"

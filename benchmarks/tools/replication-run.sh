@@ -18,6 +18,9 @@ import hashlib,json,sys
 from pathlib import Path
 benchmark_path=Path(sys.argv[1]); freeze_path=Path(sys.argv[2]); root=benchmark_path.parent
 b=json.load(open(benchmark_path,encoding="utf-8")); f=json.load(open(freeze_path,encoding="utf-8"))
+current=__import__("subprocess").check_output(["git","-C",str(root.parent.parent),"rev-parse","HEAD"],text=True).strip()
+if current != f.get("agentsorch_commit"):
+    raise SystemExit("AgentsOrch code drift after freeze; freeze again before running arms")
 for key in ("benchmark_id","repository","revision"):
     if b[key] != f[key]: raise SystemExit(f"freeze drift: {key}")
 digest=hashlib.sha256()
