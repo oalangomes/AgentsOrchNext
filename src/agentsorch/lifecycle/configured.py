@@ -35,6 +35,14 @@ from agentsorch.context.query.durability import (
     PersistedContextQueryPlan,
     persist_context_query_plan,
 )
+from agentsorch.execution.mutable import DeterministicMutableFake, MutableSourceRequest, MutablePolicyViolation
+from agentsorch.lifecycle.mutable_execution import (
+    execute_mutable_proposal, handoff_evidence, handoff_inputs, restricted_resolver,
+)
+from agentsorch.lifecycle.implementation_validation import (
+    ConfiguredValidationRunner,
+    accept_mutable_proposal,
+)
 from agentsorch.context.query.strategies import (
     DeterministicQueryPlanningStrategy,
     QueryPlanningStrategyProtocol,
@@ -75,6 +83,7 @@ from agentsorch.lifecycle.state import (
     DemandMutationLock,
     DemandRepository,
 )
+from agentsorch.state import StateConflictError
 
 
 CONTEXT_NEED_STATUSES = frozenset(
@@ -155,10 +164,12 @@ class RoleProfile:
 
     @property
     def ref(self) -> str:
+        """Return the versioned reference."""
         return f"{self.id}@{self.version}"
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> RoleProfile:
+        """Create an instance from a mapping."""
         return cls(
             id=str(data["id"]),
             version=int(str(data.get("version", 1))),
@@ -169,6 +180,7 @@ class RoleProfile:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {
             "schema_version": 2,
             "id": self.id,
@@ -178,6 +190,44 @@ class RoleProfile:
             "default_discovery": self.default_discovery,
             "default_budget": self.default_budget,
         }
+
+
+@dataclass(frozen=True)
+class MutableExecutionPolicy:
+    """Organization-owned field mapping and explicit isolated parallel permission."""
+
+    handoff_contract_ref: str
+    scope_field: str
+    change_targets_field: str
+    change_refs_field: str
+    allow_isolated_parallel: bool
+    result_boundary: str = "proposal"
+
+    def __post_init__(self) -> None:
+        if not all((self.handoff_contract_ref, self.scope_field,
+                    self.change_targets_field, self.change_refs_field)):
+            raise ValueError("mutable policy requires explicit artifact field mapping")
+        if self.result_boundary != "proposal":
+            raise ValueError("mutable execution currently stops at proposal")
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> MutableExecutionPolicy:
+        """Create an instance from a mapping."""
+        parallel = data.get("allow_isolated_parallel")
+        if not isinstance(parallel, bool):
+            raise ValueError("mutable parallel permission must be explicit")
+        return cls(
+            handoff_contract_ref=str(data["handoff_contract_ref"]),
+            scope_field=str(data["scope_field"]),
+            change_targets_field=str(data["change_targets_field"]),
+            change_refs_field=str(data["change_refs_field"]),
+            allow_isolated_parallel=parallel,
+            result_boundary=str(data["result_boundary"]),
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -192,6 +242,7 @@ class ExecutionPolicy:
     validations: tuple[dict[str, object], ...] = ()
     schema_version: int = 1
     attempt_policy: ExecutionAttemptPolicy | None = None
+    mutable_execution: MutableExecutionPolicy | None = None
 
     def __post_init__(self) -> None:
         if self.selection not in {"required", "preferred_with_fallback", "capability_based"}:
@@ -202,15 +253,18 @@ class ExecutionPolicy:
             raise ValueError("required ExecutionPolicy must name exactly one binding")
         if not set(self.preferred_binding_refs).issubset(self.eligible_binding_refs):
             raise ValueError("preferred bindings must be eligible")
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported ExecutionPolicy schema version")
         if self.schema_version == 1 and self.attempt_policy is not None:
             raise ValueError("v1 ExecutionPolicy cannot carry attempt policy")
-        if self.schema_version == 2 and self.attempt_policy is None:
+        if self.schema_version >= 2 and self.attempt_policy is None:
             raise ValueError("v2 ExecutionPolicy requires attempt policy")
+        if (self.schema_version == 3) != (self.mutable_execution is not None):
+            raise ValueError("mutable execution requires explicit ExecutionPolicy v3")
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ExecutionPolicy:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         raw_attempt = data.get("attempt_policy")
         return cls(
@@ -226,9 +280,12 @@ class ExecutionPolicy:
                 if raw_attempt is not None
                 else None
             ),
+            mutable_execution=(MutableExecutionPolicy.from_mapping(_mapping(data["mutable_execution"]))
+                               if data.get("mutable_execution") is not None else None),
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         result: dict[str, object] = {
             "schema_version": self.schema_version,
             "id": self.id,
@@ -240,6 +297,8 @@ class ExecutionPolicy:
         }
         if self.attempt_policy is not None:
             result["attempt_policy"] = self.attempt_policy.to_mapping()
+        if self.mutable_execution is not None:
+            result["mutable_execution"] = self.mutable_execution.to_mapping()
         return result
 
 
@@ -273,6 +332,7 @@ class ContextNeed:
             raise ValueError("ContextNeed v3 requires typed semantics")
 
     def resolution_requirement(self, *, scope_ref: str = "") -> ContextResolutionRequirement:
+        """Return the governed context-resolution requirement."""
         explicit = (
             self.semantics.satisfaction.evidence_requirement(
                 requirement_id=self.id,
@@ -301,6 +361,7 @@ class ContextNeed:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ContextNeed:
+        """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 2)))
         raw_semantics = data.get("semantics")
         return cls(
@@ -323,6 +384,7 @@ class ContextNeed:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         mapping: dict[str, object] = {
             "schema_version": self.schema_version,
             "id": self.id,
@@ -353,6 +415,7 @@ class ImplementationUnitCandidate:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> ImplementationUnitCandidate:
+        """Create an instance from a mapping."""
         repository_ref = data.get("repository_ref")
         return cls(
             id=str(data.get("id", "")).strip(),
@@ -364,6 +427,7 @@ class ImplementationUnitCandidate:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         result: dict[str, object] = {
             "id": self.id,
             "scope": self.scope,
@@ -375,6 +439,7 @@ class ImplementationUnitCandidate:
 
 @dataclass(frozen=True)
 class HumanInput:
+    """Represent governed human-provided context."""
     id: str
     context_need_id: str
     source_ref: str
@@ -386,6 +451,7 @@ class HumanInput:
     def create(
         cls, *, context_need_id: str, source_ref: str, content: str, provenance: Mapping[str, object]
     ) -> HumanInput:
+        """Create a validated instance."""
         canonical = {
             "context_need_id": context_need_id,
             "source_ref": source_ref,
@@ -402,11 +468,13 @@ class HumanInput:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return asdict(self)
 
 
 @dataclass(frozen=True)
 class AdmissionEvaluation:
+    """Represent the result of lifecycle admission."""
     id: str
     demand_id: str
     lifecycle_id: str
@@ -428,6 +496,7 @@ class AdmissionEvaluation:
         outcome: str,
         reason_codes: tuple[str, ...],
     ) -> AdmissionEvaluation:
+        """Create a validated instance."""
         source_refs = tuple(
             {
                 "id": source.id,
@@ -465,6 +534,7 @@ class AdmissionEvaluation:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         return {**asdict(self), "source_refs": list(self.source_refs), "reason_codes": list(self.reason_codes)}
 
 
@@ -472,11 +542,13 @@ class AdmissionStore:
     """Minimal pre-aggregate audit record; it never creates lifecycle state."""
 
     def __init__(self, workspace: Path, demand_id: str) -> None:
+        """Initialize the AdmissionStore."""
         self.directory = workspace.resolve() / ".agentsorch" / "demands" / demand_id
         self.directory.mkdir(parents=True, exist_ok=True)
         self.path = self.directory / "admission.jsonl"
 
     def record(self, evaluation: AdmissionEvaluation) -> AdmissionEvaluation:
+        """Record the supplied governed value."""
         with DemandMutationLock(self.directory):
             existing = self.read_all()
             if any(item.id == evaluation.id for item in existing):
@@ -486,6 +558,7 @@ class AdmissionStore:
         return evaluation
 
     def read_all(self) -> tuple[AdmissionEvaluation, ...]:
+        """Return all persisted records in deterministic order."""
         if not self.path.is_file():
             return ()
         values: list[AdmissionEvaluation] = []
@@ -544,6 +617,7 @@ class LifecycleContextView:
         limits: Mapping[str, int],
         provenance: Mapping[str, object],
     ) -> LifecycleContextView:
+        """Create a validated instance."""
         evidence_refs = tuple(item.id for item in items)
         canonical = {
             "schema_version": 2,
@@ -583,6 +657,7 @@ class LifecycleContextView:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this value to a mapping."""
         if self.schema_version == 1:
             return {"id": self.id, "checksum": self.checksum, "evidence_refs": list(self.evidence_refs), "coverage_lost": list(self.coverage_lost)}
         return {
@@ -644,6 +719,7 @@ ResolvedContextView = LifecycleContextView
 
 @dataclass(frozen=True)
 class BindingSelection:
+    """Represent a governed capability-binding selection."""
     binding: CapabilityBinding | None
     reason: str
 
@@ -687,18 +763,21 @@ class LifecycleConfigurationCatalog:
             raise ValueError(f"{kind} configuration ids must be unique")
 
     def role(self, ref: str) -> RoleProfile:
+        """Return the configured role profile."""
         for item in self.roles:
             if item.ref == ref:
                 return item
         raise ValueError(f"unknown RoleProfile ref: {ref}")
 
     def policy(self, identifier: str) -> ExecutionPolicy:
+        """Return the configured execution policy."""
         for item in self.policies:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown ExecutionPolicy: {identifier}")
 
     def contract(self, ref: str) -> ArtifactContract:
+        """Return the configured artifact contract."""
         identifier, version = _contract_parts(ref)
         for item in self.contracts:
             if item.id == identifier and item.version == version:
@@ -706,18 +785,21 @@ class LifecycleConfigurationCatalog:
         raise ValueError(f"unknown ArtifactContract ref: {ref}")
 
     def gate(self, identifier: str) -> GateDefinition:
+        """Return the configured Gate definition."""
         for item in self.gates:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown GateDefinition: {identifier}")
 
     def binding(self, identifier: str) -> CapabilityBinding:
+        """Return the configured capability binding."""
         for item in self.bindings:
             if item.id == identifier:
                 return item
         raise ValueError(f"unknown CapabilityBinding: {identifier}")
 
     def select_binding(self, policy: ExecutionPolicy, availability: Mapping[str, bool]) -> BindingSelection:
+        """Select an eligible capability binding."""
         eligible = tuple(
             self.binding(identifier)
             for identifier in policy.eligible_binding_refs
@@ -786,6 +868,7 @@ class LifecycleConfigurationCatalog:
     def from_reference_pack(
         cls, root: Path, *, executable_stage_refs: tuple[str, ...] = ()
     ) -> LifecycleConfigurationCatalog:
+        """Load lifecycle configuration from a reference pack."""
         root = root.resolve()
         lifecycle_raw = _yaml_mapping(root / "lifecycle.yaml")
         lifecycle_schema_version = _schema_version(lifecycle_raw)
@@ -825,8 +908,8 @@ class LifecycleConfigurationCatalog:
                         if str(item["to"]) not in {"completed", "failed", "cancelled"}
                         else {"terminal_status": str(item["to"])}
                     ),
-                    **({"schema_version": 2, "scope_strategy": str(item["scope_strategy"])}
-                       if item.get("schema_version") == 2 or item.get("scope_strategy") is not None
+                    **({"schema_version": int(str(item.get("schema_version", 2))), "scope_strategy": str(item["scope_strategy"])}
+                       if item.get("schema_version") in {2, 3} or item.get("scope_strategy") is not None
                        else {}),
                     **({"max_uses": int(str(item["max_uses"]))}
                        if item.get("max_uses") is not None else {}),
@@ -892,6 +975,7 @@ def _yaml_list_value(value: object) -> tuple[dict[str, object], ...]:
 
 @dataclass(frozen=True)
 class Slice01AdvanceResult:
+    """Represent the result of a configured lifecycle advance."""
     admission: AdmissionEvaluation
     state: CanonicalDemandState | None
 
@@ -934,6 +1018,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         follow_up_policy: ContextFollowUpPolicy | None = None,
         follow_up_planner: ContextFollowUpPlanner | None = None,
     ) -> None:
+        """Initialize the ConfiguredLifecycleRuntime."""
         self.workspace = workspace.resolve()
         self.catalog = catalog
         self.projector = projector or ContextProjector()
@@ -946,6 +1031,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         self.transition_resolver = TransitionResolver()
 
     def admit(self, *, demand: Demand, sources: tuple[SourceArtifact, ...]) -> AdmissionEvaluation:
+        """Evaluate whether a Demand may enter the lifecycle."""
         reasons: list[str] = []
         for requirement in self.catalog.lifecycle.entry_requirements:
             expected_id, expected_version = _contract_parts(requirement.contract_ref)
@@ -1041,6 +1127,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         executor: LifecycleExecutor,
         binding_availability: Mapping[str, bool],
         context_resolver: ContextResolver,
+        stage_instance_id: str | None = None,
+        mutable_source: MutableSourceRequest | None = None,
+        validation_runners: Mapping[str, ConfiguredValidationRunner] | None = None,
+        validation_applicability: Mapping[str, bool] | None = None,
     ) -> Slice01AdvanceResult:
         """Advance one current StageInstance through configured lifecycle semantics."""
         admission = self.admit(demand=demand, sources=sources)
@@ -1062,7 +1152,16 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 return Slice01AdvanceResult(admission=admission, state=existing)
         executable_refs = self.catalog.executable_stage_refs
         target_state_schema_version = (
-            6
+            7
+            if executable_refs
+            and any(
+                self.catalog.policy(
+                    self.catalog.lifecycle.stage(stage_ref).execution_policy_ref
+                ).mutable_execution
+                is not None
+                for stage_ref in executable_refs
+            )
+            else 6
             if executable_refs
             and any(
                 self.catalog.lifecycle.stage(stage_ref).fan_out_by is not None
@@ -1124,6 +1223,41 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             state=state,
             run_id=run_id,
         )
+        validation_stage = next(
+            (
+                candidate
+                for candidate in self.current_applicable_stage_instances_for_execution(
+                    repository, state
+                )
+                if candidate.status == "running"
+                and self.catalog.policy(
+                    self.catalog.lifecycle.stage(candidate.stage_id).execution_policy_ref
+                ).mutable_execution
+                is not None
+                and (stage_instance_id is None or candidate.id == stage_instance_id)
+            ),
+            None,
+        )
+        if (
+            validation_stage is not None
+            and validation_runners is not None
+            and mutable_source is not None
+        ):
+            state = accept_mutable_proposal(
+                self,
+                repository=repository,
+                state=state,
+                demand=demand,
+                sources=sources,
+                context_resolver=context_resolver,
+                stage=validation_stage,
+                run_id=run_id,
+                source_request=mutable_source,
+                binding_availability=binding_availability,
+                validation_runners=validation_runners,
+                validation_applicability=validation_applicability or {},
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
         configured_order = self.catalog.executable_stage_refs or (
             self.catalog.lifecycle.entry_stage,
         )
@@ -1138,6 +1272,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 if stage_candidate.stage_id in order
                 and stage_candidate.status in {"ready", "blocked"}
                 and stage_candidate.id not in leased_stage_ids
+                and (stage_instance_id is None or stage_candidate.id == stage_instance_id)
             ),
             key=lambda item: (order[item.stage_id], item.scope_ref, item.id),
         )
@@ -1146,6 +1281,41 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         stage = runnable[0]
         definition = self.catalog.lifecycle.stage(stage.stage_id)
         role = self.catalog.role(definition.role_profile_ref)
+        mutable_policy = self.catalog.policy(definition.execution_policy_ref).mutable_execution
+        mutable_inputs: tuple[ArtifactCandidate, ...] = ()
+        if mutable_policy is not None:
+            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
+                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            mutable_inputs = handoff_inputs(self, repository, state, stage, definition)
+            context_resolver = restricted_resolver(context_resolver)
+            if self._correction_needed(state, stage.id):
+                count = self._correction_count(state, stage.id)
+                if definition.max_correction_attempts is None:
+                    raise ValueError("configured stage requires correction policy")
+                if count >= definition.max_correction_attempts:
+                    state = repository.append(
+                        event_type="stage.blocked",
+                        payload={
+                            "stage_instance_id": stage.id,
+                            "reason": "correction_limit_exceeded",
+                        },
+                        run_id=run_id,
+                        lifecycle_instance_id=state.lifecycle_instance.id,
+                        stage_instance_id=stage.id,
+                    )
+                    return Slice01AdvanceResult(admission=admission, state=state)
+                state = repository.append(
+                    event_type="stage.correction.recorded",
+                    payload={
+                        "correction": {
+                            "stage_instance_id": stage.id,
+                            "count": count + 1,
+                        }
+                    },
+                    run_id=run_id,
+                    lifecycle_instance_id=state.lifecycle_instance.id,
+                    stage_instance_id=stage.id,
+                )
         blocked_with_pending_action = False
         if stage.status == "blocked":
             if self._blocked_is_terminal(state, stage.id):
@@ -1211,6 +1381,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         state = resolved_context.state
         needs = resolved_context.needs
         evidence = resolved_context.evidence
+        if mutable_policy is not None:
+            evidence += handoff_evidence(mutable_inputs)
         required_unresolved = tuple(
             item
             for item in needs
@@ -1323,6 +1495,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
         needs = projected_context.needs
         context_view = projected_context.view
+        if mutable_policy is not None and not {item.id for item in mutable_inputs}.issubset(
+            context_view.evidence_refs
+        ):
+            raise MutablePolicyViolation("required_handoff_projection_lost")
         if projected_context.required_lost:
             state = repository.append(
                 event_type="stage.blocked",
@@ -1338,6 +1514,15 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             )
             return Slice01AdvanceResult(admission=admission, state=state)
         state = repository.append(event_type="context.view.recorded", payload={"context_view": context_view.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
+        if mutable_policy is not None:
+            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
+                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            state = execute_mutable_proposal(
+                self, repository=repository, stage=stage, definition=definition, run_id=run_id,
+                context_view=context_view, request=mutable_source, executor=executor,
+                binding_availability=binding_availability,
+            )
+            return Slice01AdvanceResult(admission=admission, state=state)
         policy = self.catalog.policy(definition.execution_policy_ref)
         selection = self.catalog.select_binding(policy, binding_availability)
         if selection.binding is None:
@@ -1443,7 +1628,15 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         state, _, _, proposal_errors = self._record_proposals(
             repository, state, stage, definition, contracts, result, run_id
         )
-        state, gaps = self._record_gap_candidates(repository, state, stage, definition, result, run_id)
+        state, gaps = self._record_gap_candidates(
+            repository,
+            state,
+            stage,
+            definition,
+            result,
+            run_id,
+            execution_id=str(execution["id"]),
+        )
         candidates = self._current_stage_candidates(repository, state, stage.id, definition)
         validations = self._validation_reports(state)
         unit_candidates, unit_candidate_errors, unit_relationship_errors = (
@@ -1789,6 +1982,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         target_ref: str,
         run_id: str,
         causation_id: str,
+        origin_scope_ref: str = "",
+        scope_strategy: str = "",
     ) -> CanonicalDemandState:
         target = self.catalog.lifecycle.stage(target_ref)
         scopes: tuple[str, ...]
@@ -1796,9 +1991,14 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             scopes = ("",)
             set_ref = ""
         elif target.fan_out_by == "implementation_units":
-            scopes = tuple(
-                unit.id for unit in state.current_applicable_implementation_units()
-            )
+            if scope_strategy == "preserve_origin":
+                if not origin_scope_ref:
+                    raise ValueError("preserve_origin requires an origin scope")
+                scopes = (origin_scope_ref,)
+            else:
+                scopes = tuple(
+                    unit.id for unit in state.current_applicable_implementation_units()
+                )
             set_ref = state.implementation_unit_set_ref
         else:
             raise ValueError(f"unsupported configured fan-out: {target.fan_out_by!r}")
@@ -1810,10 +2010,11 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             same_release = prior is not None and (
                 (
                     bool(set_ref)
+                    and scope_strategy != "preserve_origin"
                     and self._stage_fan_out_set_ref(repository, prior.id) == set_ref
                 )
                 or (
-                    not set_ref
+                    (not set_ref or scope_strategy == "preserve_origin")
                     and self._stage_creation_causation(repository, prior.id)
                     == causation_id
                 )
@@ -2031,6 +2232,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         made_by: str,
         evidence_refs: tuple[str, ...] = (),
     ) -> CanonicalDemandState:
+        """Record a governed human decision."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         action = next(
@@ -2083,6 +2285,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
     def resolve_gap(
         self, *, demand_id: str, run_id: str, gap_id: str, resolved_by_ref: str
     ) -> CanonicalDemandState:
+        """Resolve an open lifecycle gap."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         gap = next(
@@ -2104,6 +2307,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         )
 
     def record_human_input(self, *, demand_id: str, run_id: str, context_need_id: str, content: str, source_ref: str, provenance: Mapping[str, object]) -> CanonicalDemandState:
+        """Record governed human-provided context."""
         repository = DemandRepository(self.workspace, demand_id)
         state = repository.current()
         need = next((item for item in state.context_need_refs if item.get("id") == context_need_id), None)
@@ -3275,11 +3479,14 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             if event.type == "stage.blocked" and event.stage_instance_id == stage_id
         ]
         terminal_reasons = {
+            "mutable_policy_violation",
+            "mutable_execution_unsuccessful",
             "correction_limit_exceeded",
             "lifecycle_loop_limit_exceeded",
             "execution_attempt_abandoned",
             "execution_attempt_limit_exceeded",
             "execution_attempt_untracked",
+            "invalid_gap_candidate",
         }
         return bool(reasons and reasons[-1] in terminal_reasons)
 
@@ -3468,6 +3675,11 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         refs.update(str(item["id"]) for item in state.decision_refs if item.get("id"))
         for view in state.context_view_refs:
             refs.update(_strings(view.get("evidence_refs", [])))
+        for execution in state.execution_refs:
+            if execution.get("validation_capability"):
+                refs.update(
+                    _strings(execution.get("validation_evidence_refs", []))
+                )
         return frozenset(refs)
 
     def _configured_gap_outcome_for_type(
@@ -3486,7 +3698,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             raise ValueError(f"Gap type maps to multiple outcomes: {gap_type!r}")
         return matches[0] if matches else None
 
-    def _record_gap_candidates(
+    def _prepare_governed_gap_candidates(
         self,
         repository: DemandRepository,
         state: CanonicalDemandState,
@@ -3494,12 +3706,58 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         definition: StageDefinition,
         result: ExecutionResult,
         run_id: str,
-    ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
+        *,
+        execution_id: str,
+        max_candidates: int | None = None,
+        required_provenance: Mapping[str, str] | None = None,
+    ) -> tuple[CanonicalDemandState, tuple[Gap, ...], bool]:
+        """Validate gap proposals without persisting a first-class Gap."""
+        if not any(
+            item.get("id") == execution_id
+            and item.get("stage_instance_id") == stage.id
+            for item in state.execution_refs
+        ):
+            raise StateConflictError(
+                "gap candidate requires an explicit governed same-stage execution"
+            )
         raw = result.outputs.get("gap_candidates", result.outputs.get("gap_candidate", []))
         proposals = _mappings(raw) if isinstance(raw, (list, tuple)) else (_mapping(raw),)
-        execution_id = str(state.execution_refs[-1]["id"])
+        rejected = False
+
+        def reject(diagnostic: str, output: object) -> None:
+            nonlocal rejected, state
+            rejected = True
+            output_checksum = content_checksum(output)
+            if any(
+                event.type == "execution.output.rejected"
+                and event.execution_id == execution_id
+                and event.stage_instance_id == stage.id
+                and event.payload.get("diagnostic") == diagnostic
+                and event.payload.get("output_checksum") == output_checksum
+                for event in repository.events.read_all()
+            ):
+                return
+            state = repository.append(
+                event_type="execution.output.rejected",
+                payload={
+                    "execution_id": execution_id,
+                    "diagnostic": diagnostic,
+                    "output_checksum": output_checksum,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                execution_id=execution_id,
+                causation_id=execution_id,
+            )
+
+        if max_candidates is not None and len(proposals) > max_candidates:
+            reject("gap_candidate_cardinality_exceeded", raw)
+            return state, (), True
+        prepared: list[Gap] = []
         for proposal in proposals:
             if not proposal:
+                reject("gap_candidate_invalid:empty", proposal)
                 continue
             evidence_refs = _strings(proposal.get("evidence_refs", []))
             gap_type = str(proposal.get("type", "")).strip()
@@ -3508,68 +3766,30 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 if not affected_scope_refs:
                     affected_scope_refs = (stage.scope_ref,)
                 elif affected_scope_refs != (stage.scope_ref,):
-                    state = repository.append(
-                        event_type="execution.output.rejected",
-                        payload={
-                            "execution_id": execution_id,
-                            "diagnostic": "gap_scope_mismatch",
-                            "output_checksum": content_checksum(proposal),
-                        },
-                        run_id=run_id,
-                        lifecycle_instance_id=state.lifecycle_instance.id,
-                        stage_instance_id=stage.id,
-                        execution_id=execution_id,
-                        causation_id=execution_id,
-                    )
+                    reject("gap_scope_mismatch", proposal)
                     continue
             elif affected_scope_refs:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": "gap_scope_not_allowed:unscoped",
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
-                )
+                reject("gap_scope_not_allowed:unscoped", proposal)
                 continue
             configured_outcome = self._configured_gap_outcome_for_type(definition, gap_type)
             if configured_outcome is None:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": f"gap_type_not_configured:{gap_type}",
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
-                )
+                reject(f"gap_type_not_configured:{gap_type}", proposal)
                 continue
             unknown_evidence = tuple(
                 ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state)
             )
             if unknown_evidence:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": "gap_evidence_not_governed:" + ",".join(unknown_evidence),
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
+                reject(
+                    "gap_evidence_not_governed:" + ",".join(unknown_evidence),
+                    proposal,
                 )
+                continue
+            provenance = _mapping(proposal.get("provenance", {}))
+            if required_provenance is not None and any(
+                provenance.get(key) != value
+                for key, value in required_provenance.items()
+            ):
+                reject("gap_provenance_mismatch", proposal)
                 continue
             try:
                 gap = Gap.create(
@@ -3577,22 +3797,60 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                     origin_stage_instance_ref=stage.id,
                     affected_scope_refs=affected_scope_refs,
                     evidence_refs=evidence_refs,
-                    provenance=_mapping(proposal.get("provenance", {})),
+                    provenance=provenance,
                     causation_ref=execution_id,
                 )
             except ValueError as exc:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={"execution_id": execution_id, "diagnostic": f"gap_candidate_invalid:{exc}", "output_checksum": content_checksum(proposal)},
-                    run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id, execution_id=execution_id, causation_id=execution_id,
-                )
+                reject(f"gap_candidate_invalid:{exc}", proposal)
+                continue
+            prepared.append(gap)
+        return state, tuple(prepared), rejected
+
+    @staticmethod
+    def _persist_governed_gap_candidates(
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        gaps: tuple[Gap, ...],
+        run_id: str,
+    ) -> CanonicalDemandState:
+        """Persist already validated first-class Gap candidates idempotently."""
+        existing_ids = {str(item.get("id", "")) for item in state.gap_refs}
+        for gap in gaps:
+            if gap.id in existing_ids:
                 continue
             state = repository.append(
                 event_type="gap.recorded", payload={"gap": gap.to_mapping()}, run_id=run_id,
                 lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id,
-                execution_id=execution_id, causation_id=execution_id,
+                execution_id=gap.causation_ref, causation_id=gap.causation_ref,
             )
+            existing_ids.add(gap.id)
+        return state
+
+    def _record_gap_candidates(
+        self,
+        repository: DemandRepository,
+        state: CanonicalDemandState,
+        stage: StageInstance,
+        definition: StageDefinition,
+        result: ExecutionResult,
+        run_id: str,
+        *,
+        execution_id: str,
+    ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
+        """Validate and persist executor-proposed gaps through one governed path."""
+        state, candidates, _ = self._prepare_governed_gap_candidates(
+            repository,
+            state,
+            stage,
+            definition,
+            result,
+            run_id,
+            execution_id=execution_id,
+        )
+        state = self._persist_governed_gap_candidates(
+            repository, state, stage, candidates, run_id
+        )
         return state, tuple(Gap.from_mapping(item) for item in state.gap_refs if item.get("status") == "open")
 
     def _configured_gap_outcome(
@@ -3617,6 +3875,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         contracts: tuple[ArtifactContract, ...],
         result: ExecutionResult,
         run_id: str,
+        *,
+        validate_proposals: bool = True,
     ) -> tuple[
         CanonicalDemandState,
         tuple[ArtifactCandidate, ...],
@@ -3711,6 +3971,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             if count == 0:
                 errors.append(f"required_output_missing:{ref}")
         validations: dict[str, ValidationReport] = {}
+        if not validate_proposals:
+            return state, tuple(candidates), validations, tuple(sorted(set(errors)))
         for candidate in candidates:
             contract = expected.get(f"{candidate.contract_id}@{candidate.contract_version}")
             if contract is None:
@@ -3841,6 +4103,12 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                     and need.kind in gate.evidence_need_kinds
                     for evidence_ref in need.evidence_refs
                 }
+                supporting_refs.update(
+                    evidence_ref
+                    for view in state.context_view_refs
+                    if view.get("stage_instance_ref") == stage.id
+                    for evidence_ref in _strings(view.get("evidence_refs", []))
+                )
                 matching = tuple(
                     gap for gap in gaps
                     if gap.type == gate.gap_type
