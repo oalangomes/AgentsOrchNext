@@ -114,6 +114,10 @@ class FixtureStore:
         assert repository == self.snapshot.repository
         return self.documents
 
+    def embedding_snapshot_matches(self, snapshot: SolrIndexSnapshot) -> bool:
+        assert snapshot == self.snapshot
+        return True
+
     def incremental_sync(self, result: object) -> SolrIndexSyncResult:
         self.incremental_results.append(result)
         changes = result.changes

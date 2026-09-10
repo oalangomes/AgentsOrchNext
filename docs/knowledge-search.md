@@ -11,6 +11,7 @@ ContextResolver
             -> LocalSemanticBackend
             -> SolrBackend
             -> OpenSearchBackend
+            -> QdrantVectorBackend
 ```
 
 The Resolver only invokes the generic context-provider contract. The
@@ -63,6 +64,90 @@ Query-match normalization receives explicit provenance so the established
 distinct. Raw ranks and scores may differ while normalized semantics and Resolver
 policy remain shared.
 
+## Backend-neutral retrieval intent
+
+Retrieval mode is product intent and is configured independently from the
+selected engine:
+
+```yaml
+context_providers:
+  repository-knowledge:
+    adapter: knowledge-search
+    settings:
+      backend: solr
+      retrieval:
+        dense:
+          enabled: false
+          embedding:
+            provider: ollama
+            model: embeddinggemma
+        hybrid:
+          enabled: false
+          strategy: rrf
+        reranking:
+          enabled: false
+        ltr:
+          enabled: false
+      backend_settings:
+        # endpoint/index/collection settings remain backend-owned
+        ...
+```
+
+The `settings.retrieval` block belongs to the product/provider layer: it is
+unchanged when `settings.backend` is swapped between compatible engines. It is
+therefore one retrieval intent for the provider, not a Solr/OpenSearch/Qdrant
+feature switch.
+
+The current acquisition semantics are:
+
+```text
+dense=false, hybrid=false -> lexical/structured
+dense=true,  hybrid=false -> dense-only
+dense=true,  hybrid=true  -> lexical/structured + dense + fusion
+dense=false, hybrid=true  -> invalid configuration
+```
+
+`rrf` is the only accepted fusion strategy in this foundation. Solr now
+declares lexical, dense, and hybrid support; OpenSearch remains lexical-only
+pending its dedicated dense/hybrid slice, while Qdrant remains dense-only.
+Candidate-acquisition capabilities are validated by the core before backend
+execution and unsupported requests fail with the stable
+`unsupported_capability` category. There is no silent downgrade or fallback.
+
+Reranking is different from those acquisition capabilities. The neutral
+`retrieval.reranking.enabled` toggle remains product-level configuration, but
+reranking operates **after** a backend has returned an already bounded candidate
+set. Solr, OpenSearch, Qdrant, and future `KnowledgeSearchBackend`
+implementations therefore do not own or authorize reranking availability.
+
+Issue #115 deliberately does not implement that post-acquisition stage. Until
+#120 provides the backend-neutral reranking boundary, setting
+`retrieval.reranking.enabled: true` fails explicitly with
+`unsupported_capability` owned by `post_acquisition`. This prevents both backend
+coupling and a silent no-op that would otherwise look like successful reranking.
+
+The initial `RetrievalBackendCapabilities.reranking` field is retained only as a
+non-authoritative compatibility/reserved shape while #115 is in flight. It is
+not consulted to authorize reranking and must not become the ownership boundary
+for #120.
+
+The neutral `retrieval` section is never copied into `backend_settings`.
+Endpoint/index/collection, transport/security and engine-native tuning remain
+owned by each backend adapter.
+
+The reusable embedding boundary lives in `agentsorch.knowledge.embedding`:
+`EmbeddingProvider`, `OllamaEmbeddingProvider`, `ProjectionV3EmbeddingSerializer`,
+serializer version/fingerprint and vector-dimension validation are independent
+from Qdrant. Qdrant keeps ownership of collection naming, payloads, filters,
+transport, snapshots and query semantics. Solr/OpenSearch dense slices can
+therefore reuse the neutral embedding representation without importing a
+Qdrant backend.
+For compatibility, a provider definition created before this contract and
+omitting `settings.retrieval` keeps its exact historical backend behavior. This
+is especially important for the existing Qdrant dense-only benchmark. Once a
+neutral `retrieval` section is present, it is authoritative; Qdrant consumes the
+neutral embedding provider/model identity and the core validates the requested
+mode before search.
 ## Declarative selection
 
 ```json
@@ -132,4 +217,16 @@ OpenSearch Query DSL and uses repository-scoped blue/green aliases for safe full
 replacement. It has no dependency on the Solr backend module. See
 [`opensearch-knowledge-search.md`](opensearch-knowledge-search.md).
 
-Embeddings, vector search, LTR and GraphRAG remain outside these implementations.
+Qdrant remains an experimental dense-vector implementation over Projection v3.
+Solr additionally implements opt-in dense KNN and lexical+dense hybrid retrieval
+behind the same neutral `retrieval` contract. Dense queries serialize the
+structured `SearchIntent` with `ProjectionV3EmbeddingSerializer`, obtain the
+query vector through the neutral embedding provider, and execute native Solr
+KNN against the vector field. Hybrid mode runs lexical/structured and dense
+retrieval independently and fuses their bounded candidate lists with RRF. Each
+hybrid result retains its lexical rank, dense rank, fused rank, and per-channel
+RRF contribution. Dense similarity never creates lexical matched terms,
+matched signals, or `QueryMatchEvidence`; those remain available only from the
+lexical channel. Solr vector snapshots persist provider/model/dimension and
+serializer identity, and query-time drift fails closed with rebuild required.
+OpenSearch dense/hybrid, reranking, LTR and GraphRAG remain outside this slice.

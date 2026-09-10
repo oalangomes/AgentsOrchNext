@@ -1,18 +1,15 @@
 # Estado atual
 
-Data de referencia: 9 de setembro de 2026.
+Data de referencia: 2 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
 e os Slices 01, 02 e 03 de New Project estao implementados. O recorte executavel
-agora executa Technical Discovery, Implementation Design e Implementation por
-unidade. O Slice 04A permite execucao mutavel scoped com fake deterministico
-sobre arquivos reais e termina em `ImplementationResult` PROPOSED. O Slice 04B
-avalia validations configuradas, compatibilidade relevante, aceite, correction
-e context gap scoped; o join current-only libera exatamente um
-`quality-assurance` READY. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+agora executa Technical Discovery e Implementation Design por unidade, faz o
+join governado e termina em `implementation/<unit>` READY; Developer e os
+slices seguintes permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -29,38 +26,6 @@ Demand -> ExecutionPlan -> CanonicalContextState
 ```
 
 ## Implementado neste recorte
-
-- Slice 04A: Envelope v5 com source/workspace/base revision/read-write scope e
-  identidade de recurso verificavel; ExecutionPolicy v3 com isolamento paralelo
-  explicitamente autorizado; IUC@1 e implementation-result@1 preservados;
-- handoff current approved e StageInstance current applicable antes da execucao;
-  ContextNeed targeted usa a resolucao existente, sem mudar satisfaction (#98);
-- fake mutavel POSIX com capabilities e write-scope enforcement, serializacao
-  process-safe para recursos compartilhados, paralelismo com isolamento explicito,
-  snapshots/change refs verificaveis e proveniencia sem code dump em Demand;
-- resultado mutavel termina em Artifact proposed, inclusive na recuperacao apos
-  execution.recorded; replay nao executa coder/provider, toca source ou regrava audit.
-- Slice 04B: `ConfiguredValidationResult` preserva applicability, availability,
-  binding/execution, outcomes e evidence/limitations sem usar texto do executor
-  como prova; cada validation executada reutiliza `execution.recorded`, accepted
-  result checksumado e evidence content-addressed; refs arbitrarias bloqueiam;
-- `ResultCompatibility` compara Envelope/ContextView/IUC/scope/source/policy, sem
-  tornar uma unit stale por `state_version` global, e participa como filho
-  auditavel do gate composite `implementation-ready` junto de artifact validity,
-  configured validations e traceability;
-- `implementation-ready/<unit>` PASS governa approval e `completed`; FAIL solicita
-  correction no mesmo StageInstance ate o limite configurado de 2, bloqueando
-  imediatamente quando a segunda correction falha; required `UNAVAILABLE`
-  bloqueia sem StageOutcome/Transition;
-- um `context_gap` estruturado passa por preflight de tipo, scope, evidence e
-  provenance, correlacionado por Execution explicita da mesma StageInstance,
-  antes de qualquer Context Resolver/provider; evidence fabricada produz uma
-  unica rejection e bloqueio terminal governado sem efeito externo. Slice 04B
-  aceita cardinalidade maxima 1 em `gap_candidates`; somente o Need targeted
-  governado e nao resolvido entra no Gap first-class, cujo gate preserva a scope
-  de origem e tem no maximo 2 usos configurados;
-  join considera occurrences current e replay/recovery nao repetem validators
-  nem efeitos externos.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;
@@ -296,6 +261,18 @@ Demand -> ExecutionPlan -> CanonicalContextState
   returned/truncation e relation edges pareados sem Solr explain bruto;
   relevancia permanece provider-local e nao altera satisfaction, authority,
   candidate budget ou policy do Context Resolver;
+- retrieval capabilities possuem agora uma boundary de configuracao
+  backend-neutral no nivel do provider: `dense`, `hybrid`, `reranking` e
+  `ltr` permanecem opt-in/desabilitados por default; backends declaram suporte
+  independentemente da intencao, requests nao suportados falham como
+  `unsupported_capability` antes da busca e configuracoes anteriores sem
+  `settings.retrieval` preservam o comportamento historico. LocalSemantic,
+  Solr e OpenSearch declaram somente lexical nesta fundacao; Qdrant declara
+  dense-only e consome provider/model da configuracao neutra quando ela existe;
+  provider Ollama, serializer Projection v3, versao/fingerprint e validacao de
+  dimensoes vivem em uma boundary de embedding neutra, sem transportar
+  collection/payload/query semantics do Qdrant para o core; vector score nao e
+  promovido a grounding/authority;
 - Solr e OpenSearch usam o mesmo compiler/reader, boosts, query channels,
   matching/alignment, classificacao, observacoes, relacionamentos,
   normalizacao monotonic e diagnostics bounded da Projection v3; continuam
@@ -340,7 +317,10 @@ perguntas interativas e permissoes de ferramenta limitadas pelo sandbox
 - catalogo de agentes builtin;
 - flows multi-step como pre-requisito de planejamento;
 - UX Agent e planners multiagente;
-- embeddings e retrieval vetorial (Solr lexical e opcional ja esta disponivel);
+- dense/hybrid como comportamento default/recomendado do bootstrap; o Solr possui
+  agora caminhos dense-only e hybrid opt-in atras do contrato neutro de retrieval,
+  mas permanece experimental e sem promocao enquanto o Benchmark 006 comparativo
+  nao for medido; OpenSearch continua lexical nesta frente ate a issue dedicada;
 - graph database e graph providers externos (a expansao limitada de evidencias
   do Resolver nao depende deles);
 - memory persistente;

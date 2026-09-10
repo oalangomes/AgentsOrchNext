@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities
 from agentsorch.knowledge.search import (
     KnowledgeSearchResponse,
     LegacyLocalSemanticCodeProvider,
@@ -36,6 +37,7 @@ class LocalSearchQuery:
 
     @property
     def terms(self) -> tuple[str, ...]:
+        """Return deduplicated query terms in stable order."""
         return tuple(_unique([*self.exact_terms, *self.semantic_terms]))
 
 
@@ -125,6 +127,7 @@ class LocalSemanticBackend:
     """Deterministic local backend adapted from SemanticSearchExtractor ideas."""
 
     backend_id = "local-semantic"
+    retrieval_capabilities = RetrievalBackendCapabilities(lexical=True)
 
     def search(
         self,
@@ -132,6 +135,7 @@ class LocalSemanticBackend:
         scope: SearchScope,
         requirements: tuple[SearchRequirement, ...],
     ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
         started = time.monotonic()
         settings = scope.settings
         query = _local_query(intent, settings)

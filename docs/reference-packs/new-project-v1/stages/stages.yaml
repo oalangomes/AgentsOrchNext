@@ -58,19 +58,13 @@
   context_need_kinds: [source, dependencies, contracts, tests]
   fan_out_by: implementation_units
   join: all
-- schema_version: 5
+- schema_version: 1
   id: implementation
-  role_profile_ref: developer@2
+  role_profile_ref: developer
   execution_policy_ref: developer-default
   required_inputs: [implementation-unit-context@1, bdd-specification@1]
   outputs: [implementation-result@1]
-  output_contracts:
-    - {contract_ref: implementation-result@1, cardinality: singleton}
-  max_correction_attempts: 2
-  context_need_kinds: []
   completion_gate_refs: [implementation-ready]
-  outcome_gate_refs:
-    context_gap: [implementation-context-gap-valid]
   allowed_outcomes: [completed, context_gap]
   fan_out_by: implementation_units
   join: all

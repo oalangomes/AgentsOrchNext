@@ -358,31 +358,6 @@ Tracked by epic #136:
 4. #140 — replay/recovery/concurrency hardening;
 5. #141 — selectable backend and explicit SQLite adoption/default decision.
 
-## Adoption outcome after recovery hardening
-
-Issue #141 completes the adoption decision after #139/#140:
-
-- SQLite is the builtin local persistence default;
-- the default database path is `.agentsorch/runtime.db`;
-- absence of a repository-level override still resolves to SQLite through builtin
-  product configuration;
-- `agentsorch init` materializes the SQLite selection explicitly;
-- `file` remains available as an explicitly selected alternative/test backend;
-- unknown backends fail configuration validation;
-- configured SQLite failure never falls back silently to file persistence;
-- persistence diagnostics report the effective backend, location and store schema
-  without creating a new database merely to inspect configuration.
-
-AgentsOrch has not been released at the time of this adoption. The product does
-not therefore require a public migration command, reverse migration, or an
-operational rollback journey between file and SQLite backends. The compatibility
-and import mechanisms proved by #139 remain valid engineering evidence and may
-support development-state recovery, but they are not a required user-facing
-migration workflow.
-
-The file backend is not removed by this decision. It remains useful as an explicit
-alternative and test backend behind the same domain-owned persistence boundary.
-
 ## Required regression proof
 
 Before SQLite can become the default local runtime backend, the implementation

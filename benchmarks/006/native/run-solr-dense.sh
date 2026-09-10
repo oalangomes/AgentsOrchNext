@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NATIVE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export BENCHMARK_SOLR_RETRIEVAL_MODE=dense
+exec bash "$NATIVE_ROOT/run.sh" "$@"

@@ -3,7 +3,7 @@ default_executor: codex
 policies:
   require_confirmation: true
 
-query_planning:
+query_planning: {}
 translation:
   enabled: true
   provider: argos
