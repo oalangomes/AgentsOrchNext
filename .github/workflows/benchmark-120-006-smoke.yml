@@ -114,10 +114,46 @@ jobs:
             echo "Checked docker, docker.exe, and the standard Docker Desktop CLI path." >&2
             exit 2
           fi
-          "$engine" version
+          "$engine" --version
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
-          echo "Docker engine: $engine ($kind)"
+          echo "Docker CLI: $engine ($kind)"
+
+      - name: Ensure Docker daemon is ready
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+            echo "Docker daemon already ready."
+            exit 0
+          fi
+          if [[ "$DOCKER_KIND" != "windows" ]]; then
+            echo "Docker CLI exists but its daemon is unavailable." >&2
+            exit 2
+          fi
+          if ! command -v powershell.exe >/dev/null 2>&1; then
+            echo "Docker Desktop daemon is down and powershell.exe is unavailable." >&2
+            exit 2
+          fi
+          echo "Docker Desktop daemon is down; starting Docker Desktop."
+          powershell.exe -NoProfile -NonInteractive -Command \
+            "Start-Process -FilePath 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"
+          ready=false
+          for _ in $(seq 1 60); do
+            if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Docker Desktop did not become ready within the bounded preflight window." >&2
+            exit 2
+          fi
+          "$DOCKER_ENGINE" info --format '{{.ServerVersion}}'
 
       - name: Start pinned isolated Solr
         shell: bash
