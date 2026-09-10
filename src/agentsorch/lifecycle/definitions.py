@@ -19,6 +19,12 @@ from agentsorch.contracts import Demand, content_checksum, stable_id, utc_now
 
 
 GATE_OUTCOMES = frozenset({"PASS", "FAIL", "NEEDS_REVISION", "BLOCKED"})
+CONFIGURED_VALIDATION_OUTCOMES = frozenset(
+    {"PASS", "FAIL", "UNAVAILABLE", "NOT_APPLICABLE"}
+)
+RESULT_COMPATIBILITY_OUTCOMES = frozenset(
+    {"compatible", "requires_revalidation", "stale"}
+)
 TERMINAL_DEMAND_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 
@@ -598,16 +604,19 @@ class TransitionDefinition:
             raise ValueError("a transition must have exactly one target or terminal status")
         if self.terminal_status is not None and self.terminal_status not in TERMINAL_DEMAND_STATUSES:
             raise ValueError("transition terminal status is invalid")
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported TransitionDefinition schema version")
         if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):
             raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")
-        if self.schema_version == 2:
+        if self.schema_version in {2, 3}:
             if self.preserve_scope is not None:
-                raise ValueError("v2 TransitionDefinition uses scope_strategy, not preserve_scope")
+                raise ValueError("v2+ TransitionDefinition uses scope_strategy, not preserve_scope")
             if not self.scope_strategy:
                 raise ValueError("v2 TransitionDefinition requires a scope strategy")
-            if self.scope_strategy not in {"unscoped"}:
+            allowed_strategies = {"unscoped"} if self.schema_version == 2 else {
+                "unscoped", "preserve_origin"
+            }
+            if self.scope_strategy not in allowed_strategies:
                 raise ValueError("unsupported v2 transition scope strategy")
             if self.max_uses is not None and self.max_uses < 1:
                 raise ValueError("transition max_uses must be positive")
@@ -622,7 +631,7 @@ class TransitionDefinition:
         """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}
-        if schema_version == 2:
+        if schema_version in {2, 3}:
             allowed.update({"max_uses", "scope_strategy"})
         unknown = set(data) - allowed
         if unknown:
@@ -650,8 +659,8 @@ class TransitionDefinition:
             data["terminal_status"] = self.terminal_status
         if self.preserve_scope is not None:
             data["preserve_scope"] = self.preserve_scope
-        if self.schema_version == 2:
-            data.update({"schema_version": 2, "scope_strategy": self.scope_strategy})
+        if self.schema_version in {2, 3}:
+            data.update({"schema_version": self.schema_version, "scope_strategy": self.scope_strategy})
             if self.max_uses is not None:
                 data["max_uses"] = self.max_uses
         return data
@@ -703,9 +712,9 @@ class LifecycleDefinition:
                     raise ValueError(
                         "lifecycle stage allowed outcome must have exactly one transition"
                     )
-        if self.schema_version not in {1, 2, 3}:
+        if self.schema_version not in {1, 2, 3, 4}:
             raise ValueError("unsupported LifecycleDefinition schema version")
-        if self.schema_version in {2, 3} and not self.entry_requirements:
+        if self.schema_version in {2, 3, 4} and not self.entry_requirements:
             raise ValueError("v2+ lifecycle requires explicit entry requirements")
         if self.schema_version == 1 and self.entry_requirements:
             raise ValueError("v1 lifecycle cannot carry entry requirements")
@@ -749,7 +758,7 @@ class LifecycleDefinition:
             "stages": [stage.to_mapping() for stage in self.stages],
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
-        if self.schema_version in {2, 3}:
+        if self.schema_version in {2, 3, 4}:
             mapping["schema_version"] = self.schema_version
             mapping["entry"] = {
                 "required_source_artifacts": [
@@ -1668,6 +1677,321 @@ class ValidationReport:
             "valid": self.valid,
             "violations": list(self.violations),
             "violation_details": list(self.violation_details),
+            "checksum": self.checksum,
+        }
+
+
+@dataclass(frozen=True)
+class ConfiguredValidationResult:
+    """One governed policy validation result with explicit applicability and availability."""
+
+    id: str
+    stage_instance_id: str
+    artifact_id: str
+    policy_ref: str
+    capability: str
+    requirement: str
+    applicability: str
+    availability: str
+    eligible_binding_refs: tuple[str, ...]
+    available_binding_refs: tuple[str, ...]
+    availability_evidence: tuple[dict[str, object], ...]
+    outcome: str
+    selected_binding_ref: str = ""
+    execution_ref: str = ""
+    execution_result_checksum: str = ""
+    evidence_refs: tuple[str, ...] = ()
+    limitation: str = ""
+    reason: str = ""
+    schema_version: int = 1
+    checksum: str = ""
+
+    def __post_init__(self) -> None:
+        if self.schema_version != 1:
+            raise ValueError("unsupported ConfiguredValidationResult schema version")
+        if self.requirement not in {"required", "required_when_available"}:
+            raise ValueError("configured validation requirement is invalid")
+        if self.applicability not in {"applicable", "not_applicable"}:
+            raise ValueError("configured validation applicability is invalid")
+        if self.availability not in {"available", "unavailable", "not_evaluated"}:
+            raise ValueError("configured validation availability is invalid")
+        if self.outcome not in CONFIGURED_VALIDATION_OUTCOMES:
+            raise ValueError("configured validation outcome is invalid")
+        if len(self.eligible_binding_refs) != len(set(self.eligible_binding_refs)):
+            raise ValueError("eligible configured validation bindings must be unique")
+        if len(self.available_binding_refs) != len(set(self.available_binding_refs)):
+            raise ValueError("available configured validation bindings must be unique")
+        if not set(self.available_binding_refs).issubset(self.eligible_binding_refs):
+            raise ValueError("available bindings must be eligible")
+        assessed = tuple(str(item.get("binding_ref", "")) for item in self.availability_evidence)
+        if assessed != self.eligible_binding_refs:
+            raise ValueError("availability evidence must cover every eligible binding in order")
+        evidence_availability = tuple(
+            str(item.get("availability", "")) for item in self.availability_evidence
+        )
+        if any(
+            item not in {"available", "unavailable", "not_evaluated"}
+            for item in evidence_availability
+        ):
+            raise ValueError("binding availability evidence is invalid")
+        if self.applicability == "not_applicable" and any(
+            item != "not_evaluated" for item in evidence_availability
+        ):
+            raise ValueError("non-applicable validation cannot evaluate binding availability")
+        evidenced_available = tuple(
+            str(item["binding_ref"])
+            for item in self.availability_evidence
+            if item.get("availability") == "available"
+        )
+        if evidenced_available != self.available_binding_refs:
+            raise ValueError("available bindings must match their availability evidence")
+        if self.outcome == "NOT_APPLICABLE":
+            if self.applicability != "not_applicable" or self.availability != "not_evaluated":
+                raise ValueError("NOT_APPLICABLE must precede availability evaluation")
+            if (
+                self.selected_binding_ref
+                or self.execution_ref
+                or self.execution_result_checksum
+                or self.evidence_refs
+            ):
+                raise ValueError("NOT_APPLICABLE cannot claim execution evidence")
+        elif self.outcome == "UNAVAILABLE":
+            if self.applicability != "applicable" or self.availability != "unavailable":
+                raise ValueError("UNAVAILABLE requires applicable but unavailable capability")
+            if (
+                self.available_binding_refs
+                or self.selected_binding_ref
+                or self.execution_ref
+                or self.execution_result_checksum
+            ):
+                raise ValueError("UNAVAILABLE cannot claim an available execution")
+        else:
+            if self.applicability != "applicable" or self.availability != "available":
+                raise ValueError("executed validation requires applicable and available capability")
+            if self.selected_binding_ref not in self.available_binding_refs:
+                raise ValueError("selected validation binding must be available")
+            if (
+                not self.execution_ref
+                or not self.execution_result_checksum
+                or not self.evidence_refs
+            ):
+                raise ValueError(
+                    "executed validation requires correlated execution and evidence refs"
+                )
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        stage_instance_id: str,
+        artifact_id: str,
+        policy_ref: str,
+        capability: str,
+        requirement: str,
+        applicability: str,
+        availability: str,
+        eligible_binding_refs: tuple[str, ...],
+        available_binding_refs: tuple[str, ...],
+        availability_evidence: tuple[Mapping[str, object], ...],
+        outcome: str,
+        selected_binding_ref: str = "",
+        execution_ref: str = "",
+        execution_result_checksum: str = "",
+        evidence_refs: tuple[str, ...] = (),
+        limitation: str = "",
+        reason: str = "",
+    ) -> ConfiguredValidationResult:
+        """Create a content-addressed configured validation result."""
+        canonical: dict[str, object] = {
+            "stage_instance_id": stage_instance_id,
+            "artifact_id": artifact_id,
+            "policy_ref": policy_ref,
+            "capability": capability,
+            "requirement": requirement,
+            "applicability": applicability,
+            "availability": availability,
+            "eligible_binding_refs": list(eligible_binding_refs),
+            "available_binding_refs": list(available_binding_refs),
+            "availability_evidence": [_mapping(item) for item in availability_evidence],
+            "outcome": outcome,
+            "selected_binding_ref": selected_binding_ref,
+            "execution_ref": execution_ref,
+            "execution_result_checksum": execution_result_checksum,
+            "evidence_refs": list(evidence_refs),
+            "limitation": limitation,
+            "reason": reason,
+        }
+        return cls(
+            id=stable_id("configured-validation", canonical),
+            stage_instance_id=stage_instance_id,
+            artifact_id=artifact_id,
+            policy_ref=policy_ref,
+            capability=capability,
+            requirement=requirement,
+            applicability=applicability,
+            availability=availability,
+            eligible_binding_refs=eligible_binding_refs,
+            available_binding_refs=available_binding_refs,
+            availability_evidence=tuple(_mapping(item) for item in availability_evidence),
+            outcome=outcome,
+            selected_binding_ref=selected_binding_ref,
+            execution_ref=execution_ref,
+            execution_result_checksum=execution_result_checksum,
+            evidence_refs=evidence_refs,
+            limitation=limitation,
+            reason=reason,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ConfiguredValidationResult:
+        """Reconstruct and checksum-validate a configured validation result."""
+        result = cls(
+            id=str(data["id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            artifact_id=str(data["artifact_id"]),
+            policy_ref=str(data["policy_ref"]),
+            capability=str(data["capability"]),
+            requirement=str(data["requirement"]),
+            applicability=str(data["applicability"]),
+            availability=str(data["availability"]),
+            eligible_binding_refs=_string_tuple(data.get("eligible_binding_refs", [])),
+            available_binding_refs=_string_tuple(data.get("available_binding_refs", [])),
+            availability_evidence=_mapping_tuple(
+                data.get("availability_evidence", [])
+            ),
+            outcome=str(data["outcome"]),
+            selected_binding_ref=str(data.get("selected_binding_ref", "")),
+            execution_ref=str(data.get("execution_ref", "")),
+            execution_result_checksum=str(
+                data.get("execution_result_checksum", "")
+            ),
+            evidence_refs=_string_tuple(data.get("evidence_refs", [])),
+            limitation=str(data.get("limitation", "")),
+            reason=str(data.get("reason", "")),
+            schema_version=int(str(data.get("schema_version", 1))),
+            checksum=str(data["checksum"]),
+        )
+        if result.checksum != content_checksum(result._canonical_payload()):
+            raise ValueError("ConfiguredValidationResult checksum mismatch")
+        return result
+
+    def _canonical_payload(self) -> dict[str, object]:
+        return {
+            key: value
+            for key, value in self.to_mapping().items()
+            if key not in {"schema_version", "id", "checksum"}
+        }
+
+    def to_mapping(self) -> dict[str, object]:
+        """Serialize this configured validation result losslessly."""
+        return {
+            "schema_version": self.schema_version,
+            "id": self.id,
+            "stage_instance_id": self.stage_instance_id,
+            "artifact_id": self.artifact_id,
+            "policy_ref": self.policy_ref,
+            "capability": self.capability,
+            "requirement": self.requirement,
+            "applicability": self.applicability,
+            "availability": self.availability,
+            "eligible_binding_refs": list(self.eligible_binding_refs),
+            "available_binding_refs": list(self.available_binding_refs),
+            "availability_evidence": list(self.availability_evidence),
+            "outcome": self.outcome,
+            "selected_binding_ref": self.selected_binding_ref,
+            "execution_ref": self.execution_ref,
+            "execution_result_checksum": self.execution_result_checksum,
+            "evidence_refs": list(self.evidence_refs),
+            "limitation": self.limitation,
+            "reason": self.reason,
+            "checksum": self.checksum,
+        }
+
+
+@dataclass(frozen=True)
+class ResultCompatibility:
+    """Relevant-input compatibility decision for one proposed implementation result."""
+
+    id: str
+    stage_instance_id: str
+    artifact_id: str
+    outcome: str
+    relevant_inputs: dict[str, object]
+    reason_codes: tuple[str, ...] = ()
+    schema_version: int = 1
+    checksum: str = ""
+
+    def __post_init__(self) -> None:
+        if self.schema_version != 1:
+            raise ValueError("unsupported ResultCompatibility schema version")
+        if self.outcome not in RESULT_COMPATIBILITY_OUTCOMES:
+            raise ValueError("result compatibility outcome is invalid")
+        if not self.stage_instance_id or not self.artifact_id or not self.relevant_inputs:
+            raise ValueError("result compatibility requires stage, artifact, and relevant inputs")
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        stage_instance_id: str,
+        artifact_id: str,
+        outcome: str,
+        relevant_inputs: Mapping[str, object],
+        reason_codes: tuple[str, ...] = (),
+    ) -> ResultCompatibility:
+        """Create a content-addressed relevant-input compatibility decision."""
+        canonical = {
+            "stage_instance_id": stage_instance_id,
+            "artifact_id": artifact_id,
+            "outcome": outcome,
+            "relevant_inputs": _mapping(relevant_inputs),
+            "reason_codes": list(reason_codes),
+        }
+        return cls(
+            id=stable_id("result-compatibility", canonical),
+            stage_instance_id=stage_instance_id,
+            artifact_id=artifact_id,
+            outcome=outcome,
+            relevant_inputs=_mapping(relevant_inputs),
+            reason_codes=reason_codes,
+            checksum=content_checksum(canonical),
+        )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> ResultCompatibility:
+        """Reconstruct and checksum-validate a result compatibility decision."""
+        result = cls(
+            id=str(data["id"]),
+            stage_instance_id=str(data["stage_instance_id"]),
+            artifact_id=str(data["artifact_id"]),
+            outcome=str(data["outcome"]),
+            relevant_inputs=_mapping(data.get("relevant_inputs", {})),
+            reason_codes=_string_tuple(data.get("reason_codes", [])),
+            schema_version=int(str(data.get("schema_version", 1))),
+            checksum=str(data["checksum"]),
+        )
+        canonical = {
+            "stage_instance_id": result.stage_instance_id,
+            "artifact_id": result.artifact_id,
+            "outcome": result.outcome,
+            "relevant_inputs": result.relevant_inputs,
+            "reason_codes": list(result.reason_codes),
+        }
+        if result.checksum != content_checksum(canonical):
+            raise ValueError("ResultCompatibility checksum mismatch")
+        return result
+
+    def to_mapping(self) -> dict[str, object]:
+        """Serialize this compatibility decision losslessly."""
+        return {
+            "schema_version": self.schema_version,
+            "id": self.id,
+            "stage_instance_id": self.stage_instance_id,
+            "artifact_id": self.artifact_id,
+            "outcome": self.outcome,
+            "relevant_inputs": self.relevant_inputs,
+            "reason_codes": list(self.reason_codes),
             "checksum": self.checksum,
         }
 

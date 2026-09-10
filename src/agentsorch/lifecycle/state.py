@@ -15,11 +15,13 @@ from typing import Protocol, Self, TypeVar
 from agentsorch.contracts import Decision, Demand, content_checksum, stable_id, utc_now
 from agentsorch.lifecycle import (
     ArtifactCandidate,
+    ConfiguredValidationResult,
     Gap,
     GateEvaluation,
     ImplementationUnit,
     LifecycleDefinition,
     LifecycleInstance,
+    ResultCompatibility,
     SourceArtifact,
     StageInstance,
     StageOutcome,
@@ -49,6 +51,8 @@ DEMAND_EVENT_TYPES = frozenset(
         "artifact.proposed",
         "execution.output.rejected",
         "artifact.validated",
+        "configured-validation.recorded",
+        "result.compatibility.recorded",
         "artifact.approved",
         "artifact.superseded",
         "gap.recorded",
@@ -249,6 +253,8 @@ class CanonicalDemandState:
     execution_refs: tuple[dict[str, object], ...] = ()
     artifact_refs: tuple[dict[str, object], ...] = ()
     validation_refs: tuple[dict[str, object], ...] = ()
+    configured_validation_refs: tuple[dict[str, object], ...] = ()
+    result_compatibility_refs: tuple[dict[str, object], ...] = ()
     approved_artifact_ids: tuple[str, ...] = ()
     gate_evaluations: tuple[GateEvaluation, ...] = ()
     stage_outcomes: tuple[StageOutcome, ...] = ()
@@ -308,6 +314,12 @@ class CanonicalDemandState:
             execution_refs=_mapping_tuple(data.get("execution_refs", [])),
             artifact_refs=_mapping_tuple(data.get("artifact_refs", [])),
             validation_refs=_mapping_tuple(data.get("validation_refs", [])),
+            configured_validation_refs=_mapping_tuple(
+                data.get("configured_validation_refs", [])
+            ),
+            result_compatibility_refs=_mapping_tuple(
+                data.get("result_compatibility_refs", [])
+            ),
             approved_artifact_ids=_string_tuple(data.get("approved_artifact_ids", [])),
             gate_evaluations=tuple(
                 GateEvaluation.from_mapping(item)
@@ -389,6 +401,17 @@ class CanonicalDemandState:
                         ),
                     }
                 )
+            if self.state_schema_version >= 7:
+                data.update(
+                    {
+                        "configured_validation_refs": list(
+                            self.configured_validation_refs
+                        ),
+                        "result_compatibility_refs": list(
+                            self.result_compatibility_refs
+                        ),
+                    }
+                )
             return data
         if self.state_schema_version >= 4:
             return data
@@ -442,6 +465,17 @@ class CanonicalDemandState:
                     "implementation_unit_set_ref": self.implementation_unit_set_ref,
                     "implementation_unit_set_members": list(
                         self.implementation_unit_set_members
+                    ),
+                }
+            )
+        if self.state_schema_version >= 7:
+            semantic.update(
+                {
+                    "configured_validation_refs": list(
+                        self.configured_validation_refs
+                    ),
+                    "result_compatibility_refs": list(
+                        self.result_compatibility_refs
                     ),
                 }
             )
@@ -570,6 +604,8 @@ class DemandStateReducer:
         executions = state.execution_refs
         artifacts = state.artifact_refs
         validations = state.validation_refs
+        configured_validations = state.configured_validation_refs
+        result_compatibilities = state.result_compatibility_refs
         approved = state.approved_artifact_ids
         gates = state.gate_evaluations
         outcomes = state.stage_outcomes
@@ -674,7 +710,7 @@ class DemandStateReducer:
             if lifecycle.definition_checksum not in {from_checksum, to_checksum}:
                 raise StateConflictError("lifecycle migration source checksum mismatch")
             state_schema_version = int(str(event.payload["state_schema_version"]))
-            if state_schema_version not in {5, 6}:
+            if state_schema_version not in {5, 6, 7}:
                 raise StateConflictError("unsupported lifecycle migration target state schema")
             lifecycle = replace(
                 lifecycle,
@@ -843,6 +879,99 @@ class DemandStateReducer:
                 artifacts = _replace_artifact_status(
                     artifacts, str(validation["artifact_id"]), "validated"
                 )
+        elif event.type == "configured-validation.recorded":
+            if state_schema_version < 7:
+                raise StateConflictError("configured validations require state schema v7")
+            configured_result = ConfiguredValidationResult.from_mapping(
+                _mapping(event.payload.get("configured_validation", {}))
+            )
+            governed_artifact_ref = next(
+                (
+                    item for item in artifacts
+                    if item.get("id") == configured_result.artifact_id
+                    and item.get("stage_instance_id") == configured_result.stage_instance_id
+                ),
+                None,
+            )
+            if governed_artifact_ref is None:
+                raise StateConflictError(
+                    "configured validation requires a governed same-stage artifact"
+                )
+            conflicting = next(
+                (
+                    item for item in configured_validations
+                    if item.get("artifact_id") == configured_result.artifact_id
+                    and item.get("capability") == configured_result.capability
+                    and item.get("id") != configured_result.id
+                ),
+                None,
+            )
+            if conflicting is not None:
+                raise StateConflictError(
+                    "configured validation capability already has a result for this artifact"
+                )
+            if configured_result.execution_ref:
+                validation_execution = next(
+                    (
+                        item
+                        for item in executions
+                        if item.get("id") == configured_result.execution_ref
+                    ),
+                    None,
+                )
+                if validation_execution is None:
+                    raise StateConflictError(
+                        "configured validation execution is not governed"
+                    )
+                if (
+                    validation_execution.get("stage_instance_id")
+                    != configured_result.stage_instance_id
+                    or validation_execution.get("binding_id")
+                    != configured_result.selected_binding_ref
+                    or validation_execution.get("validation_capability")
+                    != configured_result.capability
+                    or validation_execution.get("result_checksum")
+                    != configured_result.execution_result_checksum
+                    or _string_tuple(
+                        validation_execution.get("validation_evidence_refs", [])
+                    )
+                    != configured_result.evidence_refs
+                ):
+                    raise StateConflictError(
+                        "configured validation execution correlation is invalid"
+                    )
+            configured_validations = _append_unique_mapping(
+                configured_validations, configured_result.to_mapping(), key="id"
+            )
+        elif event.type == "result.compatibility.recorded":
+            if state_schema_version < 7:
+                raise StateConflictError("result compatibility requires state schema v7")
+            compatibility = ResultCompatibility.from_mapping(
+                _mapping(event.payload.get("result_compatibility", {}))
+            )
+            governed_artifact_ref = next(
+                (
+                    item for item in artifacts
+                    if item.get("id") == compatibility.artifact_id
+                    and item.get("stage_instance_id") == compatibility.stage_instance_id
+                ),
+                None,
+            )
+            if governed_artifact_ref is None:
+                raise StateConflictError(
+                    "result compatibility requires a governed same-stage artifact"
+                )
+            if any(
+                item.get("artifact_id") == compatibility.artifact_id
+                and item.get("id") != compatibility.id
+                for item in result_compatibilities
+            ):
+                raise StateConflictError(
+                    "artifact already has a different result compatibility decision"
+                )
+            result_compatibilities = _append_unique_mapping(
+                result_compatibilities, compatibility.to_mapping(), key="id"
+            )
         elif event.type == "artifact.approved":
             artifact_id = str(event.payload["artifact_id"])
             approved = _append_unique_strings(approved, artifact_id)
@@ -1169,6 +1298,8 @@ class DemandStateReducer:
             execution_refs=executions,
             artifact_refs=artifacts,
             validation_refs=validations,
+            configured_validation_refs=configured_validations,
+            result_compatibility_refs=result_compatibilities,
             approved_artifact_ids=approved,
             gate_evaluations=gates,
             stage_outcomes=outcomes,
@@ -1673,8 +1804,8 @@ class DemandRepository:
                 if state.state_schema_version == target_state_schema_version:
                     return state
                 if not (
-                    state.state_schema_version == 5
-                    and target_state_schema_version == 6
+                    (state.state_schema_version == 5 and target_state_schema_version == 6)
+                    or (state.state_schema_version == 6 and target_state_schema_version == 7)
                 ):
                     raise ValueError("matching lifecycle checksum cannot implicitly change state schema")
                 self._append_locked(
@@ -1683,7 +1814,7 @@ class DemandRepository:
                         "from_definition_checksum": persisted.checksum,
                         "to_definition_checksum": lifecycle.checksum,
                         "definition_version": lifecycle.version,
-                        "state_schema_version": 6,
+                        "state_schema_version": target_state_schema_version,
                         "stage_instances": [
                             item.to_mapping() for item in state.stage_instances
                         ],
@@ -1713,14 +1844,19 @@ class DemandRepository:
                 return self._current_locked()
             supported_contract_upgrade = (
                 persisted.schema_version == 2
-                and lifecycle.schema_version == 3
+                and lifecycle.schema_version in {3, 4}
                 and state.state_schema_version == 4
                 and target_state_schema_version == 5
             ) or (
-                persisted.schema_version == 3
-                and lifecycle.schema_version == 3
+                persisted.schema_version in {3, 4}
+                and lifecycle.schema_version in {3, 4}
                 and state.state_schema_version == 5
                 and target_state_schema_version == 6
+            ) or (
+                persisted.schema_version == 3
+                and lifecycle.schema_version == 4
+                and state.state_schema_version == 6
+                and target_state_schema_version == 7
             )
             if (
                 persisted.id != lifecycle.id
@@ -1750,7 +1886,28 @@ class DemandRepository:
                 was_executed = any(
                     item.get("stage_instance_id") == stage.id for item in state.execution_refs
                 )
-                if was_executed or stage.status not in {"ready", "pending"}:
+                before_without_slice04b = before.to_mapping()
+                after_without_slice04b = after.to_mapping()
+                before_without_slice04b.pop("max_correction_attempts", None)
+                before_without_slice04b.pop("outcome_gate_refs", None)
+                after_without_slice04b.pop("max_correction_attempts", None)
+                after_without_slice04b.pop("outcome_gate_refs", None)
+                slice04b_proposal_upgrade = (
+                    persisted.schema_version == 3
+                    and lifecycle.schema_version == 4
+                    and stage.stage_id == "implementation"
+                    and stage.status == "running"
+                    and not any(
+                        item.stage_instance_id == stage.id
+                        for item in state.stage_outcomes
+                    )
+                    and before_without_slice04b == after_without_slice04b
+                    and before.max_correction_attempts == 0
+                    and after.max_correction_attempts is not None
+                    and after.max_correction_attempts > 0
+                    and set(after.outcome_gate_refs) == {"context_gap"}
+                )
+                if (was_executed or stage.status not in {"ready", "pending"}) and not slice04b_proposal_upgrade:
                     raise ValueError("lifecycle migration cannot rewrite an already executed stage contract")
 
             upgraded_stages = tuple(
@@ -3038,6 +3195,10 @@ class DemandRepository:
             if persisted_schema_version is not None:
                 state_schema_version = persisted_schema_version
             else:
+                v7_types = {
+                    "configured-validation.recorded",
+                    "result.compatibility.recorded",
+                }
                 v6_types = {
                     "implementation-unit.identified",
                     "implementation-unit-set.activated",
@@ -3053,7 +3214,9 @@ class DemandRepository:
                     "human.input.recorded", "context.view.recorded",
                     "stage.correction.recorded",
                 }
-                if any(event.type in v6_types for event in events):
+                if any(event.type in v7_types for event in events):
+                    state_schema_version = 7
+                elif any(event.type in v6_types for event in events):
                     state_schema_version = 6
                 elif any(event.type in v5_types for event in events):
                     state_schema_version = 5
@@ -3061,7 +3224,7 @@ class DemandRepository:
                     state_schema_version = 4
                 else:
                     state_schema_version = 3
-        if state_schema_version not in {3, 4, 5, 6}:
+        if state_schema_version not in {3, 4, 5, 6, 7}:
             raise ValueError(f"unsupported replay state schema version: {state_schema_version}")
         initial = CanonicalDemandState.initial(
             demand=demand,
@@ -3115,7 +3278,7 @@ class DemandRepository:
 
         state_mapping = _read_json_mapping(source_directory / "state" / "current.json")
         state_schema_version = int(str(state_mapping.get("state_schema_version", 3)))
-        if state_schema_version not in {3, 4, 5, 6}:
+        if state_schema_version not in {3, 4, 5, 6, 7}:
             raise ValueError(
                 "unsupported legacy canonical state schema version: "
                 f"{state_schema_version}"

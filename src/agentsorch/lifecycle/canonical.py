@@ -260,8 +260,8 @@ def to_canonical_demand_state(
     _validate_demand_status(state.demand_status)
     for stage in state.stage_instances:
         _validate_stage_status(stage.status)
-    if state.state_schema_version in {5, 6}:
-        return {
+    if state.state_schema_version in {5, 6, 7}:
+        mapping = {
             "schema_version": state.state_schema_version,
             "state_schema_version": state.state_schema_version,
             "demand_id": state.demand_id,
@@ -306,6 +306,18 @@ def to_canonical_demand_state(
             "semantic_checksum": state.semantic_checksum,
             "last_event_sequence": last_event_sequence,
         }
+        if state.state_schema_version >= 7:
+            mapping.update(
+                {
+                    "configured_validation_refs": list(
+                        state.configured_validation_refs
+                    ),
+                    "result_compatibility_refs": list(
+                        state.result_compatibility_refs
+                    ),
+                }
+            )
+        return mapping
     if state.state_schema_version == 4:
         return {
             "schema_version": 4,
@@ -414,8 +426,10 @@ def read_canonical_demand_state(mapping: Mapping[str, object]) -> dict[str, obje
     if version == 5:
         validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=5)
         return dict(mapping)
-    if version == 6:
-        validate_canonical_contract("canonical-demand-state.schema.json", mapping, version=6)
+    if isinstance(version, int) and version in {6, 7}:
+        validate_canonical_contract(
+            "canonical-demand-state.schema.json", mapping, version=version
+        )
         return dict(mapping)
     raise ValueError(f"unsupported canonical demand state schema version: {version!r}")
 
@@ -441,10 +455,10 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         }
         if transition.preserve_scope is not None:
             item["preserve_scope"] = transition.preserve_scope
-        if transition.schema_version == 2:
+        if transition.schema_version in {2, 3}:
             item.update(
                 {
-                    "schema_version": 2,
+                    "schema_version": transition.schema_version,
                     "scope_strategy": transition.scope_strategy,
                 }
             )
@@ -460,7 +474,7 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         "terminal_outcomes": list(terminal_outcomes),
         "transitions": transitions,
     }
-    if definition.schema_version in {2, 3}:
+    if definition.schema_version in {2, 3, 4}:
         mapping["entry"] = {
             "required_source_artifacts": [
                 item.to_mapping() for item in definition.entry_requirements

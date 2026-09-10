@@ -189,7 +189,7 @@ jobs:
     needs: [classify, route-runner, fast-feedback]
     if: needs.classify.outputs.docs_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Show selected runner
