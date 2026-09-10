@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: reranking-scorer-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   qualify:
     name: Qualify frozen scorer shortlist
@@ -30,17 +34,26 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install AgentsOrch and benchmark-only ML dependencies
+      - name: Compile qualification harness
+        shell: bash
+        run: |
+          python -m py_compile \
+            benchmarks/120/scorer-qualification/qualify.py \
+            benchmarks/120/scorer-qualification/scorers.py \
+            benchmarks/120/scorer-qualification/select.py
+
+      - name: Install AgentsOrch and pinned benchmark-only ML dependencies
         shell: bash
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -e .
+          python -m pip install 'torch==2.7.1' \
+            --index-url https://download.pytorch.org/whl/cpu
           python -m pip install \
-            'torch>=2.2,<3' \
-            'transformers>=4.51,<5' \
-            'sentencepiece>=0.2' \
-            'safetensors>=0.4'
+            'transformers==4.51.3' \
+            'sentencepiece==0.2.0' \
+            'safetensors==0.5.3'
 
       - name: Prepare evidence directory
         shell: bash
