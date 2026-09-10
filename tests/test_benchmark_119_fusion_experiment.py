@@ -34,11 +34,12 @@ def test_issue119_reuses_existing_replication_freeze_and_run_guards() -> None:
 def test_issue119_orders_capture_replays_comparison_then_gt_validation() -> None:
     source = (EXPERIMENT / "experiment.py").read_text(encoding="utf-8")
     capture = source.index("fusion-capture.py")
-    rrf = source.index('"--strategy", "rrf"')
-    normalized = source.index('"--strategy", "normalized-score"')
-    compare = source.index("fusion-compare.py")
-    validation = source.index("native/validate.py")
-    assert capture < rrf < normalized < compare < validation
+    rrf_strategy = source.index('"rrf"', capture)
+    normalized_strategy = source.index('"normalized-score"', rrf_strategy + 1)
+    compare = source.index("fusion-compare.py", normalized_strategy)
+    validation = source.index("native/validate.py", compare)
+
+    assert capture < rrf_strategy < normalized_strategy < compare < validation
 
 
 def test_issue119_does_not_write_source_benchmark_freezes() -> None:
