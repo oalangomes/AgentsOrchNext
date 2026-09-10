@@ -114,11 +114,11 @@ Candidate-acquisition capabilities are validated by the core before backend
 execution and unsupported requests fail with the stable
 `unsupported_capability` category. There is no silent downgrade or fallback.
 
-### Post-acquisition reranking
+### Experimental post-acquisition reranking
 
-Reranking is deliberately separate from candidate acquisition. When enabled,
-its neutral configuration must identify the scorer and its semantic version,
-set a positive bounded window, and may pass scorer-specific scalar parameters:
+Reranking is deliberately separate from candidate acquisition. Its neutral
+configuration can identify a scorer and semantic version, set a positive
+bounded window, and pass scorer-specific scalar parameters:
 
 ```yaml
 context_providers:
@@ -137,63 +137,84 @@ context_providers:
             instruction: code-relevance
 ```
 
-There is no built-in scorer, vendor, model, endpoint, or window default in this
-contract. A concrete scorer implementation is registered independently from
-`KnowledgeSearchBackend` and resolved by exact `scorer.id` + `scorer.version`.
-If an enabled scorer binding is unavailable, the provider fails explicitly
-before candidate acquisition instead of silently falling back to baseline
-ordering.
+That schema is **not a promotion signal**. While #120 is producing controlled
+evidence, ordinary product execution with `retrieval.reranking.enabled=true`
+fails closed before candidate acquisition with
+`state=experimental_not_promoted`. There is no built-in scorer, vendor, model,
+endpoint or window default, and the product provider does not silently fall
+back to baseline after an attempted rerank.
 
-The runtime boundary is:
+The experimental boundary used by #120 is instead:
 
 ```text
-KnowledgeSearchBackend
-    -> SearchResult candidate acquisition
-    -> EvidenceCandidate normalization
-    -> authorized repository-source filtering (when applicable)
-    -> existing provider candidate-budget truncation
-    -> optional bounded RerankingKernel
-    -> same EvidenceCandidate objects, optionally reordered
-    -> ContextResolver
+one frozen acquisition/capture
+    -> bounded normalized candidate pool
+        +-> R0: captured baseline ordering
+        +-> R1: explicit experimental scorer -> RerankingKernel
 ```
 
-The reranker therefore receives only candidates that acquisition already found,
-that provider scope already authorized, and that the existing candidate budget
-already admitted. It cannot retrieve another candidate, increase K, restore an
-out-of-scope result, change QueryPlan/P6, or expand the provider budget.
+R0 and R1 reuse the same captured candidate identities, original ordering,
+provider-native scores, source/revision/checksum provenance, candidate budget
+and candidate-set fingerprint. R1 does not call a `KnowledgeSearchBackend`,
+increase K, restore an out-of-scope result, change QueryPlan/P6, or admit a new
+candidate.
+
+A concrete scorer implementation is registered independently from
+`KnowledgeSearchBackend`. Ordinary scorer resolution is deliberately blocked
+while the capability is unpromoted. Controlled benchmark/replay code must make
+that choice explicit with `allow_experimental=True`; only then is the scorer
+resolved by exact `scorer.id` + `scorer.version`.
 
 `RerankingKernel` owns deterministic ordering and scorer-output validation.
-`RerankScorer` owns only scoring of the supplied bounded window. The current
-stable tie order is rerank score descending, then original rank, then stable
-candidate identity. Candidates outside the window retain their baseline order.
-Scorer failures, identity/version mismatches, duplicate/missing/extra scorer
-outputs, and invalid scores fail explicitly; controlled execution has no silent
+`RerankScorer` owns only scoring of the supplied bounded window. The stable tie
+order is rerank score descending, then original rank, then stable candidate
+identity. Candidates outside the window retain their baseline order. Scorer
+failures, identity/version mismatches, duplicate/missing/extra scorer outputs,
+and invalid scores fail explicitly; controlled execution has no silent
 fallback.
 
-Rerank score is an ordering signal, not authority. The provider deliberately
-reorders the existing `EvidenceCandidate` instances without replacing their
-original `score`, trust, authority hints, query-match evidence, provenance,
-revision, checksum, or other evidence semantics. Reranked score/rank and
-candidate-set/input/output fingerprints are emitted as reranking audit metadata.
-The Resolver remains the owner of authority, grounding, coverage, selection and
-requirement satisfaction.
+Rerank score is an **experimental ordering signal**, not authority or canonical
+Resolver relevance. The experiment deliberately preserves
+`EvidenceCandidate.score`, `query_alignment_score`, trust, authority hints,
+query-match evidence, provenance, revision and checksum. The current Resolver
+continues to evaluate and normatively sort evidence using its existing
+contracts. Therefore a better R1 ordering is evidence that a scorer may be
+worth promoting; it is not evidence that the current product Resolver already
+consumes that ordering as a new ranking dimension.
 
-The initial `RetrievalBackendCapabilities.reranking` field is retained only as a
-non-authoritative compatibility/reserved shape while #115 is in flight. It is
-not consulted to authorize or deny reranking. A backend declaring
-`reranking=false` can still participate because candidate acquisition and
-post-acquisition scoring are separate responsibilities.
+This distinction is required because `EvidenceCandidate.score` is the
+provider-native retrieval score used by existing Resolver ranking and relevance
+eligibility. Overwriting it with a rerank score would silently change its
+meaning. Reusing `query_alignment_score`, authority or trust would also change
+existing requirement-satisfaction or governance semantics. Any future product
+promotion must define an explicit composition contract rather than repurpose
+those fields.
 
-`RerankInput` captures the already bounded candidate set, the scoring query,
-window, scorer identity/version and semantic scorer parameters. Its
-candidate-set fingerprint is distinct from its scorer-specific input
-fingerprint, and `RerankResult` adds a deterministic output fingerprint. Ground
-truth and benchmark labels are not runtime input fields. Latency, timestamps and
-cost are operational telemetry and do not alter semantic replay identity.
+`RetrievalBackendCapabilities.reranking` is retained only as a
+non-authoritative compatibility/reserved shape from the initial #115 schema. It
+is not consulted to authorize or deny reranking. Reranking ownership is
+post-acquisition and backend-neutral regardless of whether the acquisition
+backend is Solr, OpenSearch, Qdrant or another compatible implementation.
 
-Before controlled R0/R1 benchmark evidence is collected, the scorer choice and
-the scoring-query serialization/identity must be frozen so paired runs differ
-only in the intended post-acquisition ordering policy.
+`RerankInput` captures the already bounded candidate set, scoring query, window,
+scorer identity/version and semantic scorer parameters. Its candidate-set
+fingerprint is distinct from the scorer-specific input fingerprint, and
+`RerankResult` adds a deterministic output fingerprint. Ground truth and
+benchmark labels are not runtime scoring fields. Latency, timestamps and cost
+are operational telemetry and do not alter semantic replay identity.
+
+Scorer-facing query construction is independently frozen as
+`agentsorch.rerank-query` version `1`. It preserves typed `exact`, `reference`,
+`semantic` and `hint` groups in stable order and is independent from dense
+embedding serialization.
+
+The controlled R0/R1 rules are frozen in
+[`benchmarks/benchmark-120-reranking-protocol.md`](benchmarks/benchmark-120-reranking-protocol.md).
+The Architecture Guardian pre-experiment review is recorded in
+[`validation/issue-120-reranking/architecture-guardian-pre-experiment.md`](validation/issue-120-reranking/architecture-guardian-pre-experiment.md).
+A product activation or new Resolver ordering signal remains outside #120 and
+requires evidence/promotion review through #123 and an explicit follow-up
+contract.
 
 The neutral `retrieval` section is never copied into `backend_settings`.
 Endpoint/index/collection, transport/security and engine-native tuning remain
