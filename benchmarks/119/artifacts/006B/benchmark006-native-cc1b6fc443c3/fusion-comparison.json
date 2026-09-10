@@ -1,0 +1,151 @@
+{
+  "baseline_strategy": "rrf",
+  "call_level_effects": [
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:a78b8ea15257b3fca13460b034bf4b4bc7bd98c3d7258ca6c0e4c5f550208ee0",
+      "mode": "discovery",
+      "need": "benchmark006B-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "lib/src/screens/medications_screen.dart",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 4,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:a78b8ea15257b3fca13460b034bf4b4bc7bd98c3d7258ca6c0e4c5f550208ee0",
+      "mode": "discovery",
+      "need": "benchmark006B-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "lib/src/services/medication_service.dart",
+      "treatment_rank": 4,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:353575d246f16bd158e189f8f4fdbd65771be1182eff237a7d7be28534e262a6",
+      "mode": "discovery",
+      "need": "benchmark006B-native-tests",
+      "provider_call_ordinal": 3,
+      "source": "test/services/medication_service_test.dart",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 17,
+      "baseline_returned": true,
+      "delta": -1,
+      "effect": "promotion",
+      "input_fingerprint": "sha256:9efc27d39180507dcbff5fb575f7fa8c536e804ff61c7e779adfa7abe5bbb02e",
+      "mode": "targeted",
+      "need": "benchmark006B-native-implementation",
+      "provider_call_ordinal": 7,
+      "source": "lib/src/models/medication_model.dart",
+      "treatment_rank": 16,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 4,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:9efc27d39180507dcbff5fb575f7fa8c536e804ff61c7e779adfa7abe5bbb02e",
+      "mode": "targeted",
+      "need": "benchmark006B-native-implementation",
+      "provider_call_ordinal": 7,
+      "source": "lib/src/screens/medications_screen.dart",
+      "treatment_rank": 4,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 2,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:9efc27d39180507dcbff5fb575f7fa8c536e804ff61c7e779adfa7abe5bbb02e",
+      "mode": "targeted",
+      "need": "benchmark006B-native-implementation",
+      "provider_call_ordinal": 7,
+      "source": "lib/src/services/medication_service.dart",
+      "treatment_rank": 2,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:b69cb7bcdfec3f48b7040db6afc87ebba841656562d9af6d85c300e72b54ac90",
+      "mode": "targeted",
+      "need": "benchmark006B-native-tests",
+      "provider_call_ordinal": 9,
+      "source": "test/services/medication_service_test.dart",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "ground_truth": [
+    {
+      "baseline_best_rank": 2,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "lib/src/services/medication_service.dart",
+      "treatment_best_rank": 2,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 17,
+      "baseline_returned": true,
+      "delta": -1,
+      "effect": "promotion",
+      "source": "lib/src/models/medication_model.dart",
+      "treatment_best_rank": 16,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "lib/src/screens/medications_screen.dart",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "test/services/medication_service_test.dart",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "schema_version": 1,
+  "source_bundle_fingerprint": "sha256:d4adca20a8e290217bed72bf1e98de3813cbcdbfe66b6ae99adc2a0998068a55",
+  "summary": {
+    "baseline_mrr": 0.6397058823529411,
+    "baseline_returned_gt": 4,
+    "call_level_additions": 0,
+    "call_level_demotions": 0,
+    "call_level_losses": 0,
+    "call_level_promotions": 1,
+    "call_level_unchanged": 6,
+    "ground_truth_sources": 4,
+    "mrr_delta": 0.0009191176470588758,
+    "treatment_mrr": 0.640625,
+    "treatment_returned_gt": 4
+  },
+  "treatment_strategy": "normalized-score",
+  "valid": true
+}

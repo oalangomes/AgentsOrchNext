@@ -1,0 +1,11 @@
+{
+  "candidate_budget": 80,
+  "freeze": "benchmarks/119/freezes/006B.json",
+  "issue": 119,
+  "production_strategy": "rrf",
+  "rrf_k": 60,
+  "scenario": "006B",
+  "schema_version": 1,
+  "source_benchmark": "006B",
+  "treatment_strategy": "normalized-score"
+}

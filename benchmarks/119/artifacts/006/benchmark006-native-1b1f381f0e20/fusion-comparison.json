@@ -1,0 +1,142 @@
+{
+  "baseline_strategy": "rrf",
+  "call_level_effects": [
+    {
+      "baseline_rank": 12,
+      "baseline_returned": true,
+      "delta": -4,
+      "effect": "promotion",
+      "input_fingerprint": "sha256:8fd70bea756c1aacad46ac7c5ea28b9fdc385dbbce6ae6ff4e4d2b869f86a98b",
+      "mode": "discovery",
+      "need": "benchmark006-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+      "treatment_rank": 8,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 14,
+      "baseline_returned": true,
+      "delta": -5,
+      "effect": "promotion",
+      "input_fingerprint": "sha256:8fd70bea756c1aacad46ac7c5ea28b9fdc385dbbce6ae6ff4e4d2b869f86a98b",
+      "mode": "discovery",
+      "need": "benchmark006-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "treatment_rank": 9,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:c5b2adc2f6958740f2119ddc1d33bcb4ce6b9b5c1bb048b98b2295fec00223c9",
+      "mode": "discovery",
+      "need": "benchmark006-native-tests",
+      "provider_call_ordinal": 3,
+      "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:7b26f47aadac80ba9e39256a59f83e372575266411046b06d0eba2c5ba5b5da8",
+      "mode": "repository_source",
+      "need": null,
+      "provider_call_ordinal": 19,
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 5,
+      "baseline_returned": true,
+      "delta": -1,
+      "effect": "promotion",
+      "input_fingerprint": "sha256:7292aa1f6a028e51bd57034e2140ae4dce11630492b9288f6d7856140668314d",
+      "mode": "targeted",
+      "need": "benchmark006-native-implementation",
+      "provider_call_ordinal": 27,
+      "source": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+      "treatment_rank": 4,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:7292aa1f6a028e51bd57034e2140ae4dce11630492b9288f6d7856140668314d",
+      "mode": "targeted",
+      "need": "benchmark006-native-implementation",
+      "provider_call_ordinal": 27,
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 2,
+      "effect": "demotion",
+      "input_fingerprint": "sha256:6770c83e4213584e1ed76d45faf27f4a6b3853a96247f95a1ec5630b32c1910f",
+      "mode": "targeted",
+      "need": "benchmark006-native-tests",
+      "provider_call_ordinal": 29,
+      "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
+      "treatment_rank": 3,
+      "treatment_returned": true
+    }
+  ],
+  "ground_truth": [
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 5,
+      "baseline_returned": true,
+      "delta": -1,
+      "effect": "promotion",
+      "source": "src/modules/medicationUsage/controllers/medicationUsageController.js",
+      "treatment_best_rank": 4,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "schema_version": 1,
+  "source_bundle_fingerprint": "sha256:0a39499085ff7e89ed6adbe6de66f88fb978ce8b28f399c41be509b55fac2f9e",
+  "summary": {
+    "baseline_mrr": 0.7333333333333334,
+    "baseline_returned_gt": 3,
+    "call_level_additions": 0,
+    "call_level_demotions": 1,
+    "call_level_losses": 0,
+    "call_level_promotions": 3,
+    "call_level_unchanged": 3,
+    "ground_truth_sources": 3,
+    "mrr_delta": 0.016666666666666607,
+    "treatment_mrr": 0.75,
+    "treatment_returned_gt": 3
+  },
+  "treatment_strategy": "normalized-score",
+  "valid": true
+}

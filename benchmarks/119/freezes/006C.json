@@ -1,0 +1,18 @@
+{
+  "agentsorch_commit": "7e8ea093c00fd90e9db51efa134a47d7fef784e0",
+  "benchmark_definition_checksum": "sha256:c58925ef8958816c3260497aa26c8501a4990827e41a34546048a35b1a70ee4f",
+  "benchmark_id": "119-006C",
+  "corpus_checksum": "3d4f6ed1aaca89b18361e11f85abaf01366a56c6a8493150f67b862538f3ae33",
+  "embedding_model": "embeddinggemma",
+  "embedding_provider": "ollama",
+  "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+  "embedding_serializer_version": "2",
+  "embedding_timeout_seconds": 120.0,
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "projection_version": "3",
+  "repository": "oalangomes/agentsorch",
+  "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+  "schema_version": 1,
+  "solr_batch_size": 32,
+  "vector_dimensions": 768
+}

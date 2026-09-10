@@ -1,0 +1,129 @@
+{
+  "baseline_strategy": "rrf",
+  "call_level_effects": [
+    {
+      "baseline_rank": 3,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:96c090955ddb610ce30f9e22cc0bc9b73eb6964f03fbf121042d25ec706baded",
+      "mode": "discovery",
+      "need": "benchmark006C-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/runtime/context_resolver.py",
+      "treatment_rank": 3,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:96c090955ddb610ce30f9e22cc0bc9b73eb6964f03fbf121042d25ec706baded",
+      "mode": "discovery",
+      "need": "benchmark006C-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/runtime/service.py",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 2,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:61434f4daabde89491b71957e7ffc14eb88b9bba6c7c1eb8109e5e25d0d8e18c",
+      "mode": "discovery",
+      "need": "benchmark006C-native-tests",
+      "provider_call_ordinal": 3,
+      "source": "tests/unit/test_runtime/test_context_resolver.py",
+      "treatment_rank": 2,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 2,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:f8e30d6c287b6cadf5a4236b80e898011c93cd3787fe2af2ce80ab3736579668",
+      "mode": "targeted",
+      "need": "benchmark006C-native-implementation",
+      "provider_call_ordinal": 7,
+      "source": "src/runtime/context_resolver.py",
+      "treatment_rank": 2,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 4,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:f8e30d6c287b6cadf5a4236b80e898011c93cd3787fe2af2ce80ab3736579668",
+      "mode": "targeted",
+      "need": "benchmark006C-native-implementation",
+      "provider_call_ordinal": 7,
+      "source": "src/runtime/service.py",
+      "treatment_rank": 4,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:de594a189e2b7696a6b15cac05ce14f6161b3856398115c171f5d29967a5703c",
+      "mode": "targeted",
+      "need": "benchmark006C-native-tests",
+      "provider_call_ordinal": 9,
+      "source": "tests/unit/test_runtime/test_context_resolver.py",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "ground_truth": [
+    {
+      "baseline_best_rank": 2,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "src/runtime/context_resolver.py",
+      "treatment_best_rank": 2,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "src/runtime/service.py",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "tests/unit/test_runtime/test_context_resolver.py",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "schema_version": 1,
+  "source_bundle_fingerprint": "sha256:67ae62e8e199a64c547dd799ab97a06e7051476a1c2706479fcb9e10538825b7",
+  "summary": {
+    "baseline_mrr": 0.8333333333333334,
+    "baseline_returned_gt": 3,
+    "call_level_additions": 0,
+    "call_level_demotions": 0,
+    "call_level_losses": 0,
+    "call_level_promotions": 0,
+    "call_level_unchanged": 6,
+    "ground_truth_sources": 3,
+    "mrr_delta": 0.0,
+    "treatment_mrr": 0.8333333333333334,
+    "treatment_returned_gt": 3
+  },
+  "treatment_strategy": "normalized-score",
+  "valid": true
+}

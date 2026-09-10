@@ -1,0 +1,18 @@
+{
+  "agentsorch_commit": "7e8ea093c00fd90e9db51efa134a47d7fef784e0",
+  "benchmark_definition_checksum": "sha256:b8b87a3ba8324d63d197ef4aee318b6939b72de207bed01a6cb2d0c2b4a2476b",
+  "benchmark_id": "119-006",
+  "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4",
+  "embedding_model": "embeddinggemma",
+  "embedding_provider": "ollama",
+  "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+  "embedding_serializer_version": "2",
+  "embedding_timeout_seconds": 120.0,
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "projection_version": "3",
+  "repository": "oalangomes/NeuroTrack_MS",
+  "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+  "schema_version": 1,
+  "solr_batch_size": 32,
+  "vector_dimensions": 768
+}

@@ -1,0 +1,147 @@
+{
+  "baseline_strategy": "rrf",
+  "call_level_effects": [
+    {
+      "baseline_rank": 25,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:84d2116228799c9ec21090f1fedd2ebe95caa0a5d5dd0f93bbd95d7383a715e5",
+      "mode": "discovery",
+      "need": "benchmark006A-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/components/neuro/neuro-page-header.tsx",
+      "treatment_rank": 25,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:84d2116228799c9ec21090f1fedd2ebe95caa0a5d5dd0f93bbd95d7383a715e5",
+      "mode": "discovery",
+      "need": "benchmark006A-native-implementation",
+      "provider_call_ordinal": 0,
+      "source": "src/lib/store/subjectContextStore.ts",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:f405b015633a59141653bc238f43ee1487eeb4bd44642a85e03687ed05284c88",
+      "mode": "discovery",
+      "need": "benchmark006A-native-tests",
+      "provider_call_ordinal": 3,
+      "source": "tests/subject-context-contract.test.mjs",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 11,
+      "baseline_returned": true,
+      "delta": 16,
+      "effect": "demotion",
+      "input_fingerprint": "sha256:d456b381830e44c67ad7a0045feb2447190ee40841d736c7983dc66658209225",
+      "mode": "targeted",
+      "need": "benchmark006A-native-implementation",
+      "provider_call_ordinal": 11,
+      "source": "src/components/neuro/neuro-page-header.tsx",
+      "treatment_rank": 27,
+      "treatment_returned": false
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:d456b381830e44c67ad7a0045feb2447190ee40841d736c7983dc66658209225",
+      "mode": "targeted",
+      "need": "benchmark006A-native-implementation",
+      "provider_call_ordinal": 11,
+      "source": "src/lib/store/subjectContextStore.ts",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "input_fingerprint": "sha256:85c5fb11bb4af8e1112abe5f50624c331673891ab6895cbf5ccb35bed7cdc4a4",
+      "mode": "targeted",
+      "need": "benchmark006A-native-tests",
+      "provider_call_ordinal": 13,
+      "source": "tests/subject-context-contract.test.mjs",
+      "treatment_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "ground_truth": [
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "src/lib/store/subjectContextStore.ts",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": 11,
+      "baseline_returned": true,
+      "delta": 14,
+      "effect": "demotion",
+      "source": "src/components/neuro/neuro-page-header.tsx",
+      "treatment_best_rank": 25,
+      "treatment_returned": true
+    },
+    {
+      "baseline_best_rank": null,
+      "baseline_returned": false,
+      "delta": null,
+      "effect": "absent",
+      "source": "src/app/dashboard/page.tsx",
+      "treatment_best_rank": null,
+      "treatment_returned": false
+    },
+    {
+      "baseline_best_rank": null,
+      "baseline_returned": false,
+      "delta": null,
+      "effect": "absent",
+      "source": "src/components/medications/MedicationRoutineManager.tsx",
+      "treatment_best_rank": null,
+      "treatment_returned": false
+    },
+    {
+      "baseline_best_rank": 1,
+      "baseline_returned": true,
+      "delta": 0,
+      "effect": "unchanged",
+      "source": "tests/subject-context-contract.test.mjs",
+      "treatment_best_rank": 1,
+      "treatment_returned": true
+    }
+  ],
+  "schema_version": 1,
+  "source_bundle_fingerprint": "sha256:1fca3ac7c036a229913856d68a4dc65fcc0b178e860e387a85ccba29ea972f2c",
+  "summary": {
+    "baseline_mrr": 0.41818181818181815,
+    "baseline_returned_gt": 3,
+    "call_level_additions": 0,
+    "call_level_demotions": 1,
+    "call_level_losses": 0,
+    "call_level_promotions": 0,
+    "call_level_unchanged": 5,
+    "ground_truth_sources": 5,
+    "mrr_delta": -0.010181818181818125,
+    "treatment_mrr": 0.40800000000000003,
+    "treatment_returned_gt": 3
+  },
+  "treatment_strategy": "normalized-score",
+  "valid": true
+}

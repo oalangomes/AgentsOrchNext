@@ -1,0 +1,18 @@
+{
+  "agentsorch_commit": "7e8ea093c00fd90e9db51efa134a47d7fef784e0",
+  "benchmark_definition_checksum": "sha256:d227af6c2bd90b2bb3a5d918a458415fbe6060807b8866efdbceb020445771bd",
+  "benchmark_id": "119-006B",
+  "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
+  "embedding_model": "embeddinggemma",
+  "embedding_provider": "ollama",
+  "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+  "embedding_serializer_version": "2",
+  "embedding_timeout_seconds": 120.0,
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "projection_version": "3",
+  "repository": "oalangomes/neurotrack-app",
+  "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+  "schema_version": 1,
+  "solr_batch_size": 32,
+  "vector_dimensions": 768
+}
