@@ -18,6 +18,8 @@ from agentsorch.context.resolution import (
     QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.knowledge.reranking import RerankingConfigurationError
+from agentsorch.knowledge.reranking_query import RerankQuerySerializer
 from agentsorch.knowledge.reranking_runtime import (
     RerankScorerUnavailableError,
     RerankingApplicationError,
@@ -431,27 +433,33 @@ class KnowledgeSearchProvider:
         candidates = candidate_pool
         reranking_metadata: dict[str, object] | None = None
         if retrieval is not None and retrieval.reranking.enabled and rerank_scorer is not None:
-            scoring_query = "\n".join(
-                item.strip()
-                for item in dict.fromkeys(
-                    (*intent.exact_terms, *intent.semantic_terms, *intent.hints)
-                )
-                if item.strip()
-            )
             try:
+                query_serialization = RerankQuerySerializer().serialize(
+                    exact_terms=intent.exact_terms,
+                    semantic_terms=intent.semantic_terms,
+                    hints=intent.hints,
+                    signals=intent.signals,
+                )
                 application = apply_reranking(
                     candidate_pool,
-                    scoring_query=scoring_query,
+                    scoring_query=query_serialization.text,
                     backend_id=backend_id,
                     config=retrieval.reranking,
                     scorer=rerank_scorer,
                 )
+            except RerankingConfigurationError as exc:
+                raise ContextProviderError(
+                    str(exc), category=exc.category, metadata=exc.metadata
+                ) from exc
             except RerankingApplicationError as exc:
                 raise ContextProviderError(
                     str(exc), category=exc.category, metadata=exc.metadata
                 ) from exc
             candidates = application.candidates
-            reranking_metadata = application.metadata
+            reranking_metadata = {
+                **application.metadata,
+                "scoring_query": query_serialization.to_mapping(),
+            }
 
         status = response.status
         if request.mode == "repository_source" and not candidates:
