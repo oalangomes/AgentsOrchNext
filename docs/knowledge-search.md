@@ -98,7 +98,7 @@ unchanged when `settings.backend` is swapped between compatible engines. It is
 therefore one retrieval intent for the provider, not a Solr/OpenSearch/Qdrant
 feature switch.
 
-The current semantics are:
+The current acquisition semantics are:
 
 ```text
 dense=false, hybrid=false -> lexical/structured
@@ -110,9 +110,26 @@ dense=false, hybrid=true  -> invalid configuration
 `rrf` is the only accepted fusion strategy in this foundation. Solr now
 declares lexical, dense, and hybrid support; OpenSearch remains lexical-only
 pending its dedicated dense/hybrid slice, while Qdrant remains dense-only.
-Requested capabilities are validated by the core before backend execution and
-unsupported requests fail with the stable `unsupported_capability` category.
-There is no silent downgrade or fallback.
+Candidate-acquisition capabilities are validated by the core before backend
+execution and unsupported requests fail with the stable
+`unsupported_capability` category. There is no silent downgrade or fallback.
+
+Reranking is different from those acquisition capabilities. The neutral
+`retrieval.reranking.enabled` toggle remains product-level configuration, but
+reranking operates **after** a backend has returned an already bounded candidate
+set. Solr, OpenSearch, Qdrant, and future `KnowledgeSearchBackend`
+implementations therefore do not own or authorize reranking availability.
+
+Issue #115 deliberately does not implement that post-acquisition stage. Until
+#120 provides the backend-neutral reranking boundary, setting
+`retrieval.reranking.enabled: true` fails explicitly with
+`unsupported_capability` owned by `post_acquisition`. This prevents both backend
+coupling and a silent no-op that would otherwise look like successful reranking.
+
+The initial `RetrievalBackendCapabilities.reranking` field is retained only as a
+non-authoritative compatibility/reserved shape while #115 is in flight. It is
+not consulted to authorize reranking and must not become the ownership boundary
+for #120.
 
 The neutral `retrieval` section is never copied into `backend_settings`.
 Endpoint/index/collection, transport/security and engine-native tuning remain
