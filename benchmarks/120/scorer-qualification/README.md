@@ -69,19 +69,23 @@ retrieval-quality regression.
 
 ## Selection policy
 
-`select.py` consumes exactly two qualification reports. It never loads target
+`selection.py` consumes exactly two qualification reports. It never loads target
 Ground Truth and never reads benchmark 006 results.
 
 Selection is frozen as:
 
 ```text
-all qualification gates
+all qualification and comparability gates
     -> if only one PASS: select it
     -> otherwise material (>10%) lower 80-candidate median latency
     -> otherwise material (>10%) lower peak RSS
     -> otherwise lower predeclared integration-complexity rank
     -> otherwise stable scorer-key order
 ```
+
+The selector also rejects drift in the fixture, 80-candidate candidate-set
+fingerprint, scoring-query serialization, machine/runtime identity, or pinned
+qualification dependency versions.
 
 The 10% materiality margin is frozen before execution so ordinary timing noise
 does not decide the scorer.
@@ -116,7 +120,7 @@ python benchmarks/120/scorer-qualification/qualify.py \
   --device cpu \
   --output .artifacts/reranking-qualification/bge.json
 
-python benchmarks/120/scorer-qualification/select.py \
+python benchmarks/120/scorer-qualification/selection.py \
   .artifacts/reranking-qualification/qwen.json \
   .artifacts/reranking-qualification/bge.json \
   --output .artifacts/reranking-qualification/selection-manifest.json
