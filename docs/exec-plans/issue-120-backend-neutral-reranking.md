@@ -2,7 +2,7 @@
 
 status: active
 issue: #120
-pr: pending
+pr: #169
 owner: ChatGPT coordinator / coder
 
 ## Goal
@@ -21,28 +21,33 @@ Establish a backend-neutral post-acquisition reranking boundary that can reorder
 
 ### Starts with
 
-A frozen ordered candidate set produced by candidate acquisition, with stable candidate identity, source/provenance, original rank/score, scoring payload, revision/checksum, and product-level reranking intent from #115.
+A frozen ordered candidate set produced by candidate acquisition, normalized to the existing `EvidenceCandidate` contract, filtered to the authorized repository-source scope when applicable, and bounded by the existing provider candidate budget. Candidate identity, source/provenance, original rank/score, scoring payload, revision/checksum, and product-level reranking intent are preserved explicitly.
 
 ### Ends with
 
-A deterministic backend-neutral reranking result over a bounded window that preserves candidate identity and original evidence while making reranked rank/score, scorer identity, and input/output fingerprints auditable.
+The exact same bounded `EvidenceCandidate` objects in an optionally changed order before the Resolver consumes them. `RerankResult` records reranked rank/score, scorer identity/version, candidate-set/input/output fingerprints, and configured/effective window for audit. The original `EvidenceCandidate.score` is not overwritten by the rerank score.
 
 ## Non-goals / forbidden expansion
 
-- no real cross-encoder, embedding reranker, LLM reranker, or external rerank provider in the foundation slice;
-- no benchmark execution before contract/scorer/protocol freeze;
+- no real cross-encoder, embedding reranker, LLM reranker, or external rerank provider before scorer/protocol selection;
+- no benchmark execution before scorer/protocol freeze;
 - no fusion-strategy changes;
 - no LTR or engine-native neural retrieval;
 - no ContextNeed, QueryPlan, P6, Projection v3, Resolver authority/coverage/satisfaction, candidate-budget, or default changes;
-- no KnowledgeSearchBackend calls from the reranking kernel;
+- no KnowledgeSearchBackend calls from the reranking kernel or scorer registry;
 - no ground-truth input in runtime contracts;
 - no silent fallback.
 
 ## Frozen decisions
 
 - reranking is post-acquisition and not owned by `KnowledgeSearchBackend`;
-- `retrieval.reranking.enabled` remains backend-neutral product intent;
-- the reranking window is bounded by the captured candidate set and cannot admit candidates;
+- `retrieval.reranking` is backend-neutral product intent and carries explicit scorer id/version, window and generic scalar parameters when enabled;
+- no scorer/vendor/model default is invented by the product contract;
+- scorer binding is resolved independently from backend capability declarations;
+- missing scorer binding fails explicitly before candidate acquisition;
+- the reranking window is bounded by the already bounded provider candidate set and cannot admit candidates;
+- repository-source filtering remains authoritative before reranking, so reranking cannot reintroduce an out-of-scope result;
+- the provider reorders the same `EvidenceCandidate` instances and does not replace their original retrieval score with the rerank score;
 - stable tie order is rerank score descending, then original rank, then candidate identity;
 - scorer failures and invalid scorer output fail explicitly;
 - candidate-set identity is separate from scorer-specific input identity so controlled R0/R1 comparisons can prove the same acquired pool;
@@ -51,20 +56,25 @@ A deterministic backend-neutral reranking result over a bounded window that pres
 ## Affected contracts / files
 
 - `src/agentsorch/knowledge/reranking.py`
+- `src/agentsorch/knowledge/reranking_runtime.py`
+- `src/agentsorch/knowledge/retrieval.py`
+- `src/agentsorch/knowledge/search.py`
 - `tests/test_reranking.py`
-- later integration slice: `src/agentsorch/knowledge/search.py` and neutral retrieval validation boundary only when the kernel contract is accepted
+- `tests/test_reranking_integration.py`
+- `tests/test_retrieval_reranking_boundary.py`
 - benchmark/replay harness only after scorer and experiment protocol freeze
 
 ## Risks and failure modes
 
-- accepting `reranking.enabled=true` before an actual post-acquisition stage exists, producing a silent no-op;
 - allowing a scorer to acquire/admit candidates or modify K;
 - letting scorer identity/config drift while treating runs as comparable;
 - using ground truth or benchmark labels in scoring input;
 - losing original rank, score, source, revision, checksum, or provenance after reorder;
 - unstable ties creating non-reproducible evidence;
-- conflating rerank score with authority, grounding, coverage, or requirement satisfaction;
-- coupling the runtime contract to Solr/OpenSearch/Qdrant or to #119 experimental branch internals.
+- conflating rerank score with authority, grounding, coverage, selection, or requirement satisfaction;
+- resolving scorer availability through Solr/OpenSearch/Qdrant capability declarations;
+- reranking before repository-source filtering and thereby reintroducing unauthorized candidates;
+- coupling the runtime contract to a concrete scorer, vendor, backend, or #119 experimental branch internals.
 
 ## Acceptance evidence
 
@@ -76,30 +86,34 @@ A deterministic backend-neutral reranking result over a bounded window that pres
 | AC-04 | no candidate admission | bounded-window identity-set test | `tests/test_reranking.py` | implemented |
 | AC-05 | candidate-set and semantic-input fingerprints | round-trip/drift tests | `tests/test_reranking.py` | implemented |
 | AC-06 | GT absent from runtime contract | unknown-field/field-shape test | `tests/test_reranking.py` | implemented |
-| AC-07 | scorer identity/version explicit | mismatch test | `tests/test_reranking.py` | implemented |
+| AC-07 | scorer identity/version explicit | mismatch + config round-trip tests | `tests/test_reranking.py`, `tests/test_reranking_integration.py` | implemented |
 | AC-08 | scorer failure/invalid output fail closed | scorer failure/output tests | `tests/test_reranking.py` | implemented |
-| AC-09 | backend-independent scorer/kernel contract | runtime module has no backend dependency | `src/agentsorch/knowledge/reranking.py` | implemented structurally |
-| AC-10 | product integration honors enabled/disabled semantics | provider integration tests | pending | pending |
+| AC-09 | backend-independent scorer/kernel contract | backend reranking bit independence + registry boundary | `tests/test_retrieval_reranking_boundary.py`, `src/agentsorch/knowledge/reranking_runtime.py` | implemented |
+| AC-10 | product integration honors enabled/disabled semantics | provider integration, missing-scorer and original-score tests | `tests/test_reranking_integration.py` | implemented |
 | AC-11 | frozen R0/R1 controlled experiment | benchmark harness/evidence | pending | pending |
 
 ## Negative assertions
 
-- no KnowledgeSearchBackend call from `RerankingKernel`;
+- no KnowledgeSearchBackend call from `RerankingKernel` or scorer registry;
 - no candidate is created, admitted, or removed by reranking;
 - no candidate budget is increased;
 - no ground-truth field exists in `RerankInput`/`RerankCandidate`;
-- no rerank score changes authority, grounding, selection, coverage, or satisfaction;
+- no rerank score overwrites the original `EvidenceCandidate.score`;
+- no rerank score changes authority, grounding, selection, coverage, or satisfaction semantics;
 - no silent fallback on scorer error;
-- no real model/provider dependency in contract tests.
+- no backend `reranking` capability bit authorizes or denies the post-acquisition stage;
+- no real model/provider dependency in contract or integration tests.
 
 ## Open questions
 
-- scorer implementation to use in the controlled experiment remains intentionally unfrozen until the neutral contract and protocol are reviewed;
-- the exact integration point in `KnowledgeSearchProvider` will be fixed only after this foundation slice passes review, so the temporary #115 fail-closed guard is not removed prematurely.
+- scorer implementation to use in the controlled experiment remains intentionally unfrozen until the neutral contract and experiment protocol are reviewed;
+- before benchmark execution, freeze the scoring-query serialization/identity used by the scorer so a query-construction change invalidates paired evidence instead of looking comparable.
 
 ## Implementation notes
 
-The initial implementation follows the deterministic capture/replay lessons proven by #119 without importing or subclassing the experimental fusion kernel. `RerankingKernel` and `RerankScorer` remain separate: the kernel owns bounded ordering semantics and output validation, while scorer implementations own only scoring of the supplied window.
+The implementation follows the deterministic capture/replay lessons proven by #119 without importing or subclassing the experimental fusion kernel. `RerankingKernel` and `RerankScorer` remain separate: the kernel owns bounded ordering semantics and output validation, while scorer implementations own only scoring of the supplied window.
+
+The provider integration intentionally occurs after existing result normalization, repository-source filtering, and candidate-budget truncation but before Resolver consumption. This preserves the current authorization boundary while making reranking a pure post-acquisition ordering stage. Scorer availability is resolved before backend execution so an invalid enabled configuration fails without performing unnecessary retrieval.
 
 ## Validation
 
@@ -117,4 +131,4 @@ python scripts/verify_repository_guidance.py
 
 - final status: pending
 - merged PR: pending
-- residual risks: integration/scorer/benchmark slices remain pending
+- residual risks: scorer selection, controlled R0/R1 protocol and benchmark evidence remain pending
