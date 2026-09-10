@@ -18,6 +18,20 @@ uses the upstream encoder reranker formulation. Both implement the existing
 `RerankScorer` protocol structurally and receive only the supplied query and
 bounded candidate tuple.
 
+## Frozen qualification runtime
+
+The primary v1 execution is intentionally CPU-only and pins the benchmark-only
+ML runtime before either model is executed:
+
+- Python 3.11;
+- PyTorch `2.7.1` from the official CPU wheel index;
+- Transformers `4.51.3`;
+- SentencePiece `0.2.0`;
+- Safetensors `0.5.3`.
+
+These packages are qualification dependencies only and are not added to
+`pyproject.toml` or the AgentsOrch product installation.
+
 ## What is measured
 
 Qualification v1 records operational feasibility only:
@@ -84,7 +98,12 @@ to the AgentsOrch runtime dependencies:
 
 ```bash
 python -m pip install -e .
-python -m pip install 'torch>=2.2,<3' 'transformers>=4.51,<5' 'sentencepiece>=0.2' 'safetensors>=0.4'
+python -m pip install 'torch==2.7.1' \
+  --index-url https://download.pytorch.org/whl/cpu
+python -m pip install \
+  'transformers==4.51.3' \
+  'sentencepiece==0.2.0' \
+  'safetensors==0.5.3'
 
 mkdir -p .artifacts/reranking-qualification
 python benchmarks/120/scorer-qualification/qualify.py \
