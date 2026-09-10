@@ -34,13 +34,23 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Compile qualification harness
+      - name: Compile qualification harness and verify stdlib imports
         shell: bash
         run: |
           python -m py_compile \
             benchmarks/120/scorer-qualification/qualify.py \
             benchmarks/120/scorer-qualification/scorers.py \
-            benchmarks/120/scorer-qualification/select.py
+            benchmarks/120/scorer-qualification/selection.py
+          python - <<'PY'
+          import select
+          import selectors
+          import socket
+
+          assert hasattr(select, 'select')
+          print('stdlib select:', select.__file__)
+          print('selectors:', selectors.__file__)
+          print('socket:', socket.__file__)
+          PY
 
       - name: Install AgentsOrch and pinned benchmark-only ML dependencies
         shell: bash
@@ -84,7 +94,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          python benchmarks/120/scorer-qualification/select.py \
+          python benchmarks/120/scorer-qualification/selection.py \
             .artifacts/reranking-qualification/qwen.json \
             .artifacts/reranking-qualification/bge.json \
             --output .artifacts/reranking-qualification/selection-manifest.json
