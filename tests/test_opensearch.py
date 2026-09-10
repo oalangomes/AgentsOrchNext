@@ -542,10 +542,41 @@ def test_hybrid_search_fuses_independent_lexical_and_dense_channels_with_rrf() -
         timer=lambda: 1.0,
     )
 
+def test_hybrid_search_fuses_independent_lexical_and_dense_channels_with_rrf() -> None:
+    snapshot = _vector_snapshot()
+    document = _knowledge_document()
+    transport = QueueTransport(
+        [
+            _search_response(_hit(snapshot.to_mapping(), score=0.0)),
+            _search_response(_hit(document, score=0.91)),
+            _search_response(_hit(document, score=12.0)),
+        ]
+    )
+    provider = DeterministicEmbeddingProvider()
+    backend = OpenSearchBackend(
+        transport_factory=lambda _: transport,
+        embedding_factory=lambda _: provider,
+        timer=lambda: 1.0,
+    )
+
+    signal = QuerySignal(
+        value="getUsageHistory",
+        type="exact",
+        classification="exact_identifier",
+        priority=100,
+        weight=1.0,
+        origin="context_need.requested_identifiers",
+        source="requested_identifier",
+        section="context_need",
+        protected=True,
+        required=True,
+    )
+
     response = backend.search(
         SearchIntent(
             exact_terms=("getUsageHistory",),
             semantic_terms=("medication usage history",),
+            signals=(signal,),
         ),
         SearchScope(
             workspace=Path("."),
