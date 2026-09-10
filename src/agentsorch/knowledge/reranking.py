@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
-from typing import Literal, Mapping, Protocol
+from typing import Literal, Protocol
 
 
 RERANK_INPUT_SCHEMA_VERSION = 1
@@ -191,7 +192,7 @@ class RerankInput:
         }
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object]) -> "RerankInput":
+    def from_mapping(cls, value: Mapping[str, object]) -> RerankInput:
         """Restore a captured input and reject drift, unknown fields or GT leakage."""
         allowed = {
             "schema_version",
