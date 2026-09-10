@@ -40,6 +40,15 @@ if active_batch != frozen_batch:
     raise SystemExit(
         f"Solr operational batch drift: {active_batch}, expected {frozen_batch}"
     )
+frozen_embedding_timeout=float(f.get("embedding_timeout_seconds",30))
+active_embedding_timeout=float(
+    os.environ.get("OLLAMA_EMBEDDING_TIMEOUT_SECONDS","30")
+)
+if active_embedding_timeout != frozen_embedding_timeout:
+    raise SystemExit(
+        "Ollama embedding timeout drift: "
+        f"{active_embedding_timeout}, expected {frozen_embedding_timeout}"
+    )
 print(b["benchmark_id"]); print(b["repository"]); print(b["revision"]); print(f["corpus_checksum"]); print(f["projection_fingerprint"])
 PY
 )"; then

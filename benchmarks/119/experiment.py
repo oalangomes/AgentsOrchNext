@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT_ROOT = ROOT / "benchmarks" / "119"
 SCENARIOS_PATH = EXPERIMENT_ROOT / "scenarios.json"
 SOLR_BATCH_SIZE = 32
+EMBEDDING_TIMEOUT_SECONDS = 120
 
 
 def _experiment_env(*, defer_terminal_validation: bool = False) -> dict[str, str]:
@@ -27,6 +28,7 @@ def _experiment_env(*, defer_terminal_validation: bool = False) -> dict[str, str
         [*required, *([existing_pythonpath] if existing_pythonpath else [])]
     )
     env["BENCHMARK_SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)
+    env["OLLAMA_EMBEDDING_TIMEOUT_SECONDS"] = str(EMBEDDING_TIMEOUT_SECONDS)
     if defer_terminal_validation:
         env["BENCHMARK_SKIP_TERMINAL_VALIDATION"] = "1"
     return env
@@ -55,6 +57,7 @@ def _materialize_definition(name: str, directory: Path) -> dict[str, Any]:
         "arms": ["hybrid"],
         "candidate_budget": 80,
         "solr_batch_size": SOLR_BATCH_SIZE,
+        "embedding_timeout_seconds": EMBEDDING_TIMEOUT_SECONDS,
         "rrf_k": 60,
         "projection_version": "3",
         "freeze_required": True,

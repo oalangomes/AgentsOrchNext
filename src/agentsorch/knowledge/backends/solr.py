@@ -1541,10 +1541,20 @@ def solr_embedding_provider(retrieval: RetrievalConfig) -> EmbeddingProvider:
                 "capability": f"embedding_provider:{embedding.provider}",
             },
         )
+    try:
+        timeout_seconds = float(
+            os.environ.get("OLLAMA_EMBEDDING_TIMEOUT_SECONDS", "30")
+        )
+    except ValueError as exc:
+        raise KnowledgeSearchError(
+            "OLLAMA_EMBEDDING_TIMEOUT_SECONDS must be numeric",
+            category="schema_mismatch",
+        ) from exc
     return OllamaEmbeddingProvider(
         OllamaEmbeddingSettings(
             url=os.environ.get("OLLAMA_URL", "http://localhost:11434"),
             model=embedding.model,
+            timeout_seconds=timeout_seconds,
         )
     )
 

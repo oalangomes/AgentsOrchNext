@@ -114,6 +114,9 @@ payload={
  "embedding_serializer_version":VECTOR_EMBEDDING_SERIALIZATION_VERSION,
  "embedding_serializer_fingerprint":vector_embedding_serializer_fingerprint(),
  "solr_batch_size":int(os.environ.get("BENCHMARK_SOLR_BATCH_SIZE","200")),
+ "embedding_timeout_seconds":float(
+     os.environ.get("OLLAMA_EMBEDDING_TIMEOUT_SECONDS","30")
+ ),
  "agentsorch_commit":subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 }
 (bench/"freeze.json").write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")

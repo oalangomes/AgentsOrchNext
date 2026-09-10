@@ -2985,3 +2985,25 @@ def test_schema_validation_checks_projection_fields() -> None:
         "expected": 768,
         "actual": 384,
     }
+
+
+
+def test_solr_embedding_provider_honors_operational_timeout_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_EMBEDDING_TIMEOUT_SECONDS", "120")
+    retrieval = _retrieval(dense=True)
+
+    provider = solr_embedding_provider(retrieval)
+
+    assert provider.timeout_seconds == 120.0
+
+
+def test_solr_embedding_provider_rejects_invalid_operational_timeout_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_EMBEDDING_TIMEOUT_SECONDS", "not-a-number")
+    retrieval = _retrieval(dense=True)
+
+    with pytest.raises(KnowledgeSearchError, match="must be numeric"):
+        solr_embedding_provider(retrieval)

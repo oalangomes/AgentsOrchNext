@@ -5,6 +5,7 @@
   "retrieval_mode": "hybrid",
   "candidate_budget": 80,
   "solr_batch_size": 32,
+  "embedding_timeout_seconds": 120,
   "rrf_k": 60,
   "strategies": ["rrf", "normalized-score"],
   "scenarios": {
