@@ -119,15 +119,23 @@ prevent ordinary timing noise from choosing the treatment.
 
 There is no accuracy/MRR/Recall tie-breaker at this stage.
 
-## Execution environment
+## Frozen execution environment
 
-Qualification v1 runs on the AgentsOrch self-hosted Linux runner with Python
-3.11 and CPU device mode. The workflow records actual Python, Torch,
-Transformers, platform, machine, peak memory, model-load latency and repeated
-inference latency in the artifact.
+Qualification v1 runs on the AgentsOrch self-hosted Linux runner in CPU mode with:
+
+- Python 3.11;
+- PyTorch `2.7.1` from `https://download.pytorch.org/whl/cpu`;
+- Transformers `4.51.3`;
+- SentencePiece `0.2.0`;
+- Safetensors `0.5.3`.
+
+The workflow also records the exact resolved package/runtime identities,
+platform, machine, peak memory, model-load latency and repeated inference latency
+in the artifact. These ML dependencies remain outside `pyproject.toml` and the
+normal AgentsOrch installation.
 
 CPU is intentional for the primary qualification because it is the most portable
-runtime currently available to the repository CI. Accelerator-specific follow-up
+runtime currently available to repository CI. Accelerator-specific follow-up
 measurements may be recorded later, but they cannot replace or rewrite the
 primary v1 selection.
 
