@@ -2993,7 +2993,17 @@ def test_solr_embedding_provider_honors_operational_timeout_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OLLAMA_EMBEDDING_TIMEOUT_SECONDS", "120")
-    retrieval = _retrieval(dense=True)
+    retrieval = RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "ollama",
+                    "model": "embeddinggemma",
+                },
+            }
+        }
+    )
 
     provider = solr_embedding_provider(retrieval)
 
@@ -3004,7 +3014,17 @@ def test_solr_embedding_provider_rejects_invalid_operational_timeout_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OLLAMA_EMBEDDING_TIMEOUT_SECONDS", "not-a-number")
-    retrieval = _retrieval(dense=True)
+    retrieval = RetrievalConfig.from_mapping(
+        {
+            "dense": {
+                "enabled": True,
+                "embedding": {
+                    "provider": "ollama",
+                    "model": "embeddinggemma",
+                },
+            }
+        }
+    )
 
     with pytest.raises(KnowledgeSearchError, match="must be numeric"):
         solr_embedding_provider(retrieval)
