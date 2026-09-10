@@ -12,7 +12,12 @@ from agentsorch.context.resolution import (
 )
 from agentsorch.contracts import Demand
 from agentsorch.knowledge.reranking import RerankCandidate, RerankScore
-from agentsorch.knowledge.reranking_runtime import register_rerank_scorer
+from agentsorch.knowledge.reranking_runtime import (
+    RerankScorerExperimentalError,
+    RerankScorerUnavailableError,
+    get_rerank_scorer,
+    register_rerank_scorer,
+)
 from agentsorch.knowledge.retrieval import (
     RetrievalBackendCapabilities,
     RetrievalConfig,
@@ -80,14 +85,9 @@ class FixtureRerankScorer:
         parameters: tuple[tuple[str, str | int | float | bool], ...],
     ) -> tuple[RerankScore, ...]:
         self.calls.append((query, candidates, parameters))
-        scores = {
-            "candidate-a": 0.1,
-            "candidate-b": 0.95,
-            "candidate-c": 0.5,
-        }
         return tuple(
-            RerankScore(candidate_id=item.candidate_id, score=scores[item.candidate_id])
-            for item in candidates
+            RerankScore(candidate_id=item.candidate_id, score=float(index))
+            for index, item in enumerate(candidates, start=1)
         )
 
 
@@ -178,10 +178,10 @@ def test_reranking_config_round_trips_without_vendor_defaults() -> None:
     }
 
 
-def test_provider_applies_neutral_reranking_after_bounded_acquisition(
+def test_product_provider_fails_closed_before_acquisition_for_experimental_reranking(
     tmp_path: Path,
 ) -> None:
-    backend = FixtureRerankBackend("fixture-rerank-backend")
+    backend = FixtureRerankBackend("fixture-rerank-experimental")
     scorer = FixtureRerankScorer()
     register_knowledge_search_backend(backend, replace=True)
     register_rerank_scorer(scorer, replace=True)
@@ -191,66 +191,56 @@ def test_provider_applies_neutral_reranking_after_bounded_acquisition(
             "enabled": True,
             "scorer": {"id": scorer.scorer_id, "version": scorer.scorer_version},
             "window_size": 2,
-            "parameters": {"alpha": 0.5},
         },
     )
 
-    result = KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
 
-    assert len(backend.calls) == 1
-    assert len(scorer.calls) == 1
-    query, scored_candidates, parameters = scorer.calls[0]
-    assert query == (
-        '{"contract":"agentsorch.rerank-query","version":"1","groups":{'
-        '"exact":["NeedleIdentifier"],"reference":[],"semantic":[],"hint":[]}}'
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "capability": "reranking",
+        "owner": "post_acquisition",
+        "scorer_id": scorer.scorer_id,
+        "scorer_version": scorer.scorer_version,
+        "state": "experimental_not_promoted",
+    }
+    assert backend.calls == []
+    assert scorer.calls == []
+
+
+def test_experimental_registry_requires_explicit_benchmark_opt_in() -> None:
+    scorer = FixtureRerankScorer()
+    register_rerank_scorer(scorer, replace=True)
+
+    with pytest.raises(RerankScorerExperimentalError):
+        get_rerank_scorer(scorer.scorer_id, scorer.scorer_version)
+
+    assert (
+        get_rerank_scorer(
+            scorer.scorer_id,
+            scorer.scorer_version,
+            allow_experimental=True,
+        )
+        is scorer
     )
-    assert [item.candidate_id for item in scored_candidates] == [
-        "candidate-a",
-        "candidate-b",
-    ]
-    assert parameters == (("alpha", 0.5),)
 
-    assert [item.id for item in result.candidates] == [
-        "candidate-b",
-        "candidate-a",
-        "candidate-c",
-    ]
-    assert {item.id: item.score for item in result.candidates} == {
-        "candidate-a": 0.9,
-        "candidate-b": 0.8,
-        "candidate-c": 0.7,
-    }
-    assert backend.retrieval_capabilities.reranking is False
 
-    reranking = result.metadata["reranking"]
-    assert reranking["enabled"] is True
-    assert reranking["applied"] is True
-    assert reranking["configured_window_size"] == 2
-    assert reranking["effective_window_size"] == 2
-    assert str(reranking["candidate_set_fingerprint"]).startswith("sha256:")
-    assert str(reranking["input_fingerprint"]).startswith("sha256:")
-    assert str(reranking["output_fingerprint"]).startswith("sha256:")
-    scoring_query = reranking["scoring_query"]
-    assert scoring_query["serializer_id"] == "agentsorch.rerank-query"
-    assert scoring_query["serializer_version"] == "1"
-    assert str(scoring_query["fingerprint"]).startswith("sha256:")
-    assert scoring_query["groups"] == {
-        "exact": ["NeedleIdentifier"],
-        "reference": [],
-        "semantic": [],
-        "hint": [],
+def test_experimental_registry_still_fails_explicitly_for_missing_binding() -> None:
+    with pytest.raises(RerankScorerUnavailableError) as exc_info:
+        get_rerank_scorer(
+            "not-registered",
+            "v404",
+            allow_experimental=True,
+        )
+
+    assert exc_info.value.category == "unavailable"
+    assert exc_info.value.metadata == {
+        "capability": "reranking",
+        "owner": "post_acquisition",
+        "scorer_id": "not-registered",
+        "scorer_version": "v404",
     }
-    assert scoring_query["text"] == query
-    ordering = reranking["ordering"]
-    assert [
-        (item["candidate_id"], item["original_rank"], item["reranked_rank"])
-        for item in ordering
-    ] == [
-        ("candidate-b", 2, 1),
-        ("candidate-a", 1, 2),
-        ("candidate-c", 3, 3),
-    ]
-    assert ordering[-1]["rerank_score"] is None
 
 
 def test_disabled_reranking_preserves_baseline_order_and_does_not_call_scorer(
@@ -278,28 +268,3 @@ def test_disabled_reranking_preserves_baseline_order_and_does_not_call_scorer(
     ]
     assert scorer.calls == []
     assert "reranking" not in result.metadata
-
-
-def test_missing_rerank_scorer_fails_before_candidate_acquisition(tmp_path: Path) -> None:
-    backend = FixtureRerankBackend("fixture-rerank-missing-scorer")
-    register_knowledge_search_backend(backend, replace=True)
-    definition = _definition(
-        backend.backend_id,
-        reranking={
-            "enabled": True,
-            "scorer": {"id": "not-registered", "version": "v404"},
-            "window_size": 2,
-        },
-    )
-
-    with pytest.raises(ContextProviderError) as exc_info:
-        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
-
-    assert exc_info.value.category == "unavailable"
-    assert exc_info.value.metadata == {
-        "capability": "reranking",
-        "owner": "post_acquisition",
-        "scorer_id": "not-registered",
-        "scorer_version": "v404",
-    }
-    assert backend.calls == []
