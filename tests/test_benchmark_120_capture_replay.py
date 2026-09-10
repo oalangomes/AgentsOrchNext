@@ -17,15 +17,12 @@ from agentsorch.knowledge.reranking import RerankScore, RerankingExecutionError
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HARNESS_PATH = ROOT / "benchmarks" / "120" / "capture-replay" / "harness.py"
-FIXTURE_PATH = (
-    ROOT
-    / "benchmarks"
-    / "120"
-    / "capture-replay"
-    / "fixtures"
-    / "synthetic-acquisition.json"
-)
+CAPTURE_REPLAY_DIR = ROOT / "benchmarks" / "120" / "capture-replay"
+QUALIFICATION_DIR = ROOT / "benchmarks" / "120" / "scorer-qualification"
+HARNESS_PATH = CAPTURE_REPLAY_DIR / "harness.py"
+REPLAY_PATH = CAPTURE_REPLAY_DIR / "replay.py"
+SCORERS_PATH = QUALIFICATION_DIR / "scorers.py"
+FIXTURE_PATH = CAPTURE_REPLAY_DIR / "fixtures" / "synthetic-acquisition.json"
 MANIFEST_PATH = ROOT / "docs" / "benchmarks" / "benchmark-120-primary-scorer-manifest.json"
 
 
@@ -165,6 +162,49 @@ def test_empty_capture_is_valid_and_does_not_invoke_scorer() -> None:
     assert pair["status"] == "VALID"
 
 
+def test_zero_candidate_replay_cli_does_not_require_ml_runtime(tmp_path: Path) -> None:
+    harness = _load_harness()
+    snapshot = _fixture()
+    snapshot["candidates"] = []
+    capture = harness.capture_snapshot(snapshot, _manifest())
+
+    capture_path = tmp_path / "capture.json"
+    manifest_path = tmp_path / "manifest.json"
+    r0_path = tmp_path / "r0.json"
+    r1_path = tmp_path / "r1.json"
+    pair_path = tmp_path / "pair.json"
+    harness.write_json(capture_path, capture)
+    harness.write_json(manifest_path, _manifest())
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(REPLAY_PATH),
+            "--capture",
+            str(capture_path),
+            "--manifest",
+            str(manifest_path),
+            "--r0-output",
+            str(r0_path),
+            "--r1-output",
+            str(r1_path),
+            "--pair-output",
+            str(pair_path),
+            "--device",
+            "cpu",
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.stdout.strip() == "VALID"
+    r1 = json.loads(r1_path.read_text(encoding="utf-8"))
+    assert r1["status"] == "NOT_APPLICABLE"
+    assert r1["scorer_invoked"] is False
+
+
 def test_capture_rejects_candidate_pool_larger_than_frozen_budget() -> None:
     harness = _load_harness()
     snapshot = _fixture()
@@ -189,7 +229,7 @@ def test_manifest_drift_is_rejected_before_scoring() -> None:
         harness.run_r1(capture, manifest, ReverseFrozenScorer())
 
 
-def test_replay_harness_has_no_retrieval_acquisition_imports() -> None:
+def test_replay_harness_and_frozen_adapter_have_no_acquisition_imports() -> None:
     forbidden_prefixes = (
         "agentsorch.knowledge.search",
         "agentsorch.knowledge.repository",
@@ -197,10 +237,7 @@ def test_replay_harness_has_no_retrieval_acquisition_imports() -> None:
         "agentsorch.knowledge.opensearch",
         "agentsorch.knowledge.qdrant",
     )
-    for path in (
-        HARNESS_PATH,
-        ROOT / "benchmarks" / "120" / "capture-replay" / "replay.py",
-    ):
+    for path in (HARNESS_PATH, REPLAY_PATH, SCORERS_PATH):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         imports: list[str] = []
         for node in ast.walk(tree):
@@ -225,7 +262,7 @@ def test_r0_preserves_original_candidate_evidence_exactly() -> None:
 
 
 def test_structural_smoke_persists_valid_pair(tmp_path: Path) -> None:
-    smoke = ROOT / "benchmarks" / "120" / "capture-replay" / "structural_smoke.py"
+    smoke = CAPTURE_REPLAY_DIR / "structural_smoke.py"
     completed = subprocess.run(
         [sys.executable, str(smoke), "--output-dir", str(tmp_path)],
         cwd=ROOT,

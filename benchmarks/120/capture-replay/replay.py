@@ -84,7 +84,6 @@ def main() -> int:
     args = _args()
     capture = load_json(args.capture)
     manifest = load_json(args.manifest)
-    _validate_runtime(manifest, args.device)
     r0 = build_r0(capture)
     write_json(args.r0_output, r0)
 
@@ -98,6 +97,7 @@ def main() -> int:
 
         scorer = NeverScorer()
     else:
+        _validate_runtime(manifest, args.device)
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
         scorer = load_scorer(_selected_key(manifest), device=args.device)
