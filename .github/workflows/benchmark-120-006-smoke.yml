@@ -1,0 +1,128 @@
+name: Benchmark 120 006 infrastructure smoke
+
+on:
+  pull_request:
+    branches:
+      - feat/issue-120-capture-replay
+    paths:
+      - benchmarks/120/006-smoke/**
+      - benchmarks/120/capture-replay/**
+      - docs/benchmarks/benchmark-120-primary-scorer-manifest.json
+      - .github/workflows/benchmark-120-006-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-120-006-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Run frozen 006 acquisition/replay smoke
+    runs-on: [self-hosted, linux, local-runner]
+    timeout-minutes: 90
+    env:
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Locate frozen NeuroTrack_MS corpus
+        id: corpus
+        shell: bash
+        env:
+          CONFIGURED_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
+        run: |
+          set -euo pipefail
+          corpus="${CONFIGURED_CORPUS:-}"
+          if [[ -n "$corpus" && -d "$corpus/.git" ]]; then
+            :
+          else
+            corpus=""
+            for candidate in \
+              "$HOME/projetos/GitHub/NeuroTrack_MS" \
+              "$HOME/projects/NeuroTrack_MS" \
+              "$HOME/NeuroTrack_MS"; do
+              if [[ -d "$candidate/.git" ]]; then
+                corpus="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ -z "$corpus" ]]; then
+            corpus="$(find "$HOME" -maxdepth 5 -type d -name NeuroTrack_MS -exec test -d '{}/.git' ';' -print -quit 2>/dev/null || true)"
+          fi
+          if [[ -z "$corpus" ]]; then
+            echo "Frozen NeuroTrack_MS repository was not found on the self-hosted runner." >&2
+            echo "Set repository variable BENCHMARK_006_CORPUS or place the corpus in a standard workspace path." >&2
+            exit 2
+          fi
+          actual="$(git -C "$corpus" rev-parse 74ce3244956a65baed61f1dae6f498cb2be4f3b7^{commit})"
+          test "$actual" = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+          echo "path=$corpus" >> "$GITHUB_OUTPUT"
+          echo "corpus=$corpus"
+
+      - name: Install AgentsOrch and frozen scorer runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install 'torch==2.7.1' \
+            --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install \
+            'transformers==4.51.3' \
+            'sentencepiece==0.2.0' \
+            'safetensors==0.5.3' \
+            'huggingface-hub==0.36.2'
+
+      - name: Compile smoke harness
+        shell: bash
+        run: |
+          python -m py_compile \
+            benchmarks/120/006-smoke/exporter.py \
+            benchmarks/120/006-smoke/export_snapshot.py \
+            benchmarks/120/006-smoke/validate_smoke.py
+
+      - name: Run real 006 infrastructure smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash benchmarks/120/006-smoke/run-smoke.sh \
+            "${{ steps.corpus.outputs.path }}" \
+            "$(command -v python)" \
+            "$GITHUB_WORKSPACE/.artifacts/benchmark-120/006-infrastructure-smoke"
+
+      - name: Require PASS without quality evidence
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path('.artifacts/benchmark-120/006-infrastructure-smoke/smoke-validation.json')
+          result = json.loads(path.read_text(encoding='utf-8'))
+          if result.get('status') != 'PASS':
+              raise SystemExit(f"006 infrastructure smoke did not pass: {result}")
+          if result.get('quality_evidence_used') is not False or result.get('ground_truth_used') is not False:
+              raise SystemExit('infrastructure smoke unexpectedly claimed quality/GT evidence')
+          print('006 infrastructure smoke:', result['status'])
+          print('candidate_count:', result['candidate_count'])
+          PY
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-120-006-infrastructure-smoke
+          path: .artifacts/benchmark-120/006-infrastructure-smoke/**
+          if-no-files-found: error
+          retention-days: 30
