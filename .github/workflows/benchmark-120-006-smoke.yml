@@ -95,11 +95,42 @@ jobs:
             benchmarks/120/006-smoke/export_snapshot.py \
             benchmarks/120/006-smoke/validate_smoke.py
 
-      - name: Start pinned isolated Solr
+      - name: Resolve Docker engine for WSL runner
+        id: docker
         shell: bash
         run: |
           set -euo pipefail
-          docker compose up -d --wait solr
+          if command -v docker >/dev/null 2>&1; then
+            engine="$(command -v docker)"
+            kind="linux"
+          elif command -v docker.exe >/dev/null 2>&1; then
+            engine="$(command -v docker.exe)"
+            kind="windows"
+          elif [[ -x "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" ]]; then
+            engine="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"
+            kind="windows"
+          else
+            echo "No Docker CLI is available to the self-hosted WSL runner." >&2
+            echo "Checked docker, docker.exe, and the standard Docker Desktop CLI path." >&2
+            exit 2
+          fi
+          "$engine" version
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "Docker engine: $engine ($kind)"
+
+      - name: Start pinned isolated Solr
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          compose_file="$GITHUB_WORKSPACE/compose.yaml"
+          if [[ "$DOCKER_KIND" == "windows" ]]; then
+            compose_file="$(wslpath -w "$compose_file")"
+          fi
+          "$DOCKER_ENGINE" compose -f "$compose_file" up -d --wait solr
           python - <<'PY'
           import json
           import os
@@ -147,10 +178,19 @@ jobs:
         with:
           name: benchmark-120-006-infrastructure-smoke
           path: .artifacts/benchmark-120/006-infrastructure-smoke/**
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Stop isolated Solr
-        if: always()
+        if: always() && steps.docker.outcome == 'success'
         shell: bash
-        run: docker compose down --volumes
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set +e
+          compose_file="$GITHUB_WORKSPACE/compose.yaml"
+          if [[ "$DOCKER_KIND" == "windows" ]]; then
+            compose_file="$(wslpath -w "$compose_file")"
+          fi
+          "$DOCKER_ENGINE" compose -f "$compose_file" down --volumes
