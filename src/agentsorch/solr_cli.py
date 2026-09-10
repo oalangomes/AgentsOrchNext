@@ -77,8 +77,20 @@ def _environment_default(name: str, fallback: str) -> str:
     default=lambda: float(_environment_default("SOLR_TIMEOUT_SECONDS", "10")),
     show_default=10,
 )
+@click.option(
+    "--batch-size",
+    type=click.IntRange(1, 5_000),
+    default=lambda: int(_environment_default("SOLR_BATCH_SIZE", "200")),
+    show_default=200,
+)
 @click.pass_context
-def main(ctx: click.Context, url: str, collection: str, timeout_seconds: float) -> None:
+def main(
+    ctx: click.Context,
+    url: str,
+    collection: str,
+    timeout_seconds: float,
+    batch_size: int,
+) -> None:
     """Manage the local, rebuildable AgentsOrch Solr projection."""
 
     try:
@@ -87,6 +99,7 @@ def main(ctx: click.Context, url: str, collection: str, timeout_seconds: float) 
                 "url": url,
                 "collection": collection,
                 "timeout_seconds": timeout_seconds,
+                "batch_size": batch_size,
             }
         )
     except KnowledgeSearchError as exc:

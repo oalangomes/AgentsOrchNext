@@ -28,6 +28,7 @@ def _experiment_env(*, defer_terminal_validation: bool = False) -> dict[str, str
         [*required, *([existing_pythonpath] if existing_pythonpath else [])]
     )
     env["BENCHMARK_SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)
+    env["SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)
     env["OLLAMA_EMBEDDING_TIMEOUT_SECONDS"] = str(EMBEDDING_TIMEOUT_SECONDS)
     if defer_terminal_validation:
         env["BENCHMARK_SKIP_TERMINAL_VALIDATION"] = "1"

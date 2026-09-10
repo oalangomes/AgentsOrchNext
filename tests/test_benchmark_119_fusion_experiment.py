@@ -64,6 +64,7 @@ def test_issue119_freezes_operational_batch_and_pythonpath() -> None:
     assert "SOLR_BATCH_SIZE = 32" in source
     assert "EMBEDDING_TIMEOUT_SECONDS = 120" in source
     assert 'env["BENCHMARK_SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)' in source
+    assert 'env["SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)' in source
     assert (
         'env["OLLAMA_EMBEDDING_TIMEOUT_SECONDS"] = '
         'str(EMBEDDING_TIMEOUT_SECONDS)'

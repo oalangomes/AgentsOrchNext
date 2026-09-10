@@ -42,6 +42,44 @@ def test_bootstrap_validates_health_and_schema(monkeypatch: object) -> None:
     assert json.loads(result.output)["status"] == "ready"
 
 
+
+
+def test_cli_batch_size_environment_reaches_solr_settings(monkeypatch: object) -> None:
+    captured: dict[str, object] = {}
+    store = FixtureStore()
+
+    def capture_store(settings: object) -> FixtureStore:
+        captured["settings"] = settings
+        return store
+
+    monkeypatch.setattr("agentsorch.solr_cli._store", capture_store)  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(
+        main,
+        ["bootstrap"],
+        env={"SOLR_BATCH_SIZE": "32"},
+    )
+
+    assert result.exit_code == 0
+    assert getattr(captured["settings"], "batch_size") == 32
+
+
+def test_cli_batch_size_default_remains_200(monkeypatch: object) -> None:
+    captured: dict[str, object] = {}
+    store = FixtureStore()
+
+    def capture_store(settings: object) -> FixtureStore:
+        captured["settings"] = settings
+        return store
+
+    monkeypatch.setattr("agentsorch.solr_cli._store", capture_store)  # type: ignore[attr-defined]
+
+    result = CliRunner().invoke(main, ["bootstrap"])
+
+    assert result.exit_code == 0
+    assert getattr(captured["settings"], "batch_size") == 200
+
+
 def test_reset_requires_explicit_scope_and_supports_repository(monkeypatch: object) -> None:
     store = FixtureStore()
     monkeypatch.setattr("agentsorch.solr_cli._store", lambda _: store)  # type: ignore[attr-defined]
