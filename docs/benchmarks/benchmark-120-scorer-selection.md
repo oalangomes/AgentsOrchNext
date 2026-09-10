@@ -101,18 +101,36 @@ Every candidate must emit evidence for:
 
 Only candidates with `status=PASS` are eligible.
 
+## Paired comparability gates
+
+Before operational measurements can choose between two passing candidates, the
+selector also requires the reports to describe the same qualification input and
+runtime. It fails with `INVALID` if any of these drift:
+
+- qualification protocol;
+- synthetic fixture SHA-256;
+- 80-candidate `candidate_set_fingerprint`;
+- scoring-query serializer id/version/fingerprint/text;
+- Python/platform/machine/device;
+- PyTorch/Transformers/SentencePiece/Safetensors versions;
+- the frozen 80-candidate run size.
+
+A comparability failure is not a win for either scorer and cannot be repaired by
+looking at target benchmark quality.
+
 ## Frozen selection algorithm
 
 The two reports are evaluated without quality metrics in this order:
 
-1. if exactly one candidate passes every gate, select it;
-2. if both pass, prefer a candidate whose median 80-candidate latency is more
+1. reject the selection if qualification/comparability gates are invalid;
+2. if exactly one candidate passes every gate, select it;
+3. if both pass, prefer a candidate whose median 80-candidate latency is more
    than 10% lower;
-3. if latency is within the 10% materiality band, prefer a candidate whose peak
+4. if latency is within the 10% materiality band, prefer a candidate whose peak
    RSS is more than 10% lower;
-4. if both operational measurements are within the materiality band, prefer the
+5. if both operational measurements are within the materiality band, prefer the
    lower predeclared integration-complexity rank;
-5. only if every criterion ties, use stable scorer-key lexical order.
+6. only if every criterion ties, use stable scorer-key lexical order.
 
 The 10% materiality ratio is frozen at `1.10` before execution. It exists to
 prevent ordinary timing noise from choosing the treatment.
