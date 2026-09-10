@@ -10,7 +10,16 @@ from pathlib import Path
 
 
 PROTOCOL = "reranking-scorer-selection-v1"
+QUALIFICATION_PROTOCOL = "reranking-scorer-qualification-v1"
 MATERIALITY_RATIO = 1.10
+EXPECTED_RUNTIME = {
+    "device": "cpu",
+    "python_prefix": "3.11.",
+    "torch_prefix": "2.7.1",
+    "transformers": "4.51.3",
+    "sentencepiece": "0.2.0",
+    "safetensors": "0.5.3",
+}
 
 
 def _parse_args() -> argparse.Namespace:
@@ -31,10 +40,15 @@ def _digest(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _mapping(report: dict[str, object], name: str) -> dict[str, object]:
+    value = report.get(name)
+    if not isinstance(value, dict):
+        raise ValueError(f"qualification report is missing {name} metadata")
+    return value
+
+
 def _metric(report: dict[str, object], name: str) -> float:
-    measurements = report.get("measurements")
-    if not isinstance(measurements, dict):
-        raise ValueError(f"PASS report is missing measurements.{name}")
+    measurements = _mapping(report, "measurements")
     value = measurements.get(name)
     if not isinstance(value, (int, float)):
         raise ValueError(f"PASS report is missing numeric measurements.{name}")
@@ -42,10 +56,73 @@ def _metric(report: dict[str, object], name: str) -> float:
 
 
 def _scorer(report: dict[str, object]) -> dict[str, object]:
-    value = report.get("scorer")
-    if not isinstance(value, dict):
-        raise ValueError("qualification report is missing scorer metadata")
-    return value
+    return _mapping(report, "scorer")
+
+
+def _qualification_violations(report: dict[str, object]) -> list[str]:
+    violations: list[str] = []
+    if report.get("protocol") != QUALIFICATION_PROTOCOL:
+        violations.append("qualification_protocol_mismatch")
+    gates = report.get("gates")
+    if not isinstance(gates, dict) or not gates or not all(value is True for value in gates.values()):
+        violations.append("qualification_gates_not_all_true")
+    measurements = report.get("measurements")
+    if not isinstance(measurements, dict) or measurements.get("large_candidate_count") != 80:
+        violations.append("large_candidate_count_not_80")
+    environment = report.get("environment")
+    if not isinstance(environment, dict):
+        violations.append("environment_missing")
+        return violations
+    if environment.get("device") != EXPECTED_RUNTIME["device"]:
+        violations.append("device_drift")
+    if not str(environment.get("python", "")).startswith(EXPECTED_RUNTIME["python_prefix"]):
+        violations.append("python_version_drift")
+    if not str(environment.get("torch", "")).startswith(EXPECTED_RUNTIME["torch_prefix"]):
+        violations.append("torch_version_drift")
+    for name in ("transformers", "sentencepiece", "safetensors"):
+        if environment.get(name) != EXPECTED_RUNTIME[name]:
+            violations.append(f"{name}_version_drift")
+    return violations
+
+
+def _pair_violations(
+    first: dict[str, object],
+    second: dict[str, object],
+) -> list[str]:
+    violations: list[str] = []
+    first_fixture = _mapping(first, "fixture")
+    second_fixture = _mapping(second, "fixture")
+    if first_fixture.get("sha256") != second_fixture.get("sha256"):
+        violations.append("fixture_fingerprint_mismatch")
+
+    first_fingerprints = _mapping(first, "fingerprints")
+    second_fingerprints = _mapping(second, "fingerprints")
+    if first_fingerprints.get("large_candidate_set") != second_fingerprints.get(
+        "large_candidate_set"
+    ):
+        violations.append("large_candidate_set_fingerprint_mismatch")
+
+    first_query = _mapping(first, "query_serialization")
+    second_query = _mapping(second, "query_serialization")
+    for field in ("serializer_id", "serializer_version", "fingerprint", "text"):
+        if first_query.get(field) != second_query.get(field):
+            violations.append(f"query_serialization_{field}_mismatch")
+
+    first_environment = _mapping(first, "environment")
+    second_environment = _mapping(second, "environment")
+    for field in (
+        "python",
+        "platform",
+        "machine",
+        "device",
+        "torch",
+        "transformers",
+        "sentencepiece",
+        "safetensors",
+    ):
+        if first_environment.get(field) != second_environment.get(field):
+            violations.append(f"environment_{field}_mismatch")
+    return violations
 
 
 def _materially_lower(left: float, right: float) -> bool:
@@ -95,10 +172,22 @@ def main() -> int:
         raise ValueError("selection v1 requires exactly two qualification reports")
 
     entries = [(path, _read(path)) for path in args.reports]
-    eligible = [report for _path, report in entries if report.get("status") == "PASS"]
+    pass_reports = [report for _path, report in entries if report.get("status") == "PASS"]
+    violations = [
+        f"{_scorer(report).get('key')}:{violation}"
+        for report in pass_reports
+        for violation in _qualification_violations(report)
+    ]
+    if len(pass_reports) == 2:
+        violations.extend(_pair_violations(pass_reports[0], pass_reports[1]))
+    eligible = [] if violations else pass_reports
+
     result: dict[str, object] = {
         "protocol": PROTOCOL,
+        "qualification_protocol": QUALIFICATION_PROTOCOL,
         "materiality_ratio": MATERIALITY_RATIO,
+        "expected_runtime": EXPECTED_RUNTIME,
+        "comparability_violations": violations,
         "selection_inputs": [
             {
                 "path": str(path),
@@ -111,7 +200,7 @@ def main() -> int:
         "quality_evidence_used": False,
         "target_corpus_ground_truth_used": False,
         "selection_order": [
-            "all qualification gates",
+            "all qualification and comparability gates",
             "material 80-candidate median latency",
             "material peak RSS",
             "predeclared integration complexity",
@@ -119,7 +208,15 @@ def main() -> int:
         ],
     }
 
-    if not eligible:
+    if violations:
+        result.update(
+            {
+                "status": "INVALID",
+                "reason": "qualification reports violate frozen comparability constraints",
+                "selected_scorer": None,
+            }
+        )
+    elif not eligible:
         result.update(
             {
                 "status": "INCONCLUSIVE",
@@ -130,6 +227,9 @@ def main() -> int:
     else:
         selected, reason = _select(eligible)
         scorer = _scorer(selected)
+        environment = _mapping(selected, "environment")
+        query = _mapping(selected, "query_serialization")
+        fingerprints = _mapping(selected, "fingerprints")
         result.update(
             {
                 "status": "FROZEN",
@@ -141,11 +241,14 @@ def main() -> int:
                     "model_revision": scorer["model_revision"],
                     "adapter_kind": scorer["adapter_kind"],
                     "parameters": scorer["parameters"],
-                    "qualification_device": next(
-                        report["environment"]["device"]
-                        for report in eligible
-                        if _scorer(report)["key"] == scorer["key"]
-                    ),
+                    "qualification_environment": environment,
+                },
+                "qualification_capture": {
+                    "fixture_sha256": _mapping(selected, "fixture")["sha256"],
+                    "candidate_set_fingerprint": fingerprints["large_candidate_set"],
+                    "query_serializer_id": query["serializer_id"],
+                    "query_serializer_version": query["serializer_version"],
+                    "query_fingerprint": query["fingerprint"],
                 },
                 "experiment_contract": {
                     "protocol": "reranking-r0-r1-v1",
