@@ -114,22 +114,86 @@ Candidate-acquisition capabilities are validated by the core before backend
 execution and unsupported requests fail with the stable
 `unsupported_capability` category. There is no silent downgrade or fallback.
 
-Reranking is different from those acquisition capabilities. The neutral
-`retrieval.reranking.enabled` toggle remains product-level configuration, but
-reranking operates **after** a backend has returned an already bounded candidate
-set. Solr, OpenSearch, Qdrant, and future `KnowledgeSearchBackend`
-implementations therefore do not own or authorize reranking availability.
+### Post-acquisition reranking
 
-Issue #115 deliberately does not implement that post-acquisition stage. Until
-#120 provides the backend-neutral reranking boundary, setting
-`retrieval.reranking.enabled: true` fails explicitly with
-`unsupported_capability` owned by `post_acquisition`. This prevents both backend
-coupling and a silent no-op that would otherwise look like successful reranking.
+Reranking is deliberately separate from candidate acquisition. When enabled,
+its neutral configuration must identify the scorer and its semantic version,
+set a positive bounded window, and may pass scorer-specific scalar parameters:
+
+```yaml
+context_providers:
+  repository-knowledge:
+    adapter: knowledge-search
+    settings:
+      backend: solr
+      retrieval:
+        reranking:
+          enabled: true
+          scorer:
+            id: example-reranker
+            version: v1
+          window_size: 20
+          parameters:
+            instruction: code-relevance
+```
+
+There is no built-in scorer, vendor, model, endpoint, or window default in this
+contract. A concrete scorer implementation is registered independently from
+`KnowledgeSearchBackend` and resolved by exact `scorer.id` + `scorer.version`.
+If an enabled scorer binding is unavailable, the provider fails explicitly
+before candidate acquisition instead of silently falling back to baseline
+ordering.
+
+The runtime boundary is:
+
+```text
+KnowledgeSearchBackend
+    -> SearchResult candidate acquisition
+    -> EvidenceCandidate normalization
+    -> authorized repository-source filtering (when applicable)
+    -> existing provider candidate-budget truncation
+    -> optional bounded RerankingKernel
+    -> same EvidenceCandidate objects, optionally reordered
+    -> ContextResolver
+```
+
+The reranker therefore receives only candidates that acquisition already found,
+that provider scope already authorized, and that the existing candidate budget
+already admitted. It cannot retrieve another candidate, increase K, restore an
+out-of-scope result, change QueryPlan/P6, or expand the provider budget.
+
+`RerankingKernel` owns deterministic ordering and scorer-output validation.
+`RerankScorer` owns only scoring of the supplied bounded window. The current
+stable tie order is rerank score descending, then original rank, then stable
+candidate identity. Candidates outside the window retain their baseline order.
+Scorer failures, identity/version mismatches, duplicate/missing/extra scorer
+outputs, and invalid scores fail explicitly; controlled execution has no silent
+fallback.
+
+Rerank score is an ordering signal, not authority. The provider deliberately
+reorders the existing `EvidenceCandidate` instances without replacing their
+original `score`, trust, authority hints, query-match evidence, provenance,
+revision, checksum, or other evidence semantics. Reranked score/rank and
+candidate-set/input/output fingerprints are emitted as reranking audit metadata.
+The Resolver remains the owner of authority, grounding, coverage, selection and
+requirement satisfaction.
 
 The initial `RetrievalBackendCapabilities.reranking` field is retained only as a
 non-authoritative compatibility/reserved shape while #115 is in flight. It is
-not consulted to authorize reranking and must not become the ownership boundary
-for #120.
+not consulted to authorize or deny reranking. A backend declaring
+`reranking=false` can still participate because candidate acquisition and
+post-acquisition scoring are separate responsibilities.
+
+`RerankInput` captures the already bounded candidate set, the scoring query,
+window, scorer identity/version and semantic scorer parameters. Its
+candidate-set fingerprint is distinct from its scorer-specific input
+fingerprint, and `RerankResult` adds a deterministic output fingerprint. Ground
+truth and benchmark labels are not runtime input fields. Latency, timestamps and
+cost are operational telemetry and do not alter semantic replay identity.
+
+Before controlled R0/R1 benchmark evidence is collected, the scorer choice and
+the scoring-query serialization/identity must be frozen so paired runs differ
+only in the intended post-acquisition ordering policy.
 
 The neutral `retrieval` section is never copied into `backend_settings`.
 Endpoint/index/collection, transport/security and engine-native tuning remain
@@ -229,4 +293,5 @@ RRF contribution. Dense similarity never creates lexical matched terms,
 matched signals, or `QueryMatchEvidence`; those remain available only from the
 lexical channel. Solr vector snapshots persist provider/model/dimension and
 serializer identity, and query-time drift fails closed with rebuild required.
-OpenSearch dense/hybrid, reranking, LTR and GraphRAG remain outside this slice.
+OpenSearch dense/hybrid, concrete reranker selection, LTR and GraphRAG remain
+outside this slice.
