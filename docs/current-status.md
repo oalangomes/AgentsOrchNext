@@ -52,9 +52,11 @@ Demand -> ExecutionPlan -> CanonicalContextState
   correction no mesmo StageInstance ate o limite configurado de 2, bloqueando
   imediatamente quando a segunda correction falha; required `UNAVAILABLE`
   bloqueia sem StageOutcome/Transition;
-- um `context_gap` estruturado tenta primeiro uma ContextNeed targeted governada
-  na mesma StageInstance; somente o Need nao resolvido entra no Gap first-class,
-  cujo gate preserva a scope de origem e tem no maximo 2 usos configurados;
+- um `context_gap` estruturado passa por preflight de tipo, scope, evidence e
+  provenance antes de qualquer Context Resolver/provider; evidence fabricada
+  produz rejection sem efeito externo. Slice 04B aceita cardinalidade maxima 1
+  em `gap_candidates`; somente o Need targeted governado e nao resolvido entra
+  no Gap first-class, cujo gate preserva a scope de origem e tem no maximo 2 usos configurados;
   join considera occurrences current e replay/recovery nao repetem validators
   nem efeitos externos.
 

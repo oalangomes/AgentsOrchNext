@@ -123,15 +123,15 @@ or audit effects.
 | AC-03 | availability spans all eligible bindings before selection | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | binding receipts | passed |
 | AC-04 | four validation outcomes remain distinct | `test_validation_outcomes_roundtrip_without_normalization` | typed round-trip | passed |
 | AC-05 | required unavailable blocks without StageOutcome/join | `test_required_unavailable_blocks_without_outcome_or_transition` | negative state assertions | passed |
-| AC-06 | required-when-available absence remains limitation | `test_required_when_available_unavailable_is_visible_but_nonblocking` | limitation refs | passed |
+| AC-06 | required-when-available absence remains limitation, but an available FAIL governs correction | `test_required_when_available_unavailable_is_visible_but_nonblocking`, `test_available_required_when_available_failure_requires_same_stage_correction` | limitation refs + FAIL/NEEDS_REVISION negative approval assertions | passed |
 | AC-07 | validation evidence is governed, content-addressed and correlated to a persisted Execution | `test_policy_validations_preserve_binding_availability_and_four_outcomes`, `test_fabricated_validation_evidence_cannot_satisfy_ready_gate_or_join` | accepted-result checksum + execution/evidence refs + negative approval assertions | passed |
 | AC-08 | approval occurs only after implementation-ready PASS | `test_policy_validations_preserve_binding_availability_and_four_outcomes` | gate/artifact/outcome state | passed |
 | AC-09 | composite gate is unit-scoped with four auditable children | `test_reference_implementation_policy_and_semantic_outcomes`, `test_policy_validations_preserve_binding_availability_and_four_outcomes` | configured GateDefinition + child evaluation identities/scope | passed |
 | AC-10 | allowed outcomes exclude revision/block | `test_reference_implementation_policy_and_semantic_outcomes` | reference stage/schema | passed |
 | AC-11 | failure schedules same-Stage correction only | `test_failure_requests_bounded_same_stage_corrections` | Stage identity/events | passed |
 | AC-12 | second failed correction blocks immediately and no third executes | `test_failure_requests_bounded_same_stage_corrections` | configured count, terminal reason and zero third call | passed |
-| AC-13 | targeted governed ContextNeed resolves in the same StageInstance before lifecycle gap | `test_resolvable_targeted_gap_stays_in_same_implementation_stage` | satisfied Need; no Gap/outcome/transition | passed |
-| AC-14 | genuinely unresolved gap is first-class, scoped and requires context-gap-valid PASS | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition` | Gap/Gate/outcome ordering | passed |
+| AC-13 | targeted governed ContextNeed resolves in the same StageInstance only after gap evidence preflight | `test_resolvable_targeted_gap_stays_in_same_implementation_stage`, `test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution` | satisfied governed Need + zero provider call for fabricated evidence | passed |
+| AC-14 | genuinely unresolved gap is first-class and scoped; Slice 04B rejects multiple candidates deterministically | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition`, `test_multiple_mutable_gap_candidates_are_rejected_as_a_policy_violation` | Gap/Gate/outcome ordering + cardinality policy violation | passed |
 | AC-15 | scope-preserving transition is limited to two uses | `test_reference_implementation_policy_and_semantic_outcomes`, `test_transition_max_uses_is_lifecycle_scoped_across_runs` | config + transition counter | passed |
 | AC-16 | recovered A occurrences supersede old A | `test_governed_context_gap_revisits_only_origin_scope` | design/implementation lineage | passed |
 | AC-17 | unrelated B/C current work is preserved | `test_governed_context_gap_revisits_only_origin_scope` | sibling identity assertions | passed |
@@ -140,8 +140,8 @@ or audit effects.
 | AC-20 | unrelated state drift does not stale A | `test_unrelated_global_state_progress_does_not_stale_current_unit` | compatible decision | passed |
 | AC-21 | source revision divergence prevents approval | `test_source_divergence_requires_revalidation_and_prevents_approval` | source compatibility | passed |
 | AC-22 | policy violation and malicious authority claims are not ordinary correction/governance | `test_scope_escape_and_unauthorized_capability_are_policy_violations`, `test_malicious_executor_governance_claims_have_no_authority` | zero retry/correction and zero approval/outcome/join effects | passed |
-| AC-23 | join ignores historical completed occurrences | `test_join_does_not_recover_transition_until_all_current_children_complete` | current cohort recovery | passed |
-| AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects` | QA Stage/event count | passed |
+| AC-23 | historical Implementation PASS cannot satisfy the QA join when current C is incomplete | `test_historical_implementation_pass_cannot_satisfy_current_qa_join` | current C remains required; no early QA | passed |
+| AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_historical_implementation_pass_cannot_satisfy_current_qa_join` | QA Stage/event count after current cohort completion | passed |
 | AC-25 | limitations retain original status/refs for QA | `test_required_when_available_unavailable_is_visible_but_nonblocking` | v7 validation state | passed |
 | AC-26 | replay/recovery reconstructs new state with zero repeated validation effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_reuses_governed_validation_execution_before_result_fact`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator` | canonical equality, checksum and per-capability runner call counts | passed |
 
@@ -187,10 +187,13 @@ Each child evaluation is persisted before the composite evaluation and carries
 the same scoped StageInstance identity.
 
 For a structured `context_gap` candidate that supplies an applicable targeted
-ContextNeed, the runtime first records and resolves that Need through the
-existing Context Resolver on the same StageInstance. A satisfied Need continues
-local validation without a Gap, StageOutcome or Transition; only an unresolved
-Need enters the existing first-class governed Gap path.
+ContextNeed, the runtime first performs the same governed semantic preparation
+used by Gap persistence: configured type, scope, evidence and required
+provenance correlation. Only a valid candidate may invoke the existing Context
+Resolver on the same StageInstance. A satisfied Need continues local validation
+without a Gap, StageOutcome or Transition; only an unresolved Need enters the
+existing first-class governed Gap path. Slice 04B declares cardinality 1 for
+`gap_candidates` and rejects larger collections as a policy violation.
 
 ## Validation
 
@@ -215,13 +218,14 @@ Final local evidence on the corrected HEAD:
 - `ruff check src tests`: passed;
 - changed-production-file public-docstring Ruff check: passed;
 - `mypy src/agentsorch`: passed;
-- focused acceptance Harness: 26 passed;
-- `pytest -q`: 1,419 passed, 2 skipped;
-- branch coverage: 83.87%, above the required 70% floor;
+- focused acceptance Harness: 40 passed;
+- `pytest -q`: 1,433 passed, 2 skipped;
+- branch coverage: 83.93%, above both the required 70% floor and the
+  comparable `main` baseline;
 - comparable successful `main` run `34293763533` at commit `52bbe44`:
   1,393 passed, 2 skipped and 83.92% coverage. The commits through synced
   `609674d` changed documentation only, so the code baseline is equivalent;
-  the measured delta is -0.05 percentage points;
+  the measured delta is +0.01 percentage points;
 - `python -m build`: passed and produced both sdist and wheel;
 - packaged defaults smoke check: passed;
 - `python scripts/verify_repository_guidance.py`: passed;
@@ -234,16 +238,20 @@ Final local evidence on the corrected HEAD:
 Verdict: `PASS`.
 
 Scope reviewed: configured validation execution/evidence, result compatibility,
-composite readiness gating, targeted context resolution, scoped recovery/join,
-canonical state v7 and the new acceptance Harness.
+composite readiness gating, gap preflight and targeted context resolution,
+single-candidate policy, scoped recovery/current-occurrence join, canonical
+state v7 and the new acceptance Harness.
 
 Invariants checked: AG-03, AG-04, AG-05, AG-08, AG-10, AG-13, AG-17, AG-18,
 AG-20.
 
-Findings: none after correction. The audit identified and the implementation
-closed one recovery gap: governed rejection evidence now retains the artifact,
-binding and capability correlation needed to resume after a crash without
-rerunning the rejected validation. The dedicated regression proves that path.
+Findings: none after correction. Gap proposals now prove configured type,
+origin scope, governed evidence and required execution/scope provenance before
+any Context Resolver/provider call. Fabricated evidence has zero provider,
+validation, Gap, outcome, transition or QA effects. Slice 04B rejects cardinality
+greater than one deterministically, available `required_when_available` FAIL
+governs same-stage correction, and historical Implementation PASS cannot satisfy
+the current QA join. Dedicated negative/replay regressions prove these paths.
 
 Missing regression proof: none for the issue boundary. Scope drift: none; in
 particular, the slice does not invent permission/environment fields absent from

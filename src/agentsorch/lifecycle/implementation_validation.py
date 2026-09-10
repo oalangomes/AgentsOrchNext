@@ -675,6 +675,21 @@ def _route_governed_context_gap(
         else ()
     )
     definition = runtime.catalog.lifecycle.stage(stage.stage_id)
+    state, governed_gap_candidates = runtime._prepare_governed_gap_candidates(
+        repository,
+        state,
+        stage,
+        definition,
+        accepted,
+        run_id,
+        max_candidates=1,
+        required_provenance={
+            "execution_ref": candidate.execution_id,
+            "scope_ref": stage.scope_ref,
+        },
+    )
+    if not governed_gap_candidates:
+        return state, True
     context_gap_gates = tuple(
         runtime.catalog.gate(ref)
         for ref in definition.outcome_gate_refs.get("context_gap", ())
@@ -682,14 +697,10 @@ def _route_governed_context_gap(
     allowed_need_kinds = {
         kind for gate in context_gap_gates for kind in gate.evidence_need_kinds
     }
-    targeted = next(
-        (
-            _mapping(proposal.get("targeted_context_need"))
-            for proposal in proposals
-            if proposal.get("type") == "context_gap"
-            and proposal.get("targeted_context_need") is not None
-        ),
-        {},
+    targeted = (
+        _mapping(proposals[0].get("targeted_context_need"))
+        if proposals and proposals[0].get("targeted_context_need") is not None
+        else {}
     )
     targeted_kind = str(targeted.get("kind", ""))
     if targeted and targeted_kind in allowed_need_kinds:
@@ -763,12 +774,10 @@ def _route_governed_context_gap(
         if resolved_need.status == "satisfied" and resolved_need.evidence_refs:
             return state, False
 
-    state, gaps = runtime._record_gap_candidates(
-        repository, state, stage, definition, accepted, run_id
+    state = runtime._persist_governed_gap_candidates(
+        repository, state, stage, governed_gap_candidates, run_id
     )
-    scoped_gaps = tuple(
-        gap for gap in gaps if gap.origin_stage_instance_ref == stage.id
-    )
+    scoped_gaps = governed_gap_candidates
     if not scoped_gaps:
         return state, True
     from agentsorch.lifecycle.configured import ContextNeed

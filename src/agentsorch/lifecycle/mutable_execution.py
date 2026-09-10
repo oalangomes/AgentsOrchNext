@@ -399,68 +399,69 @@ def execute_mutable_proposal(
             normalized: list[dict[str, object]] = []
             normalized_gaps: list[dict[str, object]] = []
             raw_gaps = raw.outputs.get("gap_candidates", [])
-            if isinstance(raw_gaps, list):
-                for raw_gap in raw_gaps:
-                    if not isinstance(raw_gap, dict):
-                        raise MutablePolicyViolation("malformed_gap_candidate")
-                    gap_type = raw_gap.get("type")
-                    affected = raw_gap.get("affected_scope_refs")
-                    evidence_refs = raw_gap.get("evidence_refs")
+            if not isinstance(raw_gaps, list):
+                raise MutablePolicyViolation("malformed_gap_candidates")
+            if len(raw_gaps) > 1:
+                raise MutablePolicyViolation("gap_candidate_cardinality_exceeded")
+            for raw_gap in raw_gaps:
+                if not isinstance(raw_gap, dict):
+                    raise MutablePolicyViolation("malformed_gap_candidate")
+                gap_type = raw_gap.get("type")
+                affected = raw_gap.get("affected_scope_refs")
+                evidence_refs = raw_gap.get("evidence_refs")
+                if (
+                    gap_type != "context_gap"
+                    or (affected is not None and affected != [stage.scope_ref])
+                    or not isinstance(evidence_refs, list)
+                    or not evidence_refs
+                    or any(not isinstance(item, str) for item in evidence_refs)
+                ):
+                    raise MutablePolicyViolation("malformed_gap_candidate")
+                targeted_need = raw_gap.get("targeted_context_need")
+                normalized_need: dict[str, object] | None = None
+                if targeted_need is not None:
+                    if not isinstance(targeted_need, dict):
+                        raise MutablePolicyViolation("malformed_targeted_context_need")
+                    kind = targeted_need.get("kind")
+                    subject = targeted_need.get("subject")
+                    objective = targeted_need.get("objective")
+                    path_refs = targeted_need.get("path_refs", [])
                     if (
-                        gap_type != "context_gap"
-                        or (affected is not None and affected != [stage.scope_ref])
-                        or not isinstance(evidence_refs, list)
-                        or not evidence_refs
-                        or any(not isinstance(item, str) for item in evidence_refs)
+                        not isinstance(kind, str)
+                        or not kind.strip()
+                        or not isinstance(subject, str)
+                        or not subject.strip()
+                        or not isinstance(objective, str)
+                        or not objective.strip()
+                        or not isinstance(path_refs, list)
+                        or any(
+                            not isinstance(item, str) or not item.strip()
+                            for item in path_refs
+                        )
                     ):
-                        raise MutablePolicyViolation("malformed_gap_candidate")
-                    targeted_need = raw_gap.get("targeted_context_need")
-                    normalized_need: dict[str, object] | None = None
-                    if targeted_need is not None:
-                        if not isinstance(targeted_need, dict):
-                            raise MutablePolicyViolation("malformed_targeted_context_need")
-                        kind = targeted_need.get("kind")
-                        subject = targeted_need.get("subject")
-                        objective = targeted_need.get("objective")
-                        path_refs = targeted_need.get("path_refs", [])
-                        if (
-                            not isinstance(kind, str)
-                            or not kind.strip()
-                            or not isinstance(subject, str)
-                            or not subject.strip()
-                            or not isinstance(objective, str)
-                            or not objective.strip()
-                            or not isinstance(path_refs, list)
-                            or any(
-                                not isinstance(item, str) or not item.strip()
-                                for item in path_refs
-                            )
-                        ):
-                            raise MutablePolicyViolation(
-                                "malformed_targeted_context_need"
-                            )
-                        normalized_need = {
-                            "kind": kind,
-                            "subject": subject,
-                            "objective": objective,
-                            "path_refs": list(path_refs),
-                        }
-                    normalized_gaps.append(
-                        {
-                            "type": "context_gap",
-                            "affected_scope_refs": [stage.scope_ref],
-                            "evidence_refs": list(evidence_refs),
-                            **(
-                                {"targeted_context_need": normalized_need}
-                                if normalized_need is not None
-                                else {}
-                            ),
-                            "provenance": {
-                                "execution_ref": envelope.execution_id,
-                                "scope_ref": stage.scope_ref,
-                            },
-                        }
-                    )
+                        raise MutablePolicyViolation("malformed_targeted_context_need")
+                    normalized_need = {
+                        "kind": kind,
+                        "subject": subject,
+                        "objective": objective,
+                        "path_refs": list(path_refs),
+                    }
+                normalized_gaps.append(
+                    {
+                        "type": "context_gap",
+                        "affected_scope_refs": [stage.scope_ref],
+                        "evidence_refs": list(evidence_refs),
+                        **(
+                            {"targeted_context_need": normalized_need}
+                            if normalized_need is not None
+                            else {}
+                        ),
+                        "provenance": {
+                            "execution_ref": envelope.execution_id,
+                            "scope_ref": stage.scope_ref,
+                        },
+                    }
+                )
             remaining = {f"{contract.id}@{contract.version}": contract for contract in contracts}
             for proposal in proposals:
                 if not isinstance(proposal, dict):
