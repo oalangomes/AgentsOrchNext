@@ -1,0 +1,4 @@
+# Generated #119 execution artifacts are intentionally local-only.
+# Keep freezes and aggregate reports versioned; do not commit raw replay/execution bundles.
+artifacts/
+.issue119-*/
