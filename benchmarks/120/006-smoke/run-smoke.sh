@@ -3,7 +3,6 @@ set -euo pipefail
 
 SMOKE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENTSORCH_ROOT="$(cd "$SMOKE_ROOT/../../.." && pwd)"
-NATIVE_ROOT="$AGENTSORCH_ROOT/benchmarks/006/native"
 CAPTURE_ROOT="$AGENTSORCH_ROOT/benchmarks/120/capture-replay"
 MANIFEST="$AGENTSORCH_ROOT/docs/benchmarks/benchmark-120-primary-scorer-manifest.json"
 DEMAND="$AGENTSORCH_ROOT/benchmarks/006/demand.txt"
@@ -25,20 +24,16 @@ fi
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR/source"
 
-# This is the single acquisition execution for the smoke. The native runner may
-# legitimately perform multiple bounded Need/provider calls inside that one
-# request; we do not reinterpret those internal calls as separate experiments.
-NATIVE_LOG="$OUTPUT_DIR/native-run.log"
-bash "$NATIVE_ROOT/run-solr-lexical.sh" "$CORPUS" "$PYTHON_BIN" 80 | tee "$NATIVE_LOG"
-ARTIFACT_DIR="$(tail -n 1 "$NATIVE_LOG")"
-if [[ ! -f "$ARTIFACT_DIR/execution.json" ]]; then
-  echo "Native Benchmark 006 artifact directory not found: $ARTIFACT_DIR" >&2
+# Exactly one Benchmark 006 acquisition execution. This wrapper intentionally
+# stops after execution.json/retrieval/index artifacts exist and never invokes
+# the historical quality-validation phase.
+ACQUISITION_LOG="$OUTPUT_DIR/acquisition-run.log"
+bash "$SMOKE_ROOT/acquire-solr-lexical.sh" \
+  "$CORPUS" "$PYTHON_BIN" "$OUTPUT_DIR/source" | tee "$ACQUISITION_LOG"
+if [[ ! -f "$OUTPUT_DIR/source/execution.json" ]]; then
+  echo "Benchmark 006 acquisition execution did not produce execution.json" >&2
   exit 3
 fi
-
-cp "$ARTIFACT_DIR/execution.json" "$OUTPUT_DIR/source/execution.json"
-cp "$ARTIFACT_DIR/retrieval-arm.json" "$OUTPUT_DIR/source/retrieval-arm.json"
-cp "$ARTIFACT_DIR/solr-index.json" "$OUTPUT_DIR/source/solr-index.json"
 
 BACKEND_VERSION="$($PYTHON_BIN - "$SOLR_URL" <<'PY'
 from __future__ import annotations
