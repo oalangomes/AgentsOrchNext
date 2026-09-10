@@ -29,8 +29,8 @@ The exact same bounded `EvidenceCandidate` objects in an optionally changed orde
 
 ## Non-goals / forbidden expansion
 
-- no real cross-encoder, embedding reranker, LLM reranker, or external rerank provider before scorer/protocol selection;
-- no benchmark execution before scorer/protocol freeze;
+- no real cross-encoder, embedding reranker, LLM reranker, or external rerank provider before scorer selection;
+- no benchmark execution before scorer and experiment-protocol freeze;
 - no fusion-strategy changes;
 - no LTR or engine-native neural retrieval;
 - no ContextNeed, QueryPlan, P6, Projection v3, Resolver authority/coverage/satisfaction, candidate-budget, or default changes;
@@ -51,15 +51,26 @@ The exact same bounded `EvidenceCandidate` objects in an optionally changed orde
 - stable tie order is rerank score descending, then original rank, then candidate identity;
 - scorer failures and invalid scorer output fail explicitly;
 - candidate-set identity is separate from scorer-specific input identity so controlled R0/R1 comparisons can prove the same acquired pool;
-- wall-clock latency, timestamps, and provider cost are operational telemetry and do not participate in semantic replay fingerprints.
+- wall-clock latency, timestamps, and provider cost are operational telemetry and do not participate in semantic replay fingerprints;
+- scorer-facing query serialization is its own backend-neutral contract, not the dense embedding serializer;
+- scoring-query serializer identity is `agentsorch.rerank-query`, version `1`;
+- scoring query group order is `exact`, `reference`, `semantic`, `hint`;
+- typed `QuerySignal` values are serialized before compatibility/legacy term tuples so structured planning intent is preserved;
+- `reference` signals are preserved explicitly instead of being dropped by ad-hoc query concatenation;
+- values are trimmed and deduplicated by exact value within each group; no case folding is applied, because code identifiers may be case-sensitive;
+- the canonical scorer-facing query is compact JSON containing contract id, version, and grouped values;
+- the scoring-query fingerprint is SHA-256 over that exact canonical text and is also covered by the existing `RerankInput` semantic fingerprint;
+- the candidate-set fingerprint is not tied to scoring-query serializer identity, so changing query serialization cannot make an unchanged acquired pool look different.
 
 ## Affected contracts / files
 
 - `src/agentsorch/knowledge/reranking.py`
+- `src/agentsorch/knowledge/reranking_query.py`
 - `src/agentsorch/knowledge/reranking_runtime.py`
 - `src/agentsorch/knowledge/retrieval.py`
 - `src/agentsorch/knowledge/search.py`
 - `tests/test_reranking.py`
+- `tests/test_reranking_query.py`
 - `tests/test_reranking_integration.py`
 - `tests/test_retrieval_reranking_boundary.py`
 - benchmark/replay harness only after scorer and experiment protocol freeze
@@ -68,13 +79,14 @@ The exact same bounded `EvidenceCandidate` objects in an optionally changed orde
 
 - allowing a scorer to acquire/admit candidates or modify K;
 - letting scorer identity/config drift while treating runs as comparable;
+- changing scoring-query construction without changing its recorded identity/fingerprint;
 - using ground truth or benchmark labels in scoring input;
 - losing original rank, score, source, revision, checksum, or provenance after reorder;
 - unstable ties creating non-reproducible evidence;
 - conflating rerank score with authority, grounding, coverage, selection, or requirement satisfaction;
 - resolving scorer availability through Solr/OpenSearch/Qdrant capability declarations;
 - reranking before repository-source filtering and thereby reintroducing unauthorized candidates;
-- coupling the runtime contract to a concrete scorer, vendor, backend, or #119 experimental branch internals.
+- coupling the runtime contract to a concrete scorer, vendor, backend, dense embedding serialization, or #119 experimental branch internals.
 
 ## Acceptance evidence
 
@@ -90,7 +102,8 @@ The exact same bounded `EvidenceCandidate` objects in an optionally changed orde
 | AC-08 | scorer failure/invalid output fail closed | scorer failure/output tests | `tests/test_reranking.py` | implemented |
 | AC-09 | backend-independent scorer/kernel contract | backend reranking bit independence + registry boundary | `tests/test_retrieval_reranking_boundary.py`, `src/agentsorch/knowledge/reranking_runtime.py` | implemented |
 | AC-10 | product integration honors enabled/disabled semantics | provider integration, missing-scorer and original-score tests | `tests/test_reranking_integration.py` | implemented |
-| AC-11 | frozen R0/R1 controlled experiment | benchmark harness/evidence | pending | pending |
+| AC-11 | versioned deterministic scoring-query protocol | group/reference/case/determinism tests + provider metadata assertion | `tests/test_reranking_query.py`, `tests/test_reranking_integration.py` | implemented |
+| AC-12 | frozen R0/R1 controlled experiment | benchmark harness/evidence | pending | pending |
 
 ## Negative assertions
 
@@ -102,18 +115,25 @@ The exact same bounded `EvidenceCandidate` objects in an optionally changed orde
 - no rerank score changes authority, grounding, selection, coverage, or satisfaction semantics;
 - no silent fallback on scorer error;
 - no backend `reranking` capability bit authorizes or denies the post-acquisition stage;
-- no real model/provider dependency in contract or integration tests.
+- no real model/provider dependency in contract or integration tests;
+- no dense/vector serializer dependency in the reranking query contract;
+- no case-folding collapses potentially distinct code identifiers;
+- no typed `reference` signal is lost before scorer invocation.
 
 ## Open questions
 
-- scorer implementation to use in the controlled experiment remains intentionally unfrozen until the neutral contract and experiment protocol are reviewed;
-- before benchmark execution, freeze the scoring-query serialization/identity used by the scorer so a query-construction change invalidates paired evidence instead of looking comparable.
+- select the concrete scorer implementation for the controlled experiment using reproducibility, portability, latency/cost, and backend-neutral adapter criteria;
+- freeze the R0/R1 benchmark protocol around the already frozen acquisition pool, scorer identity/version, scoring-query serializer version, candidate window, and scorer parameters.
 
 ## Implementation notes
 
 The implementation follows the deterministic capture/replay lessons proven by #119 without importing or subclassing the experimental fusion kernel. `RerankingKernel` and `RerankScorer` remain separate: the kernel owns bounded ordering semantics and output validation, while scorer implementations own only scoring of the supplied window.
 
 The provider integration intentionally occurs after existing result normalization, repository-source filtering, and candidate-budget truncation but before Resolver consumption. This preserves the current authorization boundary while making reranking a pure post-acquisition ordering stage. Scorer availability is resolved before backend execution so an invalid enabled configuration fails without performing unnecessary retrieval.
+
+`RerankQuerySerializer` freezes scorer-facing query construction independently from dense/vector embedding. It serializes typed signals first and retains compatibility tuples without collapsing case-sensitive identifiers. The exact serializer id/version and SHA-256 fingerprint are recorded in provider reranking metadata. The canonical query text itself is passed into `RerankInput`, so its semantic input fingerprint already invalidates replay comparability when the scorer-facing query changes without requiring a `RerankInput` schema bump.
+
+The acquired candidate-set fingerprint remains independent from the scoring-query protocol. If the `RerankInput` schema evolves later, candidate-set identity should receive its own explicit schema/version rather than inherit unrelated scorer-input version changes.
 
 ## Validation
 
@@ -131,4 +151,4 @@ python scripts/verify_repository_guidance.py
 
 - final status: pending
 - merged PR: pending
-- residual risks: scorer selection, controlled R0/R1 protocol and benchmark evidence remain pending
+- residual risks: concrete scorer selection, controlled R0/R1 protocol and benchmark evidence remain pending
