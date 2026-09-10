@@ -81,6 +81,7 @@ def _candidate_pool(
         base_source = str(raw["source"])
         suffix = "" if cycle == 0 else f"::replica-{cycle}"
         source_suffix = "" if cycle == 0 else f"#qualification-replica={cycle}"
+        content = str(raw["content"])
         result.append(
             RerankCandidate(
                 candidate_id=f"{base_id}{suffix}",
@@ -88,13 +89,18 @@ def _candidate_pool(
                 original_rank=index + 1,
                 original_score=max(0.0, 1.0 - ((index + 1) / (count + 1))),
                 original_score_provenance="synthetic_qualification_fixture",
-                scoring_payload=str(raw["content"]),
+                scoring_payload=content,
                 revision="synthetic-v1",
-                checksum="sha256:"
-                + hashlib.sha256(str(raw["content"]).encode("utf-8")).hexdigest(),
+                checksum="sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest(),
             )
         )
     return tuple(result)
+
+
+def _serialize_query(fixture: dict[str, object]):
+    return RerankQuerySerializer().serialize(
+        semantic_terms=(str(fixture["query"]),)
+    )
 
 
 def _rerank_input(
@@ -104,8 +110,7 @@ def _rerank_input(
     count: int,
 ) -> RerankInput:
     spec = scorer_spec(scorer_key)
-    query_text = str(fixture["query"])
-    serialized = RerankQuerySerializer().serialize(semantic_terms=(query_text,))
+    serialized = _serialize_query(fixture)
     candidates = _candidate_pool(fixture, count=count)
     return RerankInput(
         candidates=candidates,
@@ -182,9 +187,10 @@ def main() -> int:
         assert isinstance(source_items, list)
         if args.large_count != 80:
             raise ValueError("qualification v1 requires the frozen 80-candidate large run")
-        if args.large_repeats < 2:
-            raise ValueError("qualification v1 requires at least two large-run repeats")
+        if args.large_repeats != 3:
+            raise ValueError("qualification v1 requires exactly three large-run repeats")
 
+        query_serialization = _serialize_query(fixture)
         device = _resolve_device(args.device)
         if device.startswith("cuda"):
             import torch
@@ -221,6 +227,7 @@ def main() -> int:
             large_latencies.append(latency)
             large_fingerprints.append(result.output_fingerprint)
 
+        large_candidates = large_input.candidates
         gates = {
             "G1_backend_neutral_protocol": True,
             "G2_full_model_revision_pinned": len(spec.model_revision) == 40,
@@ -230,13 +237,14 @@ def main() -> int:
             ),
             "G4_scoring_after_load_with_hub_offline": True,
             "G5_query_candidate_pair_scoring_only": True,
-            "G6_bounded_80_candidate_run": len(large_result_ids := large_input.candidates) == 80,
+            "G6_bounded_80_candidate_run": len(large_candidates) == 80,
             "G7_operational_metrics_recorded": True,
             "G8_no_resolver_or_backend_integration_required": True,
         }
         report.update(
             {
                 "status": "PASS" if all(gates.values()) else "FAIL",
+                "query_serialization": query_serialization.to_mapping(),
                 "environment": {
                     "python": platform.python_version(),
                     "platform": platform.platform(),
@@ -244,6 +252,8 @@ def main() -> int:
                     "device": device,
                     "torch": _version("torch"),
                     "transformers": _version("transformers"),
+                    "sentencepiece": _version("sentencepiece"),
+                    "safetensors": _version("safetensors"),
                     "huggingface_hub": _version("huggingface-hub"),
                 },
                 "measurements": {
@@ -251,7 +261,7 @@ def main() -> int:
                     "small_candidate_count": len(source_items),
                     "small_first_ms": round(small_ms_1, 3),
                     "small_repeat_ms": round(small_ms_2, 3),
-                    "large_candidate_count": len(large_result_ids),
+                    "large_candidate_count": len(large_candidates),
                     "large_repeat_ms": [round(item, 3) for item in large_latencies],
                     "large_median_ms": round(statistics.median(large_latencies), 3),
                     "peak_rss_mib": round(_peak_rss_mib(), 3),
