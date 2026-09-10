@@ -160,18 +160,39 @@ jobs:
           fi
           "$DOCKER_ENGINE" info --format '{{.ServerVersion}}'
 
+      - name: Prepare isolated Solr compose inputs
+        id: compose
+        shell: bash
+        env:
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/benchmark-120-006-smoke.env"
+          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\n' "$SOLR_PORT" "$SOLR_COLLECTION" > "$env_file"
+          compose_file="$GITHUB_WORKSPACE/compose.yaml"
+          if [[ "$DOCKER_KIND" == "windows" ]]; then
+            compose_file="$(wslpath -w "$compose_file")"
+            env_file="$(wslpath -w "$env_file")"
+          fi
+          project="agentsorch-rerank-006-smoke-${GITHUB_RUN_ID}"
+          echo "compose_file=$compose_file" >> "$GITHUB_OUTPUT"
+          echo "env_file=$env_file" >> "$GITHUB_OUTPUT"
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+
       - name: Start pinned isolated Solr
         shell: bash
         env:
           DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
-          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
         run: |
           set -euo pipefail
-          compose_file="$GITHUB_WORKSPACE/compose.yaml"
-          if [[ "$DOCKER_KIND" == "windows" ]]; then
-            compose_file="$(wslpath -w "$compose_file")"
-          fi
-          "$DOCKER_ENGINE" compose -f "$compose_file" up -d --wait solr
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            up -d --wait solr
           python - <<'PY'
           import json
           import os
@@ -223,16 +244,18 @@ jobs:
           retention-days: 30
 
       - name: Stop isolated Solr
-        if: always() && steps.docker.outcome == 'success'
+        if: always() && steps.compose.outcome == 'success'
         shell: bash
         env:
           DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
-          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
         run: |
           set +e
-          compose_file="$GITHUB_WORKSPACE/compose.yaml"
-          if [[ "$DOCKER_KIND" == "windows" ]]; then
-            compose_file="$(wslpath -w "$compose_file")"
-          fi
-          "$DOCKER_ENGINE" compose -f "$compose_file" down --volumes || true
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            down --volumes || true
           exit 0
