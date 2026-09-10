@@ -134,13 +134,18 @@ jobs:
             echo "Docker CLI exists but its daemon is unavailable." >&2
             exit 2
           fi
-          if ! command -v powershell.exe >/dev/null 2>&1; then
-            echo "Docker Desktop daemon is down and powershell.exe is unavailable." >&2
+          desktop="/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe"
+          powershell="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+          echo "Docker Desktop daemon is down; starting Docker Desktop."
+          if [[ -x "$desktop" ]]; then
+            "$desktop" >/dev/null 2>&1 &
+          elif [[ -x "$powershell" ]]; then
+            "$powershell" -NoProfile -NonInteractive -Command \
+              "Start-Process -FilePath 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"
+          else
+            echo "Docker Desktop executable/Windows PowerShell are unavailable to WSL." >&2
             exit 2
           fi
-          echo "Docker Desktop daemon is down; starting Docker Desktop."
-          powershell.exe -NoProfile -NonInteractive -Command \
-            "Start-Process -FilePath 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"
           ready=false
           for _ in $(seq 1 60); do
             if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
@@ -229,4 +234,5 @@ jobs:
           if [[ "$DOCKER_KIND" == "windows" ]]; then
             compose_file="$(wslpath -w "$compose_file")"
           fi
-          "$DOCKER_ENGINE" compose -f "$compose_file" down --volumes
+          "$DOCKER_ENGINE" compose -f "$compose_file" down --volumes || true
+          exit 0
