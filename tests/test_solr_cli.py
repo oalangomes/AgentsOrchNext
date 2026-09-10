@@ -250,7 +250,7 @@ def test_rebuild_loads_neutral_retrieval_policy_for_vector_indexing(
 
     assert result.exit_code == 0
     store = captured["store"]
-    assert getattr(store, "embedding_provider") is marker
+    assert store.embedding_provider is marker
 
 
 def test_index_loads_repository_policy_before_building_indexer(
