@@ -225,6 +225,21 @@ def validate_backend_retrieval(
 
     config.validate_semantics()
 
+    if config.reranking.enabled:
+        # Reranking is deliberately post-acquisition and therefore cannot be
+        # authorized by a KnowledgeSearchBackend capability bit. #115 defines
+        # the neutral opt-in only; #120 owns the post-acquisition implementation.
+        # Until that stage exists, fail explicitly rather than silently treating
+        # enabled reranking as baseline ordering.
+        raise RetrievalConfigurationError(
+            "retrieval.reranking is a post-acquisition capability not implemented by #115",
+            category="unsupported_capability",
+            metadata={
+                "capability": "reranking",
+                "owner": "post_acquisition",
+            },
+        )
+
     required: list[str] = []
     if config.mode == "lexical":
         required.append("lexical")
@@ -239,8 +254,8 @@ def validate_backend_retrieval(
     # Reranking is deliberately absent from backend validation. It is a
     # post-acquisition ordering capability over an already bounded candidate
     # set, so Solr/OpenSearch/Qdrant do not own or advertise its availability.
-    # The #120 reranking boundary is responsible for validating the configured
-    # reranker/scorer explicitly and fail-closed before post-processing.
+    # The #120 reranking boundary will replace the temporary fail-closed guard
+    # above with validation of the configured reranker/scorer.
     if config.ltr.enabled:
         required.append("ltr")
 
