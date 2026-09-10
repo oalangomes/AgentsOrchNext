@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from typing import TYPE_CHECKING, Protocol
 
 from agentsorch.context.resolution import (
@@ -37,6 +38,12 @@ def _mapping(value: object) -> dict[str, object]:
 
 def _strings(value: object) -> tuple[str, ...]:
     return tuple(str(item) for item in value) if isinstance(value, (list, tuple)) else ()
+
+
+class _GapRouteStatus(Enum):
+    NO_GAP = "no_gap"
+    VALID_GAP = "valid_gap"
+    REJECTED_GAP = "rejected_gap"
 
 
 @dataclass(frozen=True)
@@ -651,7 +658,7 @@ def _route_governed_context_gap(
     stage: StageInstance,
     candidate: ArtifactCandidate,
     run_id: str,
-) -> tuple[CanonicalDemandState, bool]:
+) -> tuple[CanonicalDemandState, _GapRouteStatus]:
     """Try same-stage targeted resolution before routing a lifecycle gap."""
     execution_event = next(
         (
@@ -664,10 +671,10 @@ def _route_governed_context_gap(
         None,
     )
     if execution_event is None:
-        return state, False
+        return state, _GapRouteStatus.NO_GAP
     accepted = accepted_result_for_execution(execution_event)
     if accepted is None or not accepted.outputs.get("gap_candidates"):
-        return state, False
+        return state, _GapRouteStatus.NO_GAP
     raw_gap_candidates = accepted.outputs.get("gap_candidates", [])
     proposals = (
         tuple(_mapping(item) for item in raw_gap_candidates)
@@ -675,21 +682,35 @@ def _route_governed_context_gap(
         else ()
     )
     definition = runtime.catalog.lifecycle.stage(stage.stage_id)
-    state, governed_gap_candidates = runtime._prepare_governed_gap_candidates(
+    state, governed_gap_candidates, rejected = runtime._prepare_governed_gap_candidates(
         repository,
         state,
         stage,
         definition,
         accepted,
         run_id,
+        execution_id=candidate.execution_id,
         max_candidates=1,
         required_provenance={
             "execution_ref": candidate.execution_id,
             "scope_ref": stage.scope_ref,
         },
     )
-    if not governed_gap_candidates:
-        return state, True
+    if rejected or not governed_gap_candidates:
+        if state.stage(stage.id).status != "blocked":
+            state = repository.append(
+                event_type="stage.blocked",
+                payload={
+                    "stage_instance_id": stage.id,
+                    "reason": "invalid_gap_candidate",
+                },
+                run_id=run_id,
+                lifecycle_instance_id=state.lifecycle_instance.id,
+                stage_instance_id=stage.id,
+                execution_id=candidate.execution_id,
+                causation_id=candidate.execution_id,
+            )
+        return state, _GapRouteStatus.REJECTED_GAP
     context_gap_gates = tuple(
         runtime.catalog.gate(ref)
         for ref in definition.outcome_gate_refs.get("context_gap", ())
@@ -772,14 +793,12 @@ def _route_governed_context_gap(
         state = resolved.state
         resolved_need = next(item for item in resolved.needs if item.id == need.id)
         if resolved_need.status == "satisfied" and resolved_need.evidence_refs:
-            return state, False
+            return state, _GapRouteStatus.NO_GAP
 
     state = runtime._persist_governed_gap_candidates(
         repository, state, stage, governed_gap_candidates, run_id
     )
     scoped_gaps = governed_gap_candidates
-    if not scoped_gaps:
-        return state, True
     from agentsorch.lifecycle.configured import ContextNeed
 
     needs = tuple(
@@ -809,7 +828,7 @@ def _route_governed_context_gap(
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id,
             causation_id=scoped_gaps[0].id,
-        ), True
+        ), _GapRouteStatus.VALID_GAP
     transition = runtime.catalog.lifecycle.transition_for(stage.stage_id, "context_gap")
     used = runtime._transition_use_count(state, transition.identity)
     if transition.max_uses is not None and used >= transition.max_uses:
@@ -823,7 +842,7 @@ def _route_governed_context_gap(
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id,
             causation_id=evaluations[0].id,
-        ), True
+        ), _GapRouteStatus.VALID_GAP
     outcome = StageOutcome.create(stage.id, "context_gap")
     state = repository.append(
         event_type="stage.outcome.recorded",
@@ -844,7 +863,7 @@ def _route_governed_context_gap(
             run_id=run_id,
             execution_id=candidate.execution_id,
         ),
-        True,
+        _GapRouteStatus.VALID_GAP,
     )
 
 
@@ -868,7 +887,7 @@ def accept_mutable_proposal(
     candidate = _current_proposal(repository, state, stage, definition.outputs)
     if candidate is None:
         return state
-    state, gap_routed = _route_governed_context_gap(
+    state, gap_route = _route_governed_context_gap(
         runtime,
         repository=repository,
         state=state,
@@ -879,7 +898,7 @@ def accept_mutable_proposal(
         candidate=candidate,
         run_id=run_id,
     )
-    if gap_routed:
+    if gap_route is not _GapRouteStatus.NO_GAP:
         return state
     policy = runtime.catalog.policy(definition.execution_policy_ref)
     contract = runtime.catalog.contract(

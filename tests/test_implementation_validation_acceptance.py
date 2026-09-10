@@ -697,7 +697,9 @@ def test_resolvable_targeted_gap_stays_in_same_implementation_stage(tmp_path):
     )
 
 
-def test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution(tmp_path):
+def test_fabricated_gap_evidence_blocks_once_without_external_or_replay_effects(
+    tmp_path,
+):
     runtime, resolver, _, adapter = _ready(tmp_path)
 
     def targeted_gap_with_fabricated_evidence(envelope, facts):
@@ -724,7 +726,19 @@ def test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution(tmp_
         _fake(result_factory=targeted_gap_with_fabricated_evidence),
     )
     repository = DemandRepository(tmp_path, _demand().id)
-    stage = repository.current().current_applicable_stage_instance("implementation", "A")
+    after_a = repository.current()
+    stage = after_a.current_applicable_stage_instance("implementation", "A")
+    candidate_a = next(
+        item
+        for item in after_a.artifact_refs
+        if item.get("stage_instance_id") == stage.id
+        and item.get("contract_id") == "implementation-result"
+    )
+    execution_a = str(candidate_a["execution_id"])
+    _run(runtime, resolver, adapter, _fake("B"), unit="B", run="mutable-b-after-a")
+    after_b = repository.current()
+    execution_b = str(after_b.execution_refs[-1]["id"])
+    assert execution_b != execution_a
     provider = TargetedSourceProvider()
     register_context_provider_adapter(provider, replace=True)
     targeted_resolver = ContextResolver(
@@ -738,12 +752,15 @@ def test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution(tmp_
         policy=replace(resolver.policy, providers=("target",)),
     )
     runner = _Runner({"unit-tests": "PASS", "integration-tests": "PASS"})
+    source_effects_before_rejection = adapter.mutations
 
     result = _validate(
         runtime, targeted_resolver, adapter, runner, run="fabricated-gap-evidence"
     )
 
     assert result.state is not None
+    assert result.state.stage(stage.id).status == "blocked"
+    assert adapter.mutations == source_effects_before_rejection
     assert provider.calls == []
     assert runner.calls == []
     assert not any(
@@ -757,14 +774,184 @@ def test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution(tmp_
     assert not any(item.stage_instance_id == stage.id for item in result.state.stage_outcomes)
     assert not any(item.stage_instance_id == stage.id for item in result.state.transitions)
     assert not any(item.stage_id == "quality-assurance" for item in result.state.stage_instances)
-    assert any(
-        event.type == "execution.output.rejected"
-        and event.stage_instance_id == stage.id
-        and str(event.payload.get("diagnostic", "")).startswith(
-            "gap_evidence_not_governed:invented-ref"
-        )
+    rejection_events = [
+        event
         for event in repository.events.read_all()
+        if event.type == "execution.output.rejected"
+        and event.stage_instance_id == stage.id
+    ]
+    assert len(rejection_events) == 1
+    rejection = rejection_events[0]
+    assert rejection.execution_id == execution_a
+    assert rejection.causation_id == execution_a
+    assert rejection.payload["execution_id"] == execution_a
+    assert execution_b not in {
+        rejection.execution_id,
+        rejection.causation_id,
+        rejection.payload["execution_id"],
+    }
+    assert str(rejection.payload.get("diagnostic", "")).startswith(
+        "gap_evidence_not_governed:invented-ref"
     )
+    blocking_events = [
+        event
+        for event in repository.events.read_all()
+        if event.type == "stage.blocked"
+        and event.stage_instance_id == stage.id
+        and event.payload.get("reason") == "invalid_gap_candidate"
+    ]
+    assert len(blocking_events) == 1
+    assert blocking_events[0].execution_id == execution_a
+    assert blocking_events[0].causation_id == execution_a
+
+    rejection_count = len(rejection_events)
+    source_effects = adapter.mutations
+    repeated = _validate(
+        runtime, targeted_resolver, adapter, runner, run="repeat-rejected-gap"
+    )
+    assert repeated.state is not None and repeated.state.stage(stage.id).status == "blocked"
+    assert repeated.state.semantic_checksum == result.state.semantic_checksum
+    assert len(
+        [
+            event
+            for event in repository.events.read_all()
+            if event.type == "execution.output.rejected"
+            and event.stage_instance_id == stage.id
+        ]
+    ) == rejection_count
+    assert adapter.mutations == source_effects
+    assert provider.calls == []
+    assert runner.calls == []
+    replayed = repository.replay()
+    assert replayed == repeated.state
+    assert adapter.mutations == source_effects
+    assert provider.calls == []
+    assert runner.calls == []
+
+
+def test_gap_rejection_recovery_blocks_without_duplicate_rejection(
+    tmp_path, monkeypatch
+):
+    runtime, resolver, provider, adapter = _ready(tmp_path)
+
+    def fabricated_gap(envelope, facts):
+        result = _proposal(envelope, facts)
+        result.outputs["gap_candidates"] = [
+            {
+                "type": "context_gap",
+                "affected_scope_refs": [envelope.scope_ref],
+                "evidence_refs": ["invented-ref"],
+            }
+        ]
+        return result
+
+    _run(runtime, resolver, adapter, _fake(result_factory=fabricated_gap))
+    repository = DemandRepository(tmp_path, _demand().id)
+    stage = repository.current().current_applicable_stage_instance("implementation", "A")
+    runner = _Runner({"unit-tests": "PASS", "integration-tests": "PASS"})
+    provider_calls = provider.calls
+    source_effects = adapter.mutations
+    original_append = DemandRepository.append
+    crashed = False
+
+    def crash_before_gap_block(self, *args, **kwargs):
+        nonlocal crashed
+        if (
+            kwargs.get("event_type") == "stage.blocked"
+            and kwargs.get("payload", {}).get("reason") == "invalid_gap_candidate"
+            and not crashed
+        ):
+            crashed = True
+            raise RuntimeError("simulated crash after gap rejection")
+        return original_append(self, *args, **kwargs)
+
+    monkeypatch.setattr(DemandRepository, "append", crash_before_gap_block)
+    with pytest.raises(RuntimeError, match="after gap rejection"):
+        _validate(runtime, resolver, adapter, runner, run="crash-after-gap-rejection")
+
+    rejected = repository.current()
+    assert rejected.stage(stage.id).status == "running"
+    assert len(
+        [
+            event
+            for event in repository.events.read_all()
+            if event.type == "execution.output.rejected"
+            and event.stage_instance_id == stage.id
+        ]
+    ) == 1
+    assert provider.calls == provider_calls
+    assert runner.calls == []
+    assert adapter.mutations == source_effects
+
+    monkeypatch.setattr(DemandRepository, "append", original_append)
+    recovered = _validate(runtime, resolver, adapter, runner, run="recover-gap-rejection")
+
+    assert recovered.state is not None
+    assert recovered.state.stage(stage.id).status == "blocked"
+    assert len(
+        [
+            event
+            for event in repository.events.read_all()
+            if event.type == "execution.output.rejected"
+            and event.stage_instance_id == stage.id
+        ]
+    ) == 1
+    assert provider.calls == provider_calls
+    assert runner.calls == []
+    assert adapter.mutations == source_effects
+    assert repository.replay() == recovered.state
+
+
+def test_gap_preflight_preserves_causal_execution_across_unit_interleaving(tmp_path):
+    runtime, resolver, _, adapter = _ready(tmp_path)
+
+    def gap_proposal(envelope, facts):
+        result = _proposal(envelope, facts)
+        result.outputs["gap_candidates"] = [
+            {
+                "type": "context_gap",
+                "affected_scope_refs": [envelope.scope_ref],
+                "evidence_refs": [envelope.input_artifact_refs[0]],
+            }
+        ]
+        return result
+
+    _run(runtime, resolver, adapter, _fake(result_factory=gap_proposal))
+    repository = DemandRepository(tmp_path, _demand().id)
+    after_a = repository.current()
+    stage_a = after_a.current_applicable_stage_instance("implementation", "A")
+    candidate_a = next(
+        item
+        for item in after_a.artifact_refs
+        if item.get("stage_instance_id") == stage_a.id
+        and item.get("contract_id") == "implementation-result"
+    )
+    execution_a = str(candidate_a["execution_id"])
+
+    _run(runtime, resolver, adapter, _fake("B"), unit="B", run="mutable-b-after-a")
+    after_b = repository.current()
+    execution_b = str(after_b.execution_refs[-1]["id"])
+    assert execution_b != execution_a
+
+    result = _validate(runtime, resolver, adapter, _Runner({}), run="route-gap-a")
+
+    assert result.state is not None
+    gap = next(
+        item
+        for item in result.state.gap_refs
+        if item.get("origin_stage_instance_ref") == stage_a.id
+    )
+    assert gap["causation_ref"] == execution_a
+    gap_event = next(
+        event
+        for event in repository.events.read_all()
+        if event.type == "gap.recorded"
+        and event.payload.get("gap", {}).get("id") == gap["id"]
+    )
+    assert gap_event.stage_instance_id == stage_a.id
+    assert gap_event.execution_id == execution_a
+    assert gap_event.causation_id == execution_a
+    assert execution_b not in {gap_event.execution_id, gap_event.causation_id}
 
 
 def test_multiple_mutable_gap_candidates_are_rejected_as_a_policy_violation(tmp_path):
@@ -919,13 +1106,14 @@ def test_gap_preflight_rejects_invalid_governance_before_persistence(
         outputs={"gap_candidates": [proposal] * candidate_count},
     )
 
-    rejected, prepared = runtime._prepare_governed_gap_candidates(
+    rejected_state, prepared, was_rejected = runtime._prepare_governed_gap_candidates(
         repository,
         state,
         stage,
         runtime.catalog.lifecycle.stage("implementation"),
         accepted,
         "gap-preflight",
+        execution_id=str(artifact["execution_id"]),
         max_candidates=1,
         required_provenance={
             "execution_ref": artifact["execution_id"],
@@ -934,13 +1122,17 @@ def test_gap_preflight_rejects_invalid_governance_before_persistence(
     )
 
     assert prepared == ()
-    assert rejected.gap_refs == state.gap_refs
-    assert any(
-        event.type == "execution.output.rejected"
+    assert was_rejected
+    assert rejected_state.gap_refs == state.gap_refs
+    matching_event = next(
+        event
+        for event in repository.events.read_all()
+        if event.type == "execution.output.rejected"
         and event.stage_instance_id == stage.id
         and str(event.payload.get("diagnostic", "")).startswith(diagnostic)
-        for event in repository.events.read_all()
     )
+    assert matching_event.execution_id == artifact["execution_id"]
+    assert matching_event.causation_id == artifact["execution_id"]
 
 
 def test_governed_context_gap_revisits_only_origin_scope(tmp_path):

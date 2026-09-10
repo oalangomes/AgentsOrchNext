@@ -118,6 +118,8 @@ class _Runtime(Protocol):
         definition: StageDefinition,
         result: ExecutionResult,
         run_id: str,
+        *,
+        execution_id: str,
     ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]: ...
 
     def _current_stage_candidates(
@@ -471,6 +473,7 @@ def resume_incomplete_governance(
         definition,
         result,
         run_id,
+        execution_id=execution_id,
     )
     state = repository.current()
     candidates = runtime._current_stage_candidates(

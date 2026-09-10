@@ -83,6 +83,7 @@ from agentsorch.lifecycle.state import (
     DemandMutationLock,
     DemandRepository,
 )
+from agentsorch.state import StateConflictError
 
 
 CONTEXT_NEED_STATUSES = frozenset(
@@ -1627,7 +1628,15 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         state, _, _, proposal_errors = self._record_proposals(
             repository, state, stage, definition, contracts, result, run_id
         )
-        state, gaps = self._record_gap_candidates(repository, state, stage, definition, result, run_id)
+        state, gaps = self._record_gap_candidates(
+            repository,
+            state,
+            stage,
+            definition,
+            result,
+            run_id,
+            execution_id=str(execution["id"]),
+        )
         candidates = self._current_stage_candidates(repository, state, stage.id, definition)
         validations = self._validation_reports(state)
         unit_candidates, unit_candidate_errors, unit_relationship_errors = (
@@ -3477,6 +3486,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             "execution_attempt_abandoned",
             "execution_attempt_limit_exceeded",
             "execution_attempt_untracked",
+            "invalid_gap_candidate",
         }
         return bool(reasons and reasons[-1] in terminal_reasons)
 
@@ -3697,20 +3707,42 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         result: ExecutionResult,
         run_id: str,
         *,
+        execution_id: str,
         max_candidates: int | None = None,
         required_provenance: Mapping[str, str] | None = None,
-    ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
+    ) -> tuple[CanonicalDemandState, tuple[Gap, ...], bool]:
         """Validate gap proposals without persisting a first-class Gap."""
+        if not any(
+            item.get("id") == execution_id
+            and item.get("stage_instance_id") == stage.id
+            for item in state.execution_refs
+        ):
+            raise StateConflictError(
+                "gap candidate requires an explicit governed same-stage execution"
+            )
         raw = result.outputs.get("gap_candidates", result.outputs.get("gap_candidate", []))
         proposals = _mappings(raw) if isinstance(raw, (list, tuple)) else (_mapping(raw),)
-        execution_id = str(state.execution_refs[-1]["id"])
-        if max_candidates is not None and len(proposals) > max_candidates:
+        rejected = False
+
+        def reject(diagnostic: str, output: object) -> None:
+            nonlocal rejected, state
+            rejected = True
+            output_checksum = content_checksum(output)
+            if any(
+                event.type == "execution.output.rejected"
+                and event.execution_id == execution_id
+                and event.stage_instance_id == stage.id
+                and event.payload.get("diagnostic") == diagnostic
+                and event.payload.get("output_checksum") == output_checksum
+                for event in repository.events.read_all()
+            ):
+                return
             state = repository.append(
                 event_type="execution.output.rejected",
                 payload={
                     "execution_id": execution_id,
-                    "diagnostic": "gap_candidate_cardinality_exceeded",
-                    "output_checksum": content_checksum(raw),
+                    "diagnostic": diagnostic,
+                    "output_checksum": output_checksum,
                 },
                 run_id=run_id,
                 lifecycle_instance_id=state.lifecycle_instance.id,
@@ -3718,10 +3750,14 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 execution_id=execution_id,
                 causation_id=execution_id,
             )
-            return state, ()
+
+        if max_candidates is not None and len(proposals) > max_candidates:
+            reject("gap_candidate_cardinality_exceeded", raw)
+            return state, (), True
         prepared: list[Gap] = []
         for proposal in proposals:
             if not proposal:
+                reject("gap_candidate_invalid:empty", proposal)
                 continue
             evidence_refs = _strings(proposal.get("evidence_refs", []))
             gap_type = str(proposal.get("type", "")).strip()
@@ -3730,67 +3766,22 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 if not affected_scope_refs:
                     affected_scope_refs = (stage.scope_ref,)
                 elif affected_scope_refs != (stage.scope_ref,):
-                    state = repository.append(
-                        event_type="execution.output.rejected",
-                        payload={
-                            "execution_id": execution_id,
-                            "diagnostic": "gap_scope_mismatch",
-                            "output_checksum": content_checksum(proposal),
-                        },
-                        run_id=run_id,
-                        lifecycle_instance_id=state.lifecycle_instance.id,
-                        stage_instance_id=stage.id,
-                        execution_id=execution_id,
-                        causation_id=execution_id,
-                    )
+                    reject("gap_scope_mismatch", proposal)
                     continue
             elif affected_scope_refs:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": "gap_scope_not_allowed:unscoped",
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
-                )
+                reject("gap_scope_not_allowed:unscoped", proposal)
                 continue
             configured_outcome = self._configured_gap_outcome_for_type(definition, gap_type)
             if configured_outcome is None:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": f"gap_type_not_configured:{gap_type}",
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
-                )
+                reject(f"gap_type_not_configured:{gap_type}", proposal)
                 continue
             unknown_evidence = tuple(
                 ref for ref in evidence_refs if ref not in self._governed_evidence_refs(state)
             )
             if unknown_evidence:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": "gap_evidence_not_governed:" + ",".join(unknown_evidence),
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
+                reject(
+                    "gap_evidence_not_governed:" + ",".join(unknown_evidence),
+                    proposal,
                 )
                 continue
             provenance = _mapping(proposal.get("provenance", {}))
@@ -3798,19 +3789,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 provenance.get(key) != value
                 for key, value in required_provenance.items()
             ):
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={
-                        "execution_id": execution_id,
-                        "diagnostic": "gap_provenance_mismatch",
-                        "output_checksum": content_checksum(proposal),
-                    },
-                    run_id=run_id,
-                    lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id,
-                    execution_id=execution_id,
-                    causation_id=execution_id,
-                )
+                reject("gap_provenance_mismatch", proposal)
                 continue
             try:
                 gap = Gap.create(
@@ -3822,15 +3801,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                     causation_ref=execution_id,
                 )
             except ValueError as exc:
-                state = repository.append(
-                    event_type="execution.output.rejected",
-                    payload={"execution_id": execution_id, "diagnostic": f"gap_candidate_invalid:{exc}", "output_checksum": content_checksum(proposal)},
-                    run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id,
-                    stage_instance_id=stage.id, execution_id=execution_id, causation_id=execution_id,
-                )
+                reject(f"gap_candidate_invalid:{exc}", proposal)
                 continue
             prepared.append(gap)
-        return state, tuple(prepared)
+        return state, tuple(prepared), rejected
 
     @staticmethod
     def _persist_governed_gap_candidates(
@@ -3861,10 +3835,18 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         definition: StageDefinition,
         result: ExecutionResult,
         run_id: str,
+        *,
+        execution_id: str,
     ) -> tuple[CanonicalDemandState, tuple[Gap, ...]]:
         """Validate and persist executor-proposed gaps through one governed path."""
-        state, candidates = self._prepare_governed_gap_candidates(
-            repository, state, stage, definition, result, run_id
+        state, candidates, _ = self._prepare_governed_gap_candidates(
+            repository,
+            state,
+            stage,
+            definition,
+            result,
+            run_id,
+            execution_id=execution_id,
         )
         state = self._persist_governed_gap_candidates(
             repository, state, stage, candidates, run_id

@@ -365,7 +365,7 @@ Novo `ImplementationUnitContext` aprovado gera nova Execution/Envelope para aque
 
 ## Request-context antes do lifecycle gap
 
-Conforme policy, Developer pode usar `request-context` para tentar resolver conhecimento local/targeted através dos mecanismos governados de ContextNeed/Resolver. Antes de qualquer chamada ao Resolver/provider, o runtime valida tipo configurado, scope, evidence refs governadas e correlação de provenance do candidato. Evidência fabricada é rejeitada sem efeito externo, sem ContextNeed satisfeito e sem Gap.
+Conforme policy, Developer pode usar `request-context` para tentar resolver conhecimento local/targeted através dos mecanismos governados de ContextNeed/Resolver. Antes de qualquer chamada ao Resolver/provider, o runtime valida tipo configurado, scope, evidence refs governadas e correlação de provenance do candidato com a Execution explícita da mesma StageInstance. Evidência fabricada é rejeitada uma única vez e deixa a StageInstance em bloqueio terminal governado, sem efeito externo, sem ContextNeed satisfeito e sem Gap.
 
 Slice 04B aceita no máximo um item em `gap_candidates` por mutable result. Cardinalidade maior que um é uma policy violation determinística; suporte a múltiplos candidates exigiria um contrato posterior explícito. Um candidato único, estruturado, governado e aplicável cria o `ContextNeed` na mesma `implementation/<unit>`; se ele for satisfeito, a validação continua localmente sem `StageOutcome=context_gap` nem transition.
 

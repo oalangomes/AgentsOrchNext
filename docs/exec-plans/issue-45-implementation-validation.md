@@ -130,7 +130,7 @@ or audit effects.
 | AC-10 | allowed outcomes exclude revision/block | `test_reference_implementation_policy_and_semantic_outcomes` | reference stage/schema | passed |
 | AC-11 | failure schedules same-Stage correction only | `test_failure_requests_bounded_same_stage_corrections` | Stage identity/events | passed |
 | AC-12 | second failed correction blocks immediately and no third executes | `test_failure_requests_bounded_same_stage_corrections` | configured count, terminal reason and zero third call | passed |
-| AC-13 | targeted governed ContextNeed resolves in the same StageInstance only after gap evidence preflight | `test_resolvable_targeted_gap_stays_in_same_implementation_stage`, `test_fabricated_gap_evidence_cannot_trigger_targeted_context_resolution` | satisfied governed Need + zero provider call for fabricated evidence | passed |
+| AC-13 | targeted governed ContextNeed resolves in the same StageInstance only after gap evidence preflight | `test_resolvable_targeted_gap_stays_in_same_implementation_stage`, `test_fabricated_gap_evidence_blocks_once_without_external_or_replay_effects`, `test_gap_preflight_preserves_causal_execution_across_unit_interleaving` | satisfied governed Need + zero provider call for fabricated evidence + explicit same-unit Execution causality | passed |
 | AC-14 | genuinely unresolved gap is first-class and scoped; Slice 04B rejects multiple candidates deterministically | `test_governed_context_gap_revisits_only_origin_scope`, `test_executor_context_gap_string_cannot_authorize_transition`, `test_multiple_mutable_gap_candidates_are_rejected_as_a_policy_violation` | Gap/Gate/outcome ordering + cardinality policy violation | passed |
 | AC-15 | scope-preserving transition is limited to two uses | `test_reference_implementation_policy_and_semantic_outcomes`, `test_transition_max_uses_is_lifecycle_scoped_across_runs` | config + transition counter | passed |
 | AC-16 | recovered A occurrences supersede old A | `test_governed_context_gap_revisits_only_origin_scope` | design/implementation lineage | passed |
@@ -143,7 +143,7 @@ or audit effects.
 | AC-23 | historical Implementation PASS cannot satisfy the QA join when current C is incomplete | `test_historical_implementation_pass_cannot_satisfy_current_qa_join` | current C remains required; no early QA | passed |
 | AC-24 | all current PASS releases exactly one QA READY | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_historical_implementation_pass_cannot_satisfy_current_qa_join` | QA Stage/event count after current cohort completion | passed |
 | AC-25 | limitations retain original status/refs for QA | `test_required_when_available_unavailable_is_visible_but_nonblocking` | v7 validation state | passed |
-| AC-26 | replay/recovery reconstructs new state with zero repeated validation effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_reuses_governed_validation_execution_before_result_fact`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator` | canonical equality, checksum and per-capability runner call counts | passed |
+| AC-26 | replay/recovery reconstructs new state with zero repeated validation effects | `test_current_join_releases_exactly_one_qa_and_replay_has_no_effects`, `test_recovery_reuses_governed_validation_execution_before_result_fact`, `test_recovery_finishes_persisted_acceptance_without_rerunning_validator`, `test_fabricated_gap_evidence_blocks_once_without_external_or_replay_effects`, `test_gap_rejection_recovery_blocks_without_duplicate_rejection` | canonical equality/checksum, one rejection across crash recovery, terminal Stage and zero repeated provider/validator/source effects | passed |
 
 ## Negative assertions
 
@@ -195,6 +195,13 @@ without a Gap, StageOutcome or Transition; only an unresolved Need enters the
 existing first-class governed Gap path. Slice 04B declares cardinality 1 for
 `gap_candidates` and rejects larger collections as a policy violation.
 
+Gap preparation receives the governing Execution identity explicitly; it never
+infers causation from the last global `execution_refs` item. Its result preserves
+the distinct internal states no gap, valid gap and rejected gap. Rejection emits
+one `execution.output.rejected`, blocks the StageInstance terminally with
+`invalid_gap_candidate`, and repeated advance/replay cannot repeat proposal,
+provider, validator or mutable-source effects.
+
 ## Validation
 
 ```bash
@@ -218,8 +225,8 @@ Final local evidence on the corrected HEAD:
 - `ruff check src tests`: passed;
 - changed-production-file public-docstring Ruff check: passed;
 - `mypy src/agentsorch`: passed;
-- focused acceptance Harness: 40 passed;
-- `pytest -q`: 1,433 passed, 2 skipped;
+- focused acceptance Harness: 42 passed;
+- `pytest -q`: 1,435 passed, 2 skipped;
 - branch coverage: 83.93%, above both the required 70% floor and the
   comparable `main` baseline;
 - comparable successful `main` run `34293763533` at commit `52bbe44`:
@@ -245,18 +252,25 @@ state v7 and the new acceptance Harness.
 Invariants checked: AG-03, AG-04, AG-05, AG-08, AG-10, AG-13, AG-17, AG-18,
 AG-20.
 
-Findings: none after correction. Gap proposals now prove configured type,
+Findings: none after correction. Gap preparation now receives and verifies the
+explicit same-Stage Execution identity instead of deriving authority from the
+last global Execution. Cross-unit interleaving proves that Gap causation and
+rejection remain on A after B executes. Gap proposals prove configured type,
 origin scope, governed evidence and required execution/scope provenance before
-any Context Resolver/provider call. Fabricated evidence has zero provider,
-validation, Gap, outcome, transition or QA effects. Slice 04B rejects cardinality
-greater than one deterministically, available `required_when_available` FAIL
-governs same-stage correction, and historical Implementation PASS cannot satisfy
-the current QA join. Dedicated negative/replay regressions prove these paths.
+any Context Resolver/provider call. Fabricated evidence emits one idempotent
+rejection, reaches terminal `invalid_gap_candidate` blocking, and has zero
+provider, validation, Gap, outcome, transition, QA or replay effects, including
+recovery from a crash between rejection and blocking. Cardinality,
+`required_when_available` FAIL, current-only QA join and prior rejected-validation
+recovery remain covered.
 
 Missing regression proof: none for the issue boundary. Scope drift: none; in
 particular, the slice does not invent permission/environment fields absent from
 `CapabilityBinding@1`, does not add executor-specific policy, and does not alter
 repository knowledge or Solr behavior.
+
+Minimal next action: publish the remediation and wait for required GitHub Actions;
+do not merge automatically.
 
 ## Completion record
 
