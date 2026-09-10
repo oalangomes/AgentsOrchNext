@@ -132,7 +132,7 @@ def _solr_index() -> dict[str, object]:
     }
 
 
-def test_exporter_builds_one_real_need_provider_snapshot_without_quality_input() -> None:
+def test_exporter_builds_one_real_initial_need_provider_snapshot_without_quality_input() -> None:
     snapshot, receipt = exporter.export_snapshot(
         _execution(),
         {"backend": "solr", "retrieval_mode": "lexical"},
@@ -144,6 +144,7 @@ def test_exporter_builds_one_real_need_provider_snapshot_without_quality_input()
     assert receipt["ground_truth_read_by_exporter"] is False
     assert receipt["quality_metrics_computed"] is False
     assert receipt["selected_context_need_ref"] == "need-code"
+    assert receipt["selection_scope"] == "initial_query_plan_only"
     assert snapshot["acquisition"] == {
         "backend_id": "solr",
         "backend_version": "9.9.0",
@@ -157,6 +158,39 @@ def test_exporter_builds_one_real_need_provider_snapshot_without_quality_input()
         "embedding_identity": None,
     }
     assert snapshot["candidates"][0]["candidate_id"] == "candidate-1"
+    assert snapshot["query"]["exact_terms"] == ["TokenValidator"]
+
+
+def test_follow_up_plan_cannot_replace_initial_scoring_query() -> None:
+    execution = _execution()
+    follow_up = {
+        **execution["passive_observation"]["initial_query_plans"][0],
+        "id": "plan-code-follow-up",
+        "query": {
+            "exact_terms": ["SHOULD_NOT_BE_USED"],
+            "semantic_terms": [],
+            "references": [],
+            "hints": [],
+            "signals": [],
+        },
+    }
+    execution["passive_observation"]["follow_up_outcomes"] = [
+        {
+            "strategy": "deterministic",
+            "reason": "follow-up",
+            "fallback_status": "not_used",
+            "inference_attempted": False,
+            "persisted_plan_ref": "plan-code-follow-up",
+            "persisted_plan": follow_up,
+        }
+    ]
+    snapshot, _receipt = exporter.export_snapshot(
+        execution,
+        {"backend": "solr", "retrieval_mode": "lexical"},
+        _solr_index(),
+        demand_fingerprint="sha256:demand",
+        backend_version="9.9.0",
+    )
     assert snapshot["query"]["exact_terms"] == ["TokenValidator"]
 
 

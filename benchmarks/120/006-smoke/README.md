@@ -13,7 +13,7 @@ Benchmark 006 native Solr lexical execution — exactly once
 execution.json + retrieval-arm.json + solr-index.json
         |
         v
-export one real Need/provider acquisition unit
+export one real initial Need/provider acquisition unit
         |
         v
 AC-12c persisted capture
@@ -33,12 +33,17 @@ smoke-validation.json
 `acquisition_execution_count=1` means one invocation of the existing Benchmark 006
 native acquisition execution. The native resolver may legitimately perform multiple
 bounded Need/provider calls inside that one request. The exporter does **not** merge
-those distinct queries into an artificial candidate pool; it deterministically selects
-the first non-empty `solr-knowledge` provider result that can be matched to its
-`ContextQueryPlan`.
+those distinct queries into an artificial candidate pool.
+
+For this infrastructure smoke, the exporter selects the first non-empty initial
+`solr-knowledge` provider result that can be matched to the initial
+`ContextQueryPlan` for the same `context_need_ref`. Targeted/follow-up results are
+excluded so a later plan can never be paired with an earlier provider result merely
+because they share the same Need id.
 
 This smoke does not read `ground-truth.json`, does not import the native benchmark
-quality validator, and does not compute Recall/MRR or promotion evidence.
+quality validator, and does not compute Recall/MRR or promotion evidence. An
+execution artifact containing injected GT/quality keys is rejected.
 
 ## PASS gates
 

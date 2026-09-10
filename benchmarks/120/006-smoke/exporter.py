@@ -100,19 +100,14 @@ def _candidate(candidate: Mapping[str, object], *, rank: int, mode: str) -> dict
     }
 
 
-def _plans(execution: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
+def _initial_plans(execution: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
     passive = _mapping(execution.get("passive_observation"), "passive_observation")
-    values: list[Mapping[str, object]] = []
-    for raw in _list(passive.get("initial_query_plans"), "initial_query_plans"):
-        values.append(_mapping(raw, "initial_query_plan"))
-    for raw in _list(passive.get("follow_up_outcomes"), "follow_up_outcomes"):
-        outcome = _mapping(raw, "follow_up_outcome")
-        persisted = outcome.get("persisted_plan")
-        if persisted is not None:
-            values.append(_mapping(persisted, "persisted_plan"))
     result: dict[str, Mapping[str, object]] = {}
-    for plan in values:
+    for raw in _list(passive.get("initial_query_plans"), "initial_query_plans"):
+        plan = _mapping(raw, "initial_query_plan")
         need = _string(plan.get("context_need_ref"), "query_plan.context_need_ref")
+        if need in result:
+            raise SmokeExportError(f"duplicate initial QueryPlan for ContextNeed {need!r}")
         result[need] = plan
     return result
 
@@ -125,7 +120,7 @@ def export_snapshot(
     demand_fingerprint: str,
     backend_version: str,
 ) -> tuple[dict[str, object], dict[str, object]]:
-    """Export the first eligible real Solr Need/provider unit without consulting GT."""
+    """Export the first eligible initial Solr Need/provider unit without consulting GT."""
     _reject_forbidden_keys(execution)
     if execution.get("benchmark") != EXPECTED_BENCHMARK:
         raise SmokeExportError("execution artifact is not Benchmark 006 native")
@@ -145,7 +140,7 @@ def export_snapshot(
     report = _mapping(resolution_audit.get("report"), "context_resolution.report")
     providers = _list(report.get("providers"), "context_resolution.report.providers")
     call_observations = _list(execution.get("provider_calls"), "provider_calls")
-    plans = _plans(execution)
+    plans = _initial_plans(execution)
 
     selected: tuple[int, Mapping[str, object], Mapping[str, object]] | None = None
     for ordinal, raw in enumerate(providers):
@@ -153,9 +148,11 @@ def export_snapshot(
         candidates = provider_result.get("candidates")
         metadata = _mapping(provider_result.get("metadata", {}), f"providers[{ordinal}].metadata")
         need = metadata.get("context_need_ref")
+        mode = provider_result.get("mode")
         if (
             provider_result.get("provider") == EXPECTED_PROVIDER
             and provider_result.get("status") == "success"
+            and mode != "targeted"
             and isinstance(candidates, list)
             and candidates
             and isinstance(need, str)
@@ -164,7 +161,9 @@ def export_snapshot(
             selected = (ordinal, provider_result, plans[need])
             break
     if selected is None:
-        raise SmokeExportError("no eligible non-empty Solr Need/provider acquisition unit found")
+        raise SmokeExportError(
+            "no eligible non-empty initial Solr Need/provider acquisition unit found"
+        )
 
     ordinal, provider_result, plan = selected
     raw_candidates = _list(provider_result.get("candidates"), "selected candidates")
@@ -174,7 +173,11 @@ def export_snapshot(
     if ordinal >= len(call_observations):
         raise SmokeExportError("provider call observation missing for selected provider result")
     observed_call = _mapping(call_observations[ordinal], "selected provider call observation")
-    if observed_call.get("provider") != EXPECTED_PROVIDER or observed_call.get("context_need_ref") != need_ref:
+    if (
+        observed_call.get("provider") != EXPECTED_PROVIDER
+        or observed_call.get("context_need_ref") != need_ref
+        or observed_call.get("mode") != mode
+    ):
         raise SmokeExportError("provider call observation drifted from selected provider result")
     requested_max = observed_call.get("requested_max_candidates_best_evidence")
     if isinstance(requested_max, bool) or not isinstance(requested_max, int) or requested_max < 1:
@@ -244,6 +247,7 @@ def export_snapshot(
         "selected_context_need_ref": need_ref,
         "selected_provider": EXPECTED_PROVIDER,
         "selected_mode": mode,
+        "selection_scope": "initial_query_plan_only",
         "candidate_count": len(candidates),
         "observed_backend_top_k": requested_max,
         "ground_truth_read_by_exporter": False,
@@ -277,5 +281,9 @@ def export_files(
     )
     snapshot_output.parent.mkdir(parents=True, exist_ok=True)
     receipt_output.parent.mkdir(parents=True, exist_ok=True)
-    snapshot_output.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    receipt_output.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    snapshot_output.write_text(
+        json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    receipt_output.write_text(
+        json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
