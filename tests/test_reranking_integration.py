@@ -200,7 +200,10 @@ def test_provider_applies_neutral_reranking_after_bounded_acquisition(
     assert len(backend.calls) == 1
     assert len(scorer.calls) == 1
     query, scored_candidates, parameters = scorer.calls[0]
-    assert query == "NeedleIdentifier"
+    assert query == (
+        '{"contract":"agentsorch.rerank-query","version":"1","groups":{'
+        '"exact":["NeedleIdentifier"],"reference":[],"semantic":[],"hint":[]}}'
+    )
     assert [item.candidate_id for item in scored_candidates] == [
         "candidate-a",
         "candidate-b",
@@ -227,8 +230,22 @@ def test_provider_applies_neutral_reranking_after_bounded_acquisition(
     assert str(reranking["candidate_set_fingerprint"]).startswith("sha256:")
     assert str(reranking["input_fingerprint"]).startswith("sha256:")
     assert str(reranking["output_fingerprint"]).startswith("sha256:")
+    scoring_query = reranking["scoring_query"]
+    assert scoring_query["serializer_id"] == "agentsorch.rerank-query"
+    assert scoring_query["serializer_version"] == "1"
+    assert str(scoring_query["fingerprint"]).startswith("sha256:")
+    assert scoring_query["groups"] == {
+        "exact": ["NeedleIdentifier"],
+        "reference": [],
+        "semantic": [],
+        "hint": [],
+    }
+    assert scoring_query["text"] == query
     ordering = reranking["ordering"]
-    assert [(item["candidate_id"], item["original_rank"], item["reranked_rank"]) for item in ordering] == [
+    assert [
+        (item["candidate_id"], item["original_rank"], item["reranked_rank"])
+        for item in ordering
+    ] == [
         ("candidate-b", 2, 1),
         ("candidate-a", 1, 2),
         ("candidate-c", 3, 3),
