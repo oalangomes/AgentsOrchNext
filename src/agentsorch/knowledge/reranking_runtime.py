@@ -34,6 +34,25 @@ class RerankScorerUnavailableError(LookupError):
         }
 
 
+class RerankScorerExperimentalError(RerankScorerUnavailableError):
+    """Raised when product runtime tries to consume an unpromoted scorer binding."""
+
+    def __init__(self, scorer_id: str, scorer_version: str) -> None:
+        """Initialize an explicit fail-closed experimental-capability error."""
+        LookupError.__init__(
+            self,
+            f"rerank scorer {scorer_id!r} version {scorer_version!r} is experimental and not promoted for product runtime",
+        )
+        self.category = "unsupported_capability"
+        self.metadata = {
+            "capability": "reranking",
+            "owner": "post_acquisition",
+            "scorer_id": scorer_id,
+            "scorer_version": scorer_version,
+            "state": "experimental_not_promoted",
+        }
+
+
 class RerankingApplicationError(RuntimeError):
     """Provider-facing reranking failure that preserves stable error evidence."""
 
@@ -79,8 +98,20 @@ def register_rerank_scorer(
     _RERANK_SCORERS[key] = scorer
 
 
-def get_rerank_scorer(scorer_id: str, scorer_version: str) -> RerankScorer:
-    """Resolve one scorer by exact semantic identity without consulting a search backend."""
+def get_rerank_scorer(
+    scorer_id: str,
+    scorer_version: str,
+    *,
+    allow_experimental: bool = False,
+) -> RerankScorer:
+    """Resolve one scorer without silently promoting experimental product behavior.
+
+    Product callers use the default and fail closed while #120 remains an
+    experiment. Controlled benchmark/replay code may opt in explicitly after
+    freezing its protocol by passing ``allow_experimental=True``.
+    """
+    if not allow_experimental:
+        raise RerankScorerExperimentalError(scorer_id, scorer_version)
     try:
         return _RERANK_SCORERS[(scorer_id, scorer_version)]
     except KeyError as exc:
