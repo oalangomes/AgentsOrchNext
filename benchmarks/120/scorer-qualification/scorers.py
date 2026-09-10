@@ -225,6 +225,7 @@ class QwenCausalYesNoScorer(_PinnedScorer):
                     texts,
                     padding=False,
                     truncation=True,
+                    return_attention_mask=False,
                     max_length=available,
                     add_special_tokens=False,
                 )
