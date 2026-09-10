@@ -7,6 +7,12 @@ Historical 006/006A/006B/006C freezes and artifacts remain untouched. #119
 materializes temporary benchmark definitions from those exact fixtures and
 reuses the existing replication freeze/run guards.
 
+The experiment freezes Solr backend/indexing batch_size at 32 as an operational
+control for the local Ollama embedding provider. This does not change the
+retrieval candidate budget (80), QueryPlanning/P6, embedding model, serializer,
+candidate admission, or the fusion comparison. Existing benchmark paths keep
+their historical/default batch_size=200 unless explicitly overridden.
+
 ## Protocol
 
 For each corpus:

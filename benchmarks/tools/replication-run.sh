@@ -19,7 +19,7 @@ FREEZE="$BENCHMARK_DIR/freeze.json"
 [[ -f "$FREEZE" ]] || { echo "missing freeze.json; run freeze.sh first" >&2; exit 3; }
 
 if ! META_OUTPUT="$("$PYTHON" - "$BENCHMARK_DIR/benchmark.json" "$FREEZE" <<'PY'
-import hashlib,json,subprocess,sys
+import hashlib,json,os,subprocess,sys
 from pathlib import Path
 benchmark_path=Path(sys.argv[1]); freeze_path=Path(sys.argv[2]); root=benchmark_path.parent
 b=json.load(open(benchmark_path,encoding="utf-8")); f=json.load(open(freeze_path,encoding="utf-8"))
@@ -34,6 +34,12 @@ for name in ("benchmark.json","demand.txt","context-needs.json","ground-truth.js
 actual="sha256:"+digest.hexdigest()
 if actual != f.get("benchmark_definition_checksum"):
     raise SystemExit("benchmark definition changed after freeze")
+frozen_batch=int(f.get("solr_batch_size",200))
+active_batch=int(os.environ.get("BENCHMARK_SOLR_BATCH_SIZE","200"))
+if active_batch != frozen_batch:
+    raise SystemExit(
+        f"Solr operational batch drift: {active_batch}, expected {frozen_batch}"
+    )
 print(b["benchmark_id"]); print(b["repository"]); print(b["revision"]); print(f["corpus_checksum"]); print(f["projection_fingerprint"])
 PY
 )"; then

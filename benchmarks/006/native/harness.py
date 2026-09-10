@@ -268,6 +268,7 @@ def configure_solr_retrieval_arm(
     mode: str,
     embedding_provider: str = "ollama",
     embedding_model: str = "embeddinggemma",
+    backend_batch_size: int | None = None,
 ) -> Path:
     """Add only the neutral retrieval policy to an already isolated temp config."""
 
@@ -286,6 +287,13 @@ def configure_solr_retrieval_arm(
     if not isinstance(settings, dict):
         raise ValueError("native temporary config lacks solr settings")
     before_backend = copy.deepcopy(settings.get("backend_settings"))
+    backend_settings = settings.get("backend_settings")
+    if not isinstance(backend_settings, dict):
+        raise ValueError("native temporary config lacks Solr backend settings")
+    if backend_batch_size is not None:
+        if not 1 <= backend_batch_size <= 5_000:
+            raise ValueError("Solr backend batch_size must be between 1 and 5000")
+        backend_settings["batch_size"] = backend_batch_size
     settings["retrieval"] = {
         "dense": {
             "enabled": mode in {"dense", "hybrid"},
@@ -301,8 +309,15 @@ def configure_solr_retrieval_arm(
         "reranking": {"enabled": False},
         "ltr": {"enabled": False},
     }
-    if settings.get("backend_settings") != before_backend:
-        raise AssertionError("retrieval arm mutation changed Solr backend settings")
+    expected_backend = copy.deepcopy(before_backend)
+    if backend_batch_size is not None:
+        if not isinstance(expected_backend, dict):
+            raise AssertionError("Solr backend settings baseline is invalid")
+        expected_backend["batch_size"] = backend_batch_size
+    if settings.get("backend_settings") != expected_backend:
+        raise AssertionError(
+            "retrieval arm mutation changed unsupported Solr backend settings"
+        )
     config_path.write_text(
         yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
         encoding="utf-8",

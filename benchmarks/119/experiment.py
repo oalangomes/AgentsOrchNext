@@ -16,6 +16,20 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENT_ROOT = ROOT / "benchmarks" / "119"
 SCENARIOS_PATH = EXPERIMENT_ROOT / "scenarios.json"
+SOLR_BATCH_SIZE = 32
+
+
+def _experiment_env(*, defer_terminal_validation: bool = False) -> dict[str, str]:
+    env = dict(os.environ)
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    required = [str(ROOT / "src"), str(ROOT / "benchmarks/006/native")]
+    env["PYTHONPATH"] = os.pathsep.join(
+        [*required, *([existing_pythonpath] if existing_pythonpath else [])]
+    )
+    env["BENCHMARK_SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)
+    if defer_terminal_validation:
+        env["BENCHMARK_SKIP_TERMINAL_VALIDATION"] = "1"
+    return env
 
 
 def _load_scenario(name: str) -> dict[str, Any]:
@@ -40,6 +54,7 @@ def _materialize_definition(name: str, directory: Path) -> dict[str, Any]:
         "reference_backend": "solr",
         "arms": ["hybrid"],
         "candidate_budget": 80,
+        "solr_batch_size": SOLR_BATCH_SIZE,
         "rrf_k": 60,
         "projection_version": "3",
         "freeze_required": True,
@@ -88,13 +103,16 @@ def freeze(name: str, corpus: Path) -> Path:
     with tempfile.TemporaryDirectory(prefix=f".issue119-{name}-", dir=ROOT / "benchmarks") as raw:
         definition = Path(raw)
         _materialize_definition(name, definition)
-        _run([
-            "bash",
-            str(ROOT / "benchmarks/tools/replication-freeze.sh"),
-            str(definition),
-            str(corpus.resolve()),
-            sys.executable,
-        ])
+        _run(
+            [
+                "bash",
+                str(ROOT / "benchmarks/tools/replication-freeze.sh"),
+                str(definition),
+                str(corpus.resolve()),
+                sys.executable,
+            ],
+            env=_experiment_env(),
+        )
         shutil.copyfile(definition / "freeze.json", target)
     print(target)
     return target
@@ -112,8 +130,7 @@ def run(name: str, corpus: Path) -> Path:
         definition = Path(raw)
         _materialize_definition(name, definition)
         shutil.copyfile(freeze_path, definition / "freeze.json")
-        env = dict(os.environ)
-        env["BENCHMARK_SKIP_TERMINAL_VALIDATION"] = "1"
+        env = _experiment_env(defer_terminal_validation=True)
         output = _run([
             "bash",
             str(ROOT / "benchmarks/tools/replication-run.sh"),
@@ -131,22 +148,67 @@ def run(name: str, corpus: Path) -> Path:
         shutil.copytree(source_artifact, destination)
 
     python = sys.executable
-    _run([python, str(ROOT / "benchmarks/tools/fusion-capture.py"),
-          str(destination / "execution.json"), "--output", str(destination / "fusion-inputs.json")])
-    _run([python, str(ROOT / "benchmarks/tools/fusion-replay.py"),
-          str(destination / "fusion-inputs.json"), "--strategy", "rrf", "--rrf-k", "60",
-          "--output", str(destination / "fusion-replay-rrf.json")])
-    _run([python, str(ROOT / "benchmarks/tools/fusion-replay.py"),
-          str(destination / "fusion-inputs.json"), "--strategy", "normalized-score",
-          "--output", str(destination / "fusion-replay-normalized-score.json")])
+    tool_env = _experiment_env()
+    _run(
+        [
+            python,
+            str(ROOT / "benchmarks/tools/fusion-capture.py"),
+            str(destination / "execution.json"),
+            "--output",
+            str(destination / "fusion-inputs.json"),
+        ],
+        env=tool_env,
+    )
+    _run(
+        [
+            python,
+            str(ROOT / "benchmarks/tools/fusion-replay.py"),
+            str(destination / "fusion-inputs.json"),
+            "--strategy",
+            "rrf",
+            "--rrf-k",
+            "60",
+            "--output",
+            str(destination / "fusion-replay-rrf.json"),
+        ],
+        env=tool_env,
+    )
+    _run(
+        [
+            python,
+            str(ROOT / "benchmarks/tools/fusion-replay.py"),
+            str(destination / "fusion-inputs.json"),
+            "--strategy",
+            "normalized-score",
+            "--output",
+            str(destination / "fusion-replay-normalized-score.json"),
+        ],
+        env=tool_env,
+    )
     ground_truth = ROOT / str(scenario["ground_truth"])
-    _run([python, str(ROOT / "benchmarks/tools/fusion-compare.py"),
-          str(destination / "fusion-replay-rrf.json"),
-          str(destination / "fusion-replay-normalized-score.json"),
-          str(ground_truth), "--output", str(destination / "fusion-comparison.json")])
-    _run([python, str(ROOT / "benchmarks/006/native/validate.py"),
-          str(destination / "execution.json"), str(ground_truth),
-          "--output", str(destination / "validation.json")])
+    _run(
+        [
+            python,
+            str(ROOT / "benchmarks/tools/fusion-compare.py"),
+            str(destination / "fusion-replay-rrf.json"),
+            str(destination / "fusion-replay-normalized-score.json"),
+            str(ground_truth),
+            "--output",
+            str(destination / "fusion-comparison.json"),
+        ],
+        env=tool_env,
+    )
+    _run(
+        [
+            python,
+            str(ROOT / "benchmarks/006/native/validate.py"),
+            str(destination / "execution.json"),
+            str(ground_truth),
+            "--output",
+            str(destination / "validation.json"),
+        ],
+        env=tool_env,
+    )
 
     metadata = {
         "schema_version": 1,

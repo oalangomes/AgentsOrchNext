@@ -4,6 +4,7 @@
   "reference_backend": "solr",
   "retrieval_mode": "hybrid",
   "candidate_budget": 80,
+  "solr_batch_size": 32,
   "rrf_k": 60,
   "strategies": ["rrf", "normalized-score"],
   "scenarios": {

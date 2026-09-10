@@ -67,7 +67,17 @@ from pathlib import Path
 import os,sys
 from harness import create_temporary_benchmark_config, configure_solr_retrieval_arm, load_native_config, assert_native_defaults
 target=create_temporary_benchmark_config(Path(sys.argv[1]), Path(sys.argv[2]))
-configure_solr_retrieval_arm(target, mode="lexical", embedding_provider=os.environ["BENCHMARK_EMBEDDING_PROVIDER"], embedding_model=os.environ["BENCHMARK_EMBEDDING_MODEL"])
+configure_solr_retrieval_arm(
+    target,
+    mode="lexical",
+    embedding_provider=os.environ["BENCHMARK_EMBEDDING_PROVIDER"],
+    embedding_model=os.environ["BENCHMARK_EMBEDDING_MODEL"],
+    backend_batch_size=(
+        int(os.environ["BENCHMARK_SOLR_BATCH_SIZE"])
+        if os.environ.get("BENCHMARK_SOLR_BATCH_SIZE")
+        else None
+    ),
+)
 assert_native_defaults()
 load_native_config(Path(sys.argv[3]), Path(sys.argv[2]))
 PY
@@ -76,7 +86,7 @@ PY
 "$PYTHON" -m agentsorch.solr_cli rebuild --workspace "$WORKTREE" --repository "$REPOSITORY_ID" --revision "$REVISION" --config-dir "$CONFIG" --context-provider solr-knowledge >"$INDEX"
 
 "$PYTHON" - "$INDEX" "$BENCHMARK_DIR" "$ROOT" "$REVISION" "$REPOSITORY_ID" <<'PY'
-import hashlib,json,subprocess,sys
+import hashlib,json,os,subprocess,sys
 from pathlib import Path
 from agentsorch.knowledge.embedding import VECTOR_EMBEDDING_SERIALIZATION_VERSION, vector_embedding_serializer_fingerprint
 index=json.load(open(sys.argv[1], encoding="utf-8"))
@@ -103,6 +113,7 @@ payload={
  "vector_dimensions":768,
  "embedding_serializer_version":VECTOR_EMBEDDING_SERIALIZATION_VERSION,
  "embedding_serializer_fingerprint":vector_embedding_serializer_fingerprint(),
+ "solr_batch_size":int(os.environ.get("BENCHMARK_SOLR_BATCH_SIZE","200")),
  "agentsorch_commit":subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 }
 (bench/"freeze.json").write_text(json.dumps(payload,indent=2,sort_keys=True)+"\n",encoding="utf-8")

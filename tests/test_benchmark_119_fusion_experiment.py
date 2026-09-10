@@ -13,6 +13,7 @@ def test_issue119_scenarios_pin_four_heterogeneous_corpora() -> None:
     assert payload["reference_backend"] == "solr"
     assert payload["retrieval_mode"] == "hybrid"
     assert payload["candidate_budget"] == 80
+    assert payload["solr_batch_size"] == 32
     assert payload["rrf_k"] == 60
     assert payload["strategies"] == ["rrf", "normalized-score"]
     assert set(payload["scenarios"]) == {"006", "006A", "006B", "006C"}
@@ -52,3 +53,28 @@ def test_native_terminal_validation_deferral_is_opt_in() -> None:
     source = (ROOT / "benchmarks/006/native/run.sh").read_text(encoding="utf-8")
     assert "BENCHMARK_SKIP_TERMINAL_VALIDATION" in source
     assert '${BENCHMARK_SKIP_TERMINAL_VALIDATION:-0}' in source
+
+
+
+def test_issue119_freezes_operational_batch_and_pythonpath() -> None:
+    source = (EXPERIMENT / "experiment.py").read_text(encoding="utf-8")
+
+    assert "SOLR_BATCH_SIZE = 32" in source
+    assert 'env["BENCHMARK_SOLR_BATCH_SIZE"] = str(SOLR_BATCH_SIZE)' in source
+    assert 'str(ROOT / "src")' in source
+    assert 'str(ROOT / "benchmarks/006/native")' in source
+
+
+def test_replication_batch_override_is_opt_in_and_freeze_guarded() -> None:
+    harness = (ROOT / "benchmarks/006/native/harness.py").read_text(encoding="utf-8")
+    freeze = (ROOT / "benchmarks/tools/replication-freeze.sh").read_text(
+        encoding="utf-8"
+    )
+    run = (ROOT / "benchmarks/tools/replication-run.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert "backend_batch_size: int | None = None" in harness
+    assert "BENCHMARK_SOLR_BATCH_SIZE" in freeze
+    assert '"solr_batch_size"' in freeze
+    assert "Solr operational batch drift" in run

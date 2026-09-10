@@ -110,6 +110,11 @@ if mode:
         mode=mode,
         embedding_provider=os.environ["BENCHMARK_EMBEDDING_PROVIDER"],
         embedding_model=os.environ["BENCHMARK_EMBEDDING_MODEL"],
+        backend_batch_size=(
+            int(os.environ["BENCHMARK_SOLR_BATCH_SIZE"])
+            if os.environ.get("BENCHMARK_SOLR_BATCH_SIZE")
+            else None
+        ),
     )
 assert_native_defaults()
 config = load_native_config(workspace, target_dir)
