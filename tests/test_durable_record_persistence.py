@@ -93,11 +93,10 @@ def test_backends_roll_back_every_operation_when_transaction_fails(
 ) -> None:
     record_store.save("execution", "existing", {"value": "before"})
 
-    with pytest.raises(RuntimeError, match="force rollback"):
-        with record_store.transaction():
-            record_store.save("execution", "existing", {"value": "after"})
-            record_store.save("execution", "partial", {"value": "must disappear"})
-            raise RuntimeError("force rollback")
+    with pytest.raises(RuntimeError, match="force rollback"), record_store.transaction():
+        record_store.save("execution", "existing", {"value": "after"})
+        record_store.save("execution", "partial", {"value": "must disappear"})
+        raise RuntimeError("force rollback")
 
     assert record_store.load("execution", "existing").payload == {"value": "before"}
     assert record_store.load("execution", "partial") is None
@@ -208,11 +207,10 @@ def test_backends_roll_back_when_transaction_is_interrupted_by_base_exception(
 ) -> None:
     record_store.save("execution", "existing", {"value": "before"})
 
-    with pytest.raises(KeyboardInterrupt):
-        with record_store.transaction():
-            record_store.save("execution", "existing", {"value": "after"})
-            record_store.save("execution", "partial", {"value": "must disappear"})
-            raise KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt), record_store.transaction():
+        record_store.save("execution", "existing", {"value": "after"})
+        record_store.save("execution", "partial", {"value": "must disappear"})
+        raise KeyboardInterrupt()
 
     existing = record_store.load("execution", "existing")
     assert existing is not None

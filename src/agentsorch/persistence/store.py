@@ -6,10 +6,10 @@ import json
 import math
 import threading
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import ContextManager, Protocol
+from typing import Protocol
 
 
 class UnsupportedStoreSchemaError(RuntimeError):
@@ -59,7 +59,7 @@ class DurableRecordStore(Protocol):
         """List one namespace ordered lexicographically by record key."""
         ...
 
-    def transaction(self) -> ContextManager[DurableRecordStore]:
+    def transaction(self) -> AbstractContextManager[DurableRecordStore]:
         """Commit all enclosed operations together, or roll them all back."""
         ...
 
@@ -68,6 +68,8 @@ class InMemoryDurableRecordStore:
     """In-memory implementation of the durable-record contract for tests and composition."""
 
     def __init__(self) -> None:
+        """Initialize an empty in-memory durable record store."""
+
         self._records: dict[tuple[str, str], DurableRecord] = {}
         self._lock = threading.RLock()
         self._transaction_active = False
@@ -80,6 +82,8 @@ class InMemoryDurableRecordStore:
         *,
         schema_version: int = 1,
     ) -> DurableRecord:
+        """Create or replace one durable record."""
+
         _validate_identity(namespace, key)
         _validate_record_schema_version(schema_version)
         normalized, _ = canonicalize_payload(payload)
@@ -100,17 +104,23 @@ class InMemoryDurableRecordStore:
             return _clone_record(record)
 
     def load(self, namespace: str, key: str) -> DurableRecord | None:
+        """Load one addressed durable record when present."""
+
         _validate_identity(namespace, key)
         with self._lock:
             record = self._records.get((namespace, key))
             return _clone_record(record) if record is not None else None
 
     def delete(self, namespace: str, key: str) -> bool:
+        """Delete one addressed record and report whether it existed."""
+
         _validate_identity(namespace, key)
         with self._lock:
             return self._records.pop((namespace, key), None) is not None
 
     def list(self, namespace: str) -> tuple[DurableRecord, ...]:
+        """List records in one namespace using deterministic key order."""
+
         _validate_namespace(namespace)
         with self._lock:
             records = [
@@ -122,6 +132,8 @@ class InMemoryDurableRecordStore:
 
     @contextmanager
     def transaction(self) -> Iterator[DurableRecordStore]:
+        """Commit enclosed operations atomically or roll them all back."""
+
         with self._lock:
             if self._transaction_active:
                 raise RuntimeError("nested durable-record transactions are not supported")
@@ -156,6 +168,8 @@ def canonicalize_payload(payload: Mapping[str, object]) -> tuple[dict[str, objec
 
 
 def decode_payload(rendered: str) -> dict[str, object]:
+    """Decode one persisted canonical JSON object."""
+
     raw = json.loads(rendered)
     if not isinstance(raw, dict):
         raise ValueError("persisted durable record payload must be a JSON object")

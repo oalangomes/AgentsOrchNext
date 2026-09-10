@@ -12,6 +12,7 @@ import click
 from agentsorch.execution.adapters import get_coder_adapter
 from agentsorch.configuration import AgentsOrchConfig, config_template, dump_json, dump_yaml, load_config
 from agentsorch.context import ContextBuilder
+from agentsorch.lifecycle.persistence_selection import local_persistence_report
 from agentsorch.contracts import CanonicalContextState, Demand
 from agentsorch.models import ExecutionPlan, UserRequest
 from agentsorch.planner import Planner
@@ -21,12 +22,16 @@ from agentsorch.schemas import export_schemas
 
 @dataclass(frozen=True)
 class CLIContext:
+    """Resolved command-line workspace and optional configuration directory."""
+
     workspace: Path
     config_dir: Path | None
 
 
 @dataclass(frozen=True)
 class Application:
+    """Composed CLI application services for one effective configuration."""
+
     config: AgentsOrchConfig
     planner: Planner
     context_builder: ContextBuilder
@@ -250,6 +255,8 @@ def context_build(
     executor: str | None,
     target: str | None,
 ) -> None:
+    """Build and print one governed context projection without executor invocation."""
+
     app = _application(cli)
     demand, execution_plan = _create_plan(
         app,
@@ -280,13 +287,15 @@ def context_build(
 
 @main.group("doctor")
 def doctor_group() -> None:
-    """Check local executor availability."""
+    """Inspect local runtime component availability and effective configuration."""
 
 
 @doctor_group.command("executor")
 @click.argument("executor_id", required=False, default=None)
 @click.pass_obj
 def doctor_executor(cli: CLIContext, executor_id: str | None) -> None:
+    """Inspect availability of one configured executor adapter."""
+
     config = load_config(cli.workspace, config_dir=cli.config_dir)
     selected = executor_id or config.default_executor
     definition = config.coders.get(selected)
@@ -299,6 +308,18 @@ def doctor_executor(cli: CLIContext, executor_id: str | None) -> None:
         raise click.ClickException(f"executor_cli_command_not_found:{definition.command}")
 
 
+@doctor_group.command("persistence")
+@click.pass_obj
+def doctor_persistence(cli: CLIContext) -> None:
+    """Report the effective local persistence backend and supported schema."""
+
+    config = load_config(cli.workspace, config_dir=cli.config_dir)
+    report = local_persistence_report(cli.workspace, config.persistence)
+    click.echo(dump_json(report.to_mapping()), nl=False)
+    if not report.available:
+        raise click.ClickException(report.error or "local persistence is unavailable")
+
+
 @main.group("schemas")
 def schemas_group() -> None:
     """Export versioned JSON Schemas for public run artifacts."""
@@ -307,6 +328,8 @@ def schemas_group() -> None:
 @schemas_group.command("export")
 @click.option("--output", type=click.Path(path_type=Path, file_okay=False), required=True)
 def schemas_export(output: Path) -> None:
+    """Export public JSON schemas into the requested directory."""
+
     export_schemas(output)
     click.echo(str(output))
 
