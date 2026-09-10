@@ -243,6 +243,13 @@ Path(sys.argv[1]).write_text(
 PY
 
 # Ground truth enters only after the execution artifact is complete.
-"$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py"   "$ARTIFACT_DIR/execution.json"   "$GROUND_TRUTH_PATH"   --output "$ARTIFACT_DIR/validation.json"
+# #119 may defer terminal validation until after fusion replay; default behavior
+# remains unchanged for every existing benchmark path.
+if [[ "${BENCHMARK_SKIP_TERMINAL_VALIDATION:-0}" != "1" ]]; then
+  "$AGENTSORCH_PYTHON" "$NATIVE_ROOT/validate.py" \
+    "$ARTIFACT_DIR/execution.json" \
+    "$GROUND_TRUTH_PATH" \
+    --output "$ARTIFACT_DIR/validation.json"
+fi
 
 echo "$ARTIFACT_DIR"

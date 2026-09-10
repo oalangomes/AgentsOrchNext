@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPERIMENT = ROOT / "benchmarks" / "119"
+
+
+def test_issue119_scenarios_pin_four_heterogeneous_corpora() -> None:
+    payload = json.loads((EXPERIMENT / "scenarios.json").read_text(encoding="utf-8"))
+    assert payload["issue"] == 119
+    assert payload["reference_backend"] == "solr"
+    assert payload["retrieval_mode"] == "hybrid"
+    assert payload["candidate_budget"] == 80
+    assert payload["rrf_k"] == 60
+    assert payload["strategies"] == ["rrf", "normalized-score"]
+    assert set(payload["scenarios"]) == {"006", "006A", "006B", "006C"}
+    for scenario in payload["scenarios"].values():
+        assert (ROOT / scenario["demand"]).is_file()
+        assert (ROOT / scenario["context_needs"]).is_file()
+        assert (ROOT / scenario["ground_truth"]).is_file()
+
+
+def test_issue119_reuses_existing_replication_freeze_and_run_guards() -> None:
+    source = (EXPERIMENT / "experiment.py").read_text(encoding="utf-8")
+    assert "replication-freeze.sh" in source
+    assert "replication-run.sh" in source
+    assert '"hybrid"' in source
+    assert 'env["BENCHMARK_SKIP_TERMINAL_VALIDATION"] = "1"' in source
+
+
+def test_issue119_orders_capture_replays_comparison_then_gt_validation() -> None:
+    source = (EXPERIMENT / "experiment.py").read_text(encoding="utf-8")
+    capture = source.index("fusion-capture.py")
+    rrf = source.index('"--strategy", "rrf"')
+    normalized = source.index('"--strategy", "normalized-score"')
+    compare = source.index("fusion-compare.py")
+    validation = source.index("native/validate.py")
+    assert capture < rrf < normalized < compare < validation
+
+
+def test_issue119_does_not_write_source_benchmark_freezes() -> None:
+    source = (EXPERIMENT / "experiment.py").read_text(encoding="utf-8")
+    assert 'EXPERIMENT_ROOT / "freezes"' in source
+    assert "benchmarks/006A/freeze.json" not in source
+    assert "benchmarks/006B/freeze.json" not in source
+    assert "benchmarks/006C/freeze.json" not in source
+
+
+def test_native_terminal_validation_deferral_is_opt_in() -> None:
+    source = (ROOT / "benchmarks/006/native/run.sh").read_text(encoding="utf-8")
+    assert "BENCHMARK_SKIP_TERMINAL_VALIDATION" in source
+    assert '${BENCHMARK_SKIP_TERMINAL_VALIDATION:-0}' in source

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "issue": 119,
+  "reference_backend": "solr",
+  "retrieval_mode": "hybrid",
+  "candidate_budget": 80,
+  "rrf_k": 60,
+  "strategies": ["rrf", "normalized-score"],
+  "scenarios": {
+    "006": {
+      "label": "NeuroTrack MS / JavaScript",
+      "source_benchmark": "006",
+      "repository": "oalangomes/NeuroTrack_MS",
+      "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "demand": "benchmarks/006/demand.txt",
+      "context_needs": "benchmarks/006/native/context-needs.json",
+      "ground_truth": "benchmarks/006/ground-truth.json"
+    },
+    "006A": {
+      "label": "NeuroTrack Web / TypeScript Next.js",
+      "source_benchmark": "006A",
+      "repository": "oalangomes/NeuroTrack_Web",
+      "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+      "demand": "benchmarks/006A/demand.txt",
+      "context_needs": "benchmarks/006A/context-needs.json",
+      "ground_truth": "benchmarks/006A/ground-truth.json"
+    },
+    "006B": {
+      "label": "NeuroTrack App / Flutter Dart",
+      "source_benchmark": "006B",
+      "repository": "oalangomes/neurotrack-app",
+      "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "demand": "benchmarks/006B/demand.txt",
+      "context_needs": "benchmarks/006B/context-needs.json",
+      "ground_truth": "benchmarks/006B/ground-truth.json"
+    },
+    "006C": {
+      "label": "AgentsOrch legacy / Python tooling",
+      "source_benchmark": "006C",
+      "repository": "oalangomes/agentsorch",
+      "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+      "demand": "benchmarks/006C/demand.txt",
+      "context_needs": "benchmarks/006C/context-needs.json",
+      "ground_truth": "benchmarks/006C/ground-truth.json"
+    }
+  }
+}
