@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal
 
 
 RetrievalMode = Literal["lexical", "dense", "hybrid"]
@@ -29,11 +30,12 @@ class RetrievalConfigurationError(ValueError):
 @dataclass(frozen=True)
 class EmbeddingConfig:
     """Backend-neutral embedding provider and model identity."""
+
     provider: str = "ollama"
     model: str = "embeddinggemma"
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object] | None) -> "EmbeddingConfig":
+    def from_mapping(cls, value: Mapping[str, object] | None) -> EmbeddingConfig:
         """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         provider = str(data.get("provider", cls.provider)).strip()
@@ -52,11 +54,12 @@ class EmbeddingConfig:
 @dataclass(frozen=True)
 class DenseRetrievalConfig:
     """Configuration for opt-in dense retrieval."""
+
     enabled: bool = False
     embedding: EmbeddingConfig = EmbeddingConfig()
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object] | None) -> "DenseRetrievalConfig":
+    def from_mapping(cls, value: Mapping[str, object] | None) -> DenseRetrievalConfig:
         """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         enabled = _bool_value(data.get("enabled", False), "retrieval.dense.enabled")
@@ -81,11 +84,12 @@ class DenseRetrievalConfig:
 @dataclass(frozen=True)
 class HybridRetrievalConfig:
     """Configuration for opt-in hybrid retrieval and fusion."""
+
     enabled: bool = False
     strategy: FusionStrategy = "rrf"
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object] | None) -> "HybridRetrievalConfig":
+    def from_mapping(cls, value: Mapping[str, object] | None) -> HybridRetrievalConfig:
         """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         enabled = _bool_value(data.get("enabled", False), "retrieval.hybrid.enabled")
@@ -105,6 +109,7 @@ class HybridRetrievalConfig:
 @dataclass(frozen=True)
 class RetrievalToggleConfig:
     """Boolean configuration for retrieval capabilities that remain opt-in."""
+
     enabled: bool = False
 
     @classmethod
@@ -113,7 +118,7 @@ class RetrievalToggleConfig:
         value: Mapping[str, object] | None,
         *,
         path: str,
-    ) -> "RetrievalToggleConfig":
+    ) -> RetrievalToggleConfig:
         """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         return cls(enabled=_bool_value(data.get("enabled", False), f"{path}.enabled"))
@@ -133,7 +138,7 @@ class RetrievalConfig:
     ltr: RetrievalToggleConfig = RetrievalToggleConfig()
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object] | None) -> "RetrievalConfig":
+    def from_mapping(cls, value: Mapping[str, object] | None) -> RetrievalConfig:
         """Build the value from a mapping while validating its public contract."""
         data = dict(value or {})
         allowed = {"dense", "hybrid", "reranking", "ltr"}
@@ -198,6 +203,7 @@ class RetrievalBackendCapabilities:
     schema, but it is not an acquisition capability gate. Backend-neutral
     reranking is post-acquisition and is owned by #120.
     """
+
     lexical: bool = False
     dense: bool = False
     hybrid: bool = False
