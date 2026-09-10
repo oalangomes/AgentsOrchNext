@@ -71,14 +71,14 @@ class RerankQuerySerializer:
                 )
             _append_value(grouped[signal.type], seen[signal.type], signal.value)
 
-        for group, values in (
+        legacy_groups: tuple[tuple[QuerySignalType, tuple[str, ...]], ...] = (
             ("exact", exact_terms),
             ("semantic", semantic_terms),
             ("hint", hints),
-        ):
-            typed_group: QuerySignalType = group
+        )
+        for group, values in legacy_groups:
             for value in values:
-                _append_value(grouped[typed_group], seen[typed_group], value)
+                _append_value(grouped[group], seen[group], value)
 
         if not any(grouped.values()):
             raise RerankingConfigurationError(
