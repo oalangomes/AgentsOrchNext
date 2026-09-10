@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from agentsorch.context.resolution import EvidenceCandidate
 from agentsorch.knowledge.reranking import (
     RerankCandidate,
+    RerankInput,
     RerankResult,
     RerankScorer,
     RerankingConfigurationError,
@@ -21,7 +22,9 @@ class RerankScorerUnavailableError(LookupError):
 
     def __init__(self, scorer_id: str, scorer_version: str) -> None:
         """Initialize the error with the exact missing scorer identity."""
-        super().__init__(f"rerank scorer {scorer_id!r} version {scorer_version!r} is unavailable")
+        super().__init__(
+            f"rerank scorer {scorer_id!r} version {scorer_version!r} is unavailable"
+        )
         self.category = "unavailable"
         self.metadata: dict[str, object] = {
             "capability": "reranking",
@@ -70,7 +73,8 @@ def register_rerank_scorer(
         raise ValueError("rerank scorer identity and version must not be empty")
     if not replace and key in _RERANK_SCORERS:
         raise ValueError(
-            f"rerank scorer {scorer.scorer_id!r} version {scorer.scorer_version!r} already registered"
+            "rerank scorer "
+            f"{scorer.scorer_id!r} version {scorer.scorer_version!r} already registered"
         )
     _RERANK_SCORERS[key] = scorer
 
@@ -137,7 +141,11 @@ def apply_reranking(
         raise RerankingApplicationError(
             str(exc),
             category=exc.category,
-            metadata={"capability": "reranking", "owner": "post_acquisition", **exc.metadata},
+            metadata={
+                "capability": "reranking",
+                "owner": "post_acquisition",
+                **exc.metadata,
+            },
         ) from exc
 
     by_id = {candidate.id: candidate for candidate in candidates}
@@ -178,9 +186,7 @@ def _build_rerank_input(
     scorer_version: str,
     window_size: int,
     parameters: tuple[tuple[str, str | int | float | bool], ...],
-):
-    from agentsorch.knowledge.reranking import RerankInput
-
+) -> RerankInput:
     return RerankInput(
         candidates=tuple(
             RerankCandidate(
