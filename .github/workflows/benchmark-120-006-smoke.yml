@@ -26,6 +26,9 @@ jobs:
     env:
       TOKENIZERS_PARALLELISM: "false"
       PYTHONUNBUFFERED: "1"
+      SOLR_PORT: "18984"
+      SOLR_URL: http://localhost:18984/solr
+      SOLR_COLLECTION: agentsorch-rerank-006-smoke
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -92,6 +95,26 @@ jobs:
             benchmarks/120/006-smoke/export_snapshot.py \
             benchmarks/120/006-smoke/validate_smoke.py
 
+      - name: Start pinned isolated Solr
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose up -d --wait solr
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          url = os.environ['SOLR_URL'].rstrip('/') + '/admin/info/system?wt=json'
+          with urllib.request.urlopen(url, timeout=10) as response:
+              payload = json.load(response)
+          lucene = payload.get('lucene', {})
+          version = lucene.get('solr-spec-version') or lucene.get('solr-impl-version')
+          if not version:
+              raise SystemExit('Solr readiness response lacks version metadata')
+          print('Solr ready:', version, os.environ['SOLR_URL'])
+          PY
+
       - name: Run real 006 infrastructure smoke
         shell: bash
         run: |
@@ -126,3 +149,8 @@ jobs:
           path: .artifacts/benchmark-120/006-infrastructure-smoke/**
           if-no-files-found: error
           retention-days: 30
+
+      - name: Stop isolated Solr
+        if: always()
+        shell: bash
+        run: docker compose down --volumes
