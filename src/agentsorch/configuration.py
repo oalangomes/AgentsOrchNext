@@ -19,8 +19,52 @@ from agentsorch.knowledge.retrieval import RetrievalConfig, RetrievalConfigurati
 
 
 @dataclass(frozen=True)
+class LocalPersistenceConfig:
+    """Typed local operational persistence selection."""
+
+    backend: str
+    sqlite_path: Path
+
+    @classmethod
+    def from_mapping(
+        cls,
+        value: object,
+        *,
+        workspace: Path,
+    ) -> LocalPersistenceConfig:
+        """Validate and resolve one local persistence configuration mapping."""
+
+        if value is None:
+            raw: dict[str, object] = {}
+        elif isinstance(value, dict):
+            raw = {str(key): item for key, item in value.items()}
+        else:
+            raise ValueError("persistence configuration must be a mapping")
+
+        unknown = tuple(sorted(set(raw) - {"backend", "sqlite_path"}))
+        if unknown:
+            raise ValueError(
+                "unknown persistence configuration key(s): " + ", ".join(unknown)
+            )
+        backend = str(raw.get("backend", "sqlite")).strip()
+        if backend not in {"file", "sqlite"}:
+            raise ValueError(f"unknown local persistence backend {backend!r}")
+
+        raw_path = raw.get("sqlite_path", ".agentsorch/runtime.db")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError("persistence sqlite_path must be a non-empty string")
+        candidate = Path(raw_path).expanduser()
+        sqlite_path = candidate if candidate.is_absolute() else workspace / candidate
+        return cls(
+            backend=backend,
+            sqlite_path=sqlite_path.resolve(),
+        )
+
+
+@dataclass(frozen=True)
 class AgentsOrchConfig:
-    """Resolved AgentsOrch configuration assembled from layered sources."""
+    """Resolved application configuration including local persistence selection."""
+
     context_profiles: dict[str, ContextProfileDefinition]
     coders: dict[str, CoderDefinition]
     context_providers: dict[str, ContextProviderDefinition]
@@ -28,6 +72,7 @@ class AgentsOrchConfig:
     policy: PolicyDefinition
     default_profile: str
     default_executor: str
+    persistence: LocalPersistenceConfig
     checksum: str
     sources: tuple[Path, ...]
     repository_knowledge: RepositoryKnowledgeManifest
@@ -73,7 +118,11 @@ def load_config(
     expanded = _expand_environment(merged)
     if not isinstance(expanded, dict):
         raise ValueError("expanded configuration must remain a mapping")
-    config = _build_config({str(key): value for key, value in expanded.items()}, loaded_sources)
+    config = _build_config(
+        {str(key): value for key, value in expanded.items()},
+        loaded_sources,
+        workspace=workspace,
+    )
     knowledge = load_repository_knowledge(
         workspace,
         global_config_dir=_global_config_dir(),
@@ -90,11 +139,16 @@ def config_template() -> dict[str, object]:
         "default_profile": _required_config_string(builtin, "default_profile"),
         "default_executor": _required_config_string(builtin, "default_executor"),
         "policies": {"require_confirmation": True},
+        "persistence": {
+            "backend": "sqlite",
+            "sqlite_path": ".agentsorch/runtime.db",
+        },
     }
 
 
 def dump_json(data: object) -> str:
-    """Serialize configuration data as deterministic human-readable JSON."""
+    """Render deterministic human-readable JSON with one trailing newline."""
+
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
 
 
@@ -125,7 +179,12 @@ def _load_definition_directory(directory: Path) -> dict[str, object]:
     }
 
 
-def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrchConfig:
+def _build_config(
+    payload: dict[str, object],
+    sources: list[Path],
+    *,
+    workspace: Path,
+) -> AgentsOrchConfig:
     raw_profiles = _expect_mapping(payload.get("context_profiles", {}))
     raw_executors = _expect_mapping(payload.get("executors", {}))
     raw_providers = _expect_mapping(payload.get("context_providers", {}))
@@ -133,6 +192,10 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
     raw_query_planning = _expect_mapping(payload.get("query_planning", {}))
     default_profile = _required_config_string(payload, "default_profile")
     default_executor = _required_config_string(payload, "default_executor")
+    persistence = LocalPersistenceConfig.from_mapping(
+        payload.get("persistence"),
+        workspace=workspace,
+    )
 
     profiles = {
         profile_id: ContextProfileDefinition.from_mapping(profile_id, _expect_mapping(value))
@@ -180,6 +243,7 @@ def _build_config(payload: dict[str, object], sources: list[Path]) -> AgentsOrch
         policy=PolicyDefinition.from_mapping(_expect_mapping(payload.get("policies", {}))),
         default_profile=default_profile,
         default_executor=default_executor,
+        persistence=persistence,
         checksum=checksum,
         sources=tuple(sources),
         repository_knowledge=RepositoryKnowledgeManifest(),
