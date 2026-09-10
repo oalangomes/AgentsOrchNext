@@ -192,7 +192,12 @@ class RetrievalConfig:
 
 @dataclass(frozen=True)
 class RetrievalBackendCapabilities:
-    """Capabilities explicitly advertised by a retrieval backend."""
+    """Capabilities explicitly advertised by a candidate-acquisition backend.
+
+    ``reranking`` remains serialized for compatibility with the initial #115
+    schema, but it is not an acquisition capability gate. Backend-neutral
+    reranking is post-acquisition and is owned by #120.
+    """
     lexical: bool = False
     dense: bool = False
     hybrid: bool = False
@@ -216,7 +221,7 @@ def validate_backend_retrieval(
     backend_id: str,
     capabilities: RetrievalBackendCapabilities,
 ) -> None:
-    """Fail closed when requested product intent is unsupported by the backend."""
+    """Fail closed when requested acquisition intent is unsupported by the backend."""
 
     config.validate_semantics()
 
@@ -231,8 +236,11 @@ def validate_backend_retrieval(
         # fail-closed reason for an unsupported hybrid request.
         required.extend(("hybrid", "dense", "lexical"))
 
-    if config.reranking.enabled:
-        required.append("reranking")
+    # Reranking is deliberately absent from backend validation. It is a
+    # post-acquisition ordering capability over an already bounded candidate
+    # set, so Solr/OpenSearch/Qdrant do not own or advertise its availability.
+    # The #120 reranking boundary is responsible for validating the configured
+    # reranker/scorer explicitly and fail-closed before post-processing.
     if config.ltr.enabled:
         required.append("ltr")
 
