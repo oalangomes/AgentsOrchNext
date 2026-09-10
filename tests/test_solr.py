@@ -49,6 +49,7 @@ from agentsorch.knowledge.backends.solr import (
     corpus_checksum,
     extract_content_identifiers,
     extract_identifiers,
+    solr_embedding_provider,
 )
 from agentsorch.knowledge.backends.solr_projection import (
     ProjectedKnowledgeRecord,
