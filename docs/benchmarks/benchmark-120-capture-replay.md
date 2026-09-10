@@ -120,6 +120,10 @@ The pair is `VALID` only if:
 10. Non-empty R1 is complete, scorer-invoked, and carries a real output
     fingerprint; scorer failure cannot masquerade as R0.
 
+Before those semantic gates are accepted, V0 integrity checks reconstruct the
+expected R0 document and the persisted `RerankResult` for R1. Stored fingerprint
+strings are not trusted without recomputation.
+
 Any failed gate is `INVALID`. It must not enter quality aggregation.
 
 ## Architectural evidence
@@ -133,7 +137,10 @@ The structural test suite must prove:
 - scorer-manifest drift is rejected;
 - scorer failure is explicit;
 - zero-candidate behavior is no-op/not-applicable;
-- replay source has no retrieval backend/acquisition imports.
+- replay source has no retrieval backend/acquisition imports;
+- persisted R0/R1 integrity is recomputed instead of trusting stored fingerprint strings;
+- real replay runtime/device matches the frozen AC-12b manifest;
+- Hugging Face/Transformers model loading is offline during R1.
 
 These tests use a deterministic fake scorer only to exercise the boundary. They
 do not choose or replace the frozen BGE treatment.

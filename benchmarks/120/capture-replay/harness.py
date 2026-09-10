@@ -15,6 +15,8 @@ from agentsorch.knowledge.reranking import (
     RERANK_INPUT_SCHEMA_VERSION,
     RerankCandidate,
     RerankInput,
+    RerankedCandidate,
+    RerankResult,
     RerankScorer,
     RerankingConfigurationError,
     RerankingKernel,
@@ -456,6 +458,55 @@ def validate_capture(capture: Mapping[str, object]) -> None:
     ).hexdigest()
     if query.get("fingerprint") != expected_query_fingerprint:
         raise CaptureReplayError("capture query fingerprint does not match query text")
+    groups = _require_mapping(query.get("groups"), "capture.query.groups")
+    expected_group_names = {"exact", "reference", "semantic", "hint"}
+    _strict_fields(groups, expected_group_names, "capture.query.groups")
+    canonical_groups: dict[str, list[str]] = {}
+    for group_name in ("exact", "reference", "semantic", "hint"):
+        canonical_groups[group_name] = _string_list(
+            groups[group_name], f"capture.query.groups.{group_name}"
+        )
+    canonical_query_text = json.dumps(
+        {
+            "contract": QUERY_SERIALIZER_ID,
+            "version": QUERY_SERIALIZER_VERSION,
+            "groups": canonical_groups,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=False,
+    )
+    if query_text != canonical_query_text:
+        raise CaptureReplayError("capture query text is not canonical serializer v1 output")
+
+    scenario = _require_mapping(capture.get("scenario"), "capture.scenario")
+    acquisition = _require_mapping(capture.get("acquisition"), "capture.acquisition")
+    _strict_fields(scenario, _SCENARIO_FIELDS, "capture.scenario")
+    _strict_fields(acquisition, _ACQUISITION_FIELDS, "capture.acquisition")
+    for field in _SCENARIO_FIELDS:
+        _require_string(scenario[field], f"capture.scenario.{field}")
+    for field in (
+        "backend_id",
+        "backend_version",
+        "retrieval_mode",
+        "retrieval_config_fingerprint",
+        "projection_id",
+        "projection_version",
+        "projection_fingerprint",
+    ):
+        _require_string(acquisition[field], f"capture.acquisition.{field}")
+    candidate_budget = _require_int(
+        acquisition["candidate_budget"], "capture.acquisition.candidate_budget"
+    )
+    backend_top_k = _require_int(
+        acquisition["backend_top_k"], "capture.acquisition.backend_top_k"
+    )
+    if not 1 <= candidate_budget <= MAX_CANDIDATE_CEILING:
+        raise CaptureReplayError("captured candidate_budget drifted outside 1..80")
+    if not 1 <= backend_top_k <= MAX_CANDIDATE_CEILING:
+        raise CaptureReplayError("captured backend_top_k drifted outside 1..80")
+    if candidate_count > candidate_budget or candidate_count > backend_top_k:
+        raise CaptureReplayError("captured candidate count exceeds persisted acquisition limits")
 
     if candidate_count == 0:
         if capture.get("rerank_input") is not None:
@@ -594,6 +645,174 @@ def run_r1(
     }
 
 
+def _r0_integrity_valid(
+    capture: Mapping[str, object],
+    r0: Mapping[str, object],
+) -> bool:
+    try:
+        return dict(r0) == build_r0(capture)
+    except (CaptureReplayError, TypeError, ValueError):
+        return False
+
+
+def _r1_integrity_valid(
+    capture: Mapping[str, object],
+    r1: Mapping[str, object],
+) -> bool:
+    try:
+        candidate_count = _require_int(
+            capture.get("candidate_count"), "capture.candidate_count"
+        )
+        if candidate_count == 0:
+            expected = {
+                "schema_version": ARM_SCHEMA_VERSION,
+                "protocol": PROTOCOL,
+                "arm": "R1",
+                "status": "NOT_APPLICABLE",
+                "reason": "captured candidate pool is empty",
+                "capture_fingerprint": capture["capture_fingerprint"],
+                "candidate_set_fingerprint": capture["candidate_set_fingerprint"],
+                "candidate_count": 0,
+                "scorer_invoked": False,
+                "replay_contract": {
+                    "acquisition_dependency_exposed": False,
+                    "query_plan_mutation_exposed": False,
+                    "ground_truth_input_exposed": False,
+                    "candidate_admission_exposed": False,
+                },
+            }
+            expected["semantic_fingerprint"] = _fingerprint(expected)
+            return dict(r1) == expected
+
+        allowed = {
+            "schema_version",
+            "protocol",
+            "arm",
+            "status",
+            "capture_fingerprint",
+            "candidate_set_fingerprint",
+            "candidate_count",
+            "input_fingerprint",
+            "output_fingerprint",
+            "scorer",
+            "candidates",
+            "scorer_invoked",
+            "replay_contract",
+            "semantic_fingerprint",
+            "observations",
+        }
+        _strict_fields(r1, allowed, "r1")
+        if (
+            r1.get("schema_version") != ARM_SCHEMA_VERSION
+            or r1.get("protocol") != PROTOCOL
+            or r1.get("arm") != "R1"
+            or r1.get("status") != "COMPLETE"
+            or r1.get("candidate_count") != candidate_count
+        ):
+            return False
+
+        semantic = dict(r1)
+        semantic.pop("semantic_fingerprint")
+        observations = semantic.pop("observations")
+        if r1.get("semantic_fingerprint") != _fingerprint(semantic):
+            return False
+        observation_map = _require_mapping(observations, "r1.observations")
+        _strict_fields(
+            observation_map,
+            {"rerank_scorer_latency_ms", "total_r1_added_latency_ms"},
+            "r1.observations",
+        )
+        for name in ("rerank_scorer_latency_ms", "total_r1_added_latency_ms"):
+            value = observation_map[name]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return False
+            if float(value) < 0:
+                return False
+
+        rerank_input = RerankInput.from_mapping(
+            _require_mapping(capture.get("rerank_input"), "capture.rerank_input")
+        )
+        if r1.get("input_fingerprint") != rerank_input.fingerprint:
+            return False
+        if r1.get("candidate_set_fingerprint") != rerank_input.candidate_set_fingerprint:
+            return False
+
+        raw_candidates = _require_list(r1.get("candidates"), "r1.candidates")
+        if len(raw_candidates) != candidate_count:
+            return False
+        restored_candidates: list[RerankedCandidate] = []
+        expected_fields = {
+            "candidate_id",
+            "source",
+            "original_rank",
+            "reranked_rank",
+            "original_score",
+            "original_score_provenance",
+            "rerank_score",
+            "in_rerank_window",
+            "revision",
+            "checksum",
+        }
+        for expected_rank, raw in enumerate(raw_candidates, start=1):
+            candidate = _require_mapping(raw, "r1 candidate")
+            _strict_fields(candidate, expected_fields, "r1 candidate")
+            rerank_score = candidate["rerank_score"]
+            if isinstance(rerank_score, bool) or not isinstance(rerank_score, (int, float)):
+                return False
+            original_score = candidate["original_score"]
+            if isinstance(original_score, bool) or not isinstance(
+                original_score, (int, float)
+            ):
+                return False
+            if candidate["reranked_rank"] != expected_rank:
+                return False
+            restored_candidates.append(
+                RerankedCandidate(
+                    candidate_id=_require_string(
+                        candidate["candidate_id"], "r1 candidate.candidate_id"
+                    ),
+                    source=_require_string(candidate["source"], "r1 candidate.source"),
+                    original_rank=_require_int(
+                        candidate["original_rank"], "r1 candidate.original_rank"
+                    ),
+                    reranked_rank=_require_int(
+                        candidate["reranked_rank"], "r1 candidate.reranked_rank"
+                    ),
+                    original_score=float(original_score),
+                    original_score_provenance=_require_string(
+                        candidate["original_score_provenance"],
+                        "r1 candidate.original_score_provenance",
+                    ),
+                    rerank_score=float(rerank_score),
+                    in_rerank_window=candidate["in_rerank_window"] is True,
+                    revision=_nullable_string(
+                        candidate["revision"], "r1 candidate.revision"
+                    ),
+                    checksum=_nullable_string(
+                        candidate["checksum"], "r1 candidate.checksum"
+                    ),
+                )
+            )
+
+        reconstructed = RerankResult(
+            candidates=tuple(restored_candidates),
+            scorer_id=rerank_input.scorer_id,
+            scorer_version=rerank_input.scorer_version,
+            window_size=rerank_input.window_size,
+            input_fingerprint=rerank_input.fingerprint,
+            candidate_set_fingerprint=rerank_input.candidate_set_fingerprint,
+        )
+        return reconstructed.output_fingerprint == r1.get("output_fingerprint")
+    except (
+        CaptureReplayError,
+        RerankingConfigurationError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ):
+        return False
+
+
 def validate_pair(
     capture: Mapping[str, object],
     manifest: Mapping[str, object],
@@ -617,6 +836,8 @@ def validate_pair(
     r1_candidates = _require_list(r1_candidates_raw, "r1.candidates")
 
     gates: dict[str, bool] = {
+        "V0_r0_integrity": _r0_integrity_valid(capture, r0),
+        "V0_r1_integrity": _r1_integrity_valid(capture, r1),
         "V1_same_capture_fingerprint": (
             r0.get("capture_fingerprint")
             == r1.get("capture_fingerprint")

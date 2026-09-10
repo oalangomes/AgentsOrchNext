@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
+import os
+import platform
 import sys
 from pathlib import Path
 
@@ -44,10 +47,44 @@ def _selected_key(manifest: dict[str, object]) -> str:
     return matches[0]
 
 
+def _runtime_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise RuntimeError(f"required replay dependency {name!r} is not installed") from exc
+
+
+def _validate_runtime(manifest: dict[str, object], device: str) -> None:
+    expected = manifest.get("expected_runtime")
+    if not isinstance(expected, dict):
+        raise ValueError("selected scorer manifest is missing expected_runtime")
+    if expected.get("device") != device:
+        raise ValueError(
+            f"replay device drifted: expected {expected.get('device')!r}, got {device!r}"
+        )
+    python_prefix = str(expected.get("python_prefix", ""))
+    torch_prefix = str(expected.get("torch_prefix", ""))
+    if not platform.python_version().startswith(python_prefix):
+        raise ValueError("replay Python version drifted from frozen manifest")
+    if not _runtime_version("torch").startswith(torch_prefix):
+        raise ValueError("replay torch version drifted from frozen manifest")
+    exact_versions = {
+        "transformers": "transformers",
+        "sentencepiece": "sentencepiece",
+        "safetensors": "safetensors",
+    }
+    for manifest_key, package in exact_versions.items():
+        if _runtime_version(package) != expected.get(manifest_key):
+            raise ValueError(
+                f"replay {package} version drifted from frozen manifest"
+            )
+
+
 def main() -> int:
     args = _args()
     capture = load_json(args.capture)
     manifest = load_json(args.manifest)
+    _validate_runtime(manifest, args.device)
     r0 = build_r0(capture)
     write_json(args.r0_output, r0)
 
@@ -61,6 +98,8 @@ def main() -> int:
 
         scorer = NeverScorer()
     else:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
         scorer = load_scorer(_selected_key(manifest), device=args.device)
 
     r1 = run_r1(capture, manifest, scorer)

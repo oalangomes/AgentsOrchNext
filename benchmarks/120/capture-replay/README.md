@@ -98,7 +98,9 @@ scorer.
 - no GT-like key appears in the persisted capture;
 - R1 did not silently fall back.
 
-A failed gate is `INVALID`, not a quality result.
+A failed gate is `INVALID`, not a quality result. V0 integrity gates recompute
+R0 and reconstruct the persisted `RerankResult` for R1, so stored fingerprint
+strings are not trusted by themselves.
 
 ## Structural smoke
 
@@ -138,7 +140,10 @@ python benchmarks/120/capture-replay/replay.py \
 ```
 
 The scorer runtime dependencies stay benchmark-only and must match the frozen
-AC-12b manifest/runtime for the measured experiment.
+AC-12b manifest/runtime for the measured experiment. `replay.py` validates the
+runtime/device and forces Hugging Face/Transformers offline before loading the
+frozen scorer; a missing local model cache fails closed instead of reaching the
+network.
 
 ## What this does not do
 

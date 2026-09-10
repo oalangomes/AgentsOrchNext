@@ -241,3 +241,31 @@ def test_structural_smoke_persists_valid_pair(tmp_path: Path) -> None:
     assert pair["status"] == "VALID"
     assert first["output_fingerprint"] == second["output_fingerprint"]
     assert first["semantic_fingerprint"] == second["semantic_fingerprint"]
+
+
+def test_pair_validation_recomputes_r1_integrity() -> None:
+    harness = _load_harness()
+    capture = harness.capture_snapshot(_fixture(), _manifest())
+    r0 = harness.build_r0(capture)
+    r1 = harness.run_r1(capture, _manifest(), ReverseFrozenScorer())
+    tampered = copy.deepcopy(r1)
+    tampered["candidates"][0]["reranked_rank"] = 99
+
+    pair = harness.validate_pair(capture, _manifest(), r0, tampered)
+
+    assert pair["status"] == "INVALID"
+    assert pair["gates"]["V0_r1_integrity"] is False
+
+
+def test_pair_validation_recomputes_r0_integrity() -> None:
+    harness = _load_harness()
+    capture = harness.capture_snapshot(_fixture(), _manifest())
+    r0 = harness.build_r0(capture)
+    r1 = harness.run_r1(capture, _manifest(), ReverseFrozenScorer())
+    tampered = copy.deepcopy(r0)
+    tampered["scorer_invoked"] = True
+
+    pair = harness.validate_pair(capture, _manifest(), tampered, r1)
+
+    assert pair["status"] == "INVALID"
+    assert pair["gates"]["V0_r0_integrity"] is False
