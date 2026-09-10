@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "issue": 119,
+  "experiment": "backend-neutral fusion comparison",
+  "baseline": {
+    "strategy": "rrf",
+    "parameters": {
+      "k": 60
+    }
+  },
+  "treatment": {
+    "strategy": "normalized-score",
+    "parameters": {
+      "lexical_weight": 0.5,
+      "dense_weight": 0.5,
+      "renormalize_missing_channels": false
+    }
+  },
+  "controlled_environment": {
+    "agentsorch_commit": "7e8ea093c00fd90e9db51efa134a47d7fef784e0",
+    "projection_version": "3",
+    "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+    "embedding_provider": "ollama",
+    "embedding_model": "embeddinggemma",
+    "embedding_serializer_version": "2",
+    "embedding_serializer_fingerprint": "sha256:5f859289b8b3a594e924545edb1c3ae6178b77ea22cf3ff224d43c5ec7aeb43a",
+    "vector_dimensions": 768,
+    "solr_batch_size": 32,
+    "embedding_timeout_seconds": 120,
+    "candidate_budget": 80
+  },
+  "corpora": [
+    {
+      "scenario": "006",
+      "ground_truth_sources": 3,
+      "baseline_returned_gt": 3,
+      "treatment_returned_gt": 3,
+      "baseline_mrr": 0.7333333333333334,
+      "treatment_mrr": 0.75,
+      "mrr_delta": 0.016666666666666607,
+      "gt_promotions": 1,
+      "gt_demotions": 0,
+      "gt_unchanged": 2,
+      "gt_absent_both": 0,
+      "complete_runs_observed": 2,
+      "repeatability": "same metrics and GT effects across complete runs"
+    },
+    {
+      "scenario": "006A",
+      "ground_truth_sources": 5,
+      "baseline_returned_gt": 3,
+      "treatment_returned_gt": 3,
+      "baseline_mrr": 0.41818181818181815,
+      "treatment_mrr": 0.40800000000000003,
+      "mrr_delta": -0.010181818181818125,
+      "gt_promotions": 0,
+      "gt_demotions": 1,
+      "gt_unchanged": 2,
+      "gt_absent_both": 2,
+      "worst_gt_change": {
+        "source": "src/components/neuro/neuro-page-header.tsx",
+        "baseline_best_rank": 11,
+        "treatment_best_rank": 25
+      },
+      "complete_runs_observed": 2,
+      "repeatability": "same metrics and GT effects across complete runs"
+    },
+    {
+      "scenario": "006B",
+      "ground_truth_sources": 4,
+      "baseline_returned_gt": 4,
+      "treatment_returned_gt": 4,
+      "baseline_mrr": 0.6397058823529411,
+      "treatment_mrr": 0.640625,
+      "mrr_delta": 0.0009191176470588758,
+      "gt_promotions": 1,
+      "gt_demotions": 0,
+      "gt_unchanged": 3,
+      "gt_absent_both": 0,
+      "complete_runs_observed": 2,
+      "repeatability": "same metrics and GT effects across complete runs"
+    },
+    {
+      "scenario": "006C",
+      "ground_truth_sources": 3,
+      "baseline_returned_gt": 3,
+      "treatment_returned_gt": 3,
+      "baseline_mrr": 0.8333333333333334,
+      "treatment_mrr": 0.8333333333333334,
+      "mrr_delta": 0.0,
+      "gt_promotions": 0,
+      "gt_demotions": 0,
+      "gt_unchanged": 3,
+      "gt_absent_both": 0,
+      "complete_runs_observed": 1,
+      "excluded_incomplete_runs": [
+        "benchmark006-native-f843d51ab7fa"
+      ]
+    }
+  ],
+  "aggregate": {
+    "ground_truth_sources": 15,
+    "baseline_returned_gt": 13,
+    "treatment_returned_gt": 13,
+    "baseline_mrr_weighted_by_gt": 0.6233155080213904,
+    "treatment_mrr_weighted_by_gt": 0.6235,
+    "mrr_delta": 0.0001844919786095911,
+    "relative_mrr_change": 0.0002959849004803838,
+    "gt_promotions": 2,
+    "gt_demotions": 1,
+    "gt_unchanged": 10,
+    "gt_absent_both": 2
+  },
+  "decision": {
+    "promote_treatment": false,
+    "recommended_baseline": "rrf",
+    "recommended_baseline_parameters": {
+      "k": 60
+    },
+    "classification": "no sufficient heterogeneous evidence to replace baseline",
+    "rationale": "Normalized-score preserved aggregate recall and produced a negligible aggregate MRR gain, while introducing a reproducible material GT demotion on 006A. RRF k=60 remains the safer frozen baseline."
+  },
+  "guardrails": {
+    "no_rrf_k_tuning": true,
+    "no_weight_sweep_on_006_family": true,
+    "ground_truth_evaluation_only": true,
+    "raw_execution_artifacts_versioned": false
+  }
+}
