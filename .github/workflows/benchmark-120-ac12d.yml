@@ -8,6 +8,7 @@ on:
       - benchmarks/120/ac12d/**
       - benchmarks/120/capture-replay/**
       - benchmarks/120/scorer-qualification/**
+      - benchmarks/006/native/run.py
       - docs/benchmarks/benchmark-120-primary-scorer-manifest.json
       - .github/workflows/benchmark-120-ac12d.yml
   workflow_dispatch:
@@ -112,6 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile \
+            benchmarks/006/native/run.py \
             benchmarks/120/ac12d/run_scenario.py \
             benchmarks/120/ac12d/evaluate_scenario.py \
             benchmarks/120/ac12d/aggregate.py
@@ -248,9 +250,11 @@ jobs:
 
           run_one() {
             local id="$1"
+            local revision="$2"
             local corpus_var="CORPUS_${id}"
             local corpus="${!corpus_var}"
-            echo "=== AC-12d $id ==="
+            export BENCHMARK_EXPECTED_CORPUS_REVISION="$revision"
+            echo "=== AC-12d $id @ $revision ==="
             python benchmarks/120/ac12d/run_scenario.py \
               --scenario "$id" \
               --corpus "$corpus" \
@@ -261,11 +265,12 @@ jobs:
               --output "$ROOT/$id/evaluation.json"
           }
 
-          run_one 006
-          run_one 006A
-          run_one 006B
-          run_one 006C
+          run_one 006 74ce3244956a65baed61f1dae6f498cb2be4f3b7
+          run_one 006A 53a129faab4feff42d1e4fe239ccbeb3f206b4c0
+          run_one 006B 25700b6a9a866f404678e70669deba60e338e0a2
+          run_one 006C 63c9288bff7409c31ad19fda63e49f00894d4b4e
 
+          unset BENCHMARK_EXPECTED_CORPUS_REVISION
           python benchmarks/120/ac12d/aggregate.py \
             --root "$ROOT" \
             --output "$ROOT/matrix-result.json"
