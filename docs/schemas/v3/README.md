@@ -23,3 +23,11 @@ satisfaction requirements) while excluding pass-specific observed evidence and
 planner-inferred signals. Those dynamic inputs belong to `QueryPlanningInput`
 v1. ContextNeed v2 remains readable losslessly and is never upcast by inferring
 v3 semantics from opaque metadata.
+
+`execution-policy.schema.json` v3 adds a required `mutable_execution` declaration
+to the complete v2 attempt/selection contract. It identifies the organization
+handoff contract, its scope/change-target fields, the result change-ref field,
+explicit permission for isolated parallel execution and the `proposal` result
+boundary. This small addition does not configure an operational repository
+profile, approval-required authority, test applicability or acceptance. Policy
+v1 and v2 remain readable without inventing mutable authority.
