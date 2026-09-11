@@ -18,6 +18,14 @@ from agentsorch.context.resolution import (
     QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.knowledge.reranking import RerankingConfigurationError
+from agentsorch.knowledge.reranking_query import RerankQuerySerializer
+from agentsorch.knowledge.reranking_runtime import (
+    RerankScorerUnavailableError,
+    RerankingApplicationError,
+    apply_reranking,
+    get_rerank_scorer,
+)
 from agentsorch.knowledge.retrieval import (
     RetrievalBackendCapabilities,
     RetrievalConfig,
@@ -135,6 +143,7 @@ class SearchScope:
 @dataclass(frozen=True)
 class SearchRelationship:
     """Normalized relationship evidence attached to a search result."""
+
     type: str
     target: str
     confidence: float = 1.0
@@ -195,6 +204,7 @@ class SearchResult:
 @dataclass(frozen=True)
 class KnowledgeSearchResponse:
     """Backend-neutral response returned by knowledge-search backends."""
+
     backend: str
     status: str
     results: tuple[SearchResult, ...] = ()
@@ -214,6 +224,7 @@ class KnowledgeSearchResponse:
 
 class KnowledgeSearchBackend(Protocol):
     """Protocol implemented by backend-neutral knowledge-search adapters."""
+
     backend_id: str
     retrieval_capabilities: RetrievalBackendCapabilities
 
@@ -265,7 +276,7 @@ class KnowledgeSearchProvider:
         definition: ContextProviderDefinition,
         request: ContextResolutionRequest,
     ) -> ContextProviderResult:
-        """Resolve a provider request through the selected knowledge-search backend."""
+        """Resolve a provider request through acquisition and optional post-acquisition reranking."""
         if request.mode == "reference":
             return ContextProviderResult(
                 provider=definition.id,
@@ -295,6 +306,8 @@ class KnowledgeSearchProvider:
             raise ContextProviderError(
                 str(exc), category=exc.category, metadata=exc.metadata
             ) from exc
+
+        rerank_scorer = None
         try:
             retrieval = _configured_retrieval(definition.settings)
             declared_capabilities = _declared_retrieval_capabilities(backend)
@@ -317,10 +330,28 @@ class KnowledgeSearchProvider:
                     backend_id=backend_id,
                     capabilities=declared_capabilities,
                 )
+                if retrieval.reranking.enabled:
+                    scorer_id = retrieval.reranking.scorer_id
+                    scorer_version = retrieval.reranking.scorer_version
+                    if scorer_id is None or scorer_version is None:
+                        raise RetrievalConfigurationError(
+                            "enabled reranking requires an explicit scorer identity",
+                            category="unsupported_capability",
+                            metadata={
+                                "capability": "reranking",
+                                "owner": "post_acquisition",
+                            },
+                        )
+                    rerank_scorer = get_rerank_scorer(scorer_id, scorer_version)
         except RetrievalConfigurationError as exc:
             raise ContextProviderError(
                 str(exc), category=exc.category, metadata=exc.metadata
             ) from exc
+        except RerankScorerUnavailableError as exc:
+            raise ContextProviderError(
+                str(exc), category=exc.category, metadata=exc.metadata
+            ) from exc
+
         intent = SearchIntent(
             exact_terms=request.query.exact_terms,
             semantic_terms=request.query.semantic_terms,
@@ -389,6 +420,7 @@ class KnowledgeSearchProvider:
                     "reported_backend": response.backend,
                 },
             )
+
         normalized_candidates = tuple(
             _normalize_search_result(definition.id, backend_id, item)
             for item in response.results
@@ -397,7 +429,38 @@ class KnowledgeSearchProvider:
             normalized_candidates,
             scope.repository_paths,
         )
-        candidates = exact_candidates[: request.max_candidates]
+        candidate_pool = exact_candidates[: request.max_candidates]
+        candidates = candidate_pool
+        reranking_metadata: dict[str, object] | None = None
+        if retrieval is not None and retrieval.reranking.enabled and rerank_scorer is not None:
+            try:
+                query_serialization = RerankQuerySerializer().serialize(
+                    exact_terms=intent.exact_terms,
+                    semantic_terms=intent.semantic_terms,
+                    hints=intent.hints,
+                    signals=intent.signals,
+                )
+                application = apply_reranking(
+                    candidate_pool,
+                    scoring_query=query_serialization.text,
+                    backend_id=backend_id,
+                    config=retrieval.reranking,
+                    scorer=rerank_scorer,
+                )
+            except RerankingConfigurationError as exc:
+                raise ContextProviderError(
+                    str(exc), category=exc.category, metadata=exc.metadata
+                ) from exc
+            except RerankingApplicationError as exc:
+                raise ContextProviderError(
+                    str(exc), category=exc.category, metadata=exc.metadata
+                ) from exc
+            candidates = application.candidates
+            reranking_metadata = {
+                **application.metadata,
+                "scoring_query": query_serialization.to_mapping(),
+            }
+
         status = response.status
         if request.mode == "repository_source" and not candidates:
             status = "not_found"
@@ -426,6 +489,7 @@ class KnowledgeSearchProvider:
                     if retrieval is not None
                     else {"configuration": "legacy_compatible"}
                 ),
+                **({"reranking": reranking_metadata} if reranking_metadata is not None else {}),
                 **(
                     {
                         "backend_retrieval_capabilities": declared_capabilities.to_mapping()

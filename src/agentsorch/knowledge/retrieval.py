@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from typing import Literal
 
 
 RetrievalMode = Literal["lexical", "dense", "hybrid"]
 FusionStrategy = Literal["rrf"]
+RerankingParameterValue = str | int | float | bool
 
 
 class RetrievalConfigurationError(ValueError):
@@ -41,9 +43,13 @@ class EmbeddingConfig:
         provider = str(data.get("provider", cls.provider)).strip()
         model = str(data.get("model", cls.model)).strip()
         if not provider:
-            raise RetrievalConfigurationError("retrieval.dense.embedding.provider must not be empty")
+            raise RetrievalConfigurationError(
+                "retrieval.dense.embedding.provider must not be empty"
+            )
         if not model:
-            raise RetrievalConfigurationError("retrieval.dense.embedding.model must not be empty")
+            raise RetrievalConfigurationError(
+                "retrieval.dense.embedding.model must not be empty"
+            )
         return cls(provider=provider, model=model)
 
     def to_mapping(self) -> dict[str, object]:
@@ -129,12 +135,123 @@ class RetrievalToggleConfig:
 
 
 @dataclass(frozen=True)
+class RerankingConfig:
+    """Backend-neutral post-acquisition reranking intent and scorer identity."""
+
+    enabled: bool = False
+    scorer_id: str | None = None
+    scorer_version: str | None = None
+    window_size: int | None = None
+    parameters: tuple[tuple[str, RerankingParameterValue], ...] = ()
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object] | None) -> RerankingConfig:
+        """Build a fail-closed reranking configuration from its public mapping."""
+        data = dict(value or {})
+        allowed = {"enabled", "scorer", "window_size", "parameters"}
+        unknown = sorted(set(data) - allowed)
+        if unknown:
+            raise RetrievalConfigurationError(
+                "retrieval.reranking contains unsupported fields",
+                metadata={"fields": unknown},
+            )
+
+        enabled = _bool_value(data.get("enabled", False), "retrieval.reranking.enabled")
+        scorer = _mapping_value(
+            data.get("scorer"),
+            "retrieval.reranking.scorer",
+            allow_none=True,
+        )
+        scorer_id: str | None = None
+        scorer_version: str | None = None
+        if scorer is not None:
+            unknown_scorer = sorted(set(scorer) - {"id", "version"})
+            if unknown_scorer:
+                raise RetrievalConfigurationError(
+                    "retrieval.reranking.scorer contains unsupported fields",
+                    metadata={"fields": unknown_scorer},
+                )
+            scorer_id = _optional_non_empty_string(
+                scorer.get("id"), "retrieval.reranking.scorer.id"
+            )
+            scorer_version = _optional_non_empty_string(
+                scorer.get("version"), "retrieval.reranking.scorer.version"
+            )
+
+        window_size = _optional_positive_int(
+            data.get("window_size"), "retrieval.reranking.window_size"
+        )
+        raw_parameters = _mapping_value(
+            data.get("parameters"),
+            "retrieval.reranking.parameters",
+            allow_none=True,
+        )
+        parameters = tuple(
+            (str(name), _reranking_parameter_value(parameter, str(name)))
+            for name, parameter in sorted(
+                (raw_parameters or {}).items(), key=lambda item: str(item[0])
+            )
+        )
+        if any(not name for name, _value in parameters):
+            raise RetrievalConfigurationError(
+                "retrieval.reranking parameter names must not be empty"
+            )
+
+        if enabled:
+            missing = tuple(
+                field
+                for field, present in (
+                    ("scorer.id", scorer_id is not None),
+                    ("scorer.version", scorer_version is not None),
+                    ("window_size", window_size is not None),
+                )
+                if not present
+            )
+            if missing:
+                raise RetrievalConfigurationError(
+                    "enabled retrieval.reranking requires explicit scorer identity and window",
+                    category="unsupported_capability",
+                    metadata={
+                        "capability": "reranking",
+                        "owner": "post_acquisition",
+                        "missing": list(missing),
+                    },
+                )
+
+        return cls(
+            enabled=enabled,
+            scorer_id=scorer_id,
+            scorer_version=scorer_version,
+            window_size=window_size,
+            parameters=parameters,
+        )
+
+    def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping without inventing scorer defaults."""
+        result: dict[str, object] = {"enabled": self.enabled}
+        if self.scorer_id is not None or self.scorer_version is not None:
+            result["scorer"] = {
+                **({"id": self.scorer_id} if self.scorer_id is not None else {}),
+                **(
+                    {"version": self.scorer_version}
+                    if self.scorer_version is not None
+                    else {}
+                ),
+            }
+        if self.window_size is not None:
+            result["window_size"] = self.window_size
+        if self.parameters:
+            result["parameters"] = dict(self.parameters)
+        return result
+
+
+@dataclass(frozen=True)
 class RetrievalConfig:
     """Product-level retrieval intent, independent from any engine."""
 
     dense: DenseRetrievalConfig = DenseRetrievalConfig()
     hybrid: HybridRetrievalConfig = HybridRetrievalConfig()
-    reranking: RetrievalToggleConfig = RetrievalToggleConfig()
+    reranking: RerankingConfig = RerankingConfig()
     ltr: RetrievalToggleConfig = RetrievalToggleConfig()
 
     @classmethod
@@ -155,9 +272,8 @@ class RetrievalConfig:
         hybrid = HybridRetrievalConfig.from_mapping(
             _mapping_value(data.get("hybrid"), "retrieval.hybrid", allow_none=True)
         )
-        reranking = RetrievalToggleConfig.from_mapping(
-            _mapping_value(data.get("reranking"), "retrieval.reranking", allow_none=True),
-            path="retrieval.reranking",
+        reranking = RerankingConfig.from_mapping(
+            _mapping_value(data.get("reranking"), "retrieval.reranking", allow_none=True)
         )
         ltr = RetrievalToggleConfig.from_mapping(
             _mapping_value(data.get("ltr"), "retrieval.ltr", allow_none=True),
@@ -227,24 +343,8 @@ def validate_backend_retrieval(
     backend_id: str,
     capabilities: RetrievalBackendCapabilities,
 ) -> None:
-    """Fail closed when requested acquisition intent is unsupported by the backend."""
-
+    """Fail closed when requested candidate-acquisition intent is unsupported."""
     config.validate_semantics()
-
-    if config.reranking.enabled:
-        # Reranking is deliberately post-acquisition and therefore cannot be
-        # authorized by a KnowledgeSearchBackend capability bit. #115 defines
-        # the neutral opt-in only; #120 owns the post-acquisition implementation.
-        # Until that stage exists, fail explicitly rather than silently treating
-        # enabled reranking as baseline ordering.
-        raise RetrievalConfigurationError(
-            "retrieval.reranking is a post-acquisition capability not implemented by #115",
-            category="unsupported_capability",
-            metadata={
-                "capability": "reranking",
-                "owner": "post_acquisition",
-            },
-        )
 
     required: list[str] = []
     if config.mode == "lexical":
@@ -252,16 +352,10 @@ def validate_backend_retrieval(
     elif config.mode == "dense":
         required.append("dense")
     else:
-        # Report the explicitly requested fusion capability first. The backend
-        # must also expose both source channels, but "hybrid" is the clearest
-        # fail-closed reason for an unsupported hybrid request.
         required.extend(("hybrid", "dense", "lexical"))
 
-    # Reranking is deliberately absent from backend validation. It is a
-    # post-acquisition ordering capability over an already bounded candidate
-    # set, so Solr/OpenSearch/Qdrant do not own or advertise its availability.
-    # The #120 reranking boundary will replace the temporary fail-closed guard
-    # above with validation of the configured reranker/scorer.
+    # Reranking is intentionally absent: it is resolved and executed by the
+    # post-acquisition #120 boundary, never by backend capability declaration.
     if config.ltr.enabled:
         required.append("ltr")
 
@@ -292,3 +386,37 @@ def _bool_value(value: object, path: str) -> bool:
     if isinstance(value, bool):
         return value
     raise RetrievalConfigurationError(f"{path} must be boolean")
+
+
+def _optional_non_empty_string(value: object, path: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise RetrievalConfigurationError(f"{path} must be a non-empty string")
+    return value.strip()
+
+
+def _optional_positive_int(value: object, path: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise RetrievalConfigurationError(f"{path} must be a positive integer")
+    return value
+
+
+def _reranking_parameter_value(
+    value: object,
+    name: str,
+) -> RerankingParameterValue:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and isfinite(value):
+        return value
+    raise RetrievalConfigurationError(
+        "retrieval.reranking parameter values must be finite JSON scalars",
+        metadata={"parameter": name},
+    )
