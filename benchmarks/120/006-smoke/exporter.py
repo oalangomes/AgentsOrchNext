@@ -151,7 +151,7 @@ def export_snapshot(
         mode = provider_result.get("mode")
         if (
             provider_result.get("provider") == EXPECTED_PROVIDER
-            and provider_result.get("status") == "success"
+            and provider_result.get("status") == "found"
             and mode != "targeted"
             and isinstance(candidates, list)
             and candidates
