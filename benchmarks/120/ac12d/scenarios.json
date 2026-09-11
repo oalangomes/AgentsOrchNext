@@ -34,16 +34,7 @@
           "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
           "required_capabilities": []
         }
-      ],
-      "ground_truth": {
-        "benchmark006-native-implementation": [
-          "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
-          "src/modules/medicationUsage/controllers/medicationUsageController.js"
-        ],
-        "benchmark006-native-tests": [
-          "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
-        ]
-      }
+      ]
     },
     {
       "id": "006A",
@@ -71,18 +62,7 @@
           "objective": "Cover the context-switch presentation contract without introducing evaluation paths into runtime retrieval.",
           "required_capabilities": []
         }
-      ],
-      "ground_truth": {
-        "benchmark006a-rerank-implementation": [
-          "src/lib/store/subjectContextStore.ts",
-          "src/components/neuro/neuro-page-header.tsx",
-          "src/app/dashboard/page.tsx",
-          "src/components/medications/MedicationRoutineManager.tsx"
-        ],
-        "benchmark006a-rerank-tests": [
-          "tests/subject-context-contract.test.mjs"
-        ]
-      }
+      ]
     },
     {
       "id": "006B",
@@ -110,17 +90,7 @@
           "objective": "Cover the read-only history contract and required service behavior using existing test conventions.",
           "required_capabilities": []
         }
-      ],
-      "ground_truth": {
-        "benchmark006b-rerank-implementation": [
-          "lib/src/services/medication_service.dart",
-          "lib/src/models/medication_model.dart",
-          "lib/src/screens/medications_screen.dart"
-        ],
-        "benchmark006b-rerank-tests": [
-          "test/services/medication_service_test.dart"
-        ]
-      }
+      ]
     },
     {
       "id": "006C",
@@ -148,16 +118,7 @@
           "objective": "Add coverage for branch-change freshness while preserving existing cache and workspace behavior.",
           "required_capabilities": []
         }
-      ],
-      "ground_truth": {
-        "benchmark006c-rerank-implementation": [
-          "src/runtime/context_resolver.py",
-          "src/runtime/service.py"
-        ],
-        "benchmark006c-rerank-tests": [
-          "tests/unit/test_runtime/test_context_resolver.py"
-        ]
-      }
+      ]
     }
   ]
 }
