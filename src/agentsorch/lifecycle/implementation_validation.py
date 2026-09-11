@@ -273,7 +273,7 @@ def _execute_or_recover_validation(
     candidate: ArtifactCandidate,
     capability: str,
     binding_ref: str,
-    runner: ConfiguredValidationRunner,
+    runner: ConfiguredValidationRunner | None,
     source_revision: str,
     run_id: str,
 ) -> tuple[CanonicalDemandState, ValidationExecutionReceipt, str, str]:
@@ -340,6 +340,8 @@ def _execute_or_recover_validation(
         artifact=candidate,
         source_revision=source_revision,
     )
+    if runner is None:
+        raise ValueError("validation runner is unavailable and no accepted execution exists")
     raw_receipt = runner.execute(request)
     expected_refs = _validation_evidence_refs(execution_ref, raw_receipt.evidence)
     evidence_valid = (
@@ -867,69 +869,16 @@ def _route_governed_context_gap(
     )
 
 
-def accept_mutable_proposal(
-    runtime: ConfiguredLifecycleRuntime,
-    *,
-    repository: DemandRepository,
-    state: CanonicalDemandState,
-    demand: Demand,
-    sources: tuple[SourceArtifact, ...],
-    context_resolver: ContextResolver,
-    stage: StageInstance,
-    run_id: str,
-    source_request: MutableSourceRequest,
-    binding_availability: Mapping[str, bool],
+def run_configured_validations(
+    runtime: ConfiguredLifecycleRuntime, *, repository: DemandRepository,
+    state: CanonicalDemandState, stage: StageInstance, candidate: ArtifactCandidate,
+    run_id: str, binding_availability: Mapping[str, bool],
     validation_runners: Mapping[str, ConfiguredValidationRunner],
-    validation_applicability: Mapping[str, bool],
-) -> CanonicalDemandState:
-    """Validate and govern one current implementation proposal idempotently."""
-    definition = runtime.catalog.lifecycle.stage(stage.stage_id)
-    candidate = _current_proposal(repository, state, stage, definition.outputs)
-    if candidate is None:
-        return state
-    state, gap_route = _route_governed_context_gap(
-        runtime,
-        repository=repository,
-        state=state,
-        demand=demand,
-        sources=sources,
-        context_resolver=context_resolver,
-        stage=stage,
-        candidate=candidate,
-        run_id=run_id,
-    )
-    if gap_route is not _GapRouteStatus.NO_GAP:
-        return state
-    policy = runtime.catalog.policy(definition.execution_policy_ref)
-    contract = runtime.catalog.contract(
-        f"{candidate.contract_id}@{candidate.contract_version}"
-    )
-    structural = ValidationReport.for_candidate(candidate, contract)
-    if not any(item.get("id") == structural.id for item in state.validation_refs):
-        state = repository.append(
-            event_type="artifact.validated",
-            payload={"validation": structural.to_mapping()},
-            run_id=run_id,
-            lifecycle_instance_id=state.lifecycle_instance.id,
-            stage_instance_id=stage.id,
-            execution_id=candidate.execution_id,
-            causation_id=candidate.id,
-        )
-
-    compatibility = _compatibility(
-        runtime, repository, state, stage, candidate, source_request
-    )
-    if not any(item.get("id") == compatibility.id for item in state.result_compatibility_refs):
-        state = repository.append(
-            event_type="result.compatibility.recorded",
-            payload={"result_compatibility": compatibility.to_mapping()},
-            run_id=run_id,
-            lifecycle_instance_id=state.lifecycle_instance.id,
-            stage_instance_id=stage.id,
-            execution_id=candidate.execution_id,
-            causation_id=candidate.id,
-        )
-
+    validation_applicability: Mapping[str, bool], source_revision: str = "",
+) -> tuple[CanonicalDemandState, tuple[ConfiguredValidationResult, ...]]:
+    """Execute configured capabilities using the shared governed evidence ledger."""
+    policy = runtime.catalog.policy(runtime.catalog.lifecycle.stage(stage.stage_id).execution_policy_ref)
+    scope_kind = "implementation-unit" if stage.scope_ref else "demand"
     existing = {
         str(item.get("capability")): ConfiguredValidationResult.from_mapping(item)
         for item in state.configured_validation_refs
@@ -944,6 +893,35 @@ def accept_mutable_proposal(
             results.append(prior)
             continue
         eligible = policy.eligible_binding_refs
+        recorded_binding = next((binding for binding in eligible if any(
+            execution.get("id") == stable_id("validation-execution", {
+                "artifact_id": candidate.id, "capability": capability, "binding_ref": binding,
+            }) for execution in state.execution_refs)), None)
+        if recorded_binding is not None:
+            state, receipt, execution_ref, checksum = _execute_or_recover_validation(
+                runtime=runtime, repository=repository, state=state, stage=stage,
+                candidate=candidate, capability=capability, binding_ref=recorded_binding,
+                runner=None, source_revision=source_revision, run_id=run_id,
+            )
+            recovered = ConfiguredValidationResult.create(
+                stage_instance_id=stage.id, artifact_id=candidate.id, policy_ref=policy.id,
+                capability=capability, requirement=requirement_kind, applicability="applicable",
+                availability="available", eligible_binding_refs=eligible,
+                available_binding_refs=(recorded_binding,), selected_binding_ref=recorded_binding,
+                availability_evidence=tuple(
+                    {"binding_ref": binding,
+                     "availability": "available" if binding == recorded_binding else "not_evaluated",
+                     "governed_execution_ref": execution_ref if binding == recorded_binding else ""}
+                    for binding in eligible
+                ),
+                execution_ref=execution_ref, execution_result_checksum=checksum,
+                outcome=receipt.outcome, evidence_refs=receipt.evidence_refs,
+                limitation=receipt.limitation, reason=receipt.reason,
+            )
+            state = _record_validation(repository=repository, state=state, stage=stage,
+                                       result=recovered, run_id=run_id)
+            results.append(recovered)
+            continue
         availability_evidence = tuple(
             {
                 "binding_ref": binding_ref,
@@ -952,7 +930,7 @@ def accept_mutable_proposal(
                 in runtime.catalog.binding(binding_ref).capabilities,
                 "scope_eligible": (
                     not runtime.catalog.binding(binding_ref).allowed_scopes
-                    or "implementation-unit"
+                    or scope_kind
                     in runtime.catalog.binding(binding_ref).allowed_scopes
                 ),
                 "availability_probe": runtime.catalog.binding(
@@ -976,7 +954,7 @@ def accept_mutable_proposal(
                     and capability in runtime.catalog.binding(binding_ref).capabilities
                     and (
                         not runtime.catalog.binding(binding_ref).allowed_scopes
-                        or "implementation-unit"
+                        or scope_kind
                         in runtime.catalog.binding(binding_ref).allowed_scopes
                     )
                     and binding_ref in validation_runners
@@ -1008,7 +986,7 @@ def accept_mutable_proposal(
                 and capability in runtime.catalog.binding(binding_ref).capabilities
                 and (
                     not runtime.catalog.binding(binding_ref).allowed_scopes
-                    or "implementation-unit"
+                    or scope_kind
                     in runtime.catalog.binding(binding_ref).allowed_scopes
                 )
                 and binding_ref in validation_runners
@@ -1045,7 +1023,7 @@ def accept_mutable_proposal(
                     capability=capability,
                     binding_ref=binding_ref,
                     runner=validation_runners[binding_ref],
-                    source_revision=source_request.adapter.revision,
+                    source_revision=source_revision,
                     run_id=run_id,
                 )
                 result = ConfiguredValidationResult.create(
@@ -1075,6 +1053,78 @@ def accept_mutable_proposal(
             run_id=run_id,
         )
         results.append(result)
+
+    return state, tuple(results)
+
+
+def accept_mutable_proposal(
+    runtime: ConfiguredLifecycleRuntime,
+    *,
+    repository: DemandRepository,
+    state: CanonicalDemandState,
+    demand: Demand,
+    sources: tuple[SourceArtifact, ...],
+    context_resolver: ContextResolver,
+    stage: StageInstance,
+    run_id: str,
+    source_request: MutableSourceRequest,
+    binding_availability: Mapping[str, bool],
+    validation_runners: Mapping[str, ConfiguredValidationRunner],
+    validation_applicability: Mapping[str, bool],
+) -> CanonicalDemandState:
+    """Validate and govern one current implementation proposal idempotently."""
+    definition = runtime.catalog.lifecycle.stage(stage.stage_id)
+    candidate = _current_proposal(repository, state, stage, definition.outputs)
+    if candidate is None:
+        return state
+    state, gap_route = _route_governed_context_gap(
+        runtime,
+        repository=repository,
+        state=state,
+        demand=demand,
+        sources=sources,
+        context_resolver=context_resolver,
+        stage=stage,
+        candidate=candidate,
+        run_id=run_id,
+    )
+    if gap_route is not _GapRouteStatus.NO_GAP:
+        return state
+    contract = runtime.catalog.contract(
+        f"{candidate.contract_id}@{candidate.contract_version}"
+    )
+    structural = ValidationReport.for_candidate(candidate, contract)
+    if not any(item.get("id") == structural.id for item in state.validation_refs):
+        state = repository.append(
+            event_type="artifact.validated",
+            payload={"validation": structural.to_mapping()},
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            execution_id=candidate.execution_id,
+            causation_id=candidate.id,
+        )
+
+    compatibility = _compatibility(
+        runtime, repository, state, stage, candidate, source_request
+    )
+    if not any(item.get("id") == compatibility.id for item in state.result_compatibility_refs):
+        state = repository.append(
+            event_type="result.compatibility.recorded",
+            payload={"result_compatibility": compatibility.to_mapping()},
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            execution_id=candidate.execution_id,
+            causation_id=candidate.id,
+        )
+
+    state, results = run_configured_validations(
+        runtime, repository=repository, state=state, stage=stage, candidate=candidate,
+        run_id=run_id, binding_availability=binding_availability,
+        validation_runners=validation_runners, validation_applicability=validation_applicability,
+        source_revision=source_request.adapter.revision,
+    )
 
     state, gate = _implementation_ready_evaluation(
         runtime,

@@ -479,6 +479,10 @@ def resume_incomplete_governance(
     candidates = runtime._current_stage_candidates(
         repository, state, stage.id, definition
     )
+    from agentsorch.lifecycle.assessment_evidence import validations_pending
+    from agentsorch.lifecycle.configured import ConfiguredLifecycleRuntime
+    if validations_pending(cast(ConfiguredLifecycleRuntime, runtime_value), state, stage, definition):
+        return state, False
     validations = runtime._validation_reports(state)
     unit_candidates, candidate_errors, relationship_errors = (
         runtime._derive_implementation_unit_candidates(

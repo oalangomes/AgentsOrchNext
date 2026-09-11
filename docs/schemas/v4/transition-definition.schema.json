@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v4/transition-definition.schema.json",
+  "title": "TransitionDefinition v4",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "from_stage_id",
+    "outcome",
+    "scope_strategy"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 4
+    },
+    "from_stage_id": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "target_stage_id": {
+      "type": "string"
+    },
+    "terminal_status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "max_uses": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope_strategy": {
+      "enum": [
+        "unscoped",
+        "preserve_origin",
+        "affected_scopes"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "target_stage_id"
+      ]
+    },
+    {
+      "required": [
+        "terminal_status"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

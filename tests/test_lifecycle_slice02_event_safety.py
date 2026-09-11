@@ -26,6 +26,7 @@ from tests.test_lifecycle_slice02 import (
     _advance,
     _advance_happy_solution,
     _catalog,
+    _migration_catalog,
     _decision_result,
     _demand,
     _functional_result,
@@ -36,7 +37,7 @@ from tests.test_lifecycle_slice02 import (
 
 
 def _legacy_catalog():
-    current = _catalog()
+    current = _migration_catalog()
     old_functional = StageDefinition.from_mapping(
         {
             "schema_version": 1,
@@ -91,7 +92,7 @@ def _persist_legacy_slice01(tmp_path: Path):
     )
     assert result.state is not None
     assert result.state.state_schema_version == 4
-    return DemandRepository(tmp_path, _demand().id), _catalog().lifecycle
+    return DemandRepository(tmp_path, _demand().id), _migration_catalog().lifecycle
 
 
 def _pb_ref(state):

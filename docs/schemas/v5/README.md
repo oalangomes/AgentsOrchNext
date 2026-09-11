@@ -53,3 +53,11 @@ human-action side effects.
 Slice 02 may execute/revisit Solution Definition and Functional Design. It stops
 when a successful Functional Design transition releases Technical Discovery as
 `READY`; Technical Discovery execution belongs to the next slice.
+
+## LifecycleDefinition v5
+
+`lifecycle-definition.schema.json` v5 retains all v4 reference configuration
+fields and accepts TransitionDefinition v4 `affected_scopes` routes alongside
+legacy transition versions. This is independent of CanonicalDemandState v7,
+which already represents Gap scopes, transition use counters, stage lineage,
+configured validation results and artifact revisions without new state fields.

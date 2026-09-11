@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 9 de setembro de 2026.
+Data de referencia: 10 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
@@ -12,7 +12,9 @@ unidade. O Slice 04A permite execucao mutavel scoped com fake deterministico
 sobre arquivos reais e termina em `ImplementationResult` PROPOSED. O Slice 04B
 avalia validations configuradas, compatibilidade relevante, aceite, correction
 e context gap scoped; o join current-only libera exatamente um
-`quality-assurance` READY. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+`quality-assurance` READY. O Slice 05A executa QA governada, agrega evidencias
+por unidade, avalia `qa-ready` e libera `delivery-readiness` READY depois de
+aprovar o QAAssessment. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -61,6 +63,27 @@ Demand -> ExecutionPlan -> CanonicalContextState
   de origem e tem no maximo 2 usos configurados;
   join considera occurrences current e replay/recovery nao repetem validators
   nem efeitos externos.
+
+- Slice 05A: QAAssessment `qa-assessment@1` proposto, avaliado pelo composite
+  `qa-ready` (schema, validations, traceability/coverage e blockers) e aprovado
+  antes de `completed`; recommendation e claims do executor nao governam;
+- QA consome inputs current aprovados e validations/limitations via
+  ContextNeed/View/Envelope. Validations reutilizam o ledger da #45 e preservam
+  PASS/FAIL/UNAVAILABLE/NOT_APPLICABLE; corrections usam a mesma StageInstance;
+- Gap governado pode retornar de QA para uma ou varias units via
+  `affected_scopes`, sem reiniciar units nao afetadas. Scopes vazios/desconhecidos
+  nao roteiam e duplicados sao normalizados antes da persistencia;
+- cada backward transition de QA permite 2 usos por LifecycleInstance. O join
+  usa somente occurrences current e cria uma nova QA depois das correcoes;
+- loops upstream preservam units com inputs comprovadamente equivalentes;
+  mudancas compartilhadas e gaps relevantes exigem reavaliacao. Historico e
+  membership original de unit sets permanecem intactos;
+- replay e recovery preservam gaps, approvals, contadores e releases parciais
+  sem repetir efeitos aceitos. Delivery termina em READY, sem execution.
+  O Harness de QA possui 37 cenarios aprovados; a suite completa passou com
+  1472 testes aprovados e os 2 skips Solr existentes. Branch coverage: 84.0916%,
+  frente a 83.9228% na base `b97a521`. Matriz AC-01 a AC-20 e audit em
+  `docs/exec-plans/issue-46-quality-assurance.md`.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

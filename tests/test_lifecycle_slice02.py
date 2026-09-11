@@ -40,6 +40,22 @@ def _catalog() -> LifecycleConfigurationCatalog:
     )
 
 
+def _migration_catalog() -> LifecycleConfigurationCatalog:
+    """Freeze the v4 migration target independently of new reference-pack routes."""
+    current = _catalog()
+    transitions = tuple(
+        replace(
+            item, schema_version=1, scope_strategy="", max_uses=None,
+            preserve_scope=True if item.outcome == "implementation_gap" else None,
+        )
+        if item.from_stage_id == "quality-assurance" else item
+        for item in current.lifecycle.transitions
+    )
+    return replace(current, lifecycle=replace(
+        current.lifecycle, schema_version=4, transitions=transitions,
+    ))
+
+
 def _demand() -> Demand:
     return Demand(id="demand-slice02", goal="prove governed functional lifecycle")
 
@@ -404,8 +420,9 @@ def test_correction_bound_blocks_third_correction_without_execution(tmp_path: Pa
     assert executor.calls == 4
     assert blocked.state.stage(functional.id).status == "blocked"
     events = DemandRepository(tmp_path, _demand().id).events.read_all()
-    assert events[-1].type == "stage.blocked"
-    assert events[-1].payload["reason"] == "correction_limit_exceeded"
+    assert third.state.stage(functional.id).status == "blocked"
+    blocks = [event for event in events if event.type == "stage.blocked"]
+    assert blocks[-1].payload["reason"] == "correction_limit_exceeded"
     assert not any(item.stage_instance_id == functional.id for item in blocked.state.stage_outcomes)
 
 
@@ -611,7 +628,7 @@ def test_replay_reconstructs_lineage_gaps_counters_and_artifact_versions_without
     assert replayed.current_applicable_stage_instance("functional-design", "").visit == 2
 
 
-def test_slice02_contract_versions_are_lossless_and_old_stage_cannot_smuggle_v4_fields() -> None:
+def test_contract_versions_preserve_outcome_gates_and_reject_old_stage_fields() -> None:
     catalog = _catalog()
     functional = catalog.lifecycle.stage("functional-design")
     assert functional.schema_version == 4
@@ -619,7 +636,7 @@ def test_slice02_contract_versions_are_lossless_and_old_stage_cannot_smuggle_v4_
     validate_canonical_contract("stage-definition.schema.json", canonical, version=4)
     assert canonical["outcome_gate_refs"] == {"architecture_gap": ["architecture-gap-valid"]}
     lifecycle = to_canonical_lifecycle_definition(catalog.lifecycle)
-    validate_canonical_contract("lifecycle-definition.schema.json", lifecycle, version=4)
+    validate_canonical_contract("lifecycle-definition.schema.json", lifecycle, version=catalog.lifecycle.schema_version)
 
     with pytest.raises(ValueError, match="unknown StageDefinition fields"):
         StageDefinition.from_mapping(

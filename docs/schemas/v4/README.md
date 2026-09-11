@@ -23,3 +23,11 @@ The v4 schema retains the strict expected ArtifactContract shape from v3 and
 requires every `required_input_contract_refs` entry to use the canonical
 `id@positive-version` form. It does not weaken predecessor fields to arbitrary
 objects or strings.
+
+## TransitionDefinition v4
+
+`transition-definition.schema.json` v4 adds the explicit `affected_scopes`
+strategy. It resolves a deterministic, nonempty subset of canonical target
+ImplementationUnits from the outcome gate's governed Gap refs. It does not
+infer scope from an unscoped origin, and each multi-target route consumes one
+configured transition use. v1/v2/v3 remain frozen and losslessly readable.

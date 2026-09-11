@@ -1,4 +1,4 @@
-schema_version: 4
+schema_version: 5
 id: new-project-v1
 version: 1
 entry_stage: solution-definition
@@ -22,7 +22,7 @@ transitions:
   - {from: implementation, outcome: completed, to: quality-assurance}
   - {schema_version: 3, from: implementation, outcome: context_gap, to: implementation-design, max_uses: 2, scope_strategy: preserve_origin}
   - {from: quality-assurance, outcome: completed, to: delivery-readiness}
-  - {from: quality-assurance, outcome: implementation_gap, to: implementation, preserve_scope: true}
-  - {from: quality-assurance, outcome: functional_gap, to: functional-design}
-  - {from: quality-assurance, outcome: architecture_gap, to: solution-definition}
+  - {schema_version: 4, from: quality-assurance, outcome: implementation_gap, to: implementation, max_uses: 2, scope_strategy: affected_scopes}
+  - {schema_version: 2, from: quality-assurance, outcome: functional_gap, to: functional-design, max_uses: 2, scope_strategy: unscoped}
+  - {schema_version: 2, from: quality-assurance, outcome: architecture_gap, to: solution-definition, max_uses: 2, scope_strategy: unscoped}
   - {from: delivery-readiness, outcome: completed, to: completed}
