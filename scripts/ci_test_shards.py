@@ -13,26 +13,41 @@ import sys
 from pathlib import Path
 
 SHARDS = (
-    "lifecycle",
+    "lifecycle-core",
+    "lifecycle-recovery",
+    "lifecycle-golden",
     "context-retrieval",
     "repository",
     "knowledge-backends",
     "core-runtime",
 )
 
-LIFECYCLE_FILES = {
-    "test_execution_attempt_lease_fencing.py",
-    "test_governed_post_execution_recovery.py",
-    "test_governed_state.py",
+LIFECYCLE_GOLDEN_FILES = {
     "test_implementation_validation_acceptance.py",
     "test_quality_assessment_acceptance.py",
+    "test_scoped_mutable_execution.py",
+}
+
+LIFECYCLE_RECOVERY_FILES = {
+    "test_execution_attempt_lease_fencing.py",
+    "test_governed_post_execution_recovery.py",
     "test_resumable_governance_boundaries.py",
     "test_resumable_post_execution_governance.py",
     "test_resumable_selective_correction_governance.py",
-    "test_scoped_mutable_execution.py",
-    "test_technical_discovery_scoped_design.py",
     "test_unit_set_and_transition_recovery.py",
 }
+
+LIFECYCLE_CORE_FILES = {
+    "test_governed_state.py",
+    "test_technical_discovery_scoped_design.py",
+}
+
+LIFECYCLE_RECOVERY_TOKENS = (
+    "recovery",
+    "replay",
+    "resumable",
+    "fencing",
+)
 
 CONTEXT_PREFIXES = (
     "test_context",
@@ -86,8 +101,16 @@ def _collect_test_files() -> tuple[Path, ...]:
 
 def _classify(path: Path) -> str:
     name = path.name
-    if name.startswith("test_lifecycle_") or name in LIFECYCLE_FILES:
-        return "lifecycle"
+    if name in LIFECYCLE_GOLDEN_FILES:
+        return "lifecycle-golden"
+    if name in LIFECYCLE_RECOVERY_FILES:
+        return "lifecycle-recovery"
+    if name.startswith("test_lifecycle_"):
+        if any(token in name for token in LIFECYCLE_RECOVERY_TOKENS):
+            return "lifecycle-recovery"
+        return "lifecycle-core"
+    if name in LIFECYCLE_CORE_FILES:
+        return "lifecycle-core"
     if name.startswith(CONTEXT_PREFIXES):
         return "context-retrieval"
     if name.startswith("test_repository_"):
@@ -112,6 +135,14 @@ def _check(partition: dict[str, tuple[Path, ...]], files: tuple[Path, ...]) -> N
     empty = [shard for shard in SHARDS if not partition[shard]]
     if empty:
         raise SystemExit(f"test shard partition contains empty shards: {', '.join(empty)}")
+
+    golden_names = {path.name for path in partition["lifecycle-golden"]}
+    missing_golden = sorted(LIFECYCLE_GOLDEN_FILES - golden_names)
+    if missing_golden:
+        raise SystemExit(
+            "lifecycle-golden is missing required acceptance harnesses: "
+            + ", ".join(missing_golden)
+        )
 
     print(f"Collected {len(files)} test files; exact shard cover verified.")
     for shard in SHARDS:
