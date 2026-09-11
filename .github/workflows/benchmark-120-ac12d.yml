@@ -117,6 +117,7 @@ jobs:
             benchmarks/120/ac12d/aggregate.py
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           root = Path('benchmarks/120/ac12d')
