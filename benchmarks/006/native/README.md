@@ -160,17 +160,29 @@ satisfaction, or alias tuning.
 
 `benchmarks/006/config/config.yaml` remains byte-identical.
 
-The future runner copies it to an isolated temporary config directory and
-changes only:
+The default native runner copies it to an isolated temporary config directory
+and changes only:
 
 ```text
 projection_version: "2" -> "3"
 ```
 
-The temporary config retains the Arm A providers and all other settings.
-Before native resolution, the Solr rebuild artifact must prove the frozen
+That legacy/default path remains unchanged. The #112 retrieval experiment adds
+three explicit wrapper arms over the same isolated temporary config:
+`run-solr-lexical.sh`, `run-solr-dense.sh`, and
+`run-solr-hybrid.sh`. Those wrappers add only the backend-neutral
+`settings.retrieval` block after the Projection v3 mutation. They do not
+change Solr backend settings, provider order/policy, ContextNeed, QueryPlanning,
+Resolver/P6, satisfaction thresholds, corpus revision, ground truth, or
+candidate budgets.
+
+Dense and hybrid rebuilds use that same neutral retrieval policy to select the
+embedding provider/model for indexing, so query-time identity can be checked
+against the active snapshot. The rebuild artifact must always prove the frozen
 corpus revision/checksum, Projection version 3, frozen Projection fingerprint,
-and a ready snapshot. Any drift aborts.
+and ready status. Dense/hybrid arms additionally prove embedding
+provider/model/dimensions and serializer mode/version/fingerprint. Explicit
+lexical arms fail if vector identity leaks into the snapshot. Any drift aborts.
 
 The historical config also enables Argos translation for the legacy planner.
 That configuration is **not** passed into the native
@@ -257,7 +269,8 @@ frozen validator.
 
 ## Future real execution
 
-Only after independent harness audit:
+Only after independent harness audit, the historical/default native path
+remains:
 
 ```bash
 bash benchmarks/006/native/run.sh \
@@ -266,8 +279,33 @@ bash benchmarks/006/native/run.sh \
   80
 ```
 
-The final `80` is the frozen request-global cumulative per-provider admission
-limit. Other values fail explicitly.
+The controlled Solr retrieval comparison uses separate commands:
 
-**The real NeuroTrack corpus is not executed or indexed as part of this harness
-implementation.**
+```bash
+bash benchmarks/006/native/run-solr-lexical.sh /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-solr-dense.sh   /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+bash benchmarks/006/native/run-solr-hybrid.sh  /path/to/NeuroTrack_MS /path/to/.venv/bin/python 80
+```
+
+The final `80` remains the frozen request-global cumulative per-provider
+admission limit. Other values fail explicitly. Each explicit retrieval arm
+writes `retrieval-arm.json` beside the execution/index artifacts so the
+backend mode, fusion strategy, and embedding identity used by the measurement
+remain auditable.
+
+## Measured Solr retrieval comparison — 2026-09-08
+
+The first controlled #112 Solr lexical/dense/hybrid measurement has now been
+executed against the frozen NeuroTrack corpus. The evidence is recorded in
+[`docs/benchmarks/benchmark-006-solr-dense-hybrid-2026-09-08.md`](../../../docs/benchmarks/benchmark-006-solr-dense-hybrid-2026-09-08.md).
+
+Summary:
+
+- lexical: 1/3 initial -> 3/3 final, FC0;
+- dense-only: 3/3 initial -> 3/3 final, FC0;
+- hybrid/RRF: 3/3 initial -> 3/3 final, FC0.
+
+Dense improved initial GT acquisition. Hybrid preserved 3/3 but did not add
+recall over dense-only in this corpus. The measured record also preserves the
+separate unresolved-context finding at the RequirementSatisfaction/grounding
+boundary; no benchmark-driven tuning is authorized by that observation.

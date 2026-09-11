@@ -4,10 +4,13 @@ from dataclasses import fields, replace
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from agentsorch.configuration import load_config
 from agentsorch.context import ContextBuilder
 from agentsorch.context.resolution import (
     ContextProviderDefinition,
+    ContextProviderError,
     ContextQuery,
     ContextResolutionRequest,
     ContextResolver,
@@ -16,6 +19,11 @@ from agentsorch.context.resolution import (
     RepositorySourceReference,
 )
 from agentsorch.contracts import CanonicalContextState, Demand, RunEvent
+from agentsorch.knowledge.retrieval import (
+    RetrievalBackendCapabilities,
+    RetrievalConfig,
+    RetrievalConfigurationError,
+)
 from agentsorch.knowledge.search import (
     KnowledgeSearchProvider,
     KnowledgeSearchResponse,
@@ -26,6 +34,9 @@ from agentsorch.knowledge.search import (
     register_knowledge_search_backend,
 )
 from agentsorch.knowledge.backends.local_semantic import LocalSemanticBackend, LocalSemanticCodeProvider
+from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
+from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
+from agentsorch.knowledge.backends.solr import SolrBackend
 from agentsorch.models import (
     ContextProfileDefinition,
     EvidenceRequirement,
@@ -36,9 +47,40 @@ from agentsorch.context.query.planning import QuerySignal
 from agentsorch.state import StateReducer
 
 
-class FixtureSearchBackend:
+class LegacyFixtureSearchBackend:
+    """Pre-#115 backend shape used to prove compatibility without declarations."""
+
     def __init__(self, backend_id: str) -> None:
         self.backend_id = backend_id
+        self.calls: list[
+            tuple[SearchIntent, SearchScope, tuple[SearchRequirement, ...]]
+        ] = []
+
+    def search(
+        self,
+        intent: SearchIntent,
+        scope: SearchScope,
+        requirements: tuple[SearchRequirement, ...],
+    ) -> KnowledgeSearchResponse:
+        self.calls.append((intent, scope, requirements))
+        return KnowledgeSearchResponse(
+            backend=self.backend_id,
+            status="success",
+            results=(),
+        )
+
+
+class FixtureSearchBackend:
+    def __init__(
+        self,
+        backend_id: str,
+        *,
+        retrieval_capabilities: RetrievalBackendCapabilities | None = None,
+    ) -> None:
+        self.backend_id = backend_id
+        self.retrieval_capabilities = (
+            retrieval_capabilities or RetrievalBackendCapabilities(lexical=True)
+        )
         self.calls: list[
             tuple[SearchIntent, SearchScope, tuple[SearchRequirement, ...]]
         ] = []
@@ -557,3 +599,305 @@ def test_local_backend_never_exceeds_scope_and_reports_stable_pre_cutoff_order(
     )
     assert len(explicit_lower_cap.results) == 2
     assert explicit_lower_cap.metadata["output_limit"] == 2
+
+
+
+def test_retrieval_config_defaults_to_current_lexical_behavior() -> None:
+    config = RetrievalConfig.from_mapping(None)
+
+    assert config.mode == "lexical"
+    assert config.dense.enabled is False
+    assert config.hybrid.enabled is False
+    assert config.reranking.enabled is False
+    assert config.ltr.enabled is False
+    assert config.dense.embedding.provider == "ollama"
+    assert config.dense.embedding.model == "embeddinggemma"
+
+
+def test_hybrid_requires_dense() -> None:
+    with pytest.raises(
+        RetrievalConfigurationError,
+        match="requires retrieval.dense.enabled",
+    ):
+        RetrievalConfig.from_mapping(
+            {
+                "dense": {"enabled": False},
+                "hybrid": {"enabled": True, "strategy": "rrf"},
+            }
+        )
+
+
+def test_provider_rejects_unsupported_dense_before_backend_execution(
+    tmp_path: Path,
+) -> None:
+    backend = FixtureSearchBackend("fixture-lexical")
+    register_knowledge_search_backend(backend, replace=True)
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code", "implementation"),
+        settings={
+            "backend": backend.backend_id,
+            "retrieval": {
+                "dense": {
+                    "enabled": True,
+                    "embedding": {
+                        "provider": "ollama",
+                        "model": "embeddinggemma",
+                    },
+                },
+                "hybrid": {"enabled": False, "strategy": "rrf"},
+            },
+        },
+    )
+
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "backend": backend.backend_id,
+        "capability": "dense",
+    }
+    assert backend.calls == []
+
+
+def test_provider_passes_neutral_dense_intent_without_leaking_it_to_backend_settings(
+    tmp_path: Path,
+) -> None:
+    backend = FixtureSearchBackend(
+        "fixture-dense",
+        retrieval_capabilities=RetrievalBackendCapabilities(dense=True),
+    )
+    register_knowledge_search_backend(backend, replace=True)
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code", "implementation"),
+        settings={
+            "backend": backend.backend_id,
+            "retrieval": {
+                "dense": {
+                    "enabled": True,
+                    "embedding": {
+                        "provider": "ollama",
+                        "model": "embeddinggemma",
+                    },
+                }
+            },
+            "backend_settings": {"endpoint": "fixture"},
+        },
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    scope = backend.calls[0][1]
+    assert scope.retrieval is not None
+    assert scope.retrieval.mode == "dense"
+    assert scope.retrieval.dense.embedding.provider == "ollama"
+    assert scope.retrieval.dense.embedding.model == "embeddinggemma"
+    assert scope.settings == {"endpoint": "fixture"}
+    assert result.metadata["retrieval"]["mode"] == "dense"
+
+
+def test_legacy_provider_configuration_remains_unmodified(tmp_path: Path) -> None:
+    backend = FixtureSearchBackend("fixture-legacy")
+    register_knowledge_search_backend(backend, replace=True)
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code", "implementation"),
+        settings={
+            "backend": backend.backend_id,
+            "backend_settings": {"endpoint": "fixture"},
+        },
+    )
+
+    KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    scope = backend.calls[0][1]
+    assert scope.retrieval is None
+    assert scope.settings == {"endpoint": "fixture"}
+
+
+
+def test_legacy_backend_without_capability_declaration_keeps_old_config_behavior(
+    tmp_path: Path,
+) -> None:
+    backend = LegacyFixtureSearchBackend("legacy-no-declaration")
+    register_knowledge_search_backend(cast(object, backend), replace=True)  # type: ignore[arg-type]
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code"),
+        settings={"backend": backend.backend_id},
+    )
+
+    result = KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert result.status == "success"
+    assert len(backend.calls) == 1
+    assert "backend_retrieval_capabilities" not in result.metadata
+
+
+def test_new_retrieval_config_requires_backend_capability_declaration(
+    tmp_path: Path,
+) -> None:
+    backend = LegacyFixtureSearchBackend("legacy-no-declaration-new-config")
+    register_knowledge_search_backend(cast(object, backend), replace=True)  # type: ignore[arg-type]
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code"),
+        settings={
+            "backend": backend.backend_id,
+            "retrieval": {
+                "dense": {"enabled": True},
+                "hybrid": {"enabled": False},
+            },
+        },
+    )
+
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "backend": backend.backend_id,
+        "capability": "dense",
+    }
+    assert backend.calls == []
+
+
+
+def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
+    assert LocalSemanticBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": True,
+        "dense": False,
+        "hybrid": False,
+        "reranking": False,
+        "ltr": False,
+    }
+    assert SolrBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": True,
+        "dense": True,
+        "hybrid": True,
+        "reranking": False,
+        "ltr": False,
+    }
+    assert OpenSearchBackend.retrieval_capabilities == LocalSemanticBackend.retrieval_capabilities
+    assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": False,
+        "dense": True,
+        "hybrid": False,
+        "reranking": False,
+        "ltr": False,
+    }
+
+
+
+@pytest.mark.parametrize(
+    ("dense_enabled", "hybrid_enabled", "expected_mode"),
+    [
+        (False, False, "lexical"),
+        (True, False, "dense"),
+        (True, True, "hybrid"),
+    ],
+)
+def test_retrieval_mode_matrix_for_valid_combinations(
+    dense_enabled: bool,
+    hybrid_enabled: bool,
+    expected_mode: str,
+) -> None:
+    config = RetrievalConfig.from_mapping(
+        {
+            "dense": {"enabled": dense_enabled},
+            "hybrid": {"enabled": hybrid_enabled, "strategy": "rrf"},
+        }
+    )
+
+    assert config.mode == expected_mode
+
+
+def test_qdrant_rejects_hybrid_capability_before_network_execution(
+    tmp_path: Path,
+) -> None:
+    definition = ContextProviderDefinition(
+        id="search",
+        adapter="knowledge-search",
+        capabilities=("discovery", "code", "implementation"),
+        settings={
+            "backend": "qdrant-vector",
+            "retrieval": {
+                "dense": {
+                    "enabled": True,
+                    "embedding": {
+                        "provider": "ollama",
+                        "model": "embeddinggemma",
+                    },
+                },
+                "hybrid": {"enabled": True, "strategy": "rrf"},
+            },
+        },
+    )
+
+    with pytest.raises(ContextProviderError) as exc_info:
+        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+
+    assert exc_info.value.category == "unsupported_capability"
+    assert exc_info.value.metadata == {
+        "backend": "qdrant-vector",
+        "capability": "hybrid",
+    }
+
+
+
+def test_invalid_hybrid_mode_fails_during_configuration_load(tmp_path: Path) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  local-semantic-code:\n"
+            "    settings:\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: false\n"
+            "        hybrid:\n"
+            "          enabled: true\n"
+            "          strategy: rrf\n"
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        RetrievalConfigurationError,
+        match="requires retrieval.dense.enabled",
+    ):
+        load_config(tmp_path, include_global=False)
+
+
+def test_backend_support_is_not_confused_with_configuration_semantics(
+    tmp_path: Path,
+) -> None:
+    config_dir = tmp_path / ".agentsorch"
+    config_dir.mkdir()
+    (config_dir / "config.yaml").write_text(
+        (
+            "context_providers:\n"
+            "  local-semantic-code:\n"
+            "    settings:\n"
+            "      retrieval:\n"
+            "        dense:\n"
+            "          enabled: true\n"
+            "        hybrid:\n"
+            "          enabled: false\n"
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(tmp_path, include_global=False)
+
+    retrieval = config.context_providers["local-semantic-code"].settings["retrieval"]
+    assert isinstance(retrieval, dict)
+    assert retrieval["dense"]["enabled"] is True

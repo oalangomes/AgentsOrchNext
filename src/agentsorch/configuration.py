@@ -15,6 +15,7 @@ from agentsorch.context.resolution import ContextProviderDefinition, ContextReso
 from agentsorch.models import CoderDefinition, ContextProfileDefinition, PolicyDefinition
 from agentsorch.context.query.planning import QueryPlanningPolicy
 from agentsorch.knowledge.repository.knowledge import RepositoryKnowledgeManifest, load_repository_knowledge
+from agentsorch.knowledge.retrieval import RetrievalConfig, RetrievalConfigurationError
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class LocalPersistenceConfig:
 
     backend: str
     sqlite_path: Path
+
     @classmethod
     def from_mapping(
         cls,
@@ -207,6 +209,7 @@ def _build_config(
         provider_id: ContextProviderDefinition.from_mapping(provider_id, _expect_mapping(value))
         for provider_id, value in raw_providers.items()
     }
+    _validate_retrieval_configuration(providers)
     resolution = ContextResolutionPolicy.from_mapping(raw_resolution)
     if default_profile not in profiles:
         raise ValueError(f"unknown default context profile {default_profile!r}")
@@ -245,6 +248,25 @@ def _build_config(
         sources=tuple(sources),
         repository_knowledge=RepositoryKnowledgeManifest(),
     )
+
+
+def _validate_retrieval_configuration(
+    providers: dict[str, ContextProviderDefinition],
+) -> None:
+    """Validate neutral retrieval semantics while preserving legacy definitions."""
+
+    for provider in providers.values():
+        if provider.adapter != "knowledge-search" or "retrieval" not in provider.settings:
+            continue
+        raw = provider.settings.get("retrieval")
+        if raw is None:
+            RetrievalConfig.from_mapping(None)
+            continue
+        if not isinstance(raw, dict):
+            raise RetrievalConfigurationError(
+                f"context provider {provider.id!r} retrieval must be an object"
+            )
+        RetrievalConfig.from_mapping({str(key): value for key, value in raw.items()})
 
 
 def _read_json(path: Path) -> dict[str, object]:

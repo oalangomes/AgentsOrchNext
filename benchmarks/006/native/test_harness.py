@@ -33,6 +33,7 @@ from harness import (
     _all_plan_audits,
     assert_native_defaults,
     build_demand,
+    configure_solr_retrieval_arm,
     create_temporary_benchmark_config,
     environment_for_native_run,
     load_context_need_fixture,
@@ -484,6 +485,54 @@ def test_temporary_config_changes_only_projection_and_preserves_provider_parity(
         "repository-knowledge",
         "github-issues",
     )
+
+
+@pytest.mark.parametrize(
+    ("mode", "dense_enabled", "hybrid_enabled"),
+    (
+        ("lexical", False, False),
+        ("dense", True, False),
+        ("hybrid", True, True),
+    ),
+)
+def test_solr_retrieval_arms_change_only_neutral_retrieval_policy(
+    tmp_path: Path,
+    mode: str,
+    dense_enabled: bool,
+    hybrid_enabled: bool,
+) -> None:
+    target_dir = tmp_path / mode
+    target = create_temporary_benchmark_config(ARM_A_CONFIG.parent, target_dir)
+    before = yaml.safe_load(target.read_text(encoding="utf-8"))
+    backend_before = copy.deepcopy(
+        before["context_providers"]["solr-knowledge"]["settings"]["backend_settings"]
+    )
+
+    configure_solr_retrieval_arm(
+        target,
+        mode=mode,
+        embedding_provider="ollama",
+        embedding_model="embeddinggemma",
+    )
+
+    after = yaml.safe_load(target.read_text(encoding="utf-8"))
+    settings = after["context_providers"]["solr-knowledge"]["settings"]
+    assert settings["backend_settings"] == backend_before
+    assert settings["retrieval"] == {
+        "dense": {
+            "enabled": dense_enabled,
+            "embedding": {
+                "provider": "ollama",
+                "model": "embeddinggemma",
+            },
+        },
+        "hybrid": {
+            "enabled": hybrid_enabled,
+            "strategy": "rrf",
+        },
+        "reranking": {"enabled": False},
+        "ltr": {"enabled": False},
+    }
 
 
 def test_execution_modules_do_not_import_validator_or_ground_truth() -> None:

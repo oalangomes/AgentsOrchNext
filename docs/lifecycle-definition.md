@@ -224,11 +224,6 @@ produce -> validate -> correct -> validate
 
 Esse loop deve ser bounded por policy.
 
-`TransitionDefinition` v3 torna a recuperacao scoped explicita. A estrategia
-`preserve_origin` cria somente a occurrence do target correspondente a
-`StageInstance.scope_ref` de origem e pode declarar `max_uses`; ela nao reabre
-automaticamente scopes irmas nem substitui o join current-only.
-
 Já um gap que retorna a outra responsabilidade é loop de lifecycle:
 
 ```text

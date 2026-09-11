@@ -31,6 +31,7 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
     """
 
     def sync(self, workspace: Path) -> RepositorySyncOutcome:
+        """Synchronize repository state while preserving persistent index contracts."""
         repository = self.indexer.resolve_repository_identity(workspace)
         try:
             snapshot = self.store.load_snapshot(repository)
@@ -48,6 +49,12 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
                 workspace,
                 previous_revision=snapshot.revision,
                 reason="indexing_contract_changed",
+            )
+        if not self.store.embedding_snapshot_matches(snapshot):
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="embedding_identity_changed",
             )
 
         plan = self.detector.plan(
@@ -96,7 +103,7 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
                 indexing_duration_ms=indexing_duration_ms,
             )
 
-        if plan.mode == "git-delta":
+        if plan.mode == "git-delta" and self.store.embedding_provider is None:
             storage = targeted_incremental_sync(
                 self.store,
                 result,
@@ -104,6 +111,9 @@ class TargetedGitAwareSolrSynchronizer(DocumentAwareGitSolrSynchronizer):
                 previous_snapshot=snapshot,
             )
         else:
+            # Vector updates use the standard transactional path so rollback can
+            # restore persisted raw vectors without depending on the embedding
+            # provider that may have caused the failed mutation.
             storage = self.store.incremental_sync(result)
         return RepositorySyncOutcome(
             storage=storage,
@@ -155,6 +165,18 @@ def targeted_incremental_sync(
 
     store._ensure_complete(result)
     store._ensure_snapshot_compatible(previous_snapshot)
+    if store.embedding_provider is not None:
+        return store.incremental_sync(result)
+    if not store.embedding_snapshot_matches(previous_snapshot):
+        raise KnowledgeSearchError(
+            "Solr embedding identity changed; targeted incremental sync requires rebuild",
+            category="index_stale",
+            metadata={
+                "repository": result.repository,
+                "rebuild_required": True,
+                "reason": "embedding_identity_changed",
+            },
+        )
     started = store.timer()
     changes = result.changes
     upserts = (*changes.added, *(item.document for item in changes.updated))
