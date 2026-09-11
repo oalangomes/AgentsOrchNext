@@ -94,7 +94,7 @@ def _execution() -> dict[str, object]:
                     "providers": [
                         {
                             "provider": "solr-knowledge",
-                            "status": "success",
+                            "status": "found",
                             "mode": "discovery",
                             "candidates": [candidate],
                             "metadata": {
@@ -114,7 +114,7 @@ def _execution() -> dict[str, object]:
                 "context_need_ref": "need-code",
                 "provider": "solr-knowledge",
                 "mode": "discovery",
-                "status": "success",
+                "status": "found",
                 "requested_max_candidates_best_evidence": 40,
                 "candidates_returned": 1,
                 "candidates_admitted": 1,
@@ -159,6 +159,59 @@ def test_exporter_builds_one_real_initial_need_provider_snapshot_without_quality
     }
     assert snapshot["candidates"][0]["candidate_id"] == "candidate-1"
     assert snapshot["query"]["exact_terms"] == ["TokenValidator"]
+
+
+def test_exporter_requires_found_status_for_non_empty_initial_result() -> None:
+    execution = _execution()
+    provider = execution["production_audits"]["context_resolution"]["report"]["providers"][0]
+    provider["status"] = "not_found"
+    provider["candidates"] = []
+    execution["provider_calls"][0]["status"] = "not_found"
+    execution["provider_calls"][0]["candidates_returned"] = 0
+    execution["provider_calls"][0]["candidates_admitted"] = 0
+    with pytest.raises(exporter.SmokeExportError, match="no eligible non-empty initial Solr"):
+        exporter.export_snapshot(
+            execution,
+            {"backend": "solr", "retrieval_mode": "lexical"},
+            _solr_index(),
+            demand_fingerprint="sha256:demand",
+            backend_version="9.9.0",
+        )
+
+
+def test_exporter_skips_targeted_found_and_selects_discovery_found() -> None:
+    execution = _execution()
+    discovery = execution["production_audits"]["context_resolution"]["report"]["providers"][0]
+    targeted = {
+        **discovery,
+        "mode": "targeted",
+        "candidates": [dict(discovery["candidates"][0], id="targeted-candidate")],
+    }
+    execution["production_audits"]["context_resolution"]["report"]["providers"] = [
+        targeted,
+        discovery,
+    ]
+    targeted_call = {
+        **execution["provider_calls"][0],
+        "ordinal": 0,
+        "mode": "targeted",
+    }
+    discovery_call = {
+        **execution["provider_calls"][0],
+        "ordinal": 1,
+    }
+    execution["provider_calls"] = [targeted_call, discovery_call]
+
+    snapshot, receipt = exporter.export_snapshot(
+        execution,
+        {"backend": "solr", "retrieval_mode": "lexical"},
+        _solr_index(),
+        demand_fingerprint="sha256:demand",
+        backend_version="9.9.0",
+    )
+    assert receipt["selected_provider_result_ordinal"] == 1
+    assert receipt["selected_mode"] == "discovery"
+    assert snapshot["candidates"][0]["candidate_id"] == "candidate-1"
 
 
 def test_follow_up_plan_cannot_replace_initial_scoring_query() -> None:
@@ -273,5 +326,6 @@ def test_smoke_sources_do_not_read_native_quality_artifacts() -> None:
     )
     assert "ground-truth.json" not in sources
     assert "native/validate.py" not in sources
+    assert "run-solr-lexical.sh" not in sources
     assert "Recall@" not in sources
     assert "MRR" not in sources
