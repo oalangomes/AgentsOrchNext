@@ -250,9 +250,6 @@ jobs:
             local id="$1"
             local corpus_var="CORPUS_${id}"
             local corpus="${!corpus_var}"
-            local collection_id
-            collection_id="$(echo "$id" | tr '[:upper:]' '[:lower:]')"
-            export SOLR_COLLECTION="agentsorch-rerank-ac12d-${collection_id}"
             echo "=== AC-12d $id ==="
             python benchmarks/120/ac12d/run_scenario.py \
               --scenario "$id" \
