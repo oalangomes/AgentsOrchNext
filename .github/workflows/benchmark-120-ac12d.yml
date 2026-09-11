@@ -30,6 +30,10 @@ jobs:
       SOLR_PORT: "18985"
       SOLR_URL: http://localhost:18985/solr
       SOLR_COLLECTION: agentsorch-rerank-ac12d-bootstrap
+      BENCHMARK_CANDIDATE_BUDGET: "80"
+      BENCHMARK_KNOWLEDGE_PROVIDER: solr-knowledge
+      BENCHMARK_DIAGNOSTIC_WINDOW: "200"
+      BENCHMARK_SOLR_RETRIEVAL_MODE: lexical
 
     steps:
       - name: Checkout
@@ -125,6 +129,8 @@ jobs:
               raise SystemExit('runtime runner references terminal evaluator GT')
           if [item['id'] for item in scenarios['scenarios']] != ['006', '006A', '006B', '006C']:
               raise SystemExit('AC-12d corpus order/identity drifted')
+          if os.environ.get('BENCHMARK_CANDIDATE_BUDGET') != '80':
+              raise SystemExit('candidate budget env was not propagated')
           print('AC-12d runtime/GT boundary: PASS')
           PY
 
