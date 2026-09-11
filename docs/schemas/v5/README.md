@@ -20,6 +20,12 @@ CanonicalDemandState version from LifecycleDefinition version.
 
 ## Related per-contract versions
 
+`execution-context-envelope.schema.json` v5 adds the explicit mutable source,
+workspace, revision, scope and isolation fields required by Slice 04A. It also
+defines the new semantic checksum projection documented in
+`../../execution-context-envelope.md`. Envelope v1-v4 meanings and readers are
+unchanged. This per-contract evolution does not advance CanonicalDemandState.
+
 Slice 02 also introduces independent versions for the contracts whose semantics
 changed:
 
