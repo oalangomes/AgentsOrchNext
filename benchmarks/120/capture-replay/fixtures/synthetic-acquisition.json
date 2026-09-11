@@ -1,0 +1,76 @@
+{
+  "scenario": {
+    "scenario_id": "ac12c-synthetic-replay",
+    "corpus_id": "synthetic-no-gt",
+    "corpus_revision": "synthetic-v1",
+    "demand_fingerprint": "sha256:synthetic-demand-v1",
+    "query_plan_fingerprint": "sha256:synthetic-query-plan-v1",
+    "p6_trajectory_fingerprint": "sha256:synthetic-p6-v1"
+  },
+  "acquisition": {
+    "backend_id": "synthetic-captured-backend",
+    "backend_version": "1",
+    "retrieval_mode": "lexical",
+    "retrieval_config_fingerprint": "sha256:synthetic-retrieval-config-v1",
+    "projection_id": "projection-v3",
+    "projection_version": "3",
+    "projection_fingerprint": "sha256:synthetic-projection-v3",
+    "candidate_budget": 80,
+    "backend_top_k": 80,
+    "embedding_identity": null
+  },
+  "query": {
+    "exact_terms": [
+      "TokenValidator"
+    ],
+    "semantic_terms": [
+      "authentication token validation implementation"
+    ],
+    "hints": [
+      "security"
+    ],
+    "signals": []
+  },
+  "candidates": [
+    {
+      "candidate_id": "candidate-1",
+      "source": "src/security/token_validator.py",
+      "rank": 1,
+      "score": 0.91,
+      "score_provenance": "synthetic-acquisition",
+      "content": "class TokenValidator:\n    def validate_token(self, token):\n        return verify_signature(token)",
+      "revision": "synthetic-v1",
+      "checksum": "sha256:candidate-1"
+    },
+    {
+      "candidate_id": "candidate-2",
+      "source": "src/catalog/product_catalog.py",
+      "rank": 2,
+      "score": 0.82,
+      "score_provenance": "synthetic-acquisition",
+      "content": "class ProductCatalog:\n    def list_products(self):\n        return self.repository.all()",
+      "revision": "synthetic-v1",
+      "checksum": "sha256:candidate-2"
+    },
+    {
+      "candidate_id": "candidate-3",
+      "source": "src/security/token_refresh.py",
+      "rank": 3,
+      "score": 0.74,
+      "score_provenance": "synthetic-acquisition",
+      "content": "def refresh_access_token(refresh_token):\n    return issue_new_access_token(refresh_token)",
+      "revision": "synthetic-v1",
+      "checksum": "sha256:candidate-3"
+    },
+    {
+      "candidate_id": "candidate-4",
+      "source": "docs/deployment.md",
+      "rank": 4,
+      "score": 0.61,
+      "score_provenance": "synthetic-acquisition",
+      "content": "Deployment uses a rolling update and health checks before traffic switching.",
+      "revision": "synthetic-v1",
+      "checksum": "sha256:candidate-4"
+    }
+  ]
+}
