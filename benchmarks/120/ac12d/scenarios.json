@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "protocol": "reranking-r0-r1-v1",
+  "acquisition": {
+    "backend": "solr",
+    "retrieval_mode": "lexical",
+    "candidate_budget": 80,
+    "diagnostic_window": 200
+  },
+  "scenarios": [
+    {
+      "id": "006",
+      "issue": 120,
+      "repository": "oalangomes/NeuroTrack_MS",
+      "repository_dir": "NeuroTrack_MS",
+      "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+      "demand": "Implemente a capability read-only `get_medication_history` para assistentes externos do NeuroTrack.\n\nA capability deve permitir consultar o histórico de medicações de um sujeito autorizado, seguindo os contratos, decisões arquiteturais, regras de autorização, padrões de domínio e limites já existentes no repositório.\n\nReutilize os serviços e abstrações existentes. Não crie uma arquitetura paralela nem atalhos de acesso aos dados.\n\nA implementação deve preservar a separação entre transporte, aplicação, autorização e domínio, e deve ser reutilizável pelos diferentes transportes previstos pelo projeto.\n\nImplemente também os testes necessários para cobrir o comportamento esperado, incluindo cenários de autorização, filtros e limites relevantes.\n\nNão altere funcionalidades não relacionadas e preserve compatibilidade com o comportamento existente.\n\nAntes de concluir:\n- execute os testes relevantes;\n- informe os arquivos alterados;\n- informe quais fontes do repositório fundamentaram as decisões de implementação;\n- informe eventuais lacunas, ambiguidades ou riscos encontrados.\n\nNão peça orientação adicional. Resolva a demanda utilizando as fontes de verdade existentes no repositório.\n",
+      "needs": [
+        {
+          "id": "benchmark006-native-implementation",
+          "role": "implementation",
+          "kind": "code",
+          "subject": "get_medication_history",
+          "question": "Which existing services and abstractions should be reused to implement the read-only get_medication_history capability?",
+          "objective": "Reuse the existing services and abstractions without creating a parallel architecture or data-access shortcut.",
+          "required_capabilities": ["implementation"]
+        },
+        {
+          "id": "benchmark006-native-tests",
+          "role": "tests",
+          "kind": "tests",
+          "subject": "tests for get_medication_history",
+          "question": "Which existing tests and test patterns cover authorization, filters, and relevant limits for get_medication_history?",
+          "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
+          "required_capabilities": []
+        }
+      ],
+      "ground_truth": {
+        "benchmark006-native-implementation": [
+          "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+          "src/modules/medicationUsage/controllers/medicationUsageController.js"
+        ],
+        "benchmark006-native-tests": [
+          "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+        ]
+      }
+    },
+    {
+      "id": "006A",
+      "issue": 164,
+      "repository": "oalangomes/NeuroTrack_Web",
+      "repository_dir": "NeuroTrack_Web",
+      "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
+      "demand": "Corrigir a apresentação do sujeito ativo no Dashboard e na área de Medicações. Quando um dependente estiver ativo, a interface não pode atribuir os dados à conta pessoal. A solução deve reutilizar a fonte canônica de contexto do sujeito, atualizar os labels imediatamente após troca de contexto, preservar a distinção entre módulos do sujeito e configurações exclusivas da conta e manter o comportamento de autorização/headers existente. Implementar também os testes necessários sem criar uma segunda fonte de estado.\n",
+      "needs": [
+        {
+          "id": "benchmark006a-rerank-implementation",
+          "role": "implementation",
+          "kind": "code",
+          "subject": "active subject context presentation",
+          "question": "Which existing subject-context state and UI integration points should be reused so Dashboard and Medications consistently represent the active subject after a context switch?",
+          "objective": "Reuse the canonical active-subject context, preserve account-only settings and existing authorization/header behavior, and avoid a second state source.",
+          "required_capabilities": ["implementation"]
+        },
+        {
+          "id": "benchmark006a-rerank-tests",
+          "role": "tests",
+          "kind": "tests",
+          "subject": "active subject context contract tests",
+          "question": "Which existing tests and test patterns verify active-subject attribution, context switching, and preservation of account-only behavior?",
+          "objective": "Cover the context-switch presentation contract without introducing evaluation paths into runtime retrieval.",
+          "required_capabilities": []
+        }
+      ],
+      "ground_truth": {
+        "benchmark006a-rerank-implementation": [
+          "src/lib/store/subjectContextStore.ts",
+          "src/components/neuro/neuro-page-header.tsx",
+          "src/app/dashboard/page.tsx",
+          "src/components/medications/MedicationRoutineManager.tsx"
+        ],
+        "benchmark006a-rerank-tests": [
+          "tests/subject-context-contract.test.mjs"
+        ]
+      }
+    },
+    {
+      "id": "006B",
+      "issue": 165,
+      "repository": "oalangomes/neurotrack-app",
+      "repository_dir": "neurotrack-app",
+      "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
+      "demand": "Evoluir a tela de Medicações para apresentar um histórico de uso somente leitura usando os contratos de relatório já existentes no aplicativo. A implementação deve reutilizar o serviço e os modelos atuais, preservar filtros de medicação/período, não fabricar ocorrências a partir da definição recorrente do plano e manter o registro de tomada existente compatível. Incluir testes do contrato de serviço e do comportamento necessário.\n",
+      "needs": [
+        {
+          "id": "benchmark006b-rerank-implementation",
+          "role": "implementation",
+          "kind": "code",
+          "subject": "read-only medication usage history",
+          "question": "Which existing medication service, report contracts, models and screen integration should be reused to present read-only usage history while preserving filters and current intake recording?",
+          "objective": "Reuse existing reporting/service/model contracts without fabricating occurrences from recurring plan definitions.",
+          "required_capabilities": ["implementation"]
+        },
+        {
+          "id": "benchmark006b-rerank-tests",
+          "role": "tests",
+          "kind": "tests",
+          "subject": "medication report service contract tests",
+          "question": "Which existing tests and patterns cover the medication service reporting contract, filters, and compatibility with current intake behavior?",
+          "objective": "Cover the read-only history contract and required service behavior using existing test conventions.",
+          "required_capabilities": []
+        }
+      ],
+      "ground_truth": {
+        "benchmark006b-rerank-implementation": [
+          "lib/src/services/medication_service.dart",
+          "lib/src/models/medication_model.dart",
+          "lib/src/screens/medications_screen.dart"
+        ],
+        "benchmark006b-rerank-tests": [
+          "test/services/medication_service_test.dart"
+        ]
+      }
+    },
+    {
+      "id": "006C",
+      "issue": 166,
+      "repository": "oalangomes/agentsorch",
+      "repository_dir": "agentsorch",
+      "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
+      "demand": "Corrigir o resolvedor de contexto para que uma troca de branch Git seja refletida imediatamente mesmo quando nenhum manifesto/configuração observada tiver mudado. A solução deve preservar o cache, a resolução segura de workspaces repo/hub/mixed, o contrato público de resolve-context e sua auditoria. Não desabilite o cache como atalho. Adicione testes cobrindo mudança de branch e ausência de regressão no comportamento atual.\n",
+      "needs": [
+        {
+          "id": "benchmark006c-rerank-implementation",
+          "role": "implementation",
+          "kind": "code",
+          "subject": "context resolution branch-aware cache",
+          "question": "Which existing context-resolution and runtime service boundaries must participate so a Git branch change is reflected immediately while preserving cache and repo/hub/mixed workspace safety?",
+          "objective": "Preserve caching and the public resolve-context/audit contract while making branch changes observable without disabling cache.",
+          "required_capabilities": ["implementation"]
+        },
+        {
+          "id": "benchmark006c-rerank-tests",
+          "role": "tests",
+          "kind": "tests",
+          "subject": "branch-aware context cache tests",
+          "question": "Which existing runtime tests and patterns should cover branch changes, cache reuse and non-regression of current context-resolution behavior?",
+          "objective": "Add coverage for branch-change freshness while preserving existing cache and workspace behavior.",
+          "required_capabilities": []
+        }
+      ],
+      "ground_truth": {
+        "benchmark006c-rerank-implementation": [
+          "src/runtime/context_resolver.py",
+          "src/runtime/service.py"
+        ],
+        "benchmark006c-rerank-tests": [
+          "tests/unit/test_runtime/test_context_resolver.py"
+        ]
+      }
+    }
+  ]
+}
