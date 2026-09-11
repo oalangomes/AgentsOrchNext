@@ -199,7 +199,9 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - lifecycle
+          - lifecycle-core
+          - lifecycle-recovery
+          - lifecycle-golden
           - context-retrieval
           - repository
           - knowledge-backends
