@@ -619,7 +619,7 @@ def test_slice02_contract_versions_are_lossless_and_old_stage_cannot_smuggle_v4_
     validate_canonical_contract("stage-definition.schema.json", canonical, version=4)
     assert canonical["outcome_gate_refs"] == {"architecture_gap": ["architecture-gap-valid"]}
     lifecycle = to_canonical_lifecycle_definition(catalog.lifecycle)
-    validate_canonical_contract("lifecycle-definition.schema.json", lifecycle, version=3)
+    validate_canonical_contract("lifecycle-definition.schema.json", lifecycle, version=4)
 
     with pytest.raises(ValueError, match="unknown StageDefinition fields"):
         StageDefinition.from_mapping(

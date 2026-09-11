@@ -407,6 +407,53 @@ version. The append-only event stream has an independent `event_sequence`; a
 does not make an unchanged Envelope stale. Stale detection compares the
 current semantic checksum with `base_state_checksum`.
 
+### Mutable execution: Envelope v5
+
+The v4 schema does not represent mutable source coordinates losslessly. Native
+mutable executions use the next per-contract version, v5, adding required
+`scope_ref`, `source_ref`, `workspace_ref`, `base_revision`, `read_scope` and
+`write_scope`, plus nullable `isolation_ref`. They are canonical fields, not
+an unversioned extension in provenance. No universal ExecutionWorkspace is
+introduced. ImplementationUnit and organization Artifact payloads are unchanged.
+
+The runtime resolves source/workspace identity and revision before composing the
+envelope, under an adapter-owned resource lock. A string supplied by an executor
+does not establish resource identity or isolation. Read/write scope is enforced
+by the mutable capability boundary, in addition to effective permissions and
+capability grants. The local deterministic adapter supports exact relative paths
+and explicit recursive `directory/**` scopes; `**` explicitly denotes the whole
+read scope. Empty scopes grant nothing. It refuses symlinks, hardlinked files,
+special files and traversal; descriptor-relative no-follow IO pins the actual
+resource through each write. Other source adapters must provide equivalent proofs.
+
+v5 hashes StageInstance/scope, exact governed input refs, ContextView checksum,
+source/workspace/base/isolation, effective permissions, read/write scopes,
+grants, objective, role/version, expected contracts, constraints, completion
+criteria and effective policy provenance. Set-valued grants/scopes are sorted
+for hashing without changing their lossless serialized representation.
+
+Run/Execution/Envelope IDs, generated timestamps, attempt refs and other arbitrary
+correlation metadata do not participate. The base aggregate state version/checksum
+and ContextView locator remain audit bindings; the governed execution inputs and
+ContextView content checksum determine v5 semantic identity. Relevant current
+stage/input/context checks fence source operations and result recording. This
+does not introduce 04B acceptance classifications or validation policy.
+
+Only governed `role_profile_ref`, `policy_ref`, `decision_refs` and
+`effective_policy_checksum` provenance fields participate in the v5 hash.
+Concrete binding selection and model/CLI options remain outside the envelope.
+The v5 canonical reader verifies the semantic checksum. Its permission/provenance
+objects are deeply immutable, and transport serialization produces detached JSON.
+v1 compatibility projection and native v2/v3/v4 readers retain their historical
+payloads and checksums; they are never assigned invented mutable coordinates.
+
+The first mutable runtime boundary (Slice 04A) persists operational result facts
+and a schema-valid Artifact **proposal**, then stops. Schema admission does not
+emit an Artifact validation/approval lifecycle event. Execution metadata records
+the envelope version so recovery observes the same proposal-only boundary using
+the accepted result, without opening source or invoking an executor. Pure replay
+only reconstructs persisted facts.
+
 ## Migration from current ContextView
 
 The bootstrap `ContextView` currently carries execution-oriented fields such as objective, repository, instructions, constraints and expected outputs in addition to projected knowledge.

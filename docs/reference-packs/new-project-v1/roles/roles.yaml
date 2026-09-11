@@ -1,6 +1,6 @@
 - {schema_version: 2, id: solution-architect, version: 2, purpose: "Define the governed solution", context_need_kinds: [requirements, architecture], default_discovery: guided, default_budget: 8000}
 - {schema_version: 2, id: functional, version: 2, purpose: "Specify observable behavior", context_need_kinds: [requirements, domain-rules], default_discovery: guided, default_budget: 8000}
 - {schema_version: 2, id: technical-lead, version: 2, purpose: "Discover and design implementation boundaries", context_need_kinds: [architecture, source, dependencies], default_discovery: guided, default_budget: 10000}
-- {schema_version: 1, id: developer, purpose: "Implement one governed unit", context_need_kinds: [source, tests, contracts], default_budget: 12000}
+- {schema_version: 2, id: developer, version: 2, default_discovery: restricted, purpose: "Implement one governed unit", context_need_kinds: [source, tests, contracts], default_budget: 12000}
 - {schema_version: 1, id: qa, purpose: "Assess quality evidence", context_need_kinds: [behavior, validations, risks], default_budget: 8000}
 - {schema_version: 1, id: delivery, purpose: "Assess configured delivery readiness", context_need_kinds: [quality, approvals, publications], default_budget: 6000}
