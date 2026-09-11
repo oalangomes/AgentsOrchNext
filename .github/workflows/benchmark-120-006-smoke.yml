@@ -1,0 +1,261 @@
+name: Benchmark 120 006 infrastructure smoke
+
+on:
+  pull_request:
+    branches:
+      - feat/issue-120-capture-replay
+    paths:
+      - benchmarks/120/006-smoke/**
+      - benchmarks/120/capture-replay/**
+      - docs/benchmarks/benchmark-120-primary-scorer-manifest.json
+      - .github/workflows/benchmark-120-006-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-120-006-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Run frozen 006 acquisition/replay smoke
+    runs-on: [self-hosted, linux, local-runner]
+    timeout-minutes: 90
+    env:
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONUNBUFFERED: "1"
+      SOLR_PORT: "18984"
+      SOLR_URL: http://localhost:18984/solr
+      SOLR_COLLECTION: agentsorch-rerank-006-smoke
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Locate frozen NeuroTrack_MS corpus
+        id: corpus
+        shell: bash
+        env:
+          CONFIGURED_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
+        run: |
+          set -euo pipefail
+          corpus="${CONFIGURED_CORPUS:-}"
+          if [[ -n "$corpus" && -d "$corpus/.git" ]]; then
+            :
+          else
+            corpus=""
+            for candidate in \
+              "$HOME/projetos/GitHub/NeuroTrack_MS" \
+              "$HOME/projects/NeuroTrack_MS" \
+              "$HOME/NeuroTrack_MS"; do
+              if [[ -d "$candidate/.git" ]]; then
+                corpus="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ -z "$corpus" ]]; then
+            corpus="$(find "$HOME" -maxdepth 5 -type d -name NeuroTrack_MS -exec test -d '{}/.git' ';' -print -quit 2>/dev/null || true)"
+          fi
+          if [[ -z "$corpus" ]]; then
+            echo "Frozen NeuroTrack_MS repository was not found on the self-hosted runner." >&2
+            echo "Set repository variable BENCHMARK_006_CORPUS or place the corpus in a standard workspace path." >&2
+            exit 2
+          fi
+          actual="$(git -C "$corpus" rev-parse 74ce3244956a65baed61f1dae6f498cb2be4f3b7^{commit})"
+          test "$actual" = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+          echo "path=$corpus" >> "$GITHUB_OUTPUT"
+          echo "corpus=$corpus"
+
+      - name: Install AgentsOrch and frozen scorer runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install 'torch==2.7.1' \
+            --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install \
+            'transformers==4.51.3' \
+            'sentencepiece==0.2.0' \
+            'safetensors==0.5.3' \
+            'huggingface-hub==0.36.2'
+
+      - name: Compile smoke harness
+        shell: bash
+        run: |
+          python -m py_compile \
+            benchmarks/120/006-smoke/exporter.py \
+            benchmarks/120/006-smoke/export_snapshot.py \
+            benchmarks/120/006-smoke/validate_smoke.py
+
+      - name: Resolve Docker engine for WSL runner
+        id: docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v docker >/dev/null 2>&1; then
+            engine="$(command -v docker)"
+            kind="linux"
+          elif command -v docker.exe >/dev/null 2>&1; then
+            engine="$(command -v docker.exe)"
+            kind="windows"
+          elif [[ -x "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" ]]; then
+            engine="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"
+            kind="windows"
+          else
+            echo "No Docker CLI is available to the self-hosted WSL runner." >&2
+            echo "Checked docker, docker.exe, and the standard Docker Desktop CLI path." >&2
+            exit 2
+          fi
+          "$engine" --version
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "Docker CLI: $engine ($kind)"
+
+      - name: Ensure Docker daemon is ready
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+            echo "Docker daemon already ready."
+            exit 0
+          fi
+          if [[ "$DOCKER_KIND" != "windows" ]]; then
+            echo "Docker CLI exists but its daemon is unavailable." >&2
+            exit 2
+          fi
+          desktop="/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe"
+          powershell="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+          echo "Docker Desktop daemon is down; starting Docker Desktop."
+          if [[ -x "$desktop" ]]; then
+            "$desktop" >/dev/null 2>&1 &
+          elif [[ -x "$powershell" ]]; then
+            "$powershell" -NoProfile -NonInteractive -Command \
+              "Start-Process -FilePath 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"
+          else
+            echo "Docker Desktop executable/Windows PowerShell are unavailable to WSL." >&2
+            exit 2
+          fi
+          ready=false
+          for _ in $(seq 1 60); do
+            if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Docker Desktop did not become ready within the bounded preflight window." >&2
+            exit 2
+          fi
+          "$DOCKER_ENGINE" info --format '{{.ServerVersion}}'
+
+      - name: Prepare isolated Solr compose inputs
+        id: compose
+        shell: bash
+        env:
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/benchmark-120-006-smoke.env"
+          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\n' "$SOLR_PORT" "$SOLR_COLLECTION" > "$env_file"
+          compose_file="$GITHUB_WORKSPACE/compose.yaml"
+          if [[ "$DOCKER_KIND" == "windows" ]]; then
+            compose_file="$(wslpath -w "$compose_file")"
+            env_file="$(wslpath -w "$env_file")"
+          fi
+          project="agentsorch-rerank-006-smoke-${GITHUB_RUN_ID}"
+          echo "compose_file=$compose_file" >> "$GITHUB_OUTPUT"
+          echo "env_file=$env_file" >> "$GITHUB_OUTPUT"
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+
+      - name: Start pinned isolated Solr
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            up -d --wait solr
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          url = os.environ['SOLR_URL'].rstrip('/') + '/admin/info/system?wt=json'
+          with urllib.request.urlopen(url, timeout=10) as response:
+              payload = json.load(response)
+          lucene = payload.get('lucene', {})
+          version = lucene.get('solr-spec-version') or lucene.get('solr-impl-version')
+          if not version:
+              raise SystemExit('Solr readiness response lacks version metadata')
+          print('Solr ready:', version, os.environ['SOLR_URL'])
+          PY
+
+      - name: Run real 006 infrastructure smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash benchmarks/120/006-smoke/run-smoke.sh \
+            "${{ steps.corpus.outputs.path }}" \
+            "$(command -v python)" \
+            "$GITHUB_WORKSPACE/.artifacts/benchmark-120/006-infrastructure-smoke"
+
+      - name: Require PASS without quality evidence
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path('.artifacts/benchmark-120/006-infrastructure-smoke/smoke-validation.json')
+          result = json.loads(path.read_text(encoding='utf-8'))
+          if result.get('status') != 'PASS':
+              raise SystemExit(f"006 infrastructure smoke did not pass: {result}")
+          if result.get('quality_evidence_used') is not False or result.get('ground_truth_used') is not False:
+              raise SystemExit('infrastructure smoke unexpectedly claimed quality/GT evidence')
+          print('006 infrastructure smoke:', result['status'])
+          print('candidate_count:', result['candidate_count'])
+          PY
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-120-006-infrastructure-smoke
+          path: .artifacts/benchmark-120/006-infrastructure-smoke/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop isolated Solr
+        if: always() && steps.compose.outcome == 'success'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+        run: |
+          set +e
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            down --volumes || true
+          exit 0
