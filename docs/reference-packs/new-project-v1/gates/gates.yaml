@@ -25,5 +25,9 @@
 - {schema_version: 1, id: implementation-traceability-valid, kind: validation, aggregation: all, input_refs: [validation-executions, validation-evidence]}
 - {schema_version: 1, id: implementation-ready, kind: composite, aggregation: all, input_refs: [implementation-result-valid, result-compatible, configured-validations-satisfied, implementation-traceability-valid]}
 - {schema_version: 3, id: implementation-context-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: context_gap, evidence_need_kinds: [source, dependencies, contracts, tests]}
-- {schema_version: 1, id: qa-ready, kind: composite, aggregation: all, input_refs: [qa-assessment@1, quality-evidence]}
+- {schema_version: 1, id: qa-assessment-valid, kind: artifact, aggregation: all, input_refs: [qa-assessment@1]}
+- {schema_version: 1, id: qa-traceability-valid, kind: validation, aggregation: all, input_refs: [governed-input-traceability]}
+- {schema_version: 1, id: qa-blockers-resolved, kind: validation, aggregation: all, input_refs: [unresolved-gaps]}
+- {schema_version: 1, id: qa-ready, kind: composite, aggregation: all, input_refs: [qa-assessment-valid, configured-validations-satisfied, qa-traceability-valid, qa-blockers-resolved]}
+- {schema_version: 3, id: implementation-gap-valid, kind: gap, aggregation: all, input_refs: [governed-gap-evidence], gap_type: implementation_gap, evidence_need_kinds: [governed-inputs]}
 - {schema_version: 1, id: delivery-ready, kind: composite, aggregation: all, input_refs: [delivery-readiness@1, configured-approvals, configured-publications]}

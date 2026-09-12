@@ -73,9 +73,13 @@ class _RecoveryRuntimeDependencies(Protocol):
         """Return the transition resolver used for recovery."""
         ...
 
+    def _correction_count(self, state: CanonicalDemandState, stage_id: str) -> int: ...
+
     def _transition_use_count(
         self, state: CanonicalDemandState, definition_id: str
     ) -> int: ...
+
+    def _stage_fan_out_set_ref(self, repository: DemandRepository, stage_instance_id: str) -> str: ...
 
     def _current_join_satisfied(
         self,
@@ -113,6 +117,7 @@ class _RecoveryRuntimeDependencies(Protocol):
         causation_id: str,
         origin_scope_ref: str = "",
         scope_strategy: str = "",
+        affected_scope_refs: tuple[str, ...] = (),
     ) -> CanonicalDemandState: ...
 
     def _current_stage_candidates(
@@ -504,8 +509,23 @@ class ConfiguredLifecycleRecoveryMixin:
             and stage.scope_ref
             and stage.supersedes_stage_instance_ref is not None
             and target_definition.fan_out_by == "implementation_units"
+            and any(
+                item.scope_ref == stage.scope_ref
+                and runtime._stage_fan_out_set_ref(repository, item.id)
+                == runtime._stage_fan_out_set_ref(repository, stage.id)
+                for item in state.current_applicable_stage_instances(target_definition.id)
+            )
         ):
             effective_scope_strategy = "preserve_origin"
+        affected: tuple[str, ...] = ()
+        if effective_scope_strategy == "affected_scopes":
+            from agentsorch.lifecycle.definitions import Gap
+            gap_ids = {ref for gate in governing_gates for ref in gate.evaluated_input_refs}
+            affected = runtime.transition_resolver.resolve_scopes(
+                definition=transition_definition, origin=stage,
+                gaps=tuple(Gap.from_mapping(item) for item in state.gap_refs if item.get("id") in gap_ids),
+                canonical_scopes=tuple(unit.id for unit in state.current_applicable_implementation_units()),
+            )
         return runtime._release_target_stages(
             repository=repository,
             state=state,
@@ -514,6 +534,7 @@ class ConfiguredLifecycleRecoveryMixin:
             causation_id=transition.id,
             origin_scope_ref=stage.scope_ref,
             scope_strategy=effective_scope_strategy,
+            affected_scope_refs=affected,
         )
 
     def _governing_gates_for_recorded_outcome(
@@ -641,7 +662,44 @@ class ConfiguredLifecycleRecoveryMixin:
                 raise StateConflictError("recorded Transition has no target effect")
             target = lifecycle.stage(target_ref)
             if target.fan_out_by is not None:
-                continue
+                origin = state.stage(transition.stage_instance_id)
+                outcome = next(item for item in state.stage_outcomes if item.id == transition.outcome_id)
+                rule = lifecycle.transition_for(origin.stage_id, outcome.outcome)
+                if rule.scope_strategy not in {"affected_scopes", "preserve_origin"}:
+                    continue
+                if rule.scope_strategy == "affected_scopes":
+                    from agentsorch.lifecycle.definitions import Gap
+                    outcome_event = next(item for item in events if item.type == "stage.outcome.recorded"
+                                         and _mapping(item.payload.get("stage_outcome", {})).get("id") == outcome.id)
+                    gates = self._governing_gates_for_recorded_outcome(
+                        repository=repository, outcome_event=outcome_event, outcome=outcome,
+                        definition=lifecycle.stage(origin.stage_id),
+                    )
+                    gap_ids = {ref for gate in gates for ref in gate.evaluated_input_refs}
+                    # Resolution status may advance after the route; causal Gap facts stay immutable.
+                    gaps = tuple(Gap.from_mapping(_mapping(item.payload.get("gap", {}))) for item in events
+                                 if item.type == "gap.recorded" and _mapping(item.payload.get("gap", {})).get("id") in gap_ids)
+                    causal_scopes = {ref for gap in gaps for ref in gap.affected_scope_refs}
+                    historical_releases = {str(_mapping(item.payload.get("stage_instance", {})).get("scope_ref", ""))
+                                           for item in events if item.type == "stage.created" and item.causation_id == transition.id}
+                    if causal_scopes and causal_scopes.issubset(historical_releases):
+                        continue
+                    scopes = runtime.transition_resolver.resolve_scopes(
+                        definition=rule, origin=origin, gaps=gaps,
+                        canonical_scopes=tuple(unit.id for unit in state.current_applicable_implementation_units()),
+                    )
+                else:
+                    scopes = (origin.scope_ref,)
+                released_scopes = {str(_mapping(item.payload.get("stage_instance", {})).get("scope_ref", ""))
+                                   for item in events if item.type == "stage.created" and item.causation_id == transition.id}
+                missing = tuple(scope for scope in scopes if scope not in released_scopes)
+                if not missing:
+                    continue
+                return runtime._release_target_stages(
+                    repository=repository, state=state, target_ref=target_ref, run_id=run_id,
+                    causation_id=transition.id, origin_scope_ref=origin.scope_ref,
+                    scope_strategy=rule.scope_strategy, affected_scope_refs=missing,
+                ), True
             released = any(
                 candidate.type == "stage.created"
                 and candidate.causation_id == transition.id
@@ -863,12 +921,14 @@ class ConfiguredLifecycleRecoveryMixin:
                     completion_gates[0],
                 )
                 if completion_result == "NEEDS_REVISION":
+                    exhausted = (definition.max_correction_attempts is not None
+                                 and runtime._correction_count(state, stage.id) >= definition.max_correction_attempts)
                     return (
                         repository.append(
-                            event_type="stage.ready",
+                            event_type="stage.blocked" if exhausted else "stage.ready",
                             payload={
                                 "stage_instance_id": stage.id,
-                                "reason": "gate_needs_revision",
+                                "reason": "correction_limit_exceeded" if exhausted else "gate_needs_revision",
                             },
                             run_id=run_id,
                             lifecycle_instance_id=state.lifecycle_instance.id,

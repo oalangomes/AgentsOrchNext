@@ -1,15 +1,20 @@
 # Estado atual
 
-Data de referencia: 2 de setembro de 2026.
+Data de referencia: 10 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
 Este arquivo descreve somente o que esta implementado. A arquitetura normativa
 atual e lifecycle-first e esta listada em `docs/index.md`; seu Slice 0 generico
 e os Slices 01, 02 e 03 de New Project estao implementados. O recorte executavel
-agora executa Technical Discovery e Implementation Design por unidade, faz o
-join governado e termina em `implementation/<unit>` READY; Developer e os
-slices seguintes permanecem pendentes. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
+agora executa Technical Discovery, Implementation Design e Implementation por
+unidade. O Slice 04A permite execucao mutavel scoped com fake deterministico
+sobre arquivos reais e termina em `ImplementationResult` PROPOSED. O Slice 04B
+avalia validations configuradas, compatibilidade relevante, aceite, correction
+e context gap scoped; o join current-only libera exatamente um
+`quality-assurance` READY. O Slice 05A executa QA governada, agrega evidencias
+por unidade, avalia `qa-ready` e libera `delivery-readiness` READY depois de
+aprovar o QAAssessment. `ExecutionPlan`, `PlanStep`, `CanonicalContextState`,
 `ContextProfileDefinition` e persistencia por Run sao estruturas transicionais
 do bootstrap, nao uma arquitetura concorrente.
 
@@ -26,6 +31,59 @@ Demand -> ExecutionPlan -> CanonicalContextState
 ```
 
 ## Implementado neste recorte
+
+- Slice 04A: Envelope v5 com source/workspace/base revision/read-write scope e
+  identidade de recurso verificavel; ExecutionPolicy v3 com isolamento paralelo
+  explicitamente autorizado; IUC@1 e implementation-result@1 preservados;
+- handoff current approved e StageInstance current applicable antes da execucao;
+  ContextNeed targeted usa a resolucao existente, sem mudar satisfaction (#98);
+- fake mutavel POSIX com capabilities e write-scope enforcement, serializacao
+  process-safe para recursos compartilhados, paralelismo com isolamento explicito,
+  snapshots/change refs verificaveis e proveniencia sem code dump em Demand;
+- resultado mutavel termina em Artifact proposed, inclusive na recuperacao apos
+  execution.recorded; replay nao executa coder/provider, toca source ou regrava audit.
+- Slice 04B: `ConfiguredValidationResult` preserva applicability, availability,
+  binding/execution, outcomes e evidence/limitations sem usar texto do executor
+  como prova; cada validation executada reutiliza `execution.recorded`, accepted
+  result checksumado e evidence content-addressed; refs arbitrarias bloqueiam;
+- `ResultCompatibility` compara Envelope/ContextView/IUC/scope/source/policy, sem
+  tornar uma unit stale por `state_version` global, e participa como filho
+  auditavel do gate composite `implementation-ready` junto de artifact validity,
+  configured validations e traceability;
+- `implementation-ready/<unit>` PASS governa approval e `completed`; FAIL solicita
+  correction no mesmo StageInstance ate o limite configurado de 2, bloqueando
+  imediatamente quando a segunda correction falha; required `UNAVAILABLE`
+  bloqueia sem StageOutcome/Transition;
+- um `context_gap` estruturado passa por preflight de tipo, scope, evidence e
+  provenance, correlacionado por Execution explicita da mesma StageInstance,
+  antes de qualquer Context Resolver/provider; evidence fabricada produz uma
+  unica rejection e bloqueio terminal governado sem efeito externo. Slice 04B
+  aceita cardinalidade maxima 1 em `gap_candidates`; somente o Need targeted
+  governado e nao resolvido entra no Gap first-class, cujo gate preserva a scope
+  de origem e tem no maximo 2 usos configurados;
+  join considera occurrences current e replay/recovery nao repetem validators
+  nem efeitos externos.
+
+- Slice 05A: QAAssessment `qa-assessment@1` proposto, avaliado pelo composite
+  `qa-ready` (schema, validations, traceability/coverage e blockers) e aprovado
+  antes de `completed`; recommendation e claims do executor nao governam;
+- QA consome inputs current aprovados e validations/limitations via
+  ContextNeed/View/Envelope. Validations reutilizam o ledger da #45 e preservam
+  PASS/FAIL/UNAVAILABLE/NOT_APPLICABLE; corrections usam a mesma StageInstance;
+- Gap governado pode retornar de QA para uma ou varias units via
+  `affected_scopes`, sem reiniciar units nao afetadas. Scopes vazios/desconhecidos
+  nao roteiam e duplicados sao normalizados antes da persistencia;
+- cada backward transition de QA permite 2 usos por LifecycleInstance. O join
+  usa somente occurrences current e cria uma nova QA depois das correcoes;
+- loops upstream preservam units com inputs comprovadamente equivalentes;
+  mudancas compartilhadas e gaps relevantes exigem reavaliacao. Historico e
+  membership original de unit sets permanecem intactos;
+- replay e recovery preservam gaps, approvals, contadores e releases parciais
+  sem repetir efeitos aceitos. Delivery termina em READY, sem execution.
+  O Harness de QA possui 37 cenarios aprovados; a suite completa passou com
+  1472 testes aprovados e os 2 skips Solr existentes. Branch coverage: 84.0916%,
+  frente a 83.9228% na base `b97a521`. Matriz AC-01 a AC-20 e audit em
+  `docs/exec-plans/issue-46-quality-assurance.md`.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

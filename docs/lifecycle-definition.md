@@ -371,3 +371,32 @@ StageInstance
                  v
         CanonicalDemandState vN+1
 ```
+
+## Governed affected-scope routing
+
+TransitionDefinition v4 adds `scope_strategy: affected_scopes`; reference
+LifecycleDefinition v5 embeds that version without rewriting older definitions.
+The target must fan out over canonical ImplementationUnits. The resolver uses
+only the Gap refs evaluated by the passing outcome gate for the origin
+StageInstance. Empty or unknown scopes are non-routable; duplicate proposed
+scopes are canonicalized to a sorted unique set before Gap persistence.
+A multi-unit route consumes one transition use per LifecycleInstance and creates
+new occurrences only for affected scopes. Recovery completes missing causal
+releases without duplicating already-created occurrences.
+
+A completed scoped occurrence can remain applicable across unit-set revisions
+when its canonical unit fields and governed upstream payloads/relations are
+unchanged. Comparison reads historical proposal/approval/source events;
+identities, checksums and historical membership are never rewritten. Missing
+input provenance is incompatible. Changed shared upstream behavior invalidates
+all units that consumed that behavior; a unit-only discovery revision can
+preserve units with equivalent inputs. This bounded comparison does not infer
+per-unit behavioral dependencies absent from the current contracts.
+
+A governed Gap between the consumed and current discovery revisions is a
+relevant input for its affected units, even if revised payloads are identical.
+An empty causal scope list cannot establish an unaffected unit. Such work is
+re-evaluated; the resulting current join releases a new assessment occurrence.
+Readers for earlier definition/state versions remain supported. A pinned
+lifecycle is not silently migrated to the new routing policy; the existing
+explicit migration paths and their version constraints remain unchanged.

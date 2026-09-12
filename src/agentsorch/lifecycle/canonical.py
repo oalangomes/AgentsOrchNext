@@ -455,7 +455,7 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         }
         if transition.preserve_scope is not None:
             item["preserve_scope"] = transition.preserve_scope
-        if transition.schema_version in {2, 3}:
+        if transition.schema_version in {2, 3, 4}:
             item.update(
                 {
                     "schema_version": transition.schema_version,
@@ -474,7 +474,7 @@ def to_canonical_lifecycle_definition(definition: LifecycleDefinition) -> dict[s
         "terminal_outcomes": list(terminal_outcomes),
         "transitions": transitions,
     }
-    if definition.schema_version in {2, 3, 4}:
+    if definition.schema_version in {2, 3, 4, 5}:
         mapping["entry"] = {
             "required_source_artifacts": [
                 item.to_mapping() for item in definition.entry_requirements

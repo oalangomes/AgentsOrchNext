@@ -761,7 +761,8 @@ stages:
       completed: delivery-readiness
       implementation_gap:
         stage: implementation
-        preserve_scope: true
+        scope_strategy: affected_scopes
+        max_uses: 2
       functional_gap: functional-design
       architecture_gap: solution-definition
 

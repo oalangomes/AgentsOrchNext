@@ -604,11 +604,11 @@ class TransitionDefinition:
             raise ValueError("a transition must have exactly one target or terminal status")
         if self.terminal_status is not None and self.terminal_status not in TERMINAL_DEMAND_STATUSES:
             raise ValueError("transition terminal status is invalid")
-        if self.schema_version not in {1, 2, 3}:
+        if self.schema_version not in {1, 2, 3, 4}:
             raise ValueError("unsupported TransitionDefinition schema version")
         if self.schema_version == 1 and (self.max_uses is not None or self.scope_strategy):
             raise ValueError("v1 TransitionDefinition cannot carry v2 loop policy")
-        if self.schema_version in {2, 3}:
+        if self.schema_version in {2, 3, 4}:
             if self.preserve_scope is not None:
                 raise ValueError("v2+ TransitionDefinition uses scope_strategy, not preserve_scope")
             if not self.scope_strategy:
@@ -616,6 +616,8 @@ class TransitionDefinition:
             allowed_strategies = {"unscoped"} if self.schema_version == 2 else {
                 "unscoped", "preserve_origin"
             }
+            if self.schema_version == 4:
+                allowed_strategies.add("affected_scopes")
             if self.scope_strategy not in allowed_strategies:
                 raise ValueError("unsupported v2 transition scope strategy")
             if self.max_uses is not None and self.max_uses < 1:
@@ -631,7 +633,7 @@ class TransitionDefinition:
         """Create an instance from a mapping."""
         schema_version = int(str(data.get("schema_version", 1)))
         allowed = {"from_stage_id", "outcome", "target_stage_id", "terminal_status", "schema_version", "preserve_scope"}
-        if schema_version in {2, 3}:
+        if schema_version in {2, 3, 4}:
             allowed.update({"max_uses", "scope_strategy"})
         unknown = set(data) - allowed
         if unknown:
@@ -659,7 +661,7 @@ class TransitionDefinition:
             data["terminal_status"] = self.terminal_status
         if self.preserve_scope is not None:
             data["preserve_scope"] = self.preserve_scope
-        if self.schema_version in {2, 3}:
+        if self.schema_version in {2, 3, 4}:
             data.update({"schema_version": self.schema_version, "scope_strategy": self.scope_strategy})
             if self.max_uses is not None:
                 data["max_uses"] = self.max_uses
@@ -702,6 +704,12 @@ class LifecycleDefinition:
                 raise ValueError(
                     f"unknown transition target stage: {transition.target_stage_id}"
                 )
+        for transition in self.transitions:
+            if transition.scope_strategy == "affected_scopes" and (
+                transition.target_stage_id is None
+                or self.stage(transition.target_stage_id).fan_out_by != "implementation_units"
+            ):
+                raise ValueError("affected_scopes requires a canonical unit fan-out target")
         for stage in self.stages:
             for outcome in stage.allowed_outcomes:
                 matching = sum(
@@ -712,9 +720,9 @@ class LifecycleDefinition:
                     raise ValueError(
                         "lifecycle stage allowed outcome must have exactly one transition"
                     )
-        if self.schema_version not in {1, 2, 3, 4}:
+        if self.schema_version not in {1, 2, 3, 4, 5}:
             raise ValueError("unsupported LifecycleDefinition schema version")
-        if self.schema_version in {2, 3, 4} and not self.entry_requirements:
+        if self.schema_version in {2, 3, 4, 5} and not self.entry_requirements:
             raise ValueError("v2+ lifecycle requires explicit entry requirements")
         if self.schema_version == 1 and self.entry_requirements:
             raise ValueError("v1 lifecycle cannot carry entry requirements")
@@ -758,7 +766,7 @@ class LifecycleDefinition:
             "stages": [stage.to_mapping() for stage in self.stages],
             "transitions": [transition.to_mapping() for transition in self.transitions],
         }
-        if self.schema_version in {2, 3, 4}:
+        if self.schema_version in {2, 3, 4, 5}:
             mapping["schema_version"] = self.schema_version
             mapping["entry"] = {
                 "required_source_artifacts": [
@@ -2206,6 +2214,20 @@ class Transition:
 
 class TransitionResolver:
     """Resolves configured routing from a semantic outcome, never from a gate."""
+
+    def resolve_scopes(
+        self, *, definition: TransitionDefinition, origin: StageInstance,
+        gaps: tuple[Gap, ...], canonical_scopes: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        """Resolve a configured affected-scope route from governed Gap facts."""
+        if definition.scope_strategy != "affected_scopes":
+            raise ValueError("affected scope resolution requires affected_scopes")
+        matching = tuple(gap for gap in gaps if gap.status == "open"
+                         and gap.origin_stage_instance_ref == origin.id)
+        scopes = tuple(sorted({ref for gap in matching for ref in gap.affected_scope_refs}))
+        if not scopes or not set(scopes).issubset(canonical_scopes):
+            raise ValueError("invalid_affected_scopes")
+        return scopes
 
     def resolve(
         self,

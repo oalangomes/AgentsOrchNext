@@ -75,6 +75,7 @@ exclude = [
 
 [tool.coverage.run]
 branch = true
+relative_files = true
 source = ["agentsorch"]
 omit = [
   "src/agentsorch/advisor.py",
