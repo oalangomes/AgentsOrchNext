@@ -201,7 +201,9 @@ jobs:
         shard:
           - lifecycle-core
           - lifecycle-recovery
-          - lifecycle-golden
+          - lifecycle-golden-implementation
+          - lifecycle-golden-qa
+          - lifecycle-golden-scoped-mutable
           - context-retrieval
           - repository
           - knowledge-backends
@@ -225,6 +227,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           COVERAGE_FILE: .coverage.${{ matrix.shard }}
+          PYTHONUNBUFFERED: '1'
         run: |
           set -euo pipefail
           mapfile -t shard_tests < <(python scripts/ci_test_shards.py --shard "${SHARD}")
@@ -234,7 +237,29 @@ jobs:
           fi
           printf 'Running %s test files in shard %s:\n' "${#shard_tests[@]}" "${SHARD}"
           printf '  %s\n' "${shard_tests[@]}"
-          coverage run -m pytest -q "${shard_tests[@]}"
+          echo "Started at $(date -Is)"
+
+          started_at="$(date +%s)"
+          (
+            while sleep 60; do
+              now="$(date +%s)"
+              elapsed="$((now - started_at))"
+              printf '[heartbeat] shard=%s elapsed=%dm%02ds runner=%s at=%s\n' \
+                "${SHARD}" "$((elapsed / 60))" "$((elapsed % 60))" "${RUNNER_NAME:-unknown}" "$(date -Is)"
+            done
+          ) &
+          heartbeat_pid=$!
+          trap 'kill "${heartbeat_pid}" 2>/dev/null || true' EXIT
+
+          pytest_args=(-q)
+          if [[ "${SHARD}" == lifecycle-golden-* ]]; then
+            pytest_args=(-vv --durations=20 --durations-min=1.0)
+          fi
+
+          coverage run -m pytest "${pytest_args[@]}" "${shard_tests[@]}"
+          kill "${heartbeat_pid}" 2>/dev/null || true
+          trap - EXIT
+          echo "Completed ${SHARD} at $(date -Is)"
       - name: Upload shard coverage
         uses: actions/upload-artifact@v4
         with:
