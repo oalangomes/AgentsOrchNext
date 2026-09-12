@@ -15,17 +15,19 @@ from pathlib import Path
 SHARDS = (
     "lifecycle-core",
     "lifecycle-recovery",
-    "lifecycle-golden",
+    "lifecycle-golden-implementation",
+    "lifecycle-golden-qa",
+    "lifecycle-golden-scoped-mutable",
     "context-retrieval",
     "repository",
     "knowledge-backends",
     "core-runtime",
 )
 
-LIFECYCLE_GOLDEN_FILES = {
-    "test_implementation_validation_acceptance.py",
-    "test_quality_assessment_acceptance.py",
-    "test_scoped_mutable_execution.py",
+LIFECYCLE_GOLDEN_SHARDS = {
+    "test_implementation_validation_acceptance.py": "lifecycle-golden-implementation",
+    "test_quality_assessment_acceptance.py": "lifecycle-golden-qa",
+    "test_scoped_mutable_execution.py": "lifecycle-golden-scoped-mutable",
 }
 
 LIFECYCLE_RECOVERY_FILES = {
@@ -101,8 +103,8 @@ def _collect_test_files() -> tuple[Path, ...]:
 
 def _classify(path: Path) -> str:
     name = path.name
-    if name in LIFECYCLE_GOLDEN_FILES:
-        return "lifecycle-golden"
+    if name in LIFECYCLE_GOLDEN_SHARDS:
+        return LIFECYCLE_GOLDEN_SHARDS[name]
     if name in LIFECYCLE_RECOVERY_FILES:
         return "lifecycle-recovery"
     if name.startswith("test_lifecycle_"):
@@ -136,13 +138,16 @@ def _check(partition: dict[str, tuple[Path, ...]], files: tuple[Path, ...]) -> N
     if empty:
         raise SystemExit(f"test shard partition contains empty shards: {', '.join(empty)}")
 
-    golden_names = {path.name for path in partition["lifecycle-golden"]}
-    missing_golden = sorted(LIFECYCLE_GOLDEN_FILES - golden_names)
-    if missing_golden:
-        raise SystemExit(
-            "lifecycle-golden is missing required acceptance harnesses: "
-            + ", ".join(missing_golden)
-        )
+    for filename, expected_shard in LIFECYCLE_GOLDEN_SHARDS.items():
+        golden_names = {path.name for path in partition[expected_shard]}
+        if filename not in golden_names:
+            raise SystemExit(
+                f"{expected_shard} is missing required acceptance harness: {filename}"
+            )
+        if len(partition[expected_shard]) != 1:
+            raise SystemExit(
+                f"{expected_shard} must contain exactly one Golden Harness file"
+            )
 
     print(f"Collected {len(files)} test files; exact shard cover verified.")
     for shard in SHARDS:
