@@ -202,7 +202,10 @@ jobs:
           - lifecycle-core
           - lifecycle-recovery
           - lifecycle-golden-implementation
-          - lifecycle-golden-qa
+          - lifecycle-golden-qa-core
+          - lifecycle-golden-qa-routing
+          - lifecycle-golden-qa-upstream
+          - lifecycle-golden-qa-recovery
           - lifecycle-golden-scoped-mutable
           - context-retrieval
           - repository
@@ -232,10 +235,10 @@ jobs:
           set -euo pipefail
           mapfile -t shard_tests < <(python scripts/ci_test_shards.py --shard "${SHARD}")
           if [ "${#shard_tests[@]}" -eq 0 ]; then
-            echo "Shard ${SHARD} resolved to zero test files."
+            echo "Shard ${SHARD} resolved to zero test selectors."
             exit 1
           fi
-          printf 'Running %s test files in shard %s:\n' "${#shard_tests[@]}" "${SHARD}"
+          printf 'Running %s test selectors in shard %s:\n' "${#shard_tests[@]}" "${SHARD}"
           printf '  %s\n' "${shard_tests[@]}"
           echo "Started at $(date -Is)"
 
