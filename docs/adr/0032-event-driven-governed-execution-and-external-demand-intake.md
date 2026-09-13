@@ -1,4 +1,4 @@
-# ADR 0033 — Event-driven governed execution and external demand intake
+# ADR 0032 — Event-driven governed execution and external demand intake
 
 ## Status
 
