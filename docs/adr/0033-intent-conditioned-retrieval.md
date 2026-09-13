@@ -12,70 +12,50 @@ Representation-readiness audit: #187.
 
 ## Context
 
-The retrieval work leading through #123 established a stronger default research
-baseline for repository knowledge acquisition:
+The retrieval work through #123 established a stronger acquisition baseline:
 
 ```text
 ContextNeed
-    |
-    v
+    ↓
 LEXICAL + DENSE
-    |
-    v
+    ↓
 RRF (k=60)
-    |
-    v
+    ↓
 high-recall bounded candidate pool
-    |
-    v
+    ↓
 Resolver
-    |
-    v
+    ↓
 ContextView
 ```
 
-The heterogeneous benchmark behind #123 showed that the largest observed gain
-came from candidate acquisition: the generic hybrid path made 14 of 15 expected
-ground-truth items available to the downstream pipeline where lexical-only
-acquisition had exposed only 2 of 15. Post-acquisition BGE reranking produced
-mixed ordering effects and therefore remains experimental rather than a
-mandatory hot-path stage.
+The heterogeneous study behind #123 made 14 of 15 expected ground-truth items
+available to the downstream pipeline with generic hybrid acquisition, compared
+with 2 of 15 for lexical-only acquisition. Post-acquisition BGE reranking had
+mixed ordering effects and remains experimental rather than mandatory.
 
-That result changes the next retrieval question. The immediate problem is no
-longer simply whether lexical or dense retrieval can find relevant repository
-material. The next question is whether an already high-recall candidate pool can
-be shaped earlier according to the **kind of context being requested** without
-weakening recall, provenance, grounding, authority boundaries or backend
-neutrality.
+The next retrieval question is therefore not simply which engine or model to
+use. It is whether the acquisition layer can use the **kind of context being
+requested** to improve early useful-context concentration while preserving the
+high-recall pool, provenance, grounding, governance and backend neutrality.
 
-Examples are materially different retrieval needs:
+Examples are materially different information needs:
 
-- an API question should make contracts, routes, schemas and public interfaces
-  easier to find;
-- an architecture question should make current design decisions, boundaries and
-  integration contracts easier to find;
-- an implementation question should make concrete code and its technical
-  neighborhood easier to find;
-- a QA question may need unit, integration, contract or end-to-end tests while
-  retaining the code and governed behavior being tested;
-- a functional question should prefer requirement/domain behavior evidence;
-- a DevOps question should prefer build, delivery, deployment and operational
-  evidence;
-- a security question should prefer defensive security-relevant surfaces without
-  becoming a secret-harvesting or vulnerability-scanning subsystem.
+- API: contracts, routes, schemas, DTOs, interfaces and integration boundaries;
+- architecture: current design decisions, module boundaries and integrations;
+- implementation: concrete code and its smallest useful technical neighborhood;
+- QA: requested test surfaces plus code/contracts/behavior being validated;
+- functional: requirements, acceptance criteria and domain behavior;
+- DevOps: build, delivery, deployment and operational evidence;
+- security: defensive security-relevant code/configuration/dependency surfaces.
 
-Using one fixed generic query representation for all of these needs leaves
-information already known by QueryPlanning unused. Conversely, solving the
-problem by introducing `ApiRetriever`, `QaRetriever`, backend-specific profile
-classes or global per-engine tuning would duplicate retrieval semantics and
-weaken the backend-neutral architecture.
-
-The architecture therefore needs a semantic conditioning layer above backend
-query syntax and below lifecycle-owned requirement satisfaction.
+A fixed generic query representation leaves some of this known intent unused.
+The opposite extreme — one retriever per intent, backend-specific profile types,
+or global per-engine tuning — would duplicate semantics and weaken the neutral
+retrieval architecture.
 
 ## Decision
 
-AgentsOrch will introduce a **backend-neutral, deterministic
+AgentsOrch will introduce a **backend-neutral, deterministic,
 intent-conditioned retrieval layer** at the QueryPlanning/acquisition boundary.
 
 The canonical concepts are:
@@ -86,11 +66,9 @@ ContextDimension
 ResolvedRetrievalProfile
 ```
 
-The phrase **faceted retrieval** may be used to describe the approach, but
-`Facet` is not the canonical contract name. Solr, OpenSearch, Qdrant and other
-search systems already use facet/faceting for native aggregation or grouping
-concepts, and conflating those mechanics with product semantics would create
-avoidable ambiguity.
+The phrase **faceted retrieval** may describe the approach, but `Facet` is not
+the canonical type name because search engines already use faceting for native
+aggregation/grouping concepts.
 
 Definitions:
 
@@ -105,64 +83,51 @@ ResolvedRetrievalProfile
     deterministic acquisition policy compiled from intent + dimensions
 ```
 
-The target architecture is:
+Target shape:
 
 ```text
 ContextNeed v3
-    |
-    v
+    ↓
 deterministic intent resolution
-    |
-    +--> primary intent
-    +--> supporting intents
-    `--> typed ContextDimensions
-              |
-              v
-     ResolvedRetrievalProfile
-              |
-              v
-       QueryPlanningInput
-              |
-              v
-       ContextQueryPlan
-              |
-              v
+    ↓
+primary intent
++ supporting intents
++ typed ContextDimensions
+    ↓
+ResolvedRetrievalProfile
+    ↓
+QueryPlanningInput
+    ↓
+ContextQueryPlan
+    ↓
 backend-neutral acquisition preferences
-              |
-       +------+------+------+
-       |             |      |
-       v             v      v
-      Solr       OpenSearch Qdrant
-   translator    translator translator
-       |             |      |
-       +------+------+------+
-              |
-              v
-      lexical + dense channels
-              |
-              v
-          RRF (k=60)
-              |
-              v
-    high-recall bounded pool
-              |
-              v
-           Resolver
-              |
-              v
-         ContextView
+    ↓
+┌────────────┬────────────┬────────────┐
+│    Solr    │ OpenSearch │   Qdrant   │
+│ translator │ translator │ translator │
+└─────┬──────┴──────┬─────┴──────┬─────┘
+      ↓             ↓            ↓
+        lexical + dense channels
+                 ↓
+             RRF k=60
+                 ↓
+      high-recall bounded pool
+                 ↓
+              Resolver
+                 ↓
+            ContextView
 ```
 
-This preserves the established separation:
+The following separation is normative:
 
 ```text
 intent/profile semantics
-    != retrieval capability configuration
+    != RetrievalConfig capability mechanics
     != backend-native faceting
-    != backend query syntax
-    != authority
-    != trust/currentness
-    != final selection
+    != backend query DSL
+    != governed access scope
+    != authority/currentness/trust
+    != final ContextView selection
     != RequirementSatisfaction
 ```
 
@@ -172,11 +137,31 @@ and:
 acquisition != fusion != reranking != selection != satisfaction
 ```
 
+## Opt-in and compatibility
+
+Intent conditioning is **opt-in and disabled by default** until evidence supports
+promotion.
+
+The exact configuration key is an implementation detail, but the behavior is
+not:
+
+```text
+intent conditioning disabled
+→ no profile-derived query hints
+→ no profile-derived metadata preference
+→ existing generic retrieval behavior
+```
+
+Merely installing a profile catalog or adding an intent mapping must not alter
+existing requests. Enabling the feature is an explicit compatibility decision.
+
+No result from #183 automatically changes the global default.
+
 ## Intent composition
 
-A request is not restricted to one mutually exclusive semantic label.
+A request is not restricted to one mutually exclusive intent.
 
-The V1 model supports:
+V1 supports:
 
 ```text
 primary_intent
@@ -184,7 +169,7 @@ supporting_intents[]
 context_dimensions{}
 ```
 
-For example:
+Example:
 
 ```yaml
 primary_intent: qa
@@ -193,15 +178,15 @@ supporting_intents:
   - functional
 context_dimensions:
   qa_kind: unit
-  scope: module
+  context_granularity: module
   depth: focused
 ```
 
-This represents a QA-centered need that should make unit-test evidence highly
-visible while preserving implementation and functional evidence needed to judge
+This is a QA-centered need that should make unit-test evidence highly visible
+while preserving implementation and functional evidence needed to understand
 what is being tested.
 
-The initial intent catalog is:
+Initial intent catalog:
 
 ```text
 api
@@ -213,8 +198,8 @@ devops
 security
 ```
 
-These are semantic knowledge families. They are not agents, RoleProfiles,
-lifecycle stages, search backends or fixed pipelines.
+These are semantic knowledge families, not agents, `RoleProfile` values,
+lifecycle stages, search backends or dedicated pipelines.
 
 Initial typed dimensions include:
 
@@ -228,7 +213,7 @@ security_concern:
 ops_kind:
   build | ci | delivery | deployment | infrastructure | observability | rollback
 
-scope:
+context_granularity:
   symbol | file | module | repository | multi_repository | system
 
 depth:
@@ -239,54 +224,61 @@ evidence_kind:
   config | pipeline | iac | schema | runbook
 ```
 
-The catalog is versioned and extensible. Framework and vendor names such as
-Spring, Swagger, Kubernetes, Solr or OpenSearch do not become canonical intent
-or dimension identifiers. They may be observed facts or bounded query hints
-where justified.
+`context_granularity` deliberately does **not** use the name `scope`.
+`ContextNeedScope` already owns governed repository/path access coordinates.
+Retrieval granularity may refine how evidence is preferred **inside** allowed
+scope; it can never grant access to another path/repository or widen policy.
+
+Likewise, `depth` cannot increase hard candidate/request/provider budgets in V1.
+It may only select among bounded semantic hints/preferences when the treatment
+contract allows it.
+
+The catalog/schema must bound supporting-intent count, dimension cardinality,
+preference count and generated query-hint count. Unbounded profile composition
+or query expansion is invalid.
+
+Framework/vendor names such as Spring, Swagger, Kubernetes, Solr or OpenSearch
+do not become canonical intent/dimension identifiers. They may be observed
+facts or bounded query hints where justified.
 
 ## Catalog ownership
 
 `RetrievalProfileCatalog` belongs to the QueryPlanning/retrieval-policy layer.
 
-Ownership is intentionally split:
+Ownership is split as follows:
 
 ```text
 core/product
-    owns catalog schema, compiler and validation
+    catalog schema + deterministic compiler + validation
 
 configured QueryPlanning/retrieval policy
-    selects a catalog and version
+    selected catalog/version + exact intent mappings
 
 ContextNeed
-    supplies governed knowledge-need semantics
+    governed knowledge-need semantics and governed scope
 
 repository indexing policy
-    supplies corpus classification facts
+    corpus classification facts
 
 backend adapter
-    supplies native query translation
+    native query translation
 ```
 
-The catalog is not owned by:
-
-- `RoleProfile`;
-- a lifecycle Stage;
-- `RetrievalConfig`;
-- a repository search index;
-- a backend adapter.
+The catalog is not owned by `RoleProfile`, a lifecycle Stage, `RetrievalConfig`,
+a repository index or one backend.
 
 Organization/product configuration may select a catalog/version through the
-normal configuration boundary, but it cannot inject backend-native query DSL
-into canonical profile semantics.
+normal configuration boundary but cannot inject backend-native query syntax into
+canonical profile semantics.
 
-Repository-local indexing rules may expose additional typed corpus facts. They
-do not redefine what `qa`, `api`, `architecture`, or another intent means.
+Repository-local indexing policy may expose extra typed corpus facts. It does
+not redefine the meaning of `qa`, `api`, `architecture`, or another intent.
 
 ## Intent resolution
 
 V1 intent selection is deterministic and provenance-bearing.
 
-The precedence is:
+Precedence:
 
 ```text
 1. explicit governed intent/profile selection supplied to QueryPlanning
@@ -294,27 +286,27 @@ The precedence is:
 3. generic compatibility behavior
 ```
 
-The selected result records a `resolution_source`, source references,
-catalog/mapping version and fingerprint.
+The result records `resolution_source`, source references, catalog/mapping
+version and fingerprint.
 
 V1 does not:
 
-- call an LLM to classify the intent;
+- call an LLM to classify intent;
 - infer intent from Ground Truth;
-- silently classify arbitrary free-form `question` or `objective` text through
-  hidden keyword/NLP heuristics;
-- choose intent based on which backend happens to be available.
+- silently classify arbitrary free-form `question`/`objective` text through
+  keyword/NLP heuristics;
+- choose semantic intent based on backend availability.
 
 An explicitly requested unsupported specialized intent fails explicitly. An
-ordinary unmapped Need may resolve to the generic compatibility path.
+ordinary unmapped Need may use the generic compatibility path.
 
-If an explicit selection conflicts with a configured typed mapping, the system
-must either apply one documented deterministic composition/precedence rule or
-fail validation. Backend availability never resolves the semantic conflict.
+If explicit selection conflicts with an exact configured mapping, the system
+must use one documented deterministic composition/precedence rule or fail
+validation. Backend capability never resolves the semantic conflict.
 
-## Profile semantics and composition
+## Profile semantics and deterministic composition
 
-V1 profiles compile semantic preference tiers:
+V1 profiles compile semantic tiers:
 
 ```text
 PRIMARY
@@ -322,19 +314,19 @@ SUPPORTING
 NEUTRAL
 ```
 
-Arbitrary numeric ranking weights are not canonical product semantics.
+Arbitrary numeric ranking weights are not canonical profile semantics.
 
-Composition is deterministic:
+Composition rules:
 
 1. primary-intent preferences dominate supporting-intent preferences;
 2. duplicate criteria collapse to the strongest semantic tier;
 3. typed dimensions refine intent preferences;
-4. dimensions never widen governed repository/path/security scope;
-5. conflicting catalog entries either follow an explicit deterministic
-   precedence rule or fail validation;
+4. dimensions never widen `ContextNeedScope` or another governed boundary;
+5. conflicting catalog entries follow an explicit deterministic precedence rule
+   or fail validation;
 6. V1 has no generic negative/exclusion tier;
 7. V1 has no profile-driven hard exclusion;
-8. no profile may fabricate evidence, authority, trust or satisfaction.
+8. no profile fabricates evidence, authority, trust or satisfaction.
 
 A profile fingerprint covers at least catalog version, resolved intent set,
 ContextDimensions and compiled neutral preferences.
@@ -343,8 +335,7 @@ ContextDimensions and compiled neutral preferences.
 
 Intent semantics are not added to `RetrievalConfig`.
 
-`RetrievalConfig` continues to express retrieval mechanics and capability intent
-such as:
+`RetrievalConfig` continues to express mechanics/capability intent such as:
 
 ```text
 lexical
@@ -356,8 +347,7 @@ reranking
 ltr
 ```
 
-Adding `api`, `qa`, `security` or similar domain semantics to that contract would
-mix two different questions:
+This keeps separate:
 
 ```text
 What retrieval mechanics are enabled?
@@ -367,23 +357,51 @@ What kind of context is being requested?
 
 ## ContextNeed remains stable in V1
 
-`ContextNeed v3` remains unchanged for the first intent-conditioned retrieval
-slice.
+`ContextNeed v3` remains unchanged for the first slice.
 
-The initial profile is resolved at the QueryPlanning/acquisition boundary from
-existing governed Need semantics plus explicit deterministic retrieval-policy
+Profiles are resolved at the QueryPlanning/acquisition boundary from existing
+governed Need semantics plus explicit deterministic retrieval-policy
 configuration.
 
-The implementation must not introduce `ContextNeed v4` merely to run the
-experiment. If later evidence shows that retrieval intent is itself
-lifecycle-owned canonical meaning, that promotion requires a separate schema
-and architectural decision.
+The implementation must not create `ContextNeed v4` merely to run this study.
+If later evidence shows retrieval intent is itself lifecycle-owned canonical
+meaning, that requires a separate schema and architecture decision.
+
+## Reuse existing QuerySignal semantics
+
+Profile-derived semantic query hints must reuse the existing `ContextQuery` /
+`QuerySignal` epistemic model rather than create a second untyped query-signal
+pipeline.
+
+Where compatible with the existing contract, a catalog-derived semantic hint is
+represented as a semantic planner-derived signal with explicit provenance. It is
+**ungrounded** unless an existing governed/observed source actually grounds it.
+A profile hint never becomes an exact identifier or lexical fact merely because
+it helped dense/semantic retrieval.
+
+Conceptually:
+
+```text
+profile/catalog semantic hint
+    ↓
+existing semantic QuerySignal
+    ↓
+provenance identifies profile/catalog derivation
+    ↓
+no fabricated lexical grounding
+```
+
+Soft structural/metadata preference is a separate accepted acquisition-policy
+sidecar/plan concern; it must not be smuggled into fake exact query terms.
+
+The exact schema shape is implementation-owned, but the epistemic reuse and
+provenance rules are mandatory.
 
 ## QueryPlanning durability and replay
 
-The accepted profile semantics must become durable before backend consumption.
+Accepted profile semantics become durable before backend consumption.
 
-The expected implementation direction is:
+Expected direction:
 
 ```text
 QueryPlanningInput v2
@@ -394,30 +412,28 @@ ContextQueryPlan v3
     + applied neutral acquisition semantics/provenance
 ```
 
-The exact version numbers may be reduced if implementation proves the same
-lossless guarantees through a smaller compatible evolution, but the following
-invariants are mandatory:
+Exact version numbers may differ if a smaller compatible evolution proves the
+same guarantees. Required invariants are:
 
 - old `QueryPlanningInput v1` remains readable as generic/no-profile semantics;
 - old `ContextQueryPlan v1/v2` remains readable losslessly;
 - accepted profile identity and semantics are persisted before provider use;
-- relevant input/plan digests include the accepted profile semantics;
-- historical replay does not recompute profile behavior against a mutable future
+- relevant input/plan digests include accepted profile semantics;
+- the hints/preferences actually accepted for execution are durably identifiable;
+- historical replay does not recompute profile behavior from a mutable future
   catalog;
-- the query hints/preferences actually accepted for execution are durably
-  identifiable;
 - profile selection provenance is auditable;
-- Ground Truth never participates in profile resolution;
+- Ground Truth never participates in resolution;
 - replay remains provider/executor side-effect free.
 
-A future catalog update may produce a new profile fingerprint for a new run, but
-it must not reinterpret a historical accepted `ContextQueryPlan`.
+A future catalog update may create a new fingerprint for a new run but must not
+reinterpret a historical accepted plan.
 
-## Projection v3 remains the initial projection
+## Representation-readiness gate and Projection v3
 
-The first slice retains Projection v3.
+Projection v3 remains the initial projection.
 
-Projection v3 already exposes useful neutral signals including:
+It already exposes neutral signals including:
 
 ```text
 knowledge_type
@@ -431,17 +447,12 @@ documentation text
 path metadata
 ```
 
-However, the semantic vocabulary of #183 is intentionally richer than the
-current zero-config index classification. Concepts such as `api_contract`,
-`architecture_doc`, `pipeline`, `iac`, `requirement`, `schema` or `runbook` must
-not be treated as typed indexed facts merely because the retrieval profile wants
-them.
+The #183 semantic vocabulary is richer than current zero-config indexing.
+Concepts such as `api_contract`, `architecture_doc`, `pipeline`, `iac`,
+`requirement`, `schema` or `runbook` are not automatically typed indexed facts.
 
-Before a semantic criterion can become a typed structural/metadata preference,
-its representation must be audited against canonical repository evidence,
-indexing and Projection v3.
-
-The representation-readiness classes are:
+Before a semantic criterion becomes a structural/metadata preference, #187 must
+map it to actual canonical/indexed evidence and classify it as:
 
 ```text
 EXACT_TYPED
@@ -451,24 +462,23 @@ REPOSITORY_POLICY_DEPENDENT
 UNAVAILABLE
 ```
 
-The rules are:
+Rules:
 
-- `EXACT_TYPED` and justified `DERIVABLE_STRUCTURAL` signals may participate in
-  soft metadata/structural preference;
-- `QUERY_HINT_ONLY` concepts remain request-side semantic hints;
-- `REPOSITORY_POLICY_DEPENDENT` support remains explicitly labeled and is not
-  reported as zero-config capability;
-- `UNAVAILABLE` semantics are not invented by backend adapters.
+- `EXACT_TYPED` and justified `DERIVABLE_STRUCTURAL` facts may participate in
+  soft structural/metadata preference;
+- `QUERY_HINT_ONLY` concepts remain bounded query-side hints;
+- `REPOSITORY_POLICY_DEPENDENT` capability stays explicitly labeled and is not
+  reported as zero-config generalization;
+- `UNAVAILABLE` semantics are not invented by adapters.
 
-A genuine representation gap is split from retrieval-profile ranking behavior.
-Projection v4 is introduced only by a separate justified evolution when a
-canonical fact exists but cannot be represented by the current projection, or
-a new canonical evidence contract is first established where the fact does not
-yet exist.
+A representation gap is split from retrieval ranking behavior. Projection v4 is
+not introduced unless a separate issue proves a canonical fact exists but cannot
+be represented by Projection v3, or first establishes a canonical evidence
+source for a fact that does not yet exist.
 
-## V1 acquisition controls
+## V1 treatment boundary
 
-V1 intentionally permits only two treatment classes:
+V1 permits only:
 
 1. bounded deterministic semantic query hints/expansion;
 2. soft structural/metadata preference over proven projected evidence.
@@ -485,16 +495,16 @@ V1 does not change:
 - ANN/HNSW parameters;
 - BGE/post-acquisition reranking;
 - LTR;
-- Resolver authority/currentness/satisfaction semantics;
+- Resolver authority/currentness/satisfaction;
 - global retrieval defaults.
 
-Profile-driven hard filtering is out of V1. Existing governed repository/path
-and security scope constraints remain separate and authoritative.
+Profile-driven hard filtering is out of V1. Existing governed repository/path/
+security constraints remain separate and authoritative.
 
-The purpose of the first experiment is therefore narrow:
+The first hypothesis is intentionally narrow:
 
 > Does knowing the kind of context being requested improve early useful-context
-> concentration while preserving the already high-recall hybrid pool?
+> concentration while preserving the high-recall hybrid baseline?
 
 ## Dense query behavior
 
@@ -502,34 +512,30 @@ Intent conditioning may add bounded, catalog-defined request-side semantic hints
 to the dense query representation.
 
 For example, a QA/unit need may add bounded semantic concepts such as `unit test`
-or `test behavior` to the request representation. This does not create a new
-embedding model or stored vector corpus.
+or `test behavior`. This does not create a new embedding model or stored vector
+corpus.
 
 V1 dense conditioning must not:
 
-- change the embedding model/provider/version;
-- change stored document vectors or their serializer;
+- change embedding model/provider/version;
+- change stored vectors or their serializer;
 - invent benchmark-specific aliases;
-- allow a backend to create unbounded free-form query expansion.
+- allow backend-generated unbounded free-form expansion.
 
-The accepted dense query representation and its safe fingerprint are auditable.
+The accepted dense query representation and a safe fingerprint are auditable.
 
 ## Backend translation boundary
 
-Core owns semantic preference. Adapters own transport and native query syntax.
+Core owns semantic preference; adapters own transport/native query syntax.
 
 ```text
 ResolvedRetrievalProfile
-        |
-        v
+        ↓
 neutral preference contract
-        |
-        v
+        ↓
 backend profile translator
-        |
-        +--> Solr native request/query semantics
-        +--> OpenSearch native request/query semantics
-        `--> Qdrant native request/query semantics
+        ↓
+Solr | OpenSearch | Qdrant | future backend
 ```
 
 The neutral translation capability model distinguishes at least:
@@ -541,16 +547,13 @@ structural_preference
 hard_scope_filter  # only existing governed scope semantics
 ```
 
-Each translation produces an explicit fidelity outcome:
+Each translation reports:
 
 ```text
-exact
-equivalent
-partial
-unsupported
+exact | equivalent | partial | unsupported
 ```
 
-The translation evidence records at least:
+and evidence including:
 
 ```text
 backend id
@@ -562,89 +565,106 @@ translation fidelity
 safe query fingerprint
 ```
 
-No canonical profile contains Solr/OpenSearch/Qdrant field names or query DSL.
+No canonical profile contains backend field names/query DSL.
 
-There is no silent degradation. Unsupported required semantics fail explicitly;
-partial support is observable. Cross-backend validation compares semantic
-behavior and evidence, not raw score equality.
+There is no silent degradation. Partial support is observable, and unsupported
+required semantics fail explicitly according to application policy.
 
-## Semantic preference is distinct from translator calibration
+### Partial-translation policy
 
-The canonical product contract says, for example:
+Translation fidelity and runtime acceptance are separate facts.
+
+V1 must expose an explicit application policy for partial translation rather
+than silently proceeding. Exact names are implementation-owned, but semantics
+must support the equivalent of:
+
+```text
+require_full
+allow_partial
+```
+
+Default behavior for an **explicit specialized intent/profile** is fail-closed
+when a PRIMARY preference required to realize that profile is unsupported.
+A caller/policy may explicitly allow partial application; all unapplied
+preferences then remain auditable.
+
+For the controlled #192 reference-backend experiment, a G1 scenario is valid
+only when its intended PRIMARY semantics are actually applicable. A partially
+unsupported PRIMARY treatment is classified as unsupported/invalid for that
+scenario, not silently compared as though the treatment were complete.
+
+Cross-backend validation compares semantic behavior/fidelity, not raw score or
+rank equality.
+
+## Semantic preference vs translator calibration
+
+Canonical profile meaning is, for example:
 
 ```text
 PRIMARY(test evidence)
 SUPPORTING(source code)
 ```
 
-A concrete backend may require bounded native constants or clauses to materialize
-those tiers. Those values belong to a **versioned backend profile translator
-policy**. They are not canonical intent/profile semantics and they do not become
-global search-engine tuning.
-
-For example:
+A concrete backend may need bounded native constants/clauses to materialize the
+semantic tiers. Those values belong to a **versioned backend profile translator
+policy**. They are not canonical intent semantics and do not become global
+search-engine tuning.
 
 ```text
 PRIMARY(test)
-    |
-    +--> Solr translator vN -> request-local boost/query representation
-    +--> OpenSearch translator vM -> request-local should/function representation
-    `--> Qdrant translator vK -> supported dense/payload representation
+    ├──> Solr translator vN      → request-local native representation
+    ├──> OpenSearch translator vM→ request-local native representation
+    └──> Qdrant translator vK    → supported dense/payload representation
 ```
 
-Translator rules are:
+Rules:
 
 - native constants/clauses are bounded and deterministic;
 - translator parameters are fingerprinted;
-- translator changes produce a new version/fingerprint;
-- translator calibration, if necessary, uses development scenarios only;
-- translator configuration freezes before holdout evaluation;
-- holdout results are not used to retune and then reported as independent
-  evidence;
-- translator calibration does not mutate global BM25, RRF, candidate K,
-  ANN/HNSW, embedding model or stored vectors.
+- changes produce a new translator version/fingerprint;
+- calibration, if needed, uses development scenarios only;
+- translator policy freezes before holdout evaluation;
+- holdout results are not used to retune and then reported as independent proof;
+- calibration never mutates global BM25, RRF, candidate K, ANN/HNSW, embedding
+  model or stored vectors.
 
-This is the architectural boundary between intent-conditioned retrieval and
-future engine tuning. The semantic profile states **what to prefer**; the
-translator states **how this backend minimally realizes that semantic tier**;
-global search-engine tuning remains a separate optimization problem.
+Thus:
+
+```text
+semantic profile = what to prefer
+translator policy = how this backend minimally realizes the preference
+global engine tuning = separate future optimization problem
+```
 
 ## Backend expectations
 
 ### Solr
 
-Solr is the V1 reference translator where practical.
-
-It may express soft preferences through existing request-local query/boost
-mechanisms while leaving global lexical defaults unchanged. No `SolrQaProfile`,
-`SolrApiProfile` or equivalent product-semantic type is introduced.
+Solr is the V1 reference translator where practical. It may use request-local
+query/boost mechanisms while leaving global lexical defaults unchanged. No
+`SolrQaProfile`, `SolrApiProfile`, or similar semantic type is introduced.
 
 ### OpenSearch
 
-OpenSearch consumes the same neutral profile semantics through its adapter.
-OpenSearch-specific bool/should/function-score/hybrid restrictions stay below the
-translation boundary.
-
-The implementation does not require raw-rank or raw-score identity with Solr.
-It requires truthful semantic preference, explicit fidelity and preserved
-safety/provenance boundaries.
+OpenSearch consumes the same neutral profile contract. Backend-specific
+bool/should/function-score/hybrid restrictions remain below the translator
+boundary. Semantic fidelity, not raw-score equality with Solr, is required.
 
 ### Qdrant
 
-The current Qdrant product backend is dense-only. Therefore its V1 profile
-support may legitimately be partial.
+The current product Qdrant backend is dense-only, so V1 profile support may
+truthfully be partial.
 
-Dense query hints may be supported where they preserve the same embedding model
-and query contract. Payload/structural preference may be used only when the
-current Qdrant payload and adapter actually expose the required proven signals.
+Dense query hints may be supported while preserving the same embedding model.
+Payload/structural preference is allowed only when the current payload/adapter
+actually exposes #187-approved facts.
 
 The architecture does not pretend Qdrant has lexical+hybrid parity before #118.
-When #118 proves dense+sparse/hybrid capability, the same semantic profile must
-remain reusable without changing the meaning of the intents or dimensions.
+After #118, the same semantic profile must remain reusable without redefining the
+intents/dimensions.
 
-A backend that supports `dense` does not automatically support every profile
-preference. Profile-translation capability is explicit and separate from the
-existing lexical/dense/hybrid capability flags.
+A backend advertising `dense` does not automatically advertise every profile
+translation capability.
 
 ## Initial intent semantics
 
@@ -652,30 +672,29 @@ existing lexical/dense/hybrid capability flags.
 
 Prefer public/integration contract evidence such as routes, handlers/controllers,
 request/response DTOs or schemas, public interfaces/protocols, RPC/event
-contracts, GraphQL surfaces and contract tests when those facts are actually
-available.
+contracts, GraphQL surfaces and contract tests when those facts exist.
 
-API is not REST-only and does not require Swagger/OpenAPI to exist.
+API is not REST-only and does not require Swagger/OpenAPI.
 
 ### Architecture
 
-Prefer current architecture/design documents, ADRs, module boundaries,
-entrypoints, subsystem interfaces, manifests/dependencies, integration contracts
-and runtime-topology evidence where represented.
+Prefer current architecture/design docs, ADRs, module boundaries, entrypoints,
+subsystem interfaces, manifests/dependencies, integration contracts and runtime
+topology evidence where represented.
 
-Architecture preference does not make documentation authoritative. Resolver
+Architecture preference does not make documentation authoritative; Resolver
 currentness/authority remains decisive.
 
 ### Implementation
 
 Prefer concrete functions/classes, services, repositories/adapters,
-handlers/controllers, implemented interfaces/protocols, direct dependency or
-relation evidence and relevant nearby tests.
+handlers/controllers, implemented interfaces/protocols, direct relations and
+relevant nearby tests.
 
 ### QA
 
-Prefer the requested test surface: unit, integration, contract, e2e, regression
-or acceptance evidence, together with fixtures/mocks/test utilities, code under
+Prefer the requested test surface — unit, integration, contract, e2e,
+regression, acceptance — together with fixtures/mocks/test utilities, code under
 test, public contracts and governed behavior evidence where available.
 
 Finding a test file never proves `RequirementSatisfaction`.
@@ -686,9 +705,9 @@ Prefer requirements, acceptance criteria, business/domain rules, functional
 flows, feature descriptions, domain terminology/models and configuration that
 materially expresses expected behavior.
 
-Functional evidence is not assumed to be repository-only. Future ordinary
-Context Providers may supply relevant functional knowledge without changing the
-intent semantics or creating another provider registry.
+Functional evidence is not assumed repository-only. Future ordinary Context
+Providers may supply it without changing intent semantics or creating another
+provider registry.
 
 ### DevOps
 
@@ -699,29 +718,29 @@ represented.
 
 ### Security
 
-Prefer already-indexed evidence relevant to defensive review, including
-authentication, authorization, dependency, input-validation, cryptography,
-security-configuration and supply-chain surfaces.
+Prefer already-indexed defensive evidence around authentication, authorization,
+dependencies, input validation, cryptography, security configuration and
+supply-chain surfaces.
 
-Security intent is not a secret scanner or vulnerability engine. This ADR does
-not authorize raw-secret harvesting, credential validation/cracking, or a hidden
-DLP subsystem. Typed secret-risk evidence may be preferred only when it already
+Security intent is not a secret scanner/vulnerability engine. This ADR does not
+authorize raw-secret harvesting, credential validation/cracking or a hidden DLP
+subsystem. Typed secret-risk evidence may be preferred only when it already
 exists through a separate safe canonical evidence boundary.
 
 ## Benchmark protocol
 
-The scientific comparison is:
+Scientific comparison:
 
 ```text
 G0 = generic hybrid
 G1 = intent-conditioned hybrid
 ```
 
-Between G0 and G1 the following remain frozen:
+Freeze between G0/G1:
 
 - repository/corpus revision and checksum;
 - Ground Truth;
-- ContextNeed semantics;
+- ContextNeed semantics and governed scope;
 - repository indexing policy;
 - Projection v3 and fingerprint;
 - embedding provider/model/document serializer;
@@ -734,22 +753,21 @@ Between G0 and G1 the following remain frozen:
 - LTR disabled;
 - inference disabled unless separately controlled.
 
-Only the accepted profile-conditioned acquisition semantics and its already
-frozen backend translator are different in G1.
+Only the accepted profile-conditioned acquisition semantics and already-frozen
+translator policy differ in G1.
 
-Profile catalog, mappings, query hints and translator policy are developed on a
-declared development set and frozen before holdout evaluation. Final promotion
-evidence comes from separate holdout scenarios/corpora. Post-hoc holdout tuning
-is not accepted as independent evidence.
+Profile catalog, mappings, hints and translator policy are developed/calibrated
+on a declared development set and frozen before holdout. Final promotion
+evidence comes from separate holdout scenarios/corpora. No post-hoc holdout
+tuning is accepted as independent evidence.
 
 The scenario matrix covers API, architecture, implementation, QA, functional,
 DevOps and security and includes at least one composite intent/dimension case.
-Not every intent must be forced onto every repository; scenarios must contain
-real evidence with Ground Truth frozen independently of runtime retrieval.
+Not every intent must be forced onto every repository; each scenario must contain
+real evidence with GT frozen independently of runtime retrieval.
 
-The final controlled self-hosted execution should use the governed generic
-benchmark executor tracked by #184 rather than introducing another permanent
-study-specific Actions workflow.
+Final controlled self-hosted execution should use #184 rather than creating
+another permanent study-specific Actions workflow.
 
 ## Promotion boundary
 
@@ -762,15 +780,15 @@ REGRESSION
 INCONCLUSIVE
 ```
 
-A mixed matrix is valid. Aggregate gains do not hide a profile-specific
-regression.
+Mixed results are valid; aggregate gains do not hide profile-specific regression.
 
 A profile is eligible for recommendation only when it improves early useful
 context concentration or budgeted context yield without material loss of
-candidate recall, grounding correctness, false-coverage behavior or safety.
+candidate recall, grounding correctness, false coverage or safety.
 
-Nothing in this ADR or #183 automatically:
+Nothing in this ADR/#183 automatically:
 
+- enables intent conditioning by default;
 - changes hybrid to the global default;
 - changes RRF `k=60`;
 - changes embedding model;
@@ -782,131 +800,132 @@ Nothing in this ADR or #183 automatically:
 
 ### One retriever per intent
 
-Rejected. `ApiRetriever`, `QaRetriever`, `SecurityRetriever` and similar classes
-would duplicate acquisition mechanics and eventually create diverging backend
-implementations.
+Rejected. `ApiRetriever`, `QaRetriever`, `SecurityRetriever`, etc. would duplicate
+acquisition mechanics and produce diverging backend implementations.
 
 ### Backend-specific semantic profiles
 
 Rejected. `SolrQaProfile` or `OpenSearchArchitectureProfile` would make product
-meaning depend on a search engine.
+meaning engine-dependent.
 
 ### Canonical numeric weights
 
-Rejected for V1. Numeric backend realization belongs to a versioned translator,
-not to `RetrievalIntent` or `ContextDimension`.
+Rejected for V1. Native numeric realization belongs to a versioned translator,
+not `RetrievalIntent`/`ContextDimension`.
 
-### LLM intent classifier
+### LLM/free-text intent classifier
 
-Rejected for V1. It would add a second probabilistic variable before the value
-of deterministic semantic conditioning has been established.
+Rejected for V1. It adds another probabilistic/heuristic variable before the
+value of deterministic conditioning is established.
 
 ### Profile-driven hard filtering
 
-Rejected for V1. Architecture may still need code, QA may still need production
-code and requirements, and API retrieval may need implementation evidence even
-without an explicit API spec. Soft preference protects recall.
+Rejected for V1. Architecture may still need code, QA needs production code and
+requirements, and API retrieval may need implementation even without an API
+spec. Soft preference protects recall.
+
+### `scope` as a ContextDimension
+
+Rejected. `ContextNeedScope` already owns governed scope. The non-authoritative
+retrieval qualifier is named `context_granularity` to avoid accidental policy
+confusion.
 
 ### ContextNeed schema bump before evidence
 
-Rejected. Retrieval intent can initially be resolved at QueryPlanning without
-changing lifecycle-owned canonical Need semantics.
+Rejected. Intent can initially be resolved at QueryPlanning.
 
 ### Projection v4 before a proven representation gap
 
-Rejected. Current Projection v3 remains the baseline. Representation gaps are
-audited and split from ranking semantics.
+Rejected. Projection v3 remains baseline; #187 audits representation first.
 
 ### Security profile as secret scanner
 
-Rejected. Retrieval of defensive security-relevant context and creation of a
-secret/vulnerability detection engine are different responsibilities.
+Rejected. Defensive context retrieval and secret/vulnerability detection are
+separate responsibilities.
 
 ### Require fake backend parity
 
-Rejected. A backend may truthfully report partial or unsupported profile
-translation. Backend neutrality means shared meaning and explicit capability,
-not pretending every engine has identical primitives.
+Rejected. Backends may truthfully report partial/unsupported translation.
+Backend neutrality means shared meaning + explicit capability, not identical
+primitives.
 
 ### Tune RRF/BM25/K/ANN together with profiles
 
-Rejected for V1 because it destroys experimental isolation. Global engine tuning
-may be studied separately after semantic conditioning has independent evidence.
+Rejected for V1 because it destroys experimental isolation. Global tuning may be
+studied separately after semantic conditioning has independent evidence.
 
 ## Consequences
 
 Positive:
 
-- retrieval can use the known type of knowledge need without introducing one
-  retrieval pipeline per domain;
-- the proven lexical+dense+RRF composition remains intact;
-- intent/profile semantics stay backend-neutral and auditable;
-- Solr, OpenSearch, Qdrant and future engines can expose truthful differing
-  translation fidelity;
-- the experiment isolates semantic conditioning from global engine tuning and
-  reranking;
-- historical replay can preserve the exact accepted profile semantics;
-- representation gaps become visible instead of being guessed in adapters.
+- retrieval can use known knowledge intent without creating one pipeline per
+  domain;
+- lexical+dense+RRF stays intact;
+- semantics remain backend-neutral/auditable;
+- profile hints reuse existing query-signal epistemic boundaries;
+- backends can expose truthful translation fidelity;
+- semantic conditioning stays separable from global engine tuning/reranking;
+- historical replay preserves exact accepted semantics;
+- representation gaps become visible instead of guessed in adapters.
 
-Costs and risks:
+Costs/risks:
 
-- QueryPlanning durability likely requires lossless schema evolution;
-- profile catalog/version management becomes another explicit configuration
-  concern;
-- adapters require a profile-translation capability/fidelity contract;
-- native translator policies may need development-set calibration and strict
-  fingerprinting;
-- some desired semantic evidence types may not yet exist in zero-config indexing;
-- heterogeneous holdout scenarios are required before promotion claims;
-- backend ranks may differ even when semantic translation is equivalent.
+- QueryPlanning durability likely needs lossless schema evolution;
+- catalog/version management becomes explicit configuration;
+- adapters need translation capability/fidelity contracts;
+- translator policies may need development-set calibration/fingerprinting;
+- some desired evidence kinds are not zero-config typed today;
+- partial-translation policy becomes explicit product behavior;
+- heterogeneous holdout scenarios are required before promotion;
+- backend ranks may differ under semantically equivalent translation.
 
 ## Implementation roadmap
 
 Tracked by #183:
 
-1. #186 — ADR 0033 and architectural acceptance;
-2. #187 — representation-readiness audit against current indexing/Projection v3;
-3. #188 — neutral intent/dimension/profile compiler and QueryPlanning durability;
-4. #189 — translation contract and Solr reference adapter;
+1. #186 — ADR 0033 and architecture acceptance;
+2. #187 — representation-readiness audit against indexing/Projection v3;
+3. #188 — neutral compiler + QueryPlanning durability;
+4. #189 — translation contract + Solr reference adapter;
 5. #190 — OpenSearch semantic-portability translation;
 6. #191 — truthful Qdrant partial-support boundary;
 7. #192 — controlled heterogeneous generic-vs-conditioned benchmark;
-8. #184 — generic governed self-hosted benchmark executor used for final runs.
+8. #184 — governed generic self-hosted benchmark executor for final runs.
 
 A representation/indexing evolution is opened only if #187 proves a real gap
 that blocks a valid scenario.
 
 ## Required regression proof
 
-Before any intent-conditioned profile is promoted, the implementation must prove
-at minimum:
+Before any profile is promoted, prove at minimum:
 
-- generic/no-profile behavior remains compatible;
-- intent resolution and profile composition are deterministic;
-- profile and translator fingerprints are stable and replayable;
-- dimensions never widen governed scope;
+- default-off/no-profile behavior remains compatible;
+- intent resolution/profile composition are deterministic and bounded;
+- `context_granularity` never widens `ContextNeedScope`;
+- profile semantic hints reuse existing QuerySignal provenance/grounding rules;
+- profile/translator fingerprints are stable and replayable;
 - no Ground Truth enters runtime planning;
-- no backend adapter fabricates missing semantic metadata;
-- no profile changes hard candidate budgets, RRF, embedding identity or global
-  engine parameters;
-- soft preferences do not silently become hard exclusions;
-- partial/unsupported backend translation is explicit;
-- authority, trust, currentness and satisfaction ownership remain unchanged;
-- no sensitive-value exposure is introduced by security/profile explainability;
-- historical replay does not recompute semantics from a future mutable catalog;
-- the holdout experiment is isolated from development calibration.
+- no backend fabricates missing semantic metadata;
+- no profile changes hard budgets, RRF, embedding identity or global engine
+  parameters;
+- soft preference does not silently become hard exclusion;
+- partial/unsupported translation is explicit and policy-controlled;
+- authority/trust/currentness/satisfaction ownership stays unchanged;
+- security/profile explainability adds no sensitive-value exposure;
+- replay does not recompute semantics from a future catalog;
+- holdout evaluation is isolated from development calibration.
 
 ## Relationship to earlier ADRs
 
-- ADR 0008 remains authoritative for governed state/context and context
-  projection boundaries.
-- ADR 0012 remains authoritative for `RoleProfile`; retrieval intent is not a
-  replacement for role semantics.
-- ADR 0015 remains authoritative for lifecycle-owned `ContextNeed` semantics.
-- ADR 0025 remains authoritative for governed context access and retrieval cache;
-  profile conditioning does not create a second provider/cache authority.
+- ADR 0008 remains authoritative for governed state/context boundaries.
+- ADR 0012 remains authoritative for `RoleProfile`; retrieval intent does not
+  replace role semantics.
+- ADR 0015 remains authoritative for lifecycle-owned `ContextNeed` semantics and
+  governed scope.
+- ADR 0025 remains authoritative for governed context access/retrieval cache;
+  conditioning creates no second provider/cache authority.
 - ADR 0028 remains authoritative for governed internal inference; V1 intent
-  resolution is deterministic and does not require internal inference.
-- ADR 0033 decides retrieval-intent semantics and the backend translation
-  boundary. It does not redefine lifecycle authority, retrieval capability
-  mechanics, Resolver satisfaction or final ContextView selection.
+  resolution is deterministic and does not require inference.
+- ADR 0033 decides retrieval-intent semantics and backend translation. It does
+  not redefine lifecycle authority, retrieval capability mechanics, Resolver
+  satisfaction or final ContextView selection.
