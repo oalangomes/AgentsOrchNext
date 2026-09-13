@@ -25,7 +25,7 @@ def _preflight() -> ModuleType:
     return module
 
 
-def test_stage_audit_exposes_runtime_and_binding_blockers() -> None:
+def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex() -> None:
     preflight = _preflight()
 
     stages, checks = preflight._stage_audits(ROOT)
@@ -37,16 +37,48 @@ def test_stage_audit_exposes_runtime_and_binding_blockers() -> None:
         "implementation",
         "quality-assurance",
     }
-    assert by_stage["technical-discovery"].generic_real_executor_supported is True
-    assert by_stage["implementation-design"].generic_real_executor_supported is True
-    assert by_stage["quality-assurance"].generic_real_executor_supported is True
+    generic_stages = {
+        "technical-discovery",
+        "implementation-design",
+        "quality-assurance",
+    }
+    assert {
+        stage_id
+        for stage_id, audit in by_stage.items()
+        if audit.generic_lifecycle_executor_path_exists
+    } == generic_stages
     assert by_stage["implementation"].fake_only is True
-    assert by_stage["implementation"].capable_real_bindings == ()
+    assert by_stage["implementation"].capable_non_fake_bindings == ()
+    assert all(item.real_process_backed_executor_available is False for item in stages)
     assert all(item.real_codex_runnable is False for item in stages)
 
     by_check = {item.id: item for item in checks}
-    assert by_check["implementation_real_codex"].passed is False
-    assert by_check["implementation_real_codex"].classification == "FOUNDATION_BLOCKER"
+    for stage_id, audit in by_stage.items():
+        seam_check = by_check[preflight.GENERIC_SEAM_CHECK_IDS[stage_id]]
+        process_check = by_check[preflight.PROCESS_EXECUTOR_CHECK_IDS[stage_id]]
+        real_check = by_check[preflight.COGNITIVE_CHECK_IDS[stage_id]]
+
+        assert seam_check.passed is audit.generic_lifecycle_executor_path_exists
+        assert process_check.passed is audit.real_process_backed_executor_available
+        assert real_check.passed is audit.real_codex_runnable
+        if audit.real_codex_runnable is False:
+            assert real_check.passed is False
+            assert real_check.classification == "FOUNDATION_BLOCKER"
+
+    assert by_check["technical_discovery_generic_lifecycle_executor_seam"].passed is True
+    assert by_check["implementation_design_generic_lifecycle_executor_seam"].passed is True
+    assert by_check["quality_assurance_generic_lifecycle_executor_seam"].passed is True
+    assert by_check["implementation_generic_lifecycle_executor_seam"].passed is False
+    named_real_checks = tuple(
+        item
+        for item in checks
+        if item.id.endswith(("_real_executor", "_real_codex"))
+    )
+    assert {item.id for item in named_real_checks} == set(
+        preflight.COGNITIVE_CHECK_IDS.values()
+    )
+    assert all(item.passed is False for item in named_real_checks)
+    assert by_check["real_process_backed_lifecycle_executor"].passed is False
     assert by_check["no_cognitive_stage_fake_only"].passed is False
     assert by_check["real_codex_lifecycle_adapter"].passed is False
 
@@ -120,7 +152,7 @@ def test_report_rendering_preserves_fail_closed_status() -> None:
         detail="production prerequisite missing",
     )
     report = preflight.PreflightReport(
-        schema_version=1,
+        schema_version=2,
         benchmark="006-product-gate",
         ready=False,
         overall_status="FOUNDATION_BLOCKER",
@@ -165,10 +197,17 @@ def test_json_cli_output_is_machine_readable_and_fail_closed(tmp_path: Path) -> 
     payload = json.loads(completed.stdout)
 
     assert completed.returncode == 1
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["ready"] is False
     assert payload["overall_status"] == "FOUNDATION_BLOCKER"
     assert payload["checks"]
+    assert payload["stages"]
+    for stage in payload["stages"]:
+        assert "generic_lifecycle_executor_path_exists" in stage
+        assert "real_process_backed_executor_available" in stage
+        assert "real_codex_runnable" in stage
+        assert "generic_real_executor_supported" not in stage
+        assert "capable_real_bindings" not in stage
 
 
 def test_preflight_source_has_only_read_only_external_inspection() -> None:

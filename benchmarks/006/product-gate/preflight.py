@@ -33,6 +33,14 @@ COGNITIVE_CHECK_IDS = {
     "implementation": "implementation_real_codex",
     "quality-assurance": "quality_assurance_real_executor",
 }
+GENERIC_SEAM_CHECK_IDS = {
+    stage_id: f"{stage_id.replace('-', '_')}_generic_lifecycle_executor_seam"
+    for stage_id in STAGE_IDS
+}
+PROCESS_EXECUTOR_CHECK_IDS = {
+    stage_id: f"{stage_id.replace('-', '_')}_process_backed_executor"
+    for stage_id in STAGE_IDS
+}
 
 
 @dataclass(frozen=True)
@@ -58,9 +66,10 @@ class StageAudit:
     runtime_path: str
     executor_contract: str
     configured_bindings: tuple[str, ...]
-    capable_real_bindings: tuple[str, ...]
+    capable_non_fake_bindings: tuple[str, ...]
     fake_only: bool
-    generic_real_executor_supported: bool
+    generic_lifecycle_executor_path_exists: bool
+    real_process_backed_executor_available: bool
     real_codex_runnable: bool
     classification: Readiness
     blockers: tuple[str, ...]
@@ -70,7 +79,7 @@ class StageAudit:
 
         value = asdict(self)
         value["configured_bindings"] = list(self.configured_bindings)
-        value["capable_real_bindings"] = list(self.capable_real_bindings)
+        value["capable_non_fake_bindings"] = list(self.capable_non_fake_bindings)
         value["blockers"] = list(self.blockers)
         return value
 
@@ -339,7 +348,8 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         callable(getattr(codex_adapter, method, None))
         for method in ("build_invocation", "run")
     )
-    codex_bridge_available = bool(lifecycle_implementations) and codex_mechanical_adapter
+    process_executor_exists = bool(lifecycle_implementations)
+    codex_bridge_available = process_executor_exists and codex_mechanical_adapter
 
     audits: list[StageAudit] = []
     checks: list[Check] = []
@@ -352,21 +362,24 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             for binding in bindings
             if set(policy.required_capabilities).issubset(binding.capabilities)
         )
-        capable_real = tuple(
+        capable_non_fake = tuple(
             binding.id for binding in capable if binding.implementation_kind != "fake_executor"
         )
         mutable = policy.mutable_execution is not None
         runtime_fake_only = mutable and fake_type_enforced
-        fake_only = runtime_fake_only or not capable_real
-        generic_real = bool(capable_real) and not runtime_fake_only
+        fake_only = runtime_fake_only or not capable_non_fake
+        generic_seam = bool(capable_non_fake) and not runtime_fake_only
+        real_process_executor = generic_seam and process_executor_exists
+        real_codex = real_process_executor and codex_mechanical_adapter
         blockers: list[str] = []
-        if not capable_real:
+        if not capable_non_fake:
             blockers.append("no non-fake binding satisfies the policy capabilities")
         if runtime_fake_only:
             blockers.append("mutable runtime requires exact DeterministicMutableFake and fake binding")
-        if not codex_bridge_available:
+        if not process_executor_exists:
             blockers.append("no concrete process-backed LifecycleExecutor adapter is shipped")
-        real_codex = generic_real and codex_bridge_available
+        elif not codex_mechanical_adapter:
+            blockers.append("Codex mechanical adapter cannot build and run an invocation")
         classification: Readiness = "READY" if real_codex else "FOUNDATION_BLOCKER"
         audits.append(
             StageAudit(
@@ -385,22 +398,56 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
                 configured_bindings=tuple(
                     f"{item.id}:{item.implementation_kind}" for item in bindings
                 ),
-                capable_real_bindings=capable_real,
+                capable_non_fake_bindings=capable_non_fake,
                 fake_only=fake_only,
-                generic_real_executor_supported=generic_real,
+                generic_lifecycle_executor_path_exists=generic_seam,
+                real_process_backed_executor_available=real_process_executor,
                 real_codex_runnable=real_codex,
                 classification=classification,
                 blockers=tuple(blockers),
             )
         )
-        check_id = COGNITIVE_CHECK_IDS[stage_id]
-        stage_passed = generic_real if stage_id != "implementation" else real_codex
-        detail = (
-            f"{stage_id} has generic real-executor path via {', '.join(capable_real)}"
-            if stage_passed
+        seam_detail = (
+            f"{stage_id} reaches the generic LifecycleExecutor contract via "
+            f"{', '.join(capable_non_fake)}"
+            if generic_seam
+            else f"{stage_id} does not expose a selectable generic LifecycleExecutor path"
+        )
+        checks.append(
+            _check(
+                GENERIC_SEAM_CHECK_IDS[stage_id],
+                generic_seam,
+                "FOUNDATION_BLOCKER",
+                seam_detail,
+            )
+        )
+        process_detail = (
+            f"{stage_id} can select process-backed implementations: "
+            f"{', '.join(lifecycle_implementations)}"
+            if real_process_executor
+            else f"{stage_id}: no real process-backed LifecycleExecutor is available on its path"
+        )
+        checks.append(
+            _check(
+                PROCESS_EXECUTOR_CHECK_IDS[stage_id],
+                real_process_executor,
+                "FOUNDATION_BLOCKER",
+                process_detail,
+            )
+        )
+        real_detail = (
+            f"{stage_id} has a real process-backed LifecycleExecutor wired to Codex"
+            if real_codex
             else f"{stage_id}: {'; '.join(blockers)}"
         )
-        checks.append(_check(check_id, stage_passed, "FOUNDATION_BLOCKER", detail))
+        checks.append(
+            _check(
+                COGNITIVE_CHECK_IDS[stage_id],
+                real_codex,
+                "FOUNDATION_BLOCKER",
+                real_detail,
+            )
+        )
 
     no_fake_only = all(not item.fake_only for item in audits)
     checks.append(
@@ -412,6 +459,16 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             if no_fake_only
             else "fake-only stages: "
             + ", ".join(item.stage for item in audits if item.fake_only),
+        )
+    )
+    checks.append(
+        _check(
+            "real_process_backed_lifecycle_executor",
+            process_executor_exists,
+            "FOUNDATION_BLOCKER",
+            "concrete implementations: " + ", ".join(lifecycle_implementations)
+            if process_executor_exists
+            else "no concrete process-backed LifecycleExecutor implementation is shipped",
         )
     )
     checks.append(
@@ -557,18 +614,29 @@ def run_preflight(
         lifecycle_detail = f"configured lifecycle cannot load through QA: {exc}"
         stage_checks = tuple(
             _check(
-                COGNITIVE_CHECK_IDS[stage_id],
+                check_id,
                 False,
                 "FOUNDATION_BLOCKER",
                 f"{stage_id}: lifecycle audit unavailable: {exc}",
             )
             for stage_id in STAGE_IDS
+            for check_id in (
+                GENERIC_SEAM_CHECK_IDS[stage_id],
+                PROCESS_EXECUTOR_CHECK_IDS[stage_id],
+                COGNITIVE_CHECK_IDS[stage_id],
+            )
         ) + (
             _check(
                 "no_cognitive_stage_fake_only",
                 False,
                 "FOUNDATION_BLOCKER",
                 f"cannot prove non-fake cognitive paths: {exc}",
+            ),
+            _check(
+                "real_process_backed_lifecycle_executor",
+                False,
+                "FOUNDATION_BLOCKER",
+                f"cannot prove a real process-backed lifecycle executor: {exc}",
             ),
             _check(
                 "real_codex_lifecycle_adapter",
@@ -596,7 +664,7 @@ def run_preflight(
     else:
         overall = "READY"
     return PreflightReport(
-        schema_version=1,
+        schema_version=2,
         benchmark="006-product-gate",
         ready=not failures,
         overall_status=overall,
@@ -625,7 +693,10 @@ def render_human(report: PreflightReport) -> str:
     for stage in report.stages:
         lines.append(
             f"  {stage.stage}: {stage.classification}; fake_only={str(stage.fake_only).lower()}; "
-            f"generic_real={str(stage.generic_real_executor_supported).lower()}; "
+            "generic_lifecycle_executor_path="
+            f"{str(stage.generic_lifecycle_executor_path_exists).lower()}; "
+            "real_process_backed_executor="
+            f"{str(stage.real_process_backed_executor_available).lower()}; "
             f"real_codex={str(stage.real_codex_runnable).lower()}"
         )
         for blocker in stage.blockers:
