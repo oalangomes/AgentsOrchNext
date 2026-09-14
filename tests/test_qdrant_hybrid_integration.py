@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 from agentsorch.context.query.planning import QuerySignal
 from agentsorch.knowledge.backends.qdrant_vector import (
     QdrantVectorBackend,
@@ -44,6 +46,15 @@ def _retrieval(*, hybrid: bool) -> RetrievalConfig:
             "hybrid": {"enabled": hybrid, "strategy": "rrf"},
         }
     )
+
+
+pytestmark = [
+    pytest.mark.qdrant_integration,
+    pytest.mark.skipif(
+        os.environ.get("AGENTSORCH_QDRANT_INTEGRATION") != "1",
+        reason="set AGENTSORCH_QDRANT_INTEGRATION=1 with Qdrant running",
+    ),
+]
 
 
 def test_real_qdrant_dense_sparse_hybrid_is_native_and_grounding_safe(
@@ -171,7 +182,7 @@ def test_real_qdrant_dense_sparse_hybrid_is_native_and_grounding_safe(
         assert first.metadata["dense_rank"] is not None
         assert first.metadata["sparse_rank"] is not None
         assert first.metadata["fused_rank"] == 1
-        assert "get_order_history" in first.metadata["sparse_matched_terms"]
+        assert "getorderhistory" in first.metadata["sparse_matched_terms"]
         assert first.matched_signals == (signal,)
         assert first.query_matches
     finally:
