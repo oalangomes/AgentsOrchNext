@@ -1,4 +1,3 @@
-
 # AGENTS.md - Repository engineering map
 
 This file is the short operating map for Codex/Copilot/Jules/OpenCode and other coding agents working on **AgentsOrchNext itself**.
