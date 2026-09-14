@@ -15,6 +15,7 @@ QDRANT_COLLECTION="${QDRANT_COLLECTION:-agentsorch-vector}"
 OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 QDRANT_EMBEDDING_MODEL="${QDRANT_EMBEDDING_MODEL:-embeddinggemma}"
 QDRANT_EMBEDDING_SERIALIZER_MODE="${QDRANT_EMBEDDING_SERIALIZER_MODE:-projection-v3}"
+QDRANT_RETRIEVAL_MODE="${BENCHMARK_QDRANT_RETRIEVAL_MODE:-dense}"
 QDRANT_ARTIFACT_SUFFIX="${QDRANT_ARTIFACT_SUFFIX:-qdrant-vector}"
 DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
 
@@ -38,6 +39,13 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   echo "Benchmark 006 native max_candidates_per_provider is frozen at 80" >&2
   exit 2
 fi
+case "$QDRANT_RETRIEVAL_MODE" in
+  dense|hybrid) ;;
+  *)
+    echo "Unsupported BENCHMARK_QDRANT_RETRIEVAL_MODE: $QDRANT_RETRIEVAL_MODE" >&2
+    exit 2
+    ;;
+esac
 case "$QDRANT_EMBEDDING_SERIALIZER_MODE" in
   raw|path-content|structural|projection-v3) ;;
   *)
@@ -79,6 +87,7 @@ export QDRANT_COLLECTION
 export OLLAMA_URL
 export QDRANT_EMBEDDING_MODEL
 export QDRANT_EMBEDDING_SERIALIZER_MODE
+export QDRANT_RETRIEVAL_MODE
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
 export PYTHONPATH="$AGENTSORCH_ROOT/src:$NATIVE_ROOT"
 
@@ -117,6 +126,20 @@ settings["backend_settings"] = {
     "embedding_model": os.environ["QDRANT_EMBEDDING_MODEL"],
     "diagnostic_candidate_window": int(os.environ["BENCHMARK_DIAGNOSTIC_WINDOW"]),
 }
+mode = os.environ["QDRANT_RETRIEVAL_MODE"]
+settings["retrieval"] = {
+    "dense": {
+        "enabled": True,
+        "embedding": {
+            "provider": "ollama",
+            "model": os.environ["QDRANT_EMBEDDING_MODEL"],
+        },
+    },
+    "hybrid": {
+        "enabled": mode == "hybrid",
+        "strategy": "rrf",
+    },
+}
 target.write_text(
     yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
     encoding="utf-8",
@@ -127,6 +150,11 @@ config = load_native_config(workspace, target_dir)
 configured = config.context_providers["solr-knowledge"].settings
 if configured.get("backend") != "qdrant-vector":
     raise SystemExit("Benchmark 006 Qdrant backend substitution did not apply")
+retrieval = configured.get("retrieval")
+if not isinstance(retrieval, dict):
+    raise SystemExit("Benchmark 006 Qdrant retrieval block did not apply")
+if bool(retrieval["hybrid"]["enabled"]) != (mode == "hybrid"):
+    raise SystemExit("Benchmark 006 Qdrant retrieval mode drift")
 PY
 
 "$AGENTSORCH_PYTHON" -m agentsorch.qdrant_cli bootstrap
@@ -153,6 +181,12 @@ from agentsorch.knowledge.backends.qdrant_vector import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     vector_embedding_serializer_fingerprint,
 )
+from agentsorch.knowledge.qdrant_sparse import (
+    SPARSE_ANALYZER_FINGERPRINT,
+    SPARSE_ANALYZER_VERSION,
+    SPARSE_MODIFIER,
+    SPARSE_VECTOR_NAME,
+)
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 snapshot = payload.get("snapshot")
@@ -170,6 +204,10 @@ expected = {
     "embedding_serializer_fingerprint": vector_embedding_serializer_fingerprint(
         sys.argv[6]
     ),
+    "sparse_vector_name": SPARSE_VECTOR_NAME,
+    "sparse_analyzer_version": SPARSE_ANALYZER_VERSION,
+    "sparse_analyzer_fingerprint": SPARSE_ANALYZER_FINGERPRINT,
+    "sparse_modifier": SPARSE_MODIFIER,
     "snapshot_status": "ready",
 }
 for key, value in expected.items():
