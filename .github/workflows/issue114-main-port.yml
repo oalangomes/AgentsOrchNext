@@ -29,12 +29,14 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
+          from textwrap import dedent, indent
 
           path = Path("src/agentsorch/knowledge/backends/opensearch.py")
           text = path.read_text(encoding="utf-8")
 
           retrieval_import = "from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities, RetrievalConfig\n"
-          fusion_import = """from agentsorch.knowledge.fusion import (
+          fusion_import = dedent("""\
+          from agentsorch.knowledge.fusion import (
               DEFAULT_RRF_K,
               FusionCandidate,
               FusionChannelSignal,
@@ -42,7 +44,7 @@ jobs:
               FusionKernel,
               FusionRequest,
           )
-          """.replace("          ", "")
+          """)
           if fusion_import not in text:
               assert retrieval_import in text
               text = text.replace(retrieval_import, fusion_import + retrieval_import, 1)
@@ -51,47 +53,57 @@ jobs:
           fn = text.index("def _hybrid_response(")
           start = text.index("    fused: list[", fn)
           end = text.index("    results: list[SearchResult] = []", start)
-          fusion_block = """    fusion_candidates: list[FusionCandidate] = []
-          for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id)):
-              lexical = lexical_by_id.get(candidate_id)
-              dense = dense_by_id.get(candidate_id)
-              source_item = lexical.item if lexical is not None else cast(_OpenSearchDenseCandidate, dense).item
-              fusion_candidates.append(
-                  FusionCandidate(
-                      candidate_id=candidate_id,
-                      source=str(source_item.get("path", source_item.get("source_ref", ""))),
-                      lexical=(
-                          None
-                          if lexical is None
-                          else FusionChannelSignal(
-                              rank=lexical.rank,
-                              normalized_score=lexical.score,
-                              raw_score=lexical.raw_score,
-                          )
-                      ),
-                      dense=(
-                          None
-                          if dense is None
-                          else FusionChannelSignal(
-                              rank=dense.rank,
-                              normalized_score=dense.score,
-                              raw_score=dense.raw_score,
-                          )
-                      ),
+          fusion_block = indent(
+              dedent("""\
+              fusion_candidates: list[FusionCandidate] = []
+              for candidate_id in sorted(set(lexical_by_id) | set(dense_by_id)):
+                  lexical = lexical_by_id.get(candidate_id)
+                  dense = dense_by_id.get(candidate_id)
+                  source_item = (
+                      lexical.item
+                      if lexical is not None
+                      else cast(_OpenSearchDenseCandidate, dense).item
+                  )
+                  fusion_candidates.append(
+                      FusionCandidate(
+                          candidate_id=candidate_id,
+                          source=str(
+                              source_item.get("path", source_item.get("source_ref", ""))
+                          ),
+                          lexical=(
+                              None
+                              if lexical is None
+                              else FusionChannelSignal(
+                                  rank=lexical.rank,
+                                  normalized_score=lexical.score,
+                                  raw_score=lexical.raw_score,
+                              )
+                          ),
+                          dense=(
+                              None
+                              if dense is None
+                              else FusionChannelSignal(
+                                  rank=dense.rank,
+                                  normalized_score=dense.score,
+                                  raw_score=dense.raw_score,
+                              )
+                          ),
+                      )
+                  )
+              fusion_input = FusionInput(
+                  candidates=tuple(fusion_candidates),
+                  max_results=scope.max_results,
+              )
+              fusion_result = FusionKernel().fuse(
+                  FusionRequest(
+                      input=fusion_input,
+                      strategy="rrf",
+                      parameters={"k": _RRF_K},
                   )
               )
-          fusion_input = FusionInput(
-              candidates=tuple(fusion_candidates),
-              max_results=scope.max_results,
+              """),
+              "    ",
           )
-          fusion_result = FusionKernel().fuse(
-              FusionRequest(
-                  input=fusion_input,
-                  strategy="rrf",
-                  parameters={"k": _RRF_K},
-              )
-          )
-          """.replace("          ", "")
           text = text[:start] + fusion_block + text[end:]
 
           loop_pattern = re.compile(
@@ -104,15 +116,19 @@ jobs:
               r"        dense,\n"
               r"    \) in enumerate\(fused, start=1\):\n"
           )
-          loop_replacement = """    for fused_candidate in fusion_result.candidates:
-              fused_rank = fused_candidate.fused_rank
-              candidate_id = fused_candidate.candidate_id
-              rrf_score = fused_candidate.fused_score
-              lexical_contribution = fused_candidate.lexical_contribution
-              dense_contribution = fused_candidate.dense_contribution
-              lexical = lexical_by_id.get(candidate_id)
-              dense = dense_by_id.get(candidate_id)
-          """.replace("          ", "")
+          loop_replacement = indent(
+              dedent("""\
+              for fused_candidate in fusion_result.candidates:
+                  fused_rank = fused_candidate.fused_rank
+                  candidate_id = fused_candidate.candidate_id
+                  rrf_score = fused_candidate.fused_score
+                  lexical_contribution = fused_candidate.lexical_contribution
+                  dense_contribution = fused_candidate.dense_contribution
+                  lexical = lexical_by_id.get(candidate_id)
+                  dense = dense_by_id.get(candidate_id)
+              """),
+              "    ",
+          )
           text, count = loop_pattern.subn(loop_replacement, text, count=1)
           assert count == 1, "hybrid loop was not replaced"
 
@@ -137,8 +153,16 @@ jobs:
               '            "reranker": False,\n',
               1,
           )
-          text = text.replace('"candidates_considered": len(fused),', '"candidates_considered": len(fusion_result.candidates),', 1)
-          text = text.replace('"output_truncated": len(fused) > scope.max_results,', '"output_truncated": len(fusion_result.candidates) > scope.max_results,', 1)
+          text = text.replace(
+              '"candidates_considered": len(fused),',
+              '"candidates_considered": len(fusion_result.candidates),',
+              1,
+          )
+          text = text.replace(
+              '"output_truncated": len(fused) > scope.max_results,',
+              '"output_truncated": len(fusion_result.candidates) > scope.max_results,',
+              1,
+          )
           hybrid_slice = text[fn:text.index("def _projected_dense_capabilities", fn)]
           assert "enumerate(fused" not in hybrid_slice
           assert "maximum_rrf_score" not in hybrid_slice
@@ -146,28 +170,41 @@ jobs:
 
           test_path = Path("tests/test_opensearch.py")
           tests = test_path.read_text(encoding="utf-8")
-          hs = tests.index("def test_hybrid_search_fuses_independent_lexical_and_dense_channels_with_rrf")
-          he = tests.index("def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift", hs)
+          hs = tests.index(
+              "def test_hybrid_search_fuses_independent_lexical_and_dense_channels_with_rrf"
+          )
+          he = tests.index(
+              "def test_dense_search_fails_closed_on_embedding_snapshot_identity_drift",
+              hs,
+          )
           hybrid = tests[hs:he]
           setup_anchor = "    document = _knowledge_document()\n"
           assert setup_anchor in hybrid
-          signal = """    signal = QuerySignal(
-              value="getUsageHistory",
-              type="exact",
-              classification="exact_identifier",
-              priority=100,
-              weight=1.0,
-              origin="context_need.requested_identifiers",
-              source="requested_identifier",
-              section="context_need",
-              protected=True,
-              required=True,
+          signal = indent(
+              dedent("""\
+              signal = QuerySignal(
+                  value="getUsageHistory",
+                  type="exact",
+                  classification="exact_identifier",
+                  priority=100,
+                  weight=1.0,
+                  origin="context_need.requested_identifiers",
+                  source="requested_identifier",
+                  section="context_need",
+                  protected=True,
+                  required=True,
+              )
+              """),
+              "    ",
           )
-          """.replace("          ", "")
           hybrid = hybrid.replace(setup_anchor, setup_anchor + signal, 1)
           intent_anchor = '            semantic_terms=("medication usage history",),\n'
           assert intent_anchor in hybrid
-          hybrid = hybrid.replace(intent_anchor, intent_anchor + "            signals=(signal,),\n", 1)
+          hybrid = hybrid.replace(
+              intent_anchor,
+              intent_anchor + "            signals=(signal,),\n",
+              1,
+          )
           assert "    assert result.matched_terms\n" in hybrid
           hybrid = hybrid.replace(
               "    assert result.matched_terms\n",
@@ -187,9 +224,19 @@ jobs:
 
       - name: Validate current #114 contracts
         run: |
-          python -m py_compile src/agentsorch/knowledge/backends/opensearch.py src/agentsorch/opensearch_cli.py
-          pytest -q tests/test_fusion.py tests/test_opensearch.py tests/test_projection_v3_backend_neutrality.py tests/test_retrieval_embedding.py
-          ruff check src/agentsorch/knowledge/backends/opensearch.py src/agentsorch/opensearch_cli.py tests/test_opensearch.py tests/test_retrieval_embedding.py
+          python -m py_compile \
+            src/agentsorch/knowledge/backends/opensearch.py \
+            src/agentsorch/opensearch_cli.py
+          pytest -q \
+            tests/test_fusion.py \
+            tests/test_opensearch.py \
+            tests/test_projection_v3_backend_neutrality.py \
+            tests/test_retrieval_embedding.py
+          ruff check \
+            src/agentsorch/knowledge/backends/opensearch.py \
+            src/agentsorch/opensearch_cli.py \
+            tests/test_opensearch.py \
+            tests/test_retrieval_embedding.py
           mypy src/agentsorch/knowledge/backends/opensearch.py
 
       - name: Commit clean converged port and remove one-shot workflow
