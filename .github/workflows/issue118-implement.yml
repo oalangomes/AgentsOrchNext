@@ -36,7 +36,7 @@ jobs:
             tests/test_qdrant_vector.py \
             tests/test_knowledge_search.py \
             tests/test_fusion.py
-          ruff check --fix \
+          ruff check --fix --unsafe-fixes \
             src/agentsorch/knowledge/backends/qdrant_vector.py \
             src/agentsorch/knowledge/qdrant_sparse.py \
             src/agentsorch/knowledge/retrieval.py \
