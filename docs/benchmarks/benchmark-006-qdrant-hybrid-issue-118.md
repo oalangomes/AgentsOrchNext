@@ -1,7 +1,7 @@
 # Benchmark 006 — Qdrant dense vs dense+sparse hybrid (#118)
 
-Issue: #118  
-Parent: #113  
+Issue: #118
+Parent: #113
 Depends on: #115 and the shared fusion boundary from #119.
 
 ## Research question
