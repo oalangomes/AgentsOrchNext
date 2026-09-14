@@ -106,11 +106,11 @@ def _execution(fusion_input: FusionInput) -> dict[str, object]:
 def test_capture_then_rrf_replay_preserves_frozen_input_and_order() -> None:
     capture_module = _load_tool(
         "fusion_capture",
-        "benchmarks/tools/fusion-capture.py",
+        "benchmarks/tools/fusion_capture.py",
     )
     replay_module = _load_tool(
         "fusion_replay",
-        "benchmarks/tools/fusion-replay.py",
+        "benchmarks/tools/fusion_replay.py",
     )
     fusion_input = _fusion_input()
 
@@ -142,7 +142,7 @@ def test_capture_then_rrf_replay_preserves_frozen_input_and_order() -> None:
 def test_capture_fails_closed_when_execution_has_no_fusion_input() -> None:
     capture_module = _load_tool(
         "fusion_capture_missing",
-        "benchmarks/tools/fusion-capture.py",
+        "benchmarks/tools/fusion_capture.py",
     )
 
     with pytest.raises(FusionConfigurationError):
@@ -168,11 +168,11 @@ def test_capture_fails_closed_when_execution_has_no_fusion_input() -> None:
 def test_replay_fails_closed_when_frozen_input_is_tampered() -> None:
     capture_module = _load_tool(
         "fusion_capture_tampered",
-        "benchmarks/tools/fusion-capture.py",
+        "benchmarks/tools/fusion_capture.py",
     )
     replay_module = _load_tool(
         "fusion_replay_tampered",
-        "benchmarks/tools/fusion-replay.py",
+        "benchmarks/tools/fusion_replay.py",
     )
     fusion_input = _fusion_input()
     captured = capture_module.capture(
@@ -191,7 +191,7 @@ def test_replay_fails_closed_when_frozen_input_is_tampered() -> None:
 
 
 def test_replay_tool_has_no_backend_or_embedding_dependency() -> None:
-    source = (ROOT / "benchmarks/tools/fusion-replay.py").read_text(
+    source = (ROOT / "benchmarks/tools/fusion_replay.py").read_text(
         encoding="utf-8"
     )
 
@@ -204,11 +204,11 @@ def test_replay_tool_has_no_backend_or_embedding_dependency() -> None:
 def test_same_frozen_input_replays_rrf_and_normalized_score() -> None:
     capture_module = _load_tool(
         "fusion_capture_multistrategy",
-        "benchmarks/tools/fusion-capture.py",
+        "benchmarks/tools/fusion_capture.py",
     )
     replay_module = _load_tool(
         "fusion_replay_multistrategy",
-        "benchmarks/tools/fusion-replay.py",
+        "benchmarks/tools/fusion_replay.py",
     )
     fusion_input = _fusion_input()
     captured = capture_module.capture(
@@ -236,11 +236,11 @@ def test_same_frozen_input_replays_rrf_and_normalized_score() -> None:
 def test_rrf_replay_fails_when_production_output_fingerprint_does_not_match() -> None:
     capture_module = _load_tool(
         "fusion_capture_bad_baseline",
-        "benchmarks/tools/fusion-capture.py",
+        "benchmarks/tools/fusion_capture.py",
     )
     replay_module = _load_tool(
         "fusion_replay_bad_baseline",
-        "benchmarks/tools/fusion-replay.py",
+        "benchmarks/tools/fusion_replay.py",
     )
     fusion_input = _fusion_input()
     captured = capture_module.capture(

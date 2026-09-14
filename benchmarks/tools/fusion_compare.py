@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Compare two valid fusion replays over identical frozen inputs."""
 
 from __future__ import annotations

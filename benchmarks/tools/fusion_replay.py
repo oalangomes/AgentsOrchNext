@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Replay frozen fusion inputs through the production backend-neutral kernel."""
 
 from __future__ import annotations

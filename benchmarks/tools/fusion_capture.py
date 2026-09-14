@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Capture bounded replayable FusionInput records from one execution artifact."""
 
 from __future__ import annotations
