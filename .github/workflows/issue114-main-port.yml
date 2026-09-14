@@ -23,6 +23,9 @@ jobs:
           BASE=$(git merge-base origin/main origin/feat/issue-114-opensearch-dense-hybrid)
           git diff --binary "$BASE"..origin/feat/issue-114-opensearch-dense-hybrid > /tmp/issue114.patch
           git apply --3way --index /tmp/issue114.patch
+          # Keep the current main CI routing. The historical #114 workflow delta is stale
+          # and the clean port must not rewrite repository-wide CI policy.
+          git restore --source=origin/main --staged --worktree .github/workflows/agentsorch-ci-python.yml
 
       - name: Converge OpenSearch with current FusionKernel and grounding semantics
         run: |
@@ -33,7 +36,6 @@ jobs:
 
           path = Path("src/agentsorch/knowledge/backends/opensearch.py")
           text = path.read_text(encoding="utf-8")
-
           retrieval_import = "from agentsorch.knowledge.retrieval import RetrievalBackendCapabilities, RetrievalConfig\n"
           fusion_import = dedent("""\
           from agentsorch.knowledge.fusion import (
@@ -191,11 +193,10 @@ jobs:
           pytest -q tests/test_opensearch.py
           mypy src/agentsorch/knowledge/backends/opensearch.py
 
-      - name: Commit clean converged port and remove one-shot workflow
+      - name: Commit clean converged port
         run: |
           git config user.name 'chatgpt-codex-connector[bot]'
           git config user.email 'chatgpt-codex-connector[bot]@users.noreply.github.com'
           git add -A
-          git rm .github/workflows/issue114-main-port.yml
           git commit -m 'feat(opensearch): port #114 dense hybrid to current fusion boundary [skip ci]'
           git push origin HEAD:feat/issue-114-opensearch-main-port
