@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
-from typing import Literal, Mapping
+from typing import Literal
 
 
 DEFAULT_RRF_K = 60
@@ -117,7 +118,7 @@ class FusionInput:
         }
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, object]) -> "FusionInput":
+    def from_mapping(cls, value: Mapping[str, object]) -> FusionInput:
         """Restore and verify a captured fusion input."""
 
         raw_candidates = value.get("candidates")
