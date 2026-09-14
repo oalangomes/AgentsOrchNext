@@ -53,6 +53,7 @@ testpaths = ["tests"]
 norecursedirs = ["fixtures"]
 markers = [
   "solr_integration: requires the opt-in local Docker Solr service",
+  "qdrant_integration: requires the opt-in local Docker Qdrant service",
 ]
 
 [tool.ruff]

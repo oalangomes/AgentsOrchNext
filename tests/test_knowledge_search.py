@@ -789,7 +789,7 @@ def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
     assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
         "lexical": False,
         "dense": True,
-        "hybrid": False,
+        "hybrid": True,
         "reranking": False,
         "ltr": False,
     }
@@ -819,36 +819,13 @@ def test_retrieval_mode_matrix_for_valid_combinations(
     assert config.mode == expected_mode
 
 
-def test_qdrant_rejects_hybrid_capability_before_network_execution(
-    tmp_path: Path,
-) -> None:
-    definition = ContextProviderDefinition(
-        id="search",
-        adapter="knowledge-search",
-        capabilities=("discovery", "code", "implementation"),
-        settings={
-            "backend": "qdrant-vector",
-            "retrieval": {
-                "dense": {
-                    "enabled": True,
-                    "embedding": {
-                        "provider": "ollama",
-                        "model": "embeddinggemma",
-                    },
-                },
-                "hybrid": {"enabled": True, "strategy": "rrf"},
-            },
-        },
-    )
 
-    with pytest.raises(ContextProviderError) as exc_info:
-        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+def test_qdrant_hybrid_does_not_claim_standalone_lexical_capability() -> None:
+    capabilities = QdrantVectorBackend.retrieval_capabilities
 
-    assert exc_info.value.category == "unsupported_capability"
-    assert exc_info.value.metadata == {
-        "backend": "qdrant-vector",
-        "capability": "hybrid",
-    }
+    assert capabilities.lexical is False
+    assert capabilities.dense is True
+    assert capabilities.hybrid is True
 
 
 
