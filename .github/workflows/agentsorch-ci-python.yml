@@ -29,7 +29,7 @@ jobs:
     name: Classify change impact
     runs-on: ubuntu-latest
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
+      lightweight_only: ${{ steps.classify.outputs.lightweight_only }}
       prod_python_changed: ${{ steps.classify.outputs.prod_python_changed }}
       solr_impact: ${{ steps.classify.outputs.solr_impact }}
     steps:
@@ -47,7 +47,7 @@ jobs:
           set -euo pipefail
 
           if [ "${EVENT_NAME}" != "pull_request" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "lightweight_only=false" >> "$GITHUB_OUTPUT"
             echo "prod_python_changed=false" >> "$GITHUB_OUTPUT"
             echo "solr_impact=true" >> "$GITHUB_OUTPUT"
             echo "Non-PR event: using conservative full validation."
@@ -57,7 +57,7 @@ jobs:
           changed_file="$(mktemp)"
           git diff --name-only --diff-filter=ACMRD "${BASE_SHA}" "${HEAD_SHA}" > "${changed_file}"
 
-          docs_only=true
+          lightweight_only=true
           prod_python_changed=false
           solr_impact=false
 
@@ -68,10 +68,10 @@ jobs:
             [ -n "${path}" ] || continue
 
             case "${path}" in
-              docs/*|*.md|AGENTS.md|CODEX_RULES.md|LICENSE*|.github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*)
+              docs/*|*.md|AGENTS.md|CODEX_RULES.md|LICENSE*|.github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*|.serena/*)
                 ;;
               *)
-                docs_only=false
+                lightweight_only=false
                 ;;
             esac
 
@@ -88,18 +88,18 @@ jobs:
             esac
           done < "${changed_file}"
 
-          echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
+          echo "lightweight_only=${lightweight_only}" >> "$GITHUB_OUTPUT"
           echo "prod_python_changed=${prod_python_changed}" >> "$GITHUB_OUTPUT"
           echo "solr_impact=${solr_impact}" >> "$GITHUB_OUTPUT"
 
-          echo "docs_only=${docs_only}"
+          echo "lightweight_only=${lightweight_only}"
           echo "prod_python_changed=${prod_python_changed}"
           echo "solr_impact=${solr_impact}"
 
-  docs-lint:
-    name: Documentation lint
+  lightweight-lint:
+    name: Documentation / dev-tooling lint
     needs: classify
-    if: needs.classify.outputs.docs_only == 'true'
+    if: needs.classify.outputs.lightweight_only == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -123,12 +123,40 @@ jobs:
               python -m json.tool "${path}" >/dev/null
             fi
           done < <(git diff --name-only --diff-filter=ACMR "${BASE_SHA}" "${HEAD_SHA}")
+      - name: Validate changed YAML documents
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mapfile -t changed_yaml < <(
+            git diff --name-only --diff-filter=ACMR "${BASE_SHA}" "${HEAD_SHA}" \
+              | grep -E '\.ya?ml$' || true
+          )
+          if [ "${#changed_yaml[@]}" -eq 0 ]; then
+            echo "No changed YAML documents."
+            exit 0
+          fi
+          python -m pip install --disable-pip-version-check --quiet 'pyyaml>=6.0'
+          python - "${changed_yaml[@]}" <<'PY'
+          from pathlib import Path
+          import sys
+          import yaml
+
+          for raw_path in sys.argv[1:]:
+              path = Path(raw_path)
+              if path.is_file():
+                  with path.open(encoding="utf-8") as stream:
+                      yaml.safe_load(stream)
+                  print(f"validated {path}")
+          PY
       - name: Verify repository guidance
         run: python scripts/verify_repository_guidance.py
 
   route-runner:
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.lightweight_only != 'true'
     uses: ./.github/workflows/runner-routing.yml
     with:
       runner_mode: ${{ github.event.inputs.runner_mode || 'default' }}
@@ -140,7 +168,7 @@ jobs:
   fast-feedback:
     name: Fast feedback gate
     needs: [classify, route-runner]
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.lightweight_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 10
     steps:
@@ -192,7 +220,7 @@ jobs:
   test-shards:
     name: Tests / ${{ matrix.shard }}
     needs: [classify, route-runner, fast-feedback]
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.lightweight_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 45
     strategy:
@@ -276,7 +304,7 @@ jobs:
   coverage:
     name: Aggregate branch coverage
     needs: [classify, test-shards]
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.lightweight_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -309,7 +337,7 @@ jobs:
   package:
     name: Build package
     needs: [classify, route-runner, coverage]
-    if: needs.classify.outputs.docs_only != 'true'
+    if: needs.classify.outputs.lightweight_only != 'true'
     runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
     timeout-minutes: 10
     steps:
@@ -327,7 +355,7 @@ jobs:
   core:
     name: Full tests and package
     needs: [classify, test-shards, coverage, package]
-    if: always() && needs.classify.outputs.docs_only != 'true'
+    if: always() && needs.classify.outputs.lightweight_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -391,17 +419,17 @@ jobs:
   validation:
     name: PR validation
     if: always()
-    needs: [classify, docs-lint, route-runner, fast-feedback, core, solr-integration]
+    needs: [classify, lightweight-lint, route-runner, fast-feedback, core, solr-integration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Evaluate required path
         shell: bash
         env:
-          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          LIGHTWEIGHT_ONLY: ${{ needs.classify.outputs.lightweight_only }}
           SOLR_IMPACT: ${{ needs.classify.outputs.solr_impact }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
-          DOCS_RESULT: ${{ needs.docs-lint.result }}
+          LIGHTWEIGHT_RESULT: ${{ needs.lightweight-lint.result }}
           ROUTE_RESULT: ${{ needs.route-runner.result }}
           FAST_RESULT: ${{ needs.fast-feedback.result }}
           CORE_RESULT: ${{ needs.core.result }}
@@ -414,12 +442,12 @@ jobs:
             exit 1
           }
 
-          if [ "${DOCS_ONLY}" = "true" ]; then
-            [ "${DOCS_RESULT}" = "success" ] || {
-              echo "Documentation lint failed."
+          if [ "${LIGHTWEIGHT_ONLY}" = "true" ]; then
+            [ "${LIGHTWEIGHT_RESULT}" = "success" ] || {
+              echo "Documentation / dev-tooling lint failed."
               exit 1
             }
-            echo "Documentation-only PR validated without runtime tests or Solr."
+            echo "Low-impact documentation/dev-tooling PR validated without runtime tests or Solr."
             exit 0
           fi
 
