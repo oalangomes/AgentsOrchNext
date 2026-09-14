@@ -1,4 +1,4 @@
-name: Issue 118 implementation
+name: Issue 118 final validation
 
 on:
   push:
@@ -8,10 +8,10 @@ on:
       - .github/workflows/issue118-implement.yml
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  implement:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -23,11 +23,12 @@ jobs:
           python-version: '3.12'
       - name: Install
         run: python -m pip install -e '.[dev]'
-      - name: Apply Qdrant hybrid implementation
+      - name: Validate benchmark wrappers
         run: |
-          python scripts/issue118_patch.py
-          python scripts/issue118_patch_types.py
-      - name: Validate focused contracts
+          bash -n benchmarks/006/native/run-qdrant.sh
+          bash -n benchmarks/006/native/run-qdrant-dense.sh
+          bash -n benchmarks/006/native/run-qdrant-hybrid.sh
+      - name: Validate focused #118 contracts
         run: |
           python -m py_compile \
             src/agentsorch/knowledge/backends/qdrant_vector.py \
@@ -38,13 +39,6 @@ jobs:
             tests/test_qdrant_vector.py \
             tests/test_knowledge_search.py \
             tests/test_fusion.py
-          ruff check --fix --unsafe-fixes \
-            src/agentsorch/knowledge/backends/qdrant_vector.py \
-            src/agentsorch/knowledge/qdrant_sparse.py \
-            src/agentsorch/knowledge/retrieval.py \
-            tests/test_qdrant_sparse.py \
-            tests/test_qdrant_hybrid_integration.py \
-            tests/test_knowledge_search.py
           ruff check \
             src/agentsorch/knowledge/backends/qdrant_vector.py \
             src/agentsorch/knowledge/qdrant_sparse.py \
@@ -56,15 +50,5 @@ jobs:
             src/agentsorch/knowledge/backends/qdrant_vector.py \
             src/agentsorch/knowledge/qdrant_sparse.py \
             src/agentsorch/knowledge/retrieval.py
-      - name: Persist implementation
-        run: |
-          git config user.name 'chatgpt-codex-connector[bot]'
-          git config user.email 'chatgpt-codex-connector[bot]@users.noreply.github.com'
-          git add \
-            src/agentsorch/knowledge/backends/qdrant_vector.py \
-            src/agentsorch/knowledge/retrieval.py \
-            tests/test_knowledge_search.py \
-            pyproject.toml
-          git diff --cached --check
-          git commit -m 'feat(qdrant): add backend-neutral dense sparse hybrid retrieval'
-          git push origin HEAD:feat/issue-118-qdrant-hybrid
+      - name: Verify diff hygiene
+        run: git diff --check origin/main...HEAD
