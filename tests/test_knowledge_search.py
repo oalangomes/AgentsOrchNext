@@ -785,7 +785,13 @@ def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
         "reranking": False,
         "ltr": False,
     }
-    assert OpenSearchBackend.retrieval_capabilities == LocalSemanticBackend.retrieval_capabilities
+    assert OpenSearchBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": True,
+        "dense": True,
+        "hybrid": True,
+        "reranking": False,
+        "ltr": False,
+    }
     assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
         "lexical": False,
         "dense": True,
