@@ -769,7 +769,6 @@ def test_new_retrieval_config_requires_backend_capability_declaration(
     assert backend.calls == []
 
 
-
 def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
     assert LocalSemanticBackend.retrieval_capabilities.to_mapping() == {
         "lexical": True,
@@ -785,7 +784,13 @@ def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
         "reranking": False,
         "ltr": False,
     }
-    assert OpenSearchBackend.retrieval_capabilities == LocalSemanticBackend.retrieval_capabilities
+    assert OpenSearchBackend.retrieval_capabilities.to_mapping() == {
+        "lexical": True,
+        "dense": True,
+        "hybrid": True,
+        "reranking": False,
+        "ltr": False,
+    }
     assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
         "lexical": False,
         "dense": True,
@@ -851,7 +856,6 @@ def test_qdrant_rejects_hybrid_capability_before_network_execution(
     }
 
 
-
 def test_invalid_hybrid_mode_fails_during_configuration_load(tmp_path: Path) -> None:
     config_dir = tmp_path / ".agentsorch"
     config_dir.mkdir()
@@ -897,7 +901,6 @@ def test_backend_support_is_not_confused_with_configuration_semantics(
     )
 
     config = load_config(tmp_path, include_global=False)
-
     retrieval = config.context_providers["local-semantic-code"].settings["retrieval"]
     assert isinstance(retrieval, dict)
     assert retrieval["dense"]["enabled"] is True
