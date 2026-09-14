@@ -1,3 +1,4 @@
+
 # AGENTS.md - Repository engineering map
 
 This file is the short operating map for Codex/Copilot/Jules/OpenCode and other coding agents working on **AgentsOrchNext itself**.
@@ -156,3 +157,16 @@ For commands of the product itself, `.agentsorch/config.yaml` remains the curren
 `skills/agentsorch-architecture-guardian/` is the existing architecture reviewer for development of this repository. Use it to challenge plans/diffs against repository invariants.
 
 It must never be imported into `src/agentsorch`, runtime defaults or any product agent/executor registry merely to make the development skill callable by AgentsOrch.
+
+## Repository exploration and context narrowing
+
+Before broad repository reads, prefer targeted tooling when available:
+
+1. Use Graphify for architecture, communities, dependency paths, and blast radius.
+2. Use Serena for exact symbols, definitions, references, and semantic navigation.
+3. Use ast-grep for structural code patterns and `ast-grep outline` for large files.
+4. Use ripgrep for literal or textual lookup.
+5. Treat source files as the final evidence.
+6. Avoid broad file reads when targeted tooling can identify the relevant symbols first.
+
+These tools are development aids, not runtime dependencies. If any tool is unavailable, fall back to standard repository inspection without blocking the task.
