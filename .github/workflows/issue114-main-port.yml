@@ -232,11 +232,19 @@ jobs:
             tests/test_opensearch.py \
             tests/test_projection_v3_backend_neutrality.py \
             tests/test_retrieval_embedding.py
+          # The historical #114 branch predates the current C409 rule. Apply only
+          # Ruff's mechanical tuple-literal rewrite, then require a clean lint pass.
+          ruff check --fix --unsafe-fixes \
+            src/agentsorch/knowledge/backends/opensearch.py \
+            src/agentsorch/opensearch_cli.py \
+            tests/test_opensearch.py \
+            tests/test_retrieval_embedding.py
           ruff check \
             src/agentsorch/knowledge/backends/opensearch.py \
             src/agentsorch/opensearch_cli.py \
             tests/test_opensearch.py \
             tests/test_retrieval_embedding.py
+          pytest -q tests/test_opensearch.py
           mypy src/agentsorch/knowledge/backends/opensearch.py
 
       - name: Commit clean converged port and remove one-shot workflow
