@@ -1,114 +1,147 @@
 # Issue #184 — Governed benchmark executor operational proof
 
 Date: 2026-09-15  
-Status: **IN PROGRESS — self-hosted runner unavailable/queued before execution**
+Status: **COMPLETE — operational proof passed**
 
 ## Scope
 
-Post-merge operational proof for Issue #184 / PR #195. This proof exercises the merged generic benchmark executor without changing its security or scientific contracts.
+Post-merge operational proof for Issue #184 / PR #195 using the merged generic benchmark executor without changing its security or scientific contracts.
 
-## Merged implementation identity
+## Identities
 
 - Issue: `#184`
 - Implementation PR: `#195`
-- Merge commit on `main`: `4ecda9f5f9f95f5b6a52d7ed43c3af2e87cbab8d`
+- Merge commit: `4ecda9f5f9f95f5b6a52d7ed43c3af2e87cbab8d`
 - Operational proof PR: `#208`
-- Proof branch: `benchmark/006-hybrid`
+- Authorized benchmark SHA: `f579e7ce3addfabe5b2aec77588c999cd1abdb06`
+- Manifest: `.agentsorch/benchmark.yaml`
+- Manifest fingerprint: `sha256:49b05a02d82b559cbe34c45ede8b641d92c61a53ffa61e0fa99bca38decfaf90`
+- Execution identity: `sha256:4b86fcbe5e7fcf75a65b236c6264b3475dbdf6b04e14e23fc0f439edfef1fd4a`
+- Corpus: `oalangomes/NeuroTrack_MS`
+- Corpus revision: `74ce3244956a65baed61f1dae6f498cb2be4f3b7`
+- Driver: `006-native`
+- Retrieval: `hybrid`, candidate budget `80`
+- Runtime: Solr + Ollama `embeddinggemma`
 
-## Governed PR proof
+## Governed PR execution
 
-The `Benchmark` label was applied to PR #208 while its exact head SHA was:
+Run `34977990997` authorized and executed the exact SHA above. The first self-hosted attempt failed closed because the required Ollama runtime was unavailable. After Ollama became available, the same governed run was re-executed with no change to SHA or manifest and completed successfully.
+
+Successful execute job: `104472094253`.
+
+Passed steps included exact-SHA checkout, self-hosted manifest revalidation, Ollama/model validation, Docker resolution, isolated Solr startup, allowlisted driver execution, evidence/summary publication, artifact upload, and Solr teardown.
+
+Artifact:
 
 ```text
-f579e7ce3addfabe5b2aec77588c999cd1abdb06
+benchmark-006-hybrid-34977990997
+artifact_id: 10408317409
+digest: sha256:686fa474d9d599a5732eb448446cd67570674e54a8f3550cf0a4880a7117c49c
 ```
 
-GitHub Actions run:
+Evidence:
 
 ```text
-34977990997
-```
-
-Hosted preflight job:
-
-```text
-104410576214
-```
-
-The hosted preflight completed successfully and proved:
-
-- event label: `Benchmark`;
-- head repository: `oalangomes/AgentsOrchNext`;
-- authorized repository SHA: `f579e7ce3addfabe5b2aec77588c999cd1abdb06`;
-- exact detached checkout at that SHA;
-- manifest path: `.agentsorch/benchmark.yaml`;
-- manifest schema/driver policy validation succeeded.
-
-Resolved execution plan:
-
-```text
-benchmark_id: 006-hybrid
-driver: 006-native
+kind: GovernedBenchmarkEvidence
+status: success
+driver_return_code: 0
+failure_category: null
 repository_sha: f579e7ce3addfabe5b2aec77588c999cd1abdb06
 manifest_fingerprint: sha256:49b05a02d82b559cbe34c45ede8b641d92c61a53ffa61e0fa99bca38decfaf90
 execution_identity: sha256:4b86fcbe5e7fcf75a65b236c6264b3475dbdf6b04e14e23fc0f439edfef1fd4a
-corpus.id: 006
-corpus.repository: oalangomes/NeuroTrack_MS
-corpus.revision: 74ce3244956a65baed61f1dae6f498cb2be4f3b7
-retrieval_mode: hybrid
-candidate_budget: 80
-requires_solr: true
-requires_ollama: true
-ollama_model: embeddinggemma
 ```
 
-The hosted job ran with minimal token permissions (`contents: read`, `pull-requests: read`).
+## Exact-SHA manual replay
 
-## Runner routing status
+Manual `workflow_dispatch` run `35005337354` targeted the same historical SHA and `.agentsorch/benchmark.yaml` while the trusted workflow was loaded from `main`.
 
-The next job is:
+The replay recalculated the same manifest fingerprint and execution identity, checked out the requested historical SHA in detached HEAD, and completed successfully through Ollama, Docker, isolated Solr, driver execution, evidence, artifact upload, and teardown.
+
+Replay artifact:
 
 ```text
-104410661972 — Route benchmark runner / Route runner
+benchmark-006-hybrid-35005337354
+artifact_id: 10412385013
+digest: sha256:26274dd47772cc3c2d0f7d7721e59b405c741cb319e7f4f03bcec35431c89ae9
 ```
 
-At the time of this evidence update it is queued and has not started any step.
+This proves that branch movement is not benchmark identity: the execution is bound to the exact repository SHA plus the versioned manifest.
 
-The repository's normal CI for the same PR is simultaneously queued at its own `Route runner` job. A successful CI run for PR #195 earlier on 2026-09-15 used the same routing contract on runner `AlanGomes-PC-agentsorchnext-3`. Therefore the current queue is classified as an external self-hosted-runner availability condition, not evidence of a #184 regression.
+## Benchmark 006 result
 
-No benchmark code has executed on self-hosted infrastructure yet in this proof.
+Frozen hybrid arm:
 
-## Trust-boundary proof
+```text
+backend: solr
+retrieval_mode: hybrid
+dense_enabled: true
+hybrid_enabled: true
+embedding_provider: ollama
+embedding_model: embeddinggemma
+fusion_strategy: rrf
+candidate_budget: 80
+```
 
-A live fork execution is intentionally not required for this proof because the workflow/event contract provides a fail-closed boundary without exposing a self-hosted machine to untrusted code:
+Validation:
 
-1. PR authorization runs on `ubuntu-latest`.
-2. The preflight requires the event label to be exactly `Benchmark`.
-3. It compares `github.event.pull_request.head.repo.full_name` with `github.repository`.
-4. A mismatch exits before runner routing.
-5. `route-runner` has `needs: preflight`.
-6. `execute` has `needs: [preflight, route-runner]`.
-7. Therefore a fork/untrusted origin cannot reach either self-hosted routing or benchmark-code execution after a failed preflight.
-8. The workflow does not use `secrets: inherit`.
+```text
+classification: valid
+native_runtime_execution: valid
+controlled_arm_a_b_measurement: valid
+Initial GT recovery: 3/3
+Final GT recovery after bounded follow-up: 3/3
+False coverage: 0
+Product goal (3/3 with FC=0): true
+```
 
-This proof will be finalized after the governed self-hosted run completes.
+Initial recovered ground truth:
 
-## Pending operational checks
+```text
+rank 12 — src/modules/medicationUsage/controllers/medicationUsageController.js
+rank 14 — src/modules/medicationUsage/services/medicationUsageHistoryService.js
+rank  1 — src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js
+```
 
-- self-hosted runner routing completes;
-- self-hosted manifest/SHA revalidation succeeds;
-- `006-native` hybrid driver completes;
-- `GovernedBenchmarkEvidence` is valid and successful;
-- `failure_category` is absent/null on success;
-- evidence artifact exists;
-- Job Summary matches the evidence envelope;
-- exact-SHA `workflow_dispatch` rerun targets the historical SHA above after this branch has moved;
-- rerun preserves the same semantic manifest fingerprint and execution identity;
-- final classification is recorded.
+Historical Arm A recorded by the validation artifact:
 
-## Interim classification
+```text
+historical_recall_at_80: 1/3
+final_gt_recovery: 1/3
+false_coverage: 1
+```
 
-- **BLOCKER:** none demonstrated in #184 implementation.
-- **CONCERN:** current self-hosted runner availability prevents completion of the live end-to-end proof.
-- **NON-BLOCKING:** the operational-proof branch will move as evidence is committed; the authorized benchmark SHA above remains the experiment code identity.
-- **READY:** not yet; operational closure requires self-hosted execution, artifact/evidence validation, and exact-SHA manual replay.
+The two successful governed runs produced byte-identical `payload/validation.json` files:
+
+```text
+sha256:e5be4c074b27f3dad545a2c234837dbafffc1b0701da9ba5e093c5eb9cdafc66
+```
+
+The Solr snapshot indexed `9,620` documents from the frozen NeuroTrack_MS revision using `embeddinggemma`, 768-dimensional vectors, and Projection v3.
+
+## Interpretation boundary
+
+This proves reproducible governed execution and the frozen Benchmark 006 retrieval result for this hybrid arm. It does not establish a universal product default or superiority over every backend/configuration. The benchmark measures context-resolution/retrieval ground-truth recovery; executor work is intentionally outside this measurement boundary.
+
+## Trust boundary
+
+The workflow remains fail-closed: PR authorization is hosted, the `Benchmark` label and same-repository origin are checked before self-hosted routing, the exact full SHA is validated, the manifest/driver policy is checked before capacity use and revalidated self-hosted, and execution depends on successful preflight and routing.
+
+## Final classification
+
+- **BLOCKER:** none.
+- **CONCERN:** none remaining for #184 acceptance.
+- **NON-BLOCKING:** the initial unavailable-Ollama attempt demonstrates fail-closed runtime dependency handling and did not change scientific identity.
+- **READY TO MERGE:** yes.
+
+## Acceptance closure
+
+- exact authorized SHA: **PASS**
+- fingerprint and execution identity: **PASS**
+- frozen corpus/runtime requirements: **PASS**
+- successful evidence with no failure category: **PASS**
+- evidence artifact and Job Summary: **PASS**
+- exact-SHA manual replay with same execution identity: **PASS**
+- byte-identical benchmark validation across successful executions: **PASS**
+- fail-closed trust boundary: **PASS**
+
+Issue #184 operational proof is complete.
