@@ -54,6 +54,7 @@ norecursedirs = ["fixtures"]
 markers = [
   "solr_integration: requires the opt-in local Docker Solr service",
   "opensearch_integration: requires the opt-in local Docker OpenSearch service",
+  "qdrant_integration: requires the opt-in local Docker Qdrant service",
 ]
 
 [tool.ruff]

@@ -352,7 +352,10 @@ def validate_backend_retrieval(
     elif config.mode == "dense":
         required.append("dense")
     else:
-        required.extend(("hybrid", "dense", "lexical"))
+        # Hybrid is its own acquisition capability. Its non-dense channel may be
+        # lexical/structured (Solr/OpenSearch) or native sparse lexical (Qdrant)
+        # without implying that standalone lexical mode is supported.
+        required.extend(("hybrid", "dense"))
 
     # Reranking is intentionally absent: it is resolved and executed by the
     # post-acquisition #120 boundary, never by backend capability declaration.

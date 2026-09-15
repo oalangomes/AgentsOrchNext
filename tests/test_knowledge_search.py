@@ -769,6 +769,7 @@ def test_new_retrieval_config_requires_backend_capability_declaration(
     assert backend.calls == []
 
 
+
 def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
     assert LocalSemanticBackend.retrieval_capabilities.to_mapping() == {
         "lexical": True,
@@ -794,7 +795,7 @@ def test_builtin_backends_declare_current_retrieval_capabilities() -> None:
     assert QdrantVectorBackend.retrieval_capabilities.to_mapping() == {
         "lexical": False,
         "dense": True,
-        "hybrid": False,
+        "hybrid": True,
         "reranking": False,
         "ltr": False,
     }
@@ -824,36 +825,14 @@ def test_retrieval_mode_matrix_for_valid_combinations(
     assert config.mode == expected_mode
 
 
-def test_qdrant_rejects_hybrid_capability_before_network_execution(
-    tmp_path: Path,
-) -> None:
-    definition = ContextProviderDefinition(
-        id="search",
-        adapter="knowledge-search",
-        capabilities=("discovery", "code", "implementation"),
-        settings={
-            "backend": "qdrant-vector",
-            "retrieval": {
-                "dense": {
-                    "enabled": True,
-                    "embedding": {
-                        "provider": "ollama",
-                        "model": "embeddinggemma",
-                    },
-                },
-                "hybrid": {"enabled": True, "strategy": "rrf"},
-            },
-        },
-    )
 
-    with pytest.raises(ContextProviderError) as exc_info:
-        KnowledgeSearchProvider().resolve(definition, _request(tmp_path))
+def test_qdrant_hybrid_does_not_claim_standalone_lexical_capability() -> None:
+    capabilities = QdrantVectorBackend.retrieval_capabilities
 
-    assert exc_info.value.category == "unsupported_capability"
-    assert exc_info.value.metadata == {
-        "backend": "qdrant-vector",
-        "capability": "hybrid",
-    }
+    assert capabilities.lexical is False
+    assert capabilities.dense is True
+    assert capabilities.hybrid is True
+
 
 
 def test_invalid_hybrid_mode_fails_during_configuration_load(tmp_path: Path) -> None:
@@ -901,6 +880,7 @@ def test_backend_support_is_not_confused_with_configuration_semantics(
     )
 
     config = load_config(tmp_path, include_global=False)
+
     retrieval = config.context_providers["local-semantic-code"].settings["retrieval"]
     assert isinstance(retrieval, dict)
     assert retrieval["dense"]["enabled"] is True
