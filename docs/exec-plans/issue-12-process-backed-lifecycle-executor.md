@@ -118,10 +118,15 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
-Focused executor, lifecycle and Product Gate regressions pass. `ruff`, `mypy`,
-`git diff --check`, repository guidance verification, and `.venv/bin/python -m
-build` pass. The complete suite is run from the repository virtual environment
-because the ambient interpreter lacks the optional document-test dependencies.
+After the rebase onto `origin/main`, the focused executor/Product Gate suite
+passed (32 tests), and the full virtual-environment suite passed with 1599
+passed / 5 skipped in 25m08s. `ruff`, `mypy`, `git diff --check`, repository
+guidance verification, and `.venv/bin/python -m build` pass. The Product Gate
+preflight returned the expected `FOUNDATION_BLOCKER`: A1 ships the generic
+implementation, while no reference binding selects it and Codex remains the
+separate A2 compatibility blocker. The coverage command was started but
+interrupted before it produced a result, so it is intentionally not recorded
+as passing.
 
 ## Architecture Guardian REVIEW/AUDIT
 
@@ -150,9 +155,8 @@ mutable execution remains unchanged and fake-only.
 
 ## Completion record
 
-- final status: in progress pending current validation
+- final status: in progress pending a completed coverage run
 - merged PR: pending
-- residual risks: mutable execution remains intentionally fake-only. The full
-  `.venv` suite completed with 1580 passed / 4 skipped and one failure in the
-  pre-existing cross-process mutable-workspace serialization test; its isolated
-  rerun passed, and it is outside this non-mutable process-executor diff.
+- residual risks: Foundation A2 must prove Codex project-configuration
+  isolation and capability enforcement before it can become a governed stage
+  binding; mutable execution remains intentionally fake-only.
