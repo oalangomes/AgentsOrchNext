@@ -33,6 +33,7 @@ jobs:
       manifest_path: ${{ steps.trust.outputs.manifest_path }}
       benchmark_id: ${{ steps.plan.outputs.benchmark_id }}
       requires_solr: ${{ steps.plan.outputs.requires_solr }}
+      requires_qdrant: ${{ steps.plan.outputs.requires_qdrant }}
       requires_ollama: ${{ steps.plan.outputs.requires_ollama }}
       ollama_model: ${{ steps.plan.outputs.ollama_model }}
     steps:
@@ -120,6 +121,7 @@ jobs:
           with output.open("a", encoding="utf-8") as stream:
               stream.write(f"benchmark_id={plan['benchmark_id']}\n")
               stream.write(f"requires_solr={str(plan['requirements']['solr']).lower()}\n")
+              stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
           PY
@@ -144,6 +146,7 @@ jobs:
       BENCHMARK_006_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
       SOLR_PORT: "18987"
       SOLR_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
+      QDRANT_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
     steps:
       - name: Checkout exact authorized SHA
         uses: actions/checkout@v5
@@ -188,6 +191,7 @@ jobs:
           with output.open("a", encoding="utf-8") as stream:
               stream.write(f"benchmark_id={plan['benchmark_id']}\n")
               stream.write(f"requires_solr={str(plan['requirements']['solr']).lower()}\n")
+              stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
               stream.write(f"manifest_fingerprint={plan['manifest_fingerprint']}\n")
@@ -230,7 +234,7 @@ jobs:
 
       - name: Resolve Docker engine
         id: docker
-        if: steps.plan.outputs.requires_solr == 'true'
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_qdrant == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -252,7 +256,7 @@ jobs:
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
 
       - name: Ensure Docker daemon is ready
-        if: steps.plan.outputs.requires_solr == 'true'
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_qdrant == 'true'
         shell: bash
         env:
           DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
@@ -287,16 +291,18 @@ jobs:
           done
           [[ "$ready" == true ]]
 
-      - name: Prepare isolated Solr compose inputs
+      - name: Prepare isolated backend compose inputs
         id: compose
-        if: steps.plan.outputs.requires_solr == 'true'
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_qdrant == 'true'
         shell: bash
         env:
           DOCKER_KIND: ${{ steps.docker.outputs.kind }}
         run: |
           set -euo pipefail
+          qdrant_port=$((20000 + GITHUB_RUN_ID % 20000))
           env_file="$RUNNER_TEMP/governed-benchmark.env"
-          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\n' "$SOLR_PORT" "$SOLR_COLLECTION" > "$env_file"
+          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\nQDRANT_PORT=%s\n' \
+            "$SOLR_PORT" "$SOLR_COLLECTION" "$qdrant_port" > "$env_file"
           compose_file="$GITHUB_WORKSPACE/compose.yaml"
           if [[ "$DOCKER_KIND" == "windows" ]]; then
             compose_file="$(wslpath -w "$compose_file")"
@@ -305,6 +311,7 @@ jobs:
           echo "compose_file=$compose_file" >> "$GITHUB_OUTPUT"
           echo "env_file=$env_file" >> "$GITHUB_OUTPUT"
           echo "project=agentsorch-governed-benchmark-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "qdrant_port=$qdrant_port" >> "$GITHUB_OUTPUT"
 
       - name: Start pinned isolated Solr
         if: steps.plan.outputs.requires_solr == 'true'
@@ -322,6 +329,38 @@ jobs:
             -f "$COMPOSE_FILE" \
             up -d --wait solr
           echo "SOLR_URL=http://localhost:${SOLR_PORT}/solr" >> "$GITHUB_ENV"
+
+      - name: Start pinned isolated Qdrant
+        if: steps.plan.outputs.requires_qdrant == 'true'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+          QDRANT_PORT: ${{ steps.compose.outputs.qdrant_port }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            --profile qdrant \
+            up -d qdrant
+          qdrant_url="http://localhost:${QDRANT_PORT}"
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 3 "$qdrant_url/collections" >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Isolated Qdrant did not become reachable." >&2
+            exit 6
+          fi
+          echo "QDRANT_URL=$qdrant_url" >> "$GITHUB_ENV"
 
       - name: Execute allowlisted benchmark driver
         id: benchmark
@@ -376,7 +415,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Stop isolated Solr
+      - name: Stop isolated benchmark services
         if: always() && steps.compose.outcome == 'success'
         shell: bash
         env:
@@ -390,5 +429,6 @@ jobs:
             --project-name "$COMPOSE_PROJECT" \
             --env-file "$COMPOSE_ENV_FILE" \
             -f "$COMPOSE_FILE" \
-            down --volumes || true
+            --profile qdrant \
+            down --volumes --remove-orphans || true
           exit 0
