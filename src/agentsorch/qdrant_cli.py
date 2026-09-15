@@ -230,11 +230,40 @@ def collections_command(settings: QdrantVectorSettings, repository: str) -> None
 
 @main.command("cleanup")
 @click.option("--repository", required=True)
+@click.option(
+    "--apply",
+    is_flag=True,
+    default=False,
+    help="Delete orphaned benchmark-owned collections. Without this flag cleanup is a dry-run.",
+)
 @click.pass_obj
-def cleanup_command(settings: QdrantVectorSettings, repository: str) -> None:
-    """Remove orphaned vector collections while preserving the active generation."""
+def cleanup_command(
+    settings: QdrantVectorSettings,
+    repository: str,
+    apply: bool,
+) -> None:
+    """Preview or remove orphaned benchmark-owned vector collections."""
 
-    _run(lambda: _store(settings).cleanup_orphans(repository).to_mapping())
+    def operation() -> dict[str, object]:
+        store = _store(settings)
+        state = store.inspect_collections(repository)
+        if not apply:
+            return {
+                "status": "dry-run",
+                "repository": state.repository,
+                "collection_prefix": settings.collection,
+                "alias": state.alias,
+                "active_collection": state.active_collection,
+                "planned_deletions": list(state.orphaned_collections),
+                "owned_collections": list(state.owned_collections),
+            }
+        result = store.cleanup_orphans(repository)
+        payload = result.to_mapping()
+        payload["status"] = "applied"
+        payload["collection_prefix"] = settings.collection
+        return payload
+
+    _run(operation)
 
 
 @main.command("reset")
