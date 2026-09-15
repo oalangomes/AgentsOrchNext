@@ -177,7 +177,7 @@ import json
 import sys
 from pathlib import Path
 
-from agentsorch.knowledge.backends.qdrant_vector import (
+from agentsorch.knowledge.embedding import (
     VECTOR_EMBEDDING_SERIALIZATION_VERSION,
     vector_embedding_serializer_fingerprint,
 )
