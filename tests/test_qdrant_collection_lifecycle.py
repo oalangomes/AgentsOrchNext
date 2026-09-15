@@ -249,6 +249,9 @@ def test_reset_removes_active_and_orphaned_generations_without_crossing_reposito
 
 
 class StubLifecycleStore:
+    def __init__(self) -> None:
+        self.cleanup_calls = 0
+
     def inspect_collections(self, repository: str) -> QdrantVectorCollectionState:
         return QdrantVectorCollectionState(
             repository=repository,
@@ -262,6 +265,7 @@ class StubLifecycleStore:
         )
 
     def cleanup_orphans(self, repository: str) -> QdrantVectorCleanupResult:
+        self.cleanup_calls += 1
         return QdrantVectorCleanupResult(
             repository=repository,
             alias="agentsorch-vector-repository",
@@ -271,7 +275,27 @@ class StubLifecycleStore:
         )
 
 
-def test_cli_reports_collection_inventory_and_cleanup_result(
+def test_cli_cleanup_is_dry_run_by_default(monkeypatch) -> None:
+    store = StubLifecycleStore()
+    monkeypatch.setattr(qdrant_cli, "_store", lambda settings: store)
+    runner = CliRunner()
+
+    cleanup = runner.invoke(
+        qdrant_cli.main,
+        ["cleanup", "--repository", "example/repo"],
+    )
+
+    assert cleanup.exit_code == 0
+    payload = json.loads(cleanup.output)
+    assert payload["status"] == "dry-run"
+    assert payload["collection_prefix"] == "agentsorch-vector"
+    assert payload["planned_deletions"] == [
+        "agentsorch-vector-repository-orphan"
+    ]
+    assert store.cleanup_calls == 0
+
+
+def test_cli_reports_collection_inventory_and_applied_cleanup_result(
     monkeypatch,
 ) -> None:
     store = StubLifecycleStore()
@@ -284,7 +308,7 @@ def test_cli_reports_collection_inventory_and_cleanup_result(
     )
     cleanup = runner.invoke(
         qdrant_cli.main,
-        ["cleanup", "--repository", "example/repo"],
+        ["cleanup", "--repository", "example/repo", "--apply"],
     )
 
     assert inventory.exit_code == 0
@@ -297,7 +321,10 @@ def test_cli_reports_collection_inventory_and_cleanup_result(
     assert inventory_payload["orphaned_collections"] == [
         "agentsorch-vector-repository-orphan"
     ]
+    assert cleanup_payload["status"] == "applied"
+    assert cleanup_payload["collection_prefix"] == "agentsorch-vector"
     assert cleanup_payload["deleted_collections"] == [
         "agentsorch-vector-repository-orphan"
     ]
     assert cleanup_payload["remaining_orphaned_collections"] == []
+    assert store.cleanup_calls == 1

@@ -69,6 +69,15 @@ the initial inventory does not delete the newly active generation. `reset`
 remains the explicit destructive operation and removes both the repository alias
 and all concrete generations owned by that repository namespace.
 
+Collection lifecycle ownership is deterministic and scoped by:
+
+- the configured Qdrant collection prefix, for example `agentsorch-vector` or an
+  ablation-specific prefix;
+- the repository-derived alias owned by that prefix.
+
+Collections from another repository, another benchmark prefix, or unrelated
+Qdrant data are outside that cleanup scope.
+
 ## Local setup
 
 Start Qdrant:
@@ -109,12 +118,25 @@ python -m agentsorch.qdrant_cli rebuild \
 python -m agentsorch.qdrant_cli collections \
   --repository owner/repository
 
+# Dry-run by default: reports planned deletions and performs no DELETE requests.
 python -m agentsorch.qdrant_cli cleanup \
   --repository owner/repository
+
+# Explicit destructive application for orphaned generations only.
+python -m agentsorch.qdrant_cli cleanup \
+  --repository owner/repository \
+  --apply
 
 python -m agentsorch.qdrant_cli reset \
   --repository owner/repository
 ```
+
+Use `--collection <prefix>` before the command when operating on an alternate
+benchmark/ablation namespace. Cleanup never crosses into a different prefix.
+
+The dry-run output records the active collection, owned collections and exact
+`planned_deletions`. Applied cleanup remains idempotent and preserves the active
+generation.
 
 Installed packages also expose `agentsorch-qdrant`.
 
