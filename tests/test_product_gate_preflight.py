@@ -53,7 +53,7 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
         stage_id
         for stage_id, audit in by_stage.items()
         if audit.real_process_backed_executor_available
-    } == generic_stages
+    } == set()
     assert {
         stage_id
         for stage_id, audit in by_stage.items()

@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 10 de setembro de 2026.
+Data de referencia: 14 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
@@ -85,7 +85,7 @@ Demand -> ExecutionPlan -> CanonicalContextState
   frente a 83.9228% na base `b97a521`. Matriz AC-01 a AC-20 e audit em
   `docs/exec-plans/issue-46-quality-assurance.md`.
 
-- Foundation process-backed: `ProcessBackedLifecycleExecutor` consome o
+- Foundation A1 process-backed: `ProcessBackedLifecycleExecutor` consome o
   `ExecutionContextEnvelope` diretamente, sem fabricar `PlanStep`, e delega a
   um adapter mecânico configurado; resultados JSON estritos são normalizados
   para `ExecutionResult` antes do caminho existente de proposals, validation,
@@ -95,12 +95,14 @@ Demand -> ExecutionPlan -> CanonicalContextState
   negada. O Codex CLI instalado só isola config/rules de usuário, não a
   descoberta de configuração do projeto: sua compatibilidade de execução
   governada é portanto `false` e ele falha fechado antes de iniciar. O Product
-  Gate não o contabiliza como Codex executável. O binding `governed-agent`
-  continua uma implementação `executor` process-backed selecionável para
-  Technical Discovery, Implementation Design e QA, mas requer um adapter com
-  compatibilidade certificada. Replay não reinicia o processo. Implementation
-  mutável continua deliberadamente limitada ao `DeterministicMutableFake`
-  nesta foundation.
+  Gate não o contabiliza como Codex executável. A1 não altera o binding
+  organizacional existente `governed-agent` (`agent`/`runtime-registry`) nem
+  declara uma seleção de Codex; o executor genérico é somente a fundação
+  process-backed injetável. A compatibilidade governada do Codex — isolamento
+  de configuração do projeto, enforcement certificado de capabilities e uma
+  seleção explícita de binding — permanece bloqueador separado da Foundation
+  A2. Replay não reinicia o processo. Implementation mutável continua
+  deliberadamente limitada ao `DeterministicMutableFake` nesta foundation.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

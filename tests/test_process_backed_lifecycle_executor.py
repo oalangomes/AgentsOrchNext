@@ -568,7 +568,7 @@ def test_quality_assurance_uses_the_same_process_executor_contract(tmp_path: Pat
     assert not any(item.stage_id == "delivery-readiness" for item in state.stage_instances)
 
 
-def test_real_binding_selects_process_executor_for_each_non_mutable_stage() -> None:
+def test_a1_preserves_governed_agent_binding_until_a2_selects_an_executor() -> None:
     catalog = LifecycleConfigurationCatalog.from_reference_pack(
         PACK, executable_stage_refs=(*EXECUTABLE, "quality-assurance")
     )
@@ -581,4 +581,5 @@ def test_real_binding_selects_process_executor_for_each_non_mutable_stage() -> N
         )
         assert selection.binding is not None
         assert selection.binding.id == "governed-agent"
-        assert selection.binding.implementation_kind == "executor"
+        assert selection.binding.implementation_kind == "agent"
+        assert selection.binding.availability_probe == "runtime-registry"

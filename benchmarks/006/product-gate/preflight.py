@@ -378,14 +378,25 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         mutable = policy.mutable_execution is not None
         runtime_fake_only = mutable and fake_type_enforced
         fake_only = runtime_fake_only or not capable_non_fake
-        generic_seam = bool(capable_non_fake) and not runtime_fake_only
-        real_process_executor = generic_seam and process_executor_exists
+        generic_seam = not mutable
+        process_backed_bindings = tuple(
+            binding.id
+            for binding in capable
+            if binding.implementation_kind == "executor"
+            and binding.availability_probe == "process-backed-coder"
+        )
+        real_process_executor = bool(process_backed_bindings) and process_executor_exists
         real_codex = real_process_executor and codex_governed_execution_supported
         blockers: list[str] = []
         if not capable_non_fake:
             blockers.append("no non-fake binding satisfies the policy capabilities")
         if runtime_fake_only:
             blockers.append("mutable runtime requires exact DeterministicMutableFake and fake binding")
+        if generic_seam and not process_backed_bindings:
+            blockers.append(
+                "no eligible binding declares the generic process-backed executor "
+                "for this stage"
+            )
         if not process_executor_exists:
             blockers.append("no concrete process-backed LifecycleExecutor adapter is shipped")
         elif not codex_mechanical_adapter:
@@ -423,10 +434,10 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             )
         )
         seam_detail = (
-            f"{stage_id} reaches the generic LifecycleExecutor contract via "
-            f"{', '.join(capable_non_fake)}"
+            f"{stage_id} reaches the generic LifecycleExecutor contract; A1 does not "
+            "change its selected organization binding"
             if generic_seam
-            else f"{stage_id} does not expose a selectable generic LifecycleExecutor path"
+            else f"{stage_id} does not expose the non-mutable generic LifecycleExecutor contract"
         )
         checks.append(
             _check(
@@ -437,10 +448,12 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             )
         )
         process_detail = (
-            f"{stage_id} can select process-backed implementations: "
+            f"{stage_id} can select process-backed bindings: "
+            f"{', '.join(process_backed_bindings)}; implementations: "
             f"{', '.join(lifecycle_implementations)}"
             if real_process_executor
-            else f"{stage_id}: no real process-backed LifecycleExecutor is available on its path"
+            else f"{stage_id}: no selected process-backed LifecycleExecutor binding is available "
+            "on its path"
         )
         checks.append(
             _check(
@@ -481,7 +494,7 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             "real_process_backed_lifecycle_executor",
             process_executor_exists,
             "FOUNDATION_BLOCKER",
-            "concrete implementations: " + ", ".join(lifecycle_implementations)
+            "generic A1 implementations: " + ", ".join(lifecycle_implementations)
             if process_executor_exists
             else "no concrete process-backed LifecycleExecutor implementation is shipped",
         )

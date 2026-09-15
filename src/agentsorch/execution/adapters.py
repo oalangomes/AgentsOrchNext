@@ -528,7 +528,7 @@ class GitHubCopilotCliAdapter:
     ) -> CoderInvocation:
         """Reject lifecycle execution until this adapter supports strict results."""
 
-        del definition, envelope, prompt, workspace, options
+        del definition, prompt, workspace, options
         raise CoderAdapterError("lifecycle_structured_output_not_supported:github-copilot-cli")
 
 
