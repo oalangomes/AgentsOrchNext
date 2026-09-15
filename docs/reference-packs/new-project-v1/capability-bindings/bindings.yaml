@@ -2,5 +2,5 @@
 - {schema_version: 1, id: fake-implementation, implementation_kind: fake_executor, capabilities: [code-editing, unit-tests, inspect-targeted-source, request-context], availability_probe: deterministic-fixture, allowed_scopes: [implementation-unit]}
 - {schema_version: 1, id: fake-qa, implementation_kind: fake_executor, capabilities: [quality-assessment], availability_probe: deterministic-fixture}
 - {schema_version: 1, id: fake-delivery, implementation_kind: fake_executor, capabilities: [readiness-assessment], availability_probe: deterministic-fixture}
-- {schema_version: 1, id: governed-agent, implementation_kind: agent, capabilities: [artifact-authoring, source-inspection, quality-assessment, readiness-assessment], availability_probe: runtime-registry}
+- {schema_version: 1, id: governed-agent, implementation_kind: executor, capabilities: [artifact-authoring, source-inspection, quality-assessment, readiness-assessment], availability_probe: process-backed-coder}
 - {schema_version: 1, id: governed-coder, implementation_kind: executor, capabilities: [code-editing, unit-tests, integration-tests], availability_probe: runtime-registry, allowed_scopes: [implementation-unit]}

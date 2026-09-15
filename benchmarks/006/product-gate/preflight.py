@@ -346,7 +346,7 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
     codex_adapter = get_coder_adapter("codex-cli")
     codex_mechanical_adapter = all(
         callable(getattr(codex_adapter, method, None))
-        for method in ("build_invocation", "run")
+        for method in ("build_lifecycle_invocation", "run")
     )
     process_executor_exists = bool(lifecycle_implementations)
     codex_bridge_available = process_executor_exists and codex_mechanical_adapter
@@ -478,7 +478,7 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             "FOUNDATION_BLOCKER",
             "concrete implementations: " + ", ".join(lifecycle_implementations)
             if codex_bridge_available
-            else "CodexCliAdapter is PlanStep-based; no concrete real LifecycleExecutor exists",
+            else "CodexCliAdapter cannot build a structured Envelope lifecycle invocation",
         )
     )
     return tuple(audits), tuple(checks)

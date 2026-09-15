@@ -85,6 +85,20 @@ Demand -> ExecutionPlan -> CanonicalContextState
   frente a 83.9228% na base `b97a521`. Matriz AC-01 a AC-20 e audit em
   `docs/exec-plans/issue-46-quality-assurance.md`.
 
+- Foundation process-backed: `ProcessBackedLifecycleExecutor` consome o
+  `ExecutionContextEnvelope` diretamente, sem fabricar `PlanStep`, e delega a
+  um adapter mecânico configurado; resultados JSON estritos são normalizados
+  para `ExecutionResult` antes do caminho existente de proposals, validation,
+  gates e transitions. Codex CLI é uma bridge substituível com prompt por stdin,
+  schema de saída, sandbox read-only, workspace explícito, ambiente não
+  herdado e isolamento de config/rules de usuário; timeout, cancelamento,
+  non-zero, executável/adapter indisponível e resultado malformado tornam-se
+  falhas auditáveis sem proposal. O binding `governed-agent` agora declara uma
+  implementação `executor` process-backed, selecionável para Technical
+  Discovery, Implementation Design e QA. Replay não reinicia o processo.
+  Implementation mutável continua deliberadamente limitada ao
+  `DeterministicMutableFake` nesta foundation.
+
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;
 - dois executores intercambiaveis no bootstrap: Codex CLI e GitHub Copilot CLI;
