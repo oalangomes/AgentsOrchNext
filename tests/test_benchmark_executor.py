@@ -19,11 +19,16 @@ SHA = "a" * 40
 REVISION = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
 
 
-def _manifest_text(*, mode: str = "hybrid", budget: int = 80) -> str:
+def _manifest_text(
+    *,
+    mode: str = "hybrid",
+    budget: int = 80,
+    driver: str = "006-native",
+) -> str:
     return f"""\
 schema_version: 1
 benchmark_id: 006-{mode}
-driver: 006-native
+driver: {driver}
 corpus:
   id: "006"
   repository: oalangomes/NeuroTrack_MS
@@ -48,12 +53,43 @@ def test_manifest_builds_frozen_hybrid_plan(tmp_path: Path) -> None:
     assert plan["driver"] == "006-native"
     assert plan["requirements"] == {
         "solr": True,
+        "qdrant": False,
         "ollama": True,
         "ollama_model": "embeddinggemma",
     }
     assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
     assert plan["manifest_fingerprint"].startswith("sha256:")
     assert plan["execution_identity"].startswith("sha256:")
+
+
+def test_qdrant_dense_plan_uses_isolated_qdrant_without_solr(tmp_path: Path) -> None:
+    payload = load_manifest(
+        _write_manifest(
+            tmp_path,
+            _manifest_text(mode="dense", driver="006-qdrant"),
+        )
+    )
+
+    plan = build_plan(payload, SHA)
+
+    assert plan["driver"] == "006-qdrant"
+    assert plan["requirements"] == {
+        "solr": False,
+        "qdrant": True,
+        "ollama": True,
+        "ollama_model": "embeddinggemma",
+    }
+    assert plan["parameters"] == {"retrieval_mode": "dense", "candidate_budget": 80}
+
+
+def test_qdrant_driver_rejects_lexical_mode(tmp_path: Path) -> None:
+    path = _write_manifest(
+        tmp_path,
+        _manifest_text(mode="lexical", driver="006-qdrant"),
+    )
+
+    with pytest.raises(BenchmarkManifestError, match="does not support retrieval mode"):
+        load_manifest(path)
 
 
 def test_manifest_fingerprint_is_semantic_not_yaml_formatting(tmp_path: Path) -> None:
@@ -113,7 +149,12 @@ def test_lexical_plan_does_not_require_ollama(tmp_path: Path) -> None:
 
     plan = build_plan(payload, SHA)
 
-    assert plan["requirements"] == {"solr": True, "ollama": False, "ollama_model": None}
+    assert plan["requirements"] == {
+        "solr": True,
+        "qdrant": False,
+        "ollama": False,
+        "ollama_model": None,
+    }
 
 
 def test_missing_corpus_produces_failed_evidence_envelope(tmp_path: Path) -> None:
@@ -144,3 +185,16 @@ def test_workflow_dispatch_requires_explicit_exact_sha_and_no_secret_inheritance
     assert 'benchmark_sha="$DISPATCH_SHA"' in workflow
     assert "Benchmark SHA must be an exact full commit SHA." in workflow
     assert "secrets: inherit" not in workflow
+
+
+def test_workflow_provisions_qdrant_only_for_qdrant_driver() -> None:
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "benchmark.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "requires_qdrant" in workflow
+    assert "Start pinned isolated Qdrant" in workflow
+    assert "--profile qdrant" in workflow
+    assert "QDRANT_URL=$qdrant_url" in workflow
+    assert "agentsorch-governed-benchmark-${GITHUB_RUN_ID}" in workflow
+    assert "Stop isolated benchmark services" in workflow
