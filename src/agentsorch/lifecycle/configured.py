@@ -35,9 +35,13 @@ from agentsorch.context.query.durability import (
     PersistedContextQueryPlan,
     persist_context_query_plan,
 )
-from agentsorch.execution.mutable import DeterministicMutableFake, MutableSourceRequest, MutablePolicyViolation
+from agentsorch.execution.mutable import MutableSourceRequest, MutablePolicyViolation
 from agentsorch.lifecycle.mutable_execution import (
-    execute_mutable_proposal, handoff_evidence, handoff_inputs, restricted_resolver,
+    execute_mutable_proposal,
+    handoff_evidence,
+    handoff_inputs,
+    recover_staged_mutable_execution,
+    restricted_resolver,
 )
 from agentsorch.lifecycle.unit_input_compatibility import equivalent_unit_inputs
 from agentsorch.lifecycle.assessment_evidence import input_evidence, evaluate_assessment_predicate
@@ -1230,6 +1234,15 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                 expected_event_sequence=state.event_sequence,
             )
         attempt_store = ExecutionAttemptStore(repository.directory)
+        if mutable_source is not None:
+            state = recover_staged_mutable_execution(
+                self,
+                repository=repository,
+                state=state,
+                store=attempt_store,
+                run_id=run_id,
+                request=mutable_source,
+            )
         state = self._reconcile_execution_attempts(
             repository=repository,
             state=state,
@@ -1331,8 +1344,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         role = self.catalog.role(definition.role_profile_ref)
         mutable_inputs: tuple[ArtifactCandidate, ...] = ()
         if mutable_policy is not None:
-            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
-                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            if mutable_source is None:
+                raise MutablePolicyViolation("mutable_execution_requires_source")
             mutable_inputs = handoff_inputs(self, repository, state, stage, definition)
             context_resolver = restricted_resolver(context_resolver)
             if self._correction_needed(state, stage.id):
@@ -1562,8 +1575,8 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             return Slice01AdvanceResult(admission=admission, state=state)
         state = repository.append(event_type="context.view.recorded", payload={"context_view": context_view.to_mapping()}, run_id=run_id, lifecycle_instance_id=state.lifecycle_instance.id, stage_instance_id=stage.id)
         if mutable_policy is not None:
-            if mutable_source is None or not isinstance(executor, DeterministicMutableFake):
-                raise MutablePolicyViolation("mutable_execution_requires_source_and_fake")
+            if mutable_source is None:
+                raise MutablePolicyViolation("mutable_execution_requires_source")
             state = execute_mutable_proposal(
                 self, repository=repository, stage=stage, definition=definition, run_id=run_id,
                 context_view=context_view, request=mutable_source, executor=executor,

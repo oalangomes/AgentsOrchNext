@@ -2043,8 +2043,9 @@ class DemandRepository:
         causation_id: str | None = None,
         correlation_id: str | None = None,
         current_guard: Callable[[CanonicalDemandState], None] | None = None,
+        before_append: Callable[[], None] | None = None,
     ) -> CanonicalDemandState:
-        """Atomically accept a governed event if semantic state is unchanged."""
+        """Atomically fence an optional effect and event against current state."""
 
         with self._lock:
             state = self._current_locked()
@@ -2054,6 +2055,8 @@ class DemandRepository:
                 raise StateConflictError(
                     "execution result is stale against the current semantic demand state"
                 )
+            if before_append is not None:
+                before_append()
             return self._append_locked(
                 event_type=event_type,
                 payload=payload,
@@ -2455,6 +2458,73 @@ class DemandRepository:
                 execution=execution,
                 result=result,
             )
+
+    def write_mutable_execution_preparation(
+        self,
+        *,
+        attempt_id: str,
+        run_id: str,
+        envelope: Mapping[str, object],
+        execution: Mapping[str, object],
+        currentness: Mapping[str, object],
+    ) -> None:
+        """Persist one immutable mutable-execution preparation for recovery."""
+
+        _safe_audit_ref(attempt_id, "attempt_id")
+        _safe_audit_ref(run_id, "run_id")
+        execution_id = str(execution.get("id", ""))
+        _safe_audit_ref(execution_id, "execution_id")
+        record: dict[str, object] = {
+            "schema_version": 1,
+            "kind": "mutable_execution_preparation",
+            "attempt_id": attempt_id,
+            "demand_id": self.demand_id,
+            "run_id": run_id,
+            "execution_id": execution_id,
+            "envelope": dict(envelope),
+            "execution": dict(execution),
+            "currentness": dict(currentness),
+            "envelope_checksum": content_checksum(envelope),
+            "execution_checksum": content_checksum(execution),
+            "currentness_checksum": content_checksum(currentness),
+        }
+        path = self.directory / "execution-preparations" / f"{attempt_id}.json"
+        with self._lock:
+            if path.is_file():
+                if _read_json_mapping(path) != record:
+                    raise ValueError(
+                        "mutable execution preparation already has different facts"
+                    )
+                return
+            _write_json_atomic(path, record)
+
+    def read_mutable_execution_preparation(
+        self, *, attempt_id: str
+    ) -> dict[str, object]:
+        """Read and authenticate one mutable-execution preparation record."""
+
+        _safe_audit_ref(attempt_id, "attempt_id")
+        path = self.directory / "execution-preparations" / f"{attempt_id}.json"
+        with self._lock:
+            record = _read_json_mapping(path)
+        if (
+            record.get("schema_version") != 1
+            or record.get("kind") != "mutable_execution_preparation"
+            or record.get("attempt_id") != attempt_id
+            or record.get("demand_id") != self.demand_id
+        ):
+            raise ValueError("mutable execution preparation correlation mismatch")
+        envelope = _mapping(record.get("envelope", {}))
+        execution = _mapping(record.get("execution", {}))
+        currentness = _mapping(record.get("currentness", {}))
+        if (
+            record.get("execution_id") != execution.get("id")
+            or record.get("envelope_checksum") != content_checksum(envelope)
+            or record.get("execution_checksum") != content_checksum(execution)
+            or record.get("currentness_checksum") != content_checksum(currentness)
+        ):
+            raise ValueError("mutable execution preparation checksum mismatch")
+        return record
 
     def _write_execution_result_audit_locked(
         self,

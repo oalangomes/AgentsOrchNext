@@ -1,20 +1,22 @@
-"""Deterministic mutable source adapter and capability boundary.
+"""Governed local mutable source, staging, and promotion boundaries.
 
 Local filesystem identities are adapter proofs, not universal workspace semantics.
-Only the deterministic fake is supported; arbitrary in-process/CLI coders are not
-a sandbox and are deliberately outside this execution boundary.
+External executors receive only disposable staging workspaces; the runtime observes
+their changes and owns verification and promotion to the canonical target.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
+import tempfile
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Protocol, runtime_checkable
 
 from agentsorch.contracts import ExecutionResult, content_checksum
 from agentsorch.file_lock import ProcessFileLock
@@ -23,6 +25,18 @@ from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
 
 class MutablePolicyViolation(ValueError):
     """A denied operation, never an ordinary artifact correction."""
+
+
+@runtime_checkable
+class StagingWorkspaceExecutor(Protocol):
+    """Executor that can be bound to a runtime-owned staging workspace."""
+
+    def execute_in_workspace(
+        self,
+        envelope: ExecutionContextEnvelope,
+        workspace: Path,
+    ) -> ExecutionResult:
+        """Execute one immutable Envelope in exactly the supplied workspace."""
 
 
 def _identity(path: Path) -> str:
@@ -111,11 +125,53 @@ class LocalMutableSource:
         )
         self.mutations = 0
 
-    def isolate(self, destination: Path) -> LocalMutableSource:
-        """Create an explicitly isolated mutable workspace."""
-        self.manifest()  # fail closed on linked/unsupported resources before copy
-        shutil.copytree(self.workspace, destination)
+    def isolate(
+        self,
+        destination: Path,
+        *,
+        read_scope: tuple[str, ...] = ("**",),
+    ) -> LocalMutableSource:
+        """Create a scope-projected isolated mutable workspace."""
+
+        manifest = self.manifest()
+        destination.mkdir(parents=True)
+        for relative in manifest:
+            if not scope_contains(read_scope, relative):
+                continue
+            content = self.read_bytes(relative)
+            if content_checksum(content.hex()) != manifest[relative]:
+                raise MutablePolicyViolation("source_base_revision_changed")
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        if self.manifest() != manifest:
+            raise MutablePolicyViolation("source_base_revision_changed")
         return LocalMutableSource(self.source, destination)
+
+    @contextmanager
+    def staging_workspace(
+        self,
+        *,
+        read_scope: tuple[str, ...] = ("**",),
+    ) -> Iterator[LocalMutableSource]:
+        """Materialize and dispose one isolated scope-projected workspace."""
+
+        self.store.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix="staging-", dir=self.store
+        ) as directory:
+            destination = Path(directory) / "workspace"
+            yield self.isolate(destination, read_scope=read_scope)
+
+    def verify_staging_boundary(self) -> None:
+        """Reject writes that escaped the disposable staging workspace root."""
+
+        if self.isolation_ref is None:
+            raise MutablePolicyViolation("mutable_staging_isolation_missing")
+        root = self.workspace.parent
+        for path in root.iterdir():
+            if path != self.workspace:
+                raise MutablePolicyViolation("mutable_staging_path_escape")
 
     def verify_identity(self) -> None:
         """Verify that source and workspace identities remain stable."""
@@ -241,6 +297,15 @@ class LocalMutableSource:
         ):
             return stream.read()
 
+    def read_bytes(self, path: str) -> bytes:
+        """Read bytes through the same pinned no-follow boundary."""
+
+        with self._opened_file(path, write=False) as descriptor:
+            chunks: list[bytes] = []
+            while chunk := os.read(descriptor, 1024 * 1024):
+                chunks.append(chunk)
+            return b"".join(chunks)
+
     def write(self, path: str, content: str) -> None:
         """Write the addressed value through the governed boundary."""
         with self._opened_file(path, write=True) as descriptor:
@@ -252,65 +317,373 @@ class LocalMutableSource:
         self.mutations += 1
 
     def change(
-        self, *, before: dict[str, str], envelope: ExecutionContextEnvelope
+        self,
+        *,
+        before: dict[str, str],
+        envelope: ExecutionContextEnvelope,
+        allow_deletes: bool = True,
+        canonical_workspace_ref: str | None = None,
+        canonical_base_manifest: dict[str, str] | None = None,
     ) -> dict[str, object]:
         """Materialize verifiable change facts for governed mutations."""
-        after = self.manifest()
+        observed_after = self.manifest()
         touched = sorted(
-            path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
+            path
+            for path in before.keys() | observed_after.keys()
+            if before.get(path) != observed_after.get(path)
         )
         if not touched:
             raise MutablePolicyViolation("source_change_missing")
         if any(not scope_contains(envelope.write_scope, path) for path in touched):
             raise MutablePolicyViolation("write_scope_violation")
-        revision = content_checksum(after)
-        facts: dict[str, object] = {
+        deleted = sorted(path for path in touched if path not in observed_after)
+        if deleted and not allow_deletes:
+            raise MutablePolicyViolation("source_delete_or_rename_not_permitted")
+        base_manifest = dict(canonical_base_manifest or before)
+        if content_checksum(base_manifest) != envelope.base_revision:
+            raise MutablePolicyViolation("source_base_revision_changed")
+        if any(
+            not scope_contains(envelope.read_scope, path)
+            or base_manifest.get(path) != checksum
+            for path, checksum in before.items()
+        ):
+            raise MutablePolicyViolation("staging_read_projection_invalid")
+        result_manifest = dict(base_manifest)
+        for path in touched:
+            if path in observed_after:
+                result_manifest[path] = observed_after[path]
+            else:
+                result_manifest.pop(path, None)
+        revision = content_checksum(result_manifest)
+        public_facts: dict[str, object] = {
             "source_ref": envelope.source_ref,
             "workspace_ref": envelope.workspace_ref,
+            "canonical_workspace_ref": canonical_workspace_ref or envelope.workspace_ref,
             "base_revision": envelope.base_revision,
             "result_revision": revision,
             "touched_refs": touched,
-            "file_checksums": {p: after.get(p) for p in touched},
+            "file_checksums": {p: observed_after.get(p) for p in touched},
+            "base_file_checksums": {p: base_manifest.get(p) for p in touched},
+            "base_manifest_checksum": content_checksum(base_manifest),
+            "result_manifest_checksum": content_checksum(result_manifest),
             "isolation_ref": envelope.isolation_ref,
         }
-        snapshot = self.store / "changes" / content_checksum(facts).removeprefix("sha256:")
+        snapshot_payload = {
+            "schema_version": 2,
+            "facts": public_facts,
+            "base_manifest": base_manifest,
+            "result_manifest": result_manifest,
+        }
+        checksum = content_checksum(snapshot_payload)
+        snapshot = self.store / "changes" / checksum.removeprefix("sha256:")
         snapshot.mkdir(parents=True, exist_ok=True)
         for path in touched:
-            if path in after:
+            if path in observed_after:
                 target = snapshot / "files" / path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes((self.workspace / path).read_bytes())
+                target.write_bytes(self.read_bytes(path))
         manifest = snapshot / "manifest.json"
-        manifest.write_text(json.dumps(facts, sort_keys=True), encoding="utf-8")
+        _write_json_atomic(manifest, snapshot_payload)
         return {
-            **facts,
+            **public_facts,
             "change_ref": manifest.as_uri(),
-            "change_checksum": content_checksum(facts),
+            "change_checksum": checksum,
         }
 
-    def verify_change(self, facts: dict[str, object]) -> bool:
-        """Return whether persisted change facts remain verifiable."""
-        expected = {
+    def promote(self, facts: dict[str, object]) -> dict[str, object]:
+        """Recover or apply one verified observed change exactly once.
+
+        Deletes and renames are not representable by the current mutable policy,
+        so promotion only atomically replaces or creates regular files. A durable
+        prepared journal makes an interrupted multi-file promotion deterministic:
+        every current file must still match either its before or after checksum,
+        and re-entry rolls the same content-addressed snapshot forward.
+        """
+
+        if not self.verify_change(facts):
+            raise MutablePolicyViolation("unverifiable_source_change")
+        if facts.get("source_ref") != self.source_ref:
+            raise MutablePolicyViolation("promotion_source_mismatch")
+        if facts.get("canonical_workspace_ref") != self.workspace_ref:
+            raise MutablePolicyViolation("promotion_workspace_mismatch")
+        touched = _string_list(facts.get("touched_refs"), "promotion_touched_refs_invalid")
+        snapshot = self._change_snapshot(facts)
+        before = _checksum_mapping(
+            snapshot.get("base_manifest"), "promotion_base_manifest_invalid"
+        )
+        after = _checksum_mapping(
+            snapshot.get("result_manifest"), "promotion_result_manifest_invalid"
+        )
+        if any(path not in after for path in touched):
+            raise MutablePolicyViolation("source_delete_or_rename_not_permitted")
+        change_checksum = str(facts.get("change_checksum", ""))
+        journal_path = (
+            self.store
+            / "promotions"
+            / f"{change_checksum.removeprefix('sha256:')}.json"
+        )
+        expected_journal: dict[str, object] = {
+            "schema_version": 1,
+            "status": "prepared",
+            "change_checksum": change_checksum,
+            "change_ref": facts.get("change_ref"),
+            "canonical_workspace_ref": self.workspace_ref,
+            "base_revision": facts.get("base_revision"),
+            "result_revision": facts.get("result_revision"),
+            "touched_refs": list(touched),
+        }
+        if journal_path.is_file():
+            journal = _read_json_object(journal_path)
+            if any(
+                journal.get(key) != value
+                for key, value in expected_journal.items()
+                if key != "status"
+            ):
+                raise MutablePolicyViolation("promotion_journal_mismatch")
+        else:
+            if self.revision != facts.get("base_revision"):
+                raise MutablePolicyViolation("source_base_revision_changed")
+            _write_json_atomic(journal_path, expected_journal)
+            journal = expected_journal
+
+        current = self.manifest()
+        if journal.get("status") == "completed":
+            if current != after:
+                raise MutablePolicyViolation("completed_promotion_state_changed")
+            return journal
+        self._verify_recoverable_promotion(current=current, before=before, after=after)
+        snapshot_directory = (
+            self.store / "changes" / change_checksum.removeprefix("sha256:")
+        )
+        for relative in touched:
+            expected = after[relative]
+            if current.get(relative) == expected:
+                continue
+            staged = snapshot_directory / "files" / relative
+            if not staged.is_file():
+                raise MutablePolicyViolation("promotion_content_missing")
+            self._replace_promoted_file(relative, staged.read_bytes())
+            self.mutations += 1
+            current = self.manifest()
+            self._verify_recoverable_promotion(current=current, before=before, after=after)
+        if current != after or self.revision != facts.get("result_revision"):
+            raise MutablePolicyViolation("promotion_result_revision_mismatch")
+        completed = {**expected_journal, "status": "completed"}
+        _write_json_atomic(journal_path, completed)
+        return completed
+
+    @staticmethod
+    def _verify_recoverable_promotion(
+        *,
+        current: dict[str, str],
+        before: dict[str, str],
+        after: dict[str, str],
+    ) -> None:
+        """Reject state that is neither the base nor a valid partial roll-forward."""
+
+        if not set(before).issubset(after) or not set(before).issubset(current):
+            raise MutablePolicyViolation("promotion_canonical_state_changed")
+        if not set(current).issubset(after):
+            raise MutablePolicyViolation("promotion_canonical_state_changed")
+        for path, checksum in current.items():
+            if checksum not in {before.get(path), after.get(path)}:
+                raise MutablePolicyViolation("promotion_canonical_state_changed")
+
+    def _replace_promoted_file(self, relative: str, content: bytes) -> None:
+        """Atomically replace through pinned descriptor-relative parent directories."""
+
+        parts = PurePosixPath(_path(relative)).parts
+        if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+            raise MutablePolicyViolation("safe_local_mutation_unavailable")
+        parent = os.open(
+            self.workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        )
+        temporary = f".{parts[-1]}.{uuid.uuid4().hex}.tmp"
+        try:
+            root = os.fstat(parent)
+            if f"{root.st_dev}:{root.st_ino}" != self.workspace_identity:
+                raise MutablePolicyViolation("mutable_resource_identity_changed")
+            for part in parts[:-1]:
+                try:
+                    os.mkdir(part, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                child = os.open(
+                    part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=parent,
+                )
+                os.close(parent)
+                parent = child
+            target_before = _regular_entry_identity(parent, parts[-1])
+            descriptor = os.open(
+                temporary,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=parent,
+            )
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if _regular_entry_identity(parent, parts[-1]) != target_before:
+                raise MutablePolicyViolation("promotion_target_changed")
+            os.replace(
+                temporary,
+                parts[-1],
+                src_dir_fd=parent,
+                dst_dir_fd=parent,
+            )
+            os.fsync(parent)
+        except OSError as exc:
+            raise MutablePolicyViolation("unsafe_promotion_target") from exc
+        finally:
+            try:
+                os.unlink(temporary, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+            finally:
+                os.close(parent)
+
+    def _change_snapshot(self, facts: dict[str, object]) -> dict[str, object]:
+        """Load and authenticate the durable, complete operational change snapshot."""
+
+        checksum = facts.get("change_checksum")
+        if not isinstance(checksum, str) or not checksum.startswith("sha256:"):
+            raise MutablePolicyViolation("change_snapshot_checksum_invalid")
+        manifest = (
+            self.store / "changes" / checksum.removeprefix("sha256:") / "manifest.json"
+        )
+        if facts.get("change_ref") != manifest.as_uri() or not manifest.is_file():
+            raise MutablePolicyViolation("change_snapshot_ref_invalid")
+        snapshot = _read_json_object(manifest)
+        if snapshot.get("schema_version") != 2 or content_checksum(snapshot) != checksum:
+            raise MutablePolicyViolation("change_snapshot_invalid")
+        expected_facts = {
             key: value
             for key, value in facts.items()
             if key not in {"change_ref", "change_checksum"}
         }
-        checksum = content_checksum(expected)
-        manifest = self.store / "changes" / checksum.removeprefix("sha256:") / "manifest.json"
-        if facts.get("change_ref") != manifest.as_uri() or facts.get("change_checksum") != checksum:
-            return False
-        if not manifest.is_file() or json.loads(manifest.read_text(encoding="utf-8")) != expected:
-            return False
-        checksums = expected.get("file_checksums")
-        if not isinstance(checksums, dict):
-            return False
-        for path, digest in checksums.items():
-            file = manifest.parent / "files" / _path(str(path))
-            if digest is not None and (
-                not file.is_file() or content_checksum(file.read_bytes().hex()) != digest
-            ):
+        if snapshot.get("facts") != expected_facts:
+            raise MutablePolicyViolation("change_snapshot_facts_mismatch")
+        before = _checksum_mapping(
+            snapshot.get("base_manifest"), "change_snapshot_base_manifest_invalid"
+        )
+        after = _checksum_mapping(
+            snapshot.get("result_manifest"), "change_snapshot_result_manifest_invalid"
+        )
+        if facts.get("base_manifest_checksum") != content_checksum(before):
+            raise MutablePolicyViolation("change_snapshot_base_checksum_mismatch")
+        if facts.get("result_manifest_checksum") != content_checksum(after):
+            raise MutablePolicyViolation("change_snapshot_result_checksum_mismatch")
+        if facts.get("base_revision") != content_checksum(before):
+            raise MutablePolicyViolation("change_snapshot_base_revision_mismatch")
+        if facts.get("result_revision") != content_checksum(after):
+            raise MutablePolicyViolation("change_snapshot_result_revision_mismatch")
+        touched = _string_list(
+            facts.get("touched_refs"), "change_snapshot_touched_refs_invalid"
+        )
+        expected_touched = tuple(
+            sorted(
+                path
+                for path in before.keys() | after.keys()
+                if before.get(path) != after.get(path)
+            )
+        )
+        if touched != expected_touched:
+            raise MutablePolicyViolation("change_snapshot_touched_refs_mismatch")
+        if facts.get("file_checksums") != {
+            path: after.get(path) for path in touched
+        } or facts.get("base_file_checksums") != {
+            path: before.get(path) for path in touched
+        }:
+            raise MutablePolicyViolation("change_snapshot_file_checksums_mismatch")
+        return snapshot
+
+    def verify_change(self, facts: dict[str, object]) -> bool:
+        """Return whether persisted change facts remain verifiable."""
+        try:
+            snapshot = self._change_snapshot(facts)
+            checksums = facts.get("file_checksums")
+            if not isinstance(checksums, dict):
                 return False
-        return True
+            checksum = str(facts["change_checksum"])
+            directory = self.store / "changes" / checksum.removeprefix("sha256:")
+            for path, digest in checksums.items():
+                file = directory / "files" / _path(str(path))
+                if digest is not None and (
+                    not file.is_file()
+                    or content_checksum(file.read_bytes().hex()) != digest
+                ):
+                    return False
+            return bool(snapshot)
+        except (KeyError, OSError, ValueError, TypeError, MutablePolicyViolation):
+            return False
+
+
+def _string_list(value: object, diagnostic: str) -> tuple[str, ...]:
+    """Return validated unique governed relative paths."""
+
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise MutablePolicyViolation(diagnostic)
+    result = tuple(_path(item) for item in value)
+    if len(result) != len(set(result)):
+        raise MutablePolicyViolation(diagnostic)
+    return result
+
+
+def _regular_entry_identity(directory: int, name: str) -> tuple[int, int] | None:
+    """Return one regular single-link entry identity without following links."""
+
+    try:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise MutablePolicyViolation("unsafe_promotion_target")
+    return (info.st_dev, info.st_ino)
+
+
+def _checksum_mapping(value: object, diagnostic: str) -> dict[str, str]:
+    """Return a validated path-to-checksum manifest."""
+
+    if not isinstance(value, dict):
+        raise MutablePolicyViolation(diagnostic)
+    result: dict[str, str] = {}
+    for key, checksum in value.items():
+        if not isinstance(key, str) or not isinstance(checksum, str):
+            raise MutablePolicyViolation(diagnostic)
+        result[_path(key)] = checksum
+    return result
+
+
+def _read_json_object(path: Path) -> dict[str, object]:
+    """Read one strict JSON object used by the promotion journal."""
+
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise MutablePolicyViolation("promotion_journal_invalid")
+    return {str(key): item for key, item in value.items()}
+
+
+def _write_json_atomic(path: Path, value: object) -> None:
+    """Durably replace one local operational JSON record."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump(value, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class MutableCapabilities:

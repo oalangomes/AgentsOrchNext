@@ -101,8 +101,20 @@ Demand -> ExecutionPlan -> CanonicalContextState
   process-backed injetável. A compatibilidade governada do Codex — isolamento
   de configuração do projeto, enforcement certificado de capabilities e uma
   seleção explícita de binding — permanece bloqueador separado da Foundation
-  A2. Replay não reinicia o processo. Implementation mutável continua
-  deliberadamente limitada ao `DeterministicMutableFake` nesta foundation.
+  A2. Replay não reinicia o processo.
+
+- Foundation B mutable external execution: o runtime materializa uma staging
+  descartável projetada mecanicamente por `read_scope`, passa somente essa
+  staging ao `LifecycleExecutor` process-backed, deriva o change set do estado
+  observado e valida `write_scope`, base/currentness e proveniência antes da
+  promoção. Manifests completos permanecem no snapshot operacional durável;
+  `ExecutionResult` e Artifact carregam apenas refs, checksums e fatos bounded.
+  Promoção usa IO descriptor-relative/no-follow, journal idempotente e uma
+  preparação operacional versionada que permite recuperar o intervalo entre
+  promoção e `execution.recorded` sem repetir executor ou apply. O resultado
+  termina em `implementation-result@1` PROPOSED; fake determinístico permanece
+  compatível. Nenhum adapter Codex foi certificado: A2 continua
+  `BLOCKED_BY_EXECUTOR_CAPABILITY`.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

@@ -1072,8 +1072,9 @@ class ExecutionAttemptStore:
         stage_instance_id: str,
         causation_id: str,
         current_guard: Callable[[CanonicalDemandState], None] | None = None,
+        before_record: Callable[[], None] | None = None,
     ) -> CanonicalDemandState:
-        """Accept a staged result only while its executing attempt owns a live lease."""
+        """Accept a staged result and fenced effect while its live lease owns completion."""
 
         completed_at = utc_now()
         with self._locked():
@@ -1131,6 +1132,7 @@ class ExecutionAttemptStore:
                 causation_id=causation_id,
                 correlation_id=current.id,
                 current_guard=current_guard,
+                before_append=before_record,
             )
             completed = replace(
                 current,
@@ -1142,6 +1144,118 @@ class ExecutionAttemptStore:
                 tuple(
                     completed if item.id == current.id else item
                     for item in values
+                )
+            )
+            return state
+
+    def recover_staged_result(
+        self,
+        *,
+        repository: DemandRepository,
+        attempt: ExecutionAttempt,
+        execution: dict[str, object],
+        expected_semantic_checksum: str,
+        run_id: str,
+        lifecycle_instance_id: str,
+        stage_instance_id: str,
+        causation_id: str,
+        current_guard: Callable[[CanonicalDemandState], None],
+        before_record: Callable[[], None] | None = None,
+    ) -> CanonicalDemandState:
+        """Recover one durably returned result without rerunning its executor.
+
+        Unlike live completion, recovery may accept an expired lease because the
+        immutable accepted result proves the call returned. Attempt ownership and
+        the Demand append remain locked so concurrent recoverers cannot publish or
+        promote twice.
+        """
+
+        completed_at = utc_now()
+        with self._locked():
+            values = self._read_locked()
+            current = next((item for item in values if item.id == attempt.id), None)
+            if current is None:
+                raise StateConflictError("unknown ExecutionAttempt")
+            execution_id = str(execution.get("id", ""))
+            recorded = next(
+                (
+                    event
+                    for event in reversed(repository.events.read_all())
+                    if event.type == "execution.recorded"
+                    and event.correlation_id == current.id
+                ),
+                None,
+            )
+            if recorded is not None:
+                if (
+                    recorded.execution_id != execution_id
+                    or recorded.payload.get("execution") != execution
+                    or recorded.payload.get("accepted_result") != current.accepted_result
+                ):
+                    raise StateConflictError(
+                        "recorded execution does not match staged recovery facts"
+                    )
+                if current.status != "completed":
+                    completed = replace(
+                        current,
+                        status="completed",
+                        execution_id=execution_id,
+                        completed_at=repository.current().updated_at or completed_at,
+                    )
+                    self._write_locked(
+                        tuple(
+                            completed if item.id == current.id else item
+                            for item in values
+                        )
+                    )
+                return repository.current()
+            if current.status != "active" or current.phase != "executing":
+                raise StateConflictError(
+                    "staged recovery belongs to a non-executing ExecutionAttempt"
+                )
+            if current.stage_instance_id != stage_instance_id:
+                raise StateConflictError("ExecutionAttempt StageInstance changed")
+            if current.accepted_result is None:
+                raise StateConflictError("ExecutionAttempt result was not durably staged")
+            expected_result_checksum = str(execution.get("result_checksum", ""))
+            if (
+                not execution_id
+                or not expected_result_checksum
+                or content_checksum(current.accepted_result) != expected_result_checksum
+            ):
+                raise StateConflictError(
+                    "staged ExecutionAttempt result checksum does not match execution"
+                )
+            accepted = ExecutionResult.from_mapping(current.accepted_result)
+            if accepted.status != str(execution.get("status", "")):
+                raise StateConflictError(
+                    "staged ExecutionAttempt result status does not match execution"
+                )
+            state = repository.append_if_semantic_checksum(
+                expected_semantic_checksum=expected_semantic_checksum,
+                event_type="execution.recorded",
+                payload={
+                    "execution": execution,
+                    "accepted_result": current.accepted_result,
+                },
+                run_id=run_id,
+                lifecycle_instance_id=lifecycle_instance_id,
+                stage_instance_id=stage_instance_id,
+                execution_id=execution_id,
+                causation_id=causation_id,
+                correlation_id=current.id,
+                current_guard=current_guard,
+                before_append=before_record,
+            )
+            completed = replace(
+                current,
+                status="completed",
+                execution_id=execution_id,
+                completed_at=state.updated_at or completed_at,
+            )
+            self._write_locked(
+                tuple(
+                    completed if item.id == current.id else item for item in values
                 )
             )
             return state

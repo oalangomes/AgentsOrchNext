@@ -37,18 +37,14 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
         "implementation",
         "quality-assurance",
     }
-    generic_stages = {
-        "technical-discovery",
-        "implementation-design",
-        "quality-assurance",
-    }
+    generic_stages = set(by_stage)
     assert {
         stage_id
         for stage_id, audit in by_stage.items()
         if audit.generic_lifecycle_executor_path_exists
     } == generic_stages
-    assert by_stage["implementation"].fake_only is True
-    assert by_stage["implementation"].capable_non_fake_bindings == ()
+    assert by_stage["implementation"].fake_only is False
+    assert by_stage["implementation"].capable_non_fake_bindings == ("governed-coder",)
     assert {
         stage_id
         for stage_id, audit in by_stage.items()
@@ -79,7 +75,10 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
     assert by_check["technical_discovery_generic_lifecycle_executor_seam"].passed is True
     assert by_check["implementation_design_generic_lifecycle_executor_seam"].passed is True
     assert by_check["quality_assurance_generic_lifecycle_executor_seam"].passed is True
-    assert by_check["implementation_generic_lifecycle_executor_seam"].passed is False
+    assert by_check["implementation_generic_lifecycle_executor_seam"].passed is True
+    assert "governed mutable staging contract" in by_check[
+        "implementation_generic_lifecycle_executor_seam"
+    ].detail
     named_real_checks = tuple(
         item
         for item in checks
@@ -92,8 +91,12 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
         item.id for item in named_real_checks if item.passed
     } == set()
     assert by_check["real_process_backed_lifecycle_executor"].passed is True
-    assert by_check["no_cognitive_stage_fake_only"].passed is False
+    assert by_check["no_cognitive_stage_fake_only"].passed is True
     assert by_check["real_codex_lifecycle_adapter"].passed is False
+    assert all(
+        "A2 BLOCKED_BY_EXECUTOR_CAPABILITY" in by_check[check_id].detail
+        for check_id in preflight.COGNITIVE_CHECK_IDS.values()
+    )
     assert "project configuration isolation" in by_check[
         "technical_discovery_real_executor"
     ].detail
@@ -156,7 +159,7 @@ def test_current_product_gate_contract_fails_closed_on_production_blockers(
     assert checks["agentsorch_checkout_clean"].passed is True
     assert checks["codex_model_options_resolved"].classification == "BENCHMARK_ONLY_GAP"
     assert checks["implementation_real_codex"].classification == "FOUNDATION_BLOCKER"
-    assert checks["no_cognitive_stage_fake_only"].passed is False
+    assert checks["no_cognitive_stage_fake_only"].passed is True
 
 
 def test_report_rendering_preserves_fail_closed_status() -> None:

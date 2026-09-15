@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
@@ -13,9 +14,11 @@ from agentsorch.context.resolution import ContextResolver, EvidenceCandidate
 from agentsorch.contracts import ExecutionResult, content_checksum
 from agentsorch.execution.mutable import (
     DeterministicMutableFake,
+    LocalMutableSource,
     MutableCapabilities,
     MutablePolicyViolation,
     MutableSourceRequest,
+    StagingWorkspaceExecutor,
     scope_contains,
 )
 from agentsorch.lifecycle.canonical import to_canonical_execution_context_envelope
@@ -121,6 +124,183 @@ def restricted_resolver(resolver: ContextResolver) -> ContextResolver:
     )
 
 
+def recover_staged_mutable_execution(
+    runtime: ConfiguredLifecycleRuntime,
+    *,
+    repository: DemandRepository,
+    state: CanonicalDemandState,
+    store: ExecutionAttemptStore,
+    run_id: str,
+    request: MutableSourceRequest,
+) -> CanonicalDemandState:
+    """Recover a prepared mutable completion without invoking its executor."""
+
+    candidate = None
+    for possible_stage in runtime.current_applicable_stage_instances_for_execution(
+        repository, state
+    ):
+        possible_definition = runtime.catalog.lifecycle.stage(possible_stage.stage_id)
+        possible_policy = runtime.catalog.policy(
+            possible_definition.execution_policy_ref
+        )
+        possible_attempt = store.latest(possible_stage.id)
+        if (
+            possible_stage.status == "running"
+            and possible_policy.mutable_execution is not None
+            and possible_attempt is not None
+            and possible_attempt.status == "active"
+            and possible_attempt.phase == "executing"
+            and possible_attempt.accepted_result is not None
+        ):
+            candidate = (
+                possible_stage,
+                possible_definition,
+                possible_policy,
+                possible_attempt,
+            )
+            break
+    if candidate is None:
+        return state
+    stage, definition, policy, attempt = candidate
+    try:
+        record = repository.read_mutable_execution_preparation(attempt_id=attempt.id)
+    except FileNotFoundError:
+        # Older and deterministic-fake attempts have no external-staging
+        # preparation and retain the existing conservative lease recovery.
+        return state
+    raw_envelope = record.get("envelope")
+    raw_execution = record.get("execution")
+    raw_currentness = record.get("currentness")
+    if not isinstance(raw_envelope, Mapping) or not isinstance(raw_execution, Mapping):
+        raise MutablePolicyViolation("mutable_preparation_invalid")
+    if not isinstance(raw_currentness, Mapping):
+        raise MutablePolicyViolation("mutable_preparation_currentness_invalid")
+    envelope = ExecutionContextEnvelope.from_mapping(raw_envelope)
+    execution = {str(key): value for key, value in raw_execution.items()}
+    currentness = {str(key): value for key, value in raw_currentness.items()}
+    if (
+        envelope.execution_id != execution.get("id")
+        or envelope.stage_instance_id != stage.id
+        or envelope.demand_id != state.demand_id
+        or envelope.lifecycle_instance_id != state.lifecycle_instance.id
+        or envelope.provenance.get("execution_attempt_ref") != attempt.id
+        or record.get("run_id") != envelope.run_id
+    ):
+        raise MutablePolicyViolation("mutable_preparation_correlation_mismatch")
+    binding = runtime.catalog.binding(str(execution.get("binding_id", "")))
+    if (
+        binding.id not in policy.eligible_binding_refs
+        or execution.get("binding_capabilities") != list(binding.capabilities)
+        or execution.get("binding_implementation_kind") != binding.implementation_kind
+        or not set(policy.required_capabilities).issubset(binding.capabilities)
+    ):
+        raise MutablePolicyViolation("mutable_preparation_binding_changed")
+    expected_policy_checksum = content_checksum(policy.to_mapping())
+    expected_needs = currentness.get("context_need_refs")
+    raw_inputs = currentness.get("input_refs")
+    if (
+        currentness.get("execution_mode") != "external_staging"
+        or not isinstance(expected_needs, list)
+        or not isinstance(raw_inputs, list)
+    ):
+        raise MutablePolicyViolation("mutable_preparation_currentness_invalid")
+    expected_inputs = tuple(str(item) for item in raw_inputs)
+
+    def guard(current: CanonicalDemandState) -> None:
+        current_stage = current.stage(stage.id)
+        needs = [
+            item
+            for item in current.context_need_refs
+            if item.get("stage_instance_id") == stage.id
+        ]
+        views = [
+            item
+            for item in current.context_view_refs
+            if item.get("stage_instance_ref") == stage.id
+        ]
+        actual_inputs = handoff_inputs(
+            runtime, repository, current, current_stage, definition
+        )
+        if (
+            current_stage.status != "running"
+            or needs != expected_needs
+            or not views
+            or views[-1].get("checksum") != envelope.context_view_checksum
+            or tuple(item.id for item in actual_inputs) != expected_inputs
+            or currentness.get("effective_policy_checksum")
+            != expected_policy_checksum
+            or envelope.provenance.get("effective_policy_checksum")
+            != expected_policy_checksum
+            or any(
+                need.get("requirement") == "required"
+                and need.get("status") not in {"satisfied", "waived"}
+                for need in needs
+            )
+        ):
+            raise MutablePolicyViolation("mutable_recovery_currentness_changed")
+
+    source = request.adapter
+    mutable = policy.mutable_execution
+    assert mutable is not None
+    with source.locked(allow_isolated_parallel=mutable.allow_isolated_parallel):
+        if (
+            source.source_ref != currentness.get("source_ref")
+            or source.workspace_ref != currentness.get("canonical_workspace_ref")
+            or tuple(request.read_scope) != envelope.read_scope
+            or tuple(request.write_scope) != envelope.write_scope
+            or (
+                request.expected_base_revision is not None
+                and request.expected_base_revision != envelope.base_revision
+            )
+        ):
+            raise MutablePolicyViolation("mutable_recovery_source_changed")
+        accepted_mapping = attempt.accepted_result
+        if accepted_mapping is None:
+            raise MutablePolicyViolation("mutable_recovery_result_missing")
+        accepted = ExecutionResult.from_mapping(accepted_mapping)
+        execution.update(
+            {
+                "status": accepted.status,
+                "result_checksum": content_checksum(accepted_mapping),
+            }
+        )
+
+        def promote() -> None:
+            if accepted.status != "succeeded":
+                return
+            if not accepted.evidence:
+                raise MutablePolicyViolation("mutable_change_evidence_missing")
+            source.promote(dict(accepted.evidence[0]))
+
+        state = store.recover_staged_result(
+            repository=repository,
+            attempt=attempt,
+            execution=execution,
+            expected_semantic_checksum=envelope.base_state_checksum,
+            run_id=envelope.run_id,
+            lifecycle_instance_id=envelope.lifecycle_instance_id,
+            stage_instance_id=stage.id,
+            causation_id=envelope.context_view_ref,
+            current_guard=guard,
+            before_record=promote,
+        )
+    if accepted.status != "succeeded":
+        return repository.append(
+            event_type="stage.blocked",
+            payload={
+                "stage_instance_id": stage.id,
+                "reason": "mutable_policy_violation"
+                if accepted.status == "policy_violation"
+                else "mutable_execution_unsuccessful",
+            },
+            run_id=run_id,
+            lifecycle_instance_id=state.lifecycle_instance.id,
+            stage_instance_id=stage.id,
+            execution_id=envelope.execution_id,
+        )
+    return state
+
+
 class _GuardedProposals:
     def __init__(
         self, repository: DemandRepository, guard: Callable[[CanonicalDemandState], None]
@@ -189,6 +369,49 @@ class _MutableTarget:
             )
 
 
+@dataclass
+class _ExternalMutableTarget:
+    """Observe one staging-bound executor without granting source authority."""
+
+    executor: StagingWorkspaceExecutor
+    staging: LocalMutableSource
+    before: dict[str, str]
+    envelope: ExecutionContextEnvelope
+    canonical_workspace_ref: str
+    canonical_base_manifest: dict[str, str]
+    normalize: Callable[[ExecutionResult, dict[str, object], bool], ExecutionResult]
+
+    def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        """Execute in staging and normalize only runtime-observed changes."""
+
+        transport = deepcopy(envelope)
+        before_envelope = deepcopy(transport.to_mapping())
+        facts: dict[str, object] = {}
+        try:
+            raw = self.executor.execute_in_workspace(transport, self.staging.workspace)
+            if transport.to_mapping() != before_envelope:
+                raise MutablePolicyViolation("executor_rewrote_envelope")
+            self.staging.verify_staging_boundary()
+            if raw.status != "succeeded":
+                return self.normalize(raw, facts, True)
+            facts = self.staging.change(
+                before=self.before,
+                envelope=self.envelope,
+                allow_deletes=False,
+                canonical_workspace_ref=self.canonical_workspace_ref,
+                canonical_base_manifest=self.canonical_base_manifest,
+            )
+            return self.normalize(raw, facts, True)
+        except MutablePolicyViolation:
+            return ExecutionResult(
+                status="policy_violation",
+                summary="mutable policy violation",
+                evidence=(facts,) if facts else (),
+            )
+        except Exception:  # noqa: BLE001 - executor boundary yields an auditable failure
+            return ExecutionResult(status="failed", summary="mutable execution failed")
+
+
 def execute_mutable_proposal(
     runtime: ConfiguredLifecycleRuntime,
     *,
@@ -198,7 +421,7 @@ def execute_mutable_proposal(
     run_id: str,
     context_view: LifecycleContextView,
     request: MutableSourceRequest,
-    executor: DeterministicMutableFake,
+    executor: object,
     binding_availability: Mapping[str, bool],
 ) -> CanonicalDemandState:
     """Execute a proposal-only governed mutable implementation step."""
@@ -208,19 +431,29 @@ def execute_mutable_proposal(
         raise MutablePolicyViolation("mutable_policy_missing")
     proposal_scope_field = mutable.scope_field
     proposal_change_refs_field = mutable.change_refs_field
-    if type(executor) is not DeterministicMutableFake:
-        raise MutablePolicyViolation("only_deterministic_mutable_fake_supported")
+    deterministic_fake = isinstance(executor, DeterministicMutableFake)
+    external_executor = isinstance(executor, StagingWorkspaceExecutor)
+    if not deterministic_fake and not external_executor:
+        raise MutablePolicyViolation("mutable_executor_staging_boundary_missing")
     selection = runtime.catalog.select_binding(policy, binding_availability)
-    if selection.binding is None or selection.binding.implementation_kind != "fake_executor":
+    if selection.binding is None:
+        raise MutablePolicyViolation("mutable_binding_unavailable")
+    if deterministic_fake and selection.binding.implementation_kind != "fake_executor":
         raise MutablePolicyViolation("mutable_fake_binding_unavailable")
+    if external_executor and selection.binding.implementation_kind == "fake_executor":
+        raise MutablePolicyViolation("mutable_external_binding_unavailable")
     source = request.adapter
-    with source.locked(allow_isolated_parallel=mutable.allow_isolated_parallel):
+    with ExitStack() as resources:
+        resources.enter_context(
+            source.locked(allow_isolated_parallel=mutable.allow_isolated_parallel)
+        )
         coordinates = source.resolve(
             read_scope=request.read_scope,
             write_scope=request.write_scope,
             base_revision=request.expected_base_revision,
         )
         source.verify(coordinates)
+        canonical_base_manifest = source.manifest()
         state = repository.current()
         inputs = handoff_inputs(runtime, repository, state, stage, definition)
         handoff = inputs[0]
@@ -312,6 +545,20 @@ def execute_mutable_proposal(
         execution = runtime._allocate_execution(
             state=state, stage=stage, run_id=run_id, binding=selection.binding
         )
+        execution_source = source
+        execution_coordinates = coordinates
+        if external_executor:
+            execution_source = resources.enter_context(
+                source.staging_workspace(read_scope=coordinates.read_scope)
+            )
+            projected_coordinates = execution_source.resolve(
+                read_scope=coordinates.read_scope,
+                write_scope=coordinates.write_scope,
+            )
+            execution_source.verify(projected_coordinates)
+            execution_coordinates = replace(
+                projected_coordinates, base_revision=coordinates.base_revision
+            )
         envelope = ExecutionContextEnvelope.create(
             execution_id=str(execution["id"]),
             demand_id=state.demand_id,
@@ -330,6 +577,7 @@ def execute_mutable_proposal(
             context_view_checksum=context_view.checksum,
             effective_discovery=role.default_discovery,
             effective_permissions={
+                "workspace_read": True,
                 "workspace_write": "code-editing" in policy.required_capabilities,
                 "network": False,
                 "allow_isolated_parallel": mutable.allow_isolated_parallel,
@@ -347,12 +595,12 @@ def execute_mutable_proposal(
                 "execution_attempt_ref": attempt.id,
             },
             scope_ref=stage.scope_ref,
-            source_ref=coordinates.source_ref,
-            workspace_ref=coordinates.workspace_ref,
-            base_revision=coordinates.base_revision,
-            read_scope=coordinates.read_scope,
-            write_scope=coordinates.write_scope,
-            isolation_ref=coordinates.isolation_ref,
+            source_ref=execution_coordinates.source_ref,
+            workspace_ref=execution_coordinates.workspace_ref,
+            base_revision=execution_coordinates.base_revision,
+            read_scope=execution_coordinates.read_scope,
+            write_scope=execution_coordinates.write_scope,
+            isolation_ref=execution_coordinates.isolation_ref,
         )
         canonical = to_canonical_execution_context_envelope(envelope)
         if any(secret in json.dumps(canonical) for secret in secrets):
@@ -369,15 +617,46 @@ def execute_mutable_proposal(
         repository.write_execution_envelope_audit(
             run_id=run_id, envelope=canonical, execution=execution
         )
-        capabilities = MutableCapabilities(
-            source,
-            envelope,
-            fenced_write=lambda effect: repository.run_if_current(guard, effect),
-            secret_values=secrets,
+        if external_executor:
+            repository.write_mutable_execution_preparation(
+                attempt_id=attempt.id,
+                run_id=run_id,
+                envelope=canonical,
+                execution=execution,
+                currentness={
+                    "source_ref": coordinates.source_ref,
+                    "canonical_workspace_ref": coordinates.workspace_ref,
+                    "base_revision": coordinates.base_revision,
+                    "input_refs": list(input_refs),
+                    "context_need_refs": list(relevant_needs),
+                    "effective_policy_checksum": content_checksum(policy.to_mapping()),
+                    "execution_mode": "external_staging",
+                },
+            )
+        capabilities = (
+            MutableCapabilities(
+                execution_source,
+                envelope,
+                fenced_write=lambda effect: repository.run_if_current(guard, effect),
+                secret_values=secrets,
+            )
+            if deterministic_fake
+            else None
         )
 
-        def normalize(raw: ExecutionResult) -> ExecutionResult:
-            facts = capabilities.change_facts
+        def normalize(
+            raw: ExecutionResult,
+            facts: dict[str, object],
+            observed_external: bool,
+        ) -> ExecutionResult:
+            if raw.status != "succeeded" and not facts:
+                process = raw.outputs.get("process")
+                return ExecutionResult(
+                    status="failed",
+                    summary="mutable execution failed",
+                    outputs={"process": process} if isinstance(process, dict) else {},
+                    usage=raw.usage,
+                )
             if not source.verify_change(facts):
                 raise MutablePolicyViolation("unverifiable_source_change")
             if raw.status != "succeeded":
@@ -476,10 +755,14 @@ def execute_mutable_proposal(
                     payload = json.loads(json.dumps(payload).replace(secret, "[REDACTED]"))
                 if payload.get(proposal_scope_field) != stage.scope_ref:
                     raise MutablePolicyViolation("mutable_proposal_scope_mismatch")
-                if payload.get(proposal_change_refs_field) != [facts["change_ref"]]:
+                if (
+                    not observed_external
+                    and payload.get(proposal_change_refs_field) != [facts["change_ref"]]
+                ):
                     raise MutablePolicyViolation("mutable_proposal_change_ref_mismatch")
+                payload[proposal_change_refs_field] = [facts["change_ref"]]
                 claimed = proposal.get("provenance", {})
-                if isinstance(claimed, dict) and any(
+                if not observed_external and isinstance(claimed, dict) and any(
                     key in claimed and claimed[key] != facts[key]
                     for key in ("source_ref", "workspace_ref", "base_revision")
                 ):
@@ -530,13 +813,32 @@ def execute_mutable_proposal(
 
         # Recheck immediately before the call as well as atomically around every write.
         repository.run_if_current(guard, lambda: None)
+        if deterministic_fake:
+            assert isinstance(executor, DeterministicMutableFake)
+            assert capabilities is not None
+            target: _MutableTarget | _ExternalMutableTarget = _MutableTarget(
+                executor,
+                capabilities,
+                lambda raw: normalize(raw, capabilities.change_facts, False),
+            )
+        else:
+            assert isinstance(executor, StagingWorkspaceExecutor)
+            target = _ExternalMutableTarget(
+                executor=executor,
+                staging=execution_source,
+                before=execution_source.manifest(),
+                envelope=envelope,
+                canonical_workspace_ref=coordinates.workspace_ref,
+                canonical_base_manifest=canonical_base_manifest,
+                normalize=normalize,
+            )
         result = execute_with_heartbeat(
             store=store,
             attempt=attempt,
             invoke=lambda: runtime.execution_runtime.execute_lifecycle(
                 execution=execution,
                 envelope=envelope,
-                executor=_MutableTarget(executor, capabilities, normalize),
+                executor=target,
             ),
         )
         execution.update(
@@ -545,6 +847,15 @@ def execute_mutable_proposal(
         repository.write_execution_result_audit(
             run_id=run_id, envelope=canonical, execution=execution, result=result.to_mapping()
         )
+
+        def promote_observed_change() -> None:
+            if not external_executor or result.status != "succeeded":
+                return
+            source.verify(coordinates)
+            if not result.evidence:
+                raise MutablePolicyViolation("mutable_change_evidence_missing")
+            source.promote(dict(result.evidence[0]))
+
         state = store.record_result_if_active(
             repository=repository,
             attempt=attempt,
@@ -555,6 +866,7 @@ def execute_mutable_proposal(
             lifecycle_instance_id=state.lifecycle_instance.id,
             stage_instance_id=stage.id,
             causation_id=context_view.id,
+            before_record=promote_observed_change,
         )
         if result.status != "succeeded":
             return repository.append(
@@ -588,3 +900,4 @@ def execute_mutable_proposal(
             validate_proposals=False,
         )
         return repository.current()
+    return repository.current()
