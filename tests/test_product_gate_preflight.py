@@ -49,8 +49,16 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
     } == generic_stages
     assert by_stage["implementation"].fake_only is True
     assert by_stage["implementation"].capable_non_fake_bindings == ()
-    assert all(item.real_process_backed_executor_available is False for item in stages)
-    assert all(item.real_codex_runnable is False for item in stages)
+    assert {
+        stage_id
+        for stage_id, audit in by_stage.items()
+        if audit.real_process_backed_executor_available
+    } == set()
+    assert {
+        stage_id
+        for stage_id, audit in by_stage.items()
+        if audit.real_codex_runnable
+    } == set()
 
     by_check = {item.id: item for item in checks}
     for stage_id, audit in by_stage.items():
@@ -64,6 +72,9 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
         if audit.real_codex_runnable is False:
             assert real_check.passed is False
             assert real_check.classification == "FOUNDATION_BLOCKER"
+        else:
+            assert real_check.passed is True
+            assert real_check.classification == "READY"
 
     assert by_check["technical_discovery_generic_lifecycle_executor_seam"].passed is True
     assert by_check["implementation_design_generic_lifecycle_executor_seam"].passed is True
@@ -77,10 +88,15 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
     assert {item.id for item in named_real_checks} == set(
         preflight.COGNITIVE_CHECK_IDS.values()
     )
-    assert all(item.passed is False for item in named_real_checks)
-    assert by_check["real_process_backed_lifecycle_executor"].passed is False
+    assert {
+        item.id for item in named_real_checks if item.passed
+    } == set()
+    assert by_check["real_process_backed_lifecycle_executor"].passed is True
     assert by_check["no_cognitive_stage_fake_only"].passed is False
     assert by_check["real_codex_lifecycle_adapter"].passed is False
+    assert "project configuration isolation" in by_check[
+        "technical_discovery_real_executor"
+    ].detail
 
 
 def test_coder_settings_require_a_concrete_model_before_freeze() -> None:

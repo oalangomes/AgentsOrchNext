@@ -11,13 +11,153 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
+from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
 from agentsorch.models import CoderDefinition, PlanStep
 
 
 class CoderAdapterError(ValueError):
-    pass
+    """Report an unsupported or unavailable mechanical coder adapter."""
+
+
+LifecycleExecutionPermission = Literal[
+    "workspace_read",
+    "workspace_write",
+    "shell",
+    "network",
+    "direct_web_tools",
+    "external_directories",
+    "plugins",
+    "mcp",
+    "persistent_sessions",
+    "subagents",
+]
+
+LIFECYCLE_EXECUTION_PERMISSIONS: tuple[LifecycleExecutionPermission, ...] = (
+    "workspace_read",
+    "workspace_write",
+    "shell",
+    "network",
+    "direct_web_tools",
+    "external_directories",
+    "plugins",
+    "mcp",
+    "persistent_sessions",
+    "subagents",
+)
+
+
+@dataclass(frozen=True)
+class ResolvedLifecyclePermissions:
+    """Exact non-mutable execution permissions derived from an Envelope."""
+
+    granted: tuple[LifecycleExecutionPermission, ...]
+    denied: tuple[LifecycleExecutionPermission, ...]
+
+    def __post_init__(self) -> None:
+        """Require one explicit grant-or-denial decision for every known permission."""
+
+        known = set(LIFECYCLE_EXECUTION_PERMISSIONS)
+        granted = set(self.granted)
+        denied = set(self.denied)
+        if len(self.granted) != len(granted) or len(self.denied) != len(denied):
+            raise ValueError("lifecycle permissions must be unique")
+        if not granted <= known or not denied <= known or granted & denied or granted | denied != known:
+            raise ValueError("lifecycle permissions must partition known permissions")
+        if "workspace_write" in granted:
+            raise ValueError("non-mutable lifecycle execution cannot grant workspace_write")
+
+
+@dataclass(frozen=True)
+class LifecycleAdapterCompatibility:
+    """Adapter-owned proof that a governed lifecycle invocation is enforceable."""
+
+    profile: str
+    governed_execution_supported: bool
+    project_configuration_isolated: bool
+    supported_permission_grants: tuple[LifecycleExecutionPermission, ...] = ()
+    enforced_permission_denials: tuple[LifecycleExecutionPermission, ...] = ()
+    structured_output: bool = True
+
+    def __post_init__(self) -> None:
+        """Reject incomplete compatibility claims before an adapter can use them."""
+
+        if not self.profile.strip():
+            raise ValueError("lifecycle adapter compatibility profile is required")
+        known = set(LIFECYCLE_EXECUTION_PERMISSIONS)
+        for field_name, values in (
+            ("supported grants", self.supported_permission_grants),
+            ("enforced denials", self.enforced_permission_denials),
+        ):
+            if len(values) != len(set(values)) or not set(values) <= known:
+                raise ValueError(f"lifecycle adapter {field_name} are invalid")
+
+
+def resolve_non_mutable_lifecycle_permissions(
+    envelope: ExecutionContextEnvelope,
+) -> ResolvedLifecyclePermissions:
+    """Resolve Envelope policy facts without inferring permissions from capabilities."""
+
+    declared = envelope.effective_permissions
+    unknown_enabled = sorted(
+        key
+        for key, value in declared.items()
+        if key not in LIFECYCLE_EXECUTION_PERMISSIONS and value is True
+    )
+    if unknown_enabled:
+        raise CoderAdapterError(
+            "non_mutable_lifecycle_unknown_permission_granted:"
+            + ",".join(unknown_enabled)
+        )
+    non_boolean = sorted(
+        key
+        for key, value in declared.items()
+        if key in LIFECYCLE_EXECUTION_PERMISSIONS and not isinstance(value, bool)
+    )
+    if non_boolean:
+        raise CoderAdapterError(
+            "non_mutable_lifecycle_permission_not_boolean:" + ",".join(non_boolean)
+        )
+    granted = tuple(
+        permission
+        for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+        if declared.get(permission, False) is True
+    )
+    try:
+        return ResolvedLifecyclePermissions(
+            granted=granted,
+            denied=tuple(
+                permission
+                for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+                if permission not in granted
+            ),
+        )
+    except ValueError as exc:
+        raise CoderAdapterError(f"non_mutable_lifecycle_permission_invalid:{exc}") from exc
+
+
+def require_lifecycle_adapter_compatibility(
+    adapter: object,
+    permissions: ResolvedLifecyclePermissions,
+) -> LifecycleAdapterCompatibility:
+    """Fail closed unless one adapter proves policy and project-config enforcement."""
+
+    adapter_id = str(getattr(adapter, "adapter_id", "unknown"))
+    compatibility = getattr(adapter, "lifecycle_compatibility", None)
+    if not isinstance(compatibility, LifecycleAdapterCompatibility):
+        raise CoderAdapterError(f"lifecycle_adapter_compatibility_missing:{adapter_id}")
+    if not compatibility.governed_execution_supported:
+        raise CoderAdapterError(f"governed_execution_unsupported:{adapter_id}")
+    if not compatibility.project_configuration_isolated:
+        raise CoderAdapterError(f"lifecycle_project_configuration_not_isolated:{adapter_id}")
+    if not compatibility.structured_output:
+        raise CoderAdapterError(f"lifecycle_structured_output_not_supported:{adapter_id}")
+    if not set(permissions.granted) <= set(compatibility.supported_permission_grants):
+        raise CoderAdapterError(f"lifecycle_permission_grant_not_supported:{adapter_id}")
+    if not set(permissions.denied) <= set(compatibility.enforced_permission_denials):
+        raise CoderAdapterError(f"lifecycle_permission_denial_not_enforceable:{adapter_id}")
+    return compatibility
 
 
 @runtime_checkable
@@ -25,22 +165,40 @@ class MechanicalInvocation(Protocol):
     """Internal process seam shared without lifecycle or caller authority."""
 
     @property
-    def argv(self) -> tuple[str, ...]: ...
+    def argv(self) -> tuple[str, ...]:
+        """Return the executable and argument vector."""
+
+        ...
 
     @property
-    def stdin(self) -> str: ...
+    def stdin(self) -> str:
+        """Return stdin content for the child process."""
+
+        ...
 
     @property
-    def workspace(self) -> Path: ...
+    def workspace(self) -> Path:
+        """Return the explicit process working directory."""
+
+        ...
 
     @property
-    def timeout_seconds(self) -> int: ...
+    def timeout_seconds(self) -> int:
+        """Return the bounded process timeout."""
+
+        ...
 
     @property
-    def environment(self) -> dict[str, str]: ...
+    def environment(self) -> dict[str, str]:
+        """Return the explicit process environment."""
+
+        ...
 
     @property
-    def cancel_file(self) -> Path | None: ...
+    def cancel_file(self) -> Path | None:
+        """Return the optional cancellation signal path."""
+
+        ...
 
 
 @runtime_checkable
@@ -48,11 +206,16 @@ class ProcessEnvironmentIsolation(Protocol):
     """Optional process policy that preserves legacy ambient inheritance."""
 
     @property
-    def inherit_ambient_environment(self) -> bool: ...
+    def inherit_ambient_environment(self) -> bool:
+        """Return whether the mechanical process may inherit ambient variables."""
+
+        ...
 
 
 @dataclass(frozen=True)
 class CoderInvocation:
+    """One adapter-owned command invocation with bounded process settings."""
+
     executor: str
     adapter: str
     argv: tuple[str, ...]
@@ -63,12 +226,17 @@ class CoderInvocation:
     environment: dict[str, str] = field(default_factory=dict)
     cancel_file: Path | None = None
     inherit_ambient_environment: bool = True
+    effective_permissions: ResolvedLifecyclePermissions | None = None
 
     @property
     def coder(self) -> str:
+        """Return the legacy coder name for compatibility callers."""
+
         return self.executor
 
     def preview(self) -> dict[str, object]:
+        """Return non-sensitive invocation facts suitable for a preview."""
+
         return {
             "executor": self.executor,
             "adapter": self.adapter,
@@ -80,7 +248,32 @@ class CoderInvocation:
 
 
 @dataclass(frozen=True)
+class LifecycleProcessOptions:
+    """Effective operational options for one non-mutable lifecycle process."""
+
+    model: str | None
+    reasoning_effort: str | None
+    sandbox: str
+    timeout_seconds: int
+    environment: dict[str, str] = field(default_factory=dict)
+    cancel_file: Path | None = None
+    result_schema_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        """Reject unresolved or unsafe process configuration."""
+
+        if self.sandbox != "read-only":
+            raise ValueError("non-mutable lifecycle process requires read-only sandbox")
+        if self.timeout_seconds < 1:
+            raise ValueError("lifecycle process timeout must be positive")
+        if self.result_schema_path is not None and not self.result_schema_path.is_absolute():
+            raise ValueError("lifecycle result schema path must be absolute")
+
+
+@dataclass(frozen=True)
 class CoderResult:
+    """Normalized mechanical process facts returned by a coder adapter."""
+
     status: str
     returncode: int | None
     stdout: str
@@ -90,6 +283,8 @@ class CoderResult:
     usage: dict[str, int] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize safe process facts for higher-level normalization."""
+
         return {
             "status": self.status,
             "returncode": self.returncode,
@@ -100,28 +295,14 @@ class CoderResult:
 
 
 class CoderAdapter(Protocol):
+    """Legacy PlanStep-to-process adapter contract."""
+
     adapter_id: str
 
-    def doctor(self, definition: CoderDefinition) -> dict[str, object]: ...
-
-    def build_invocation(
-        self,
-        definition: CoderDefinition,
-        step: PlanStep,
-        *,
-        prompt: str,
-        workspace: Path,
-        expected_outputs: tuple[str, ...] = (),
-    ) -> CoderInvocation: ...
-
-    def run(self, invocation: CoderInvocation) -> CoderResult: ...
-
-
-class CodexCliAdapter:
-    adapter_id = "codex-cli"
-
     def doctor(self, definition: CoderDefinition) -> dict[str, object]:
-        return _doctor(definition)
+        """Report local executable availability and safe adapter metadata."""
+
+        ...
 
     def build_invocation(
         self,
@@ -132,6 +313,73 @@ class CodexCliAdapter:
         workspace: Path,
         expected_outputs: tuple[str, ...] = (),
     ) -> CoderInvocation:
+        """Translate a legacy planner step into one mechanical invocation."""
+
+        ...
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        """Run one previously built mechanical invocation."""
+
+        ...
+
+
+class LifecycleProcessAdapter(Protocol):
+    """Mechanical Envelope-to-process boundary with no lifecycle authority."""
+
+    adapter_id: str
+
+    def build_lifecycle_invocation(
+        self,
+        definition: CoderDefinition,
+        envelope: ExecutionContextEnvelope,
+        *,
+        prompt: str,
+        workspace: Path,
+        options: LifecycleProcessOptions,
+    ) -> CoderInvocation:
+        """Translate an immutable envelope and resolved options to one process."""
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        """Run one bounded mechanical process invocation."""
+
+
+class CodexCliAdapter:
+    """Mechanical adapter for the external Codex CLI."""
+
+    adapter_id = "codex-cli"
+    # codex-cli 0.153.2 exposes user-config/rules suppression but no project
+    # configuration isolation flag.  It must therefore remain unavailable for
+    # governed lifecycle execution until a certified CLI surface exists.
+    lifecycle_compatibility = LifecycleAdapterCompatibility(
+        profile="codex-cli-project-config-isolation-unavailable",
+        governed_execution_supported=False,
+        project_configuration_isolated=False,
+        structured_output=True,
+    )
+
+    def doctor(self, definition: CoderDefinition) -> dict[str, object]:
+        """Report executable availability for one Codex configuration."""
+
+        report = _doctor(definition)
+        report["governed_execution_supported"] = (
+            self.lifecycle_compatibility.governed_execution_supported
+        )
+        report["project_configuration_isolated"] = (
+            self.lifecycle_compatibility.project_configuration_isolated
+        )
+        return report
+
+    def build_invocation(
+        self,
+        definition: CoderDefinition,
+        step: PlanStep,
+        *,
+        prompt: str,
+        workspace: Path,
+        expected_outputs: tuple[str, ...] = (),
+    ) -> CoderInvocation:
+        """Build a legacy PlanStep-based Codex invocation."""
+
         argv = [
             definition.command,
             "exec",
@@ -161,7 +409,58 @@ class CodexCliAdapter:
         )
 
     def run(self, invocation: CoderInvocation) -> CoderResult:
+        """Run Codex and normalize its JSONL terminal facts."""
+
         return _run_process(invocation, _normalize_codex)
+
+    def build_lifecycle_invocation(
+        self,
+        definition: CoderDefinition,
+        envelope: ExecutionContextEnvelope,
+        *,
+        prompt: str,
+        workspace: Path,
+        options: LifecycleProcessOptions,
+    ) -> CoderInvocation:
+        """Build an isolated, stdin-prompted structured Codex lifecycle invocation."""
+
+        permissions = resolve_non_mutable_lifecycle_permissions(envelope)
+        require_lifecycle_adapter_compatibility(self, permissions)
+        if options.result_schema_path is None:
+            raise CoderAdapterError("lifecycle_result_schema_path_missing")
+        argv = [
+            definition.command,
+            "exec",
+            "--json",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--color",
+            "never",
+            "--sandbox",
+            options.sandbox,
+            "-C",
+            str(workspace.resolve()),
+            "--output-schema",
+            str(options.result_schema_path),
+        ]
+        if options.model:
+            argv.extend(["--model", options.model])
+        if options.reasoning_effort:
+            argv.extend(["-c", f'model_reasoning_effort="{options.reasoning_effort}"'])
+        argv.append("-")
+        return CoderInvocation(
+            executor=definition.id,
+            adapter=definition.adapter,
+            argv=tuple(argv),
+            stdin=prompt,
+            workspace=workspace.resolve(),
+            timeout_seconds=options.timeout_seconds,
+            environment=dict(options.environment),
+            cancel_file=options.cancel_file,
+            inherit_ambient_environment=False,
+            effective_permissions=permissions,
+        )
 
 
 class GitHubCopilotCliAdapter:
@@ -170,6 +469,8 @@ class GitHubCopilotCliAdapter:
     adapter_id = "github-copilot-cli"
 
     def doctor(self, definition: CoderDefinition) -> dict[str, object]:
+        """Report executable availability for one Copilot configuration."""
+
         return _doctor(definition)
 
     def build_invocation(
@@ -181,6 +482,8 @@ class GitHubCopilotCliAdapter:
         workspace: Path,
         expected_outputs: tuple[str, ...] = (),
     ) -> CoderInvocation:
+        """Build a legacy PlanStep-based Copilot invocation."""
+
         permissions = "read" if step.sandbox == "read-only" else "read,write,shell"
         argv = [
             definition.command,
@@ -210,7 +513,23 @@ class GitHubCopilotCliAdapter:
         )
 
     def run(self, invocation: CoderInvocation) -> CoderResult:
+        """Run Copilot and normalize its terminal facts."""
+
         return _run_process(invocation, _normalize_copilot)
+
+    def build_lifecycle_invocation(
+        self,
+        definition: CoderDefinition,
+        envelope: ExecutionContextEnvelope,
+        *,
+        prompt: str,
+        workspace: Path,
+        options: LifecycleProcessOptions,
+    ) -> CoderInvocation:
+        """Reject lifecycle execution until this adapter supports strict results."""
+
+        del definition, prompt, workspace, options
+        raise CoderAdapterError("lifecycle_structured_output_not_supported:github-copilot-cli")
 
 
 _ADAPTERS: dict[str, CoderAdapter] = {
@@ -220,6 +539,8 @@ _ADAPTERS: dict[str, CoderAdapter] = {
 
 
 def get_coder_adapter(adapter_id: str) -> CoderAdapter:
+    """Return a registered mechanical coder adapter by stable identifier."""
+
     try:
         return _ADAPTERS[adapter_id]
     except KeyError as exc:
@@ -227,6 +548,8 @@ def get_coder_adapter(adapter_id: str) -> CoderAdapter:
 
 
 def register_coder_adapter(adapter: CoderAdapter, *, replace: bool = False) -> None:
+    """Register one mechanical adapter, optionally replacing a test double."""
+
     if adapter.adapter_id in _ADAPTERS and not replace:
         raise CoderAdapterError(f"executor_adapter_already_registered:{adapter.adapter_id}")
     _ADAPTERS[adapter.adapter_id] = adapter
