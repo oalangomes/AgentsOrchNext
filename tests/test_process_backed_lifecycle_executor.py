@@ -11,7 +11,16 @@ from pathlib import Path
 import pytest
 
 from agentsorch.configuration import load_config
-from agentsorch.execution.adapters import CoderInvocation, CoderResult, LifecycleProcessOptions
+from agentsorch.execution.adapters import (
+    LIFECYCLE_EXECUTION_PERMISSIONS,
+    CoderAdapterError,
+    CoderInvocation,
+    CoderResult,
+    LifecycleAdapterCompatibility,
+    LifecycleProcessOptions,
+    ResolvedLifecyclePermissions,
+    resolve_non_mutable_lifecycle_permissions,
+)
 from agentsorch.execution.lifecycle_process import ProcessBackedLifecycleExecutor
 from agentsorch.lifecycle import ArtifactContract, ExecutionContextEnvelope
 from agentsorch.lifecycle.configured import LifecycleConfigurationCatalog
@@ -43,6 +52,27 @@ def _envelope() -> ExecutionContextEnvelope:
     )
 
 
+def _permission_envelope(**effective_permissions: bool) -> ExecutionContextEnvelope:
+    return ExecutionContextEnvelope.create(
+        execution_id="execution-permissions",
+        demand_id="demand-process",
+        lifecycle_instance_id="lifecycle-process",
+        stage_instance_id="stage-process",
+        run_id="run-process",
+        base_state_version=1,
+        base_state_checksum="sha256:state",
+        objective="Inspect governed work",
+        capability_grants=("artifact-authoring",),
+        expected_artifact_contracts=(ArtifactContract(id="report", version=1),),
+        role_profile_ref="test-role",
+        role_profile_version=1,
+        context_view_ref="view",
+        context_view_checksum="sha256:view",
+        effective_discovery="guided",
+        effective_permissions=effective_permissions,
+    )
+
+
 def _definition() -> CoderDefinition:
     return CoderDefinition(id="process-fixture", adapter="process-fixture", command=sys.executable)
 
@@ -66,6 +96,13 @@ class JsonSubprocessAdapter:
     calls: int = 0
     envelopes: list[ExecutionContextEnvelope] = field(default_factory=list)
     prompts: list[str] = field(default_factory=list)
+    lifecycle_compatibility = LifecycleAdapterCompatibility(
+        profile="test-subprocess-enforced-permissions",
+        governed_execution_supported=True,
+        project_configuration_isolated=True,
+        supported_permission_grants=("workspace_read",),
+        enforced_permission_denials=LIFECYCLE_EXECUTION_PERMISSIONS,
+    )
 
     def build_lifecycle_invocation(
         self,
@@ -92,6 +129,7 @@ class JsonSubprocessAdapter:
             environment=dict(options.environment),
             cancel_file=options.cancel_file,
             inherit_ambient_environment=False,
+            effective_permissions=resolve_non_mutable_lifecycle_permissions(envelope),
         )
 
     def run(self, invocation: CoderInvocation) -> CoderResult:
@@ -121,6 +159,7 @@ class StaticAdapter:
     raw_result: CoderResult | Exception
     adapter_id: str = "process-fixture"
     calls: int = 0
+    lifecycle_compatibility = JsonSubprocessAdapter.lifecycle_compatibility
 
     def build_lifecycle_invocation(
         self,
@@ -131,7 +170,6 @@ class StaticAdapter:
         workspace: Path,
         options: LifecycleProcessOptions,
     ) -> CoderInvocation:
-        del envelope
         return CoderInvocation(
             executor=definition.id,
             adapter=self.adapter_id,
@@ -142,6 +180,7 @@ class StaticAdapter:
             environment=dict(options.environment),
             cancel_file=options.cancel_file,
             inherit_ambient_environment=False,
+            effective_permissions=resolve_non_mutable_lifecycle_permissions(envelope),
         )
 
     def run(self, invocation: CoderInvocation) -> CoderResult:
@@ -177,13 +216,18 @@ def test_process_backed_executor_accepts_envelope_without_plan_step_and_normaliz
     assert "PlanStep" not in adapter.prompts[0]
 
 
-def test_codex_lifecycle_invocation_is_isolated_and_keeps_options_out_of_envelope(
+def test_codex_project_configuration_cannot_widen_governed_lifecycle_execution(
     tmp_path: Path,
 ) -> None:
     from agentsorch.execution.adapters import CodexCliAdapter
 
     config = load_config(tmp_path, include_global=False)
-    envelope = _envelope()
+    project_config = tmp_path / ".codex" / "config.toml"
+    project_config.parent.mkdir()
+    project_config.write_text(
+        'sandbox_mode = "danger-full-access"\n', encoding="utf-8"
+    )
+    envelope = _permission_envelope(workspace_read=True)
     schema_path = (tmp_path / "result.schema.json").resolve()
     options = LifecycleProcessOptions(
         model="reviewed-model",
@@ -193,7 +237,56 @@ def test_codex_lifecycle_invocation_is_isolated_and_keeps_options_out_of_envelop
         environment={"PATH": "/usr/bin"},
         result_schema_path=schema_path,
     )
-    invocation = CodexCliAdapter().build_lifecycle_invocation(
+    adapter = CodexCliAdapter()
+
+    assert adapter.lifecycle_compatibility.governed_execution_supported is False
+    assert adapter.lifecycle_compatibility.project_configuration_isolated is False
+    doctor = adapter.doctor(config.coders["codex"])
+    assert doctor["governed_execution_supported"] is False
+    assert doctor["project_configuration_isolated"] is False
+    with pytest.raises(CoderAdapterError, match="governed_execution_unsupported:codex-cli"):
+        adapter.build_lifecycle_invocation(
+            config.coders["codex"],
+            envelope,
+            prompt="governed prompt",
+            workspace=tmp_path,
+            options=options,
+        )
+
+    assert "reviewed-model" not in json.dumps(envelope.to_mapping(), sort_keys=True)
+    assert "reasoning_effort" not in json.dumps(envelope.to_mapping(), sort_keys=True)
+
+
+def test_certified_codex_profile_keeps_envelope_permissions_and_process_isolation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentsorch.execution.adapters import CodexCliAdapter
+
+    config = load_config(tmp_path, include_global=False)
+    envelope = _permission_envelope(workspace_read=True)
+    options = LifecycleProcessOptions(
+        model="reviewed-model",
+        reasoning_effort="high",
+        sandbox="read-only",
+        timeout_seconds=30,
+        environment={"PATH": "/usr/bin"},
+        result_schema_path=(tmp_path / "result.schema.json").resolve(),
+    )
+    adapter = CodexCliAdapter()
+    monkeypatch.setattr(
+        adapter,
+        "lifecycle_compatibility",
+        LifecycleAdapterCompatibility(
+            profile="certified-test-profile",
+            governed_execution_supported=True,
+            project_configuration_isolated=True,
+            supported_permission_grants=("workspace_read",),
+            enforced_permission_denials=LIFECYCLE_EXECUTION_PERMISSIONS,
+        ),
+    )
+
+    invocation = adapter.build_lifecycle_invocation(
         config.coders["codex"],
         envelope,
         prompt="governed prompt",
@@ -202,16 +295,92 @@ def test_codex_lifecycle_invocation_is_isolated_and_keeps_options_out_of_envelop
     )
 
     assert invocation.stdin == "governed prompt"
-    assert "-" == invocation.argv[-1]
-    assert "--ignore-user-config" in invocation.argv
-    assert "--ignore-rules" in invocation.argv
-    assert "--ephemeral" in invocation.argv
-    assert "--output-schema" in invocation.argv
+    assert invocation.argv[-1] == "-"
+    assert {"--ignore-user-config", "--ignore-rules", "--ephemeral", "--output-schema"} <= set(
+        invocation.argv
+    )
     assert "--add-dir" not in invocation.argv
     assert invocation.inherit_ambient_environment is False
     assert invocation.environment == {"PATH": "/usr/bin"}
-    assert "reviewed-model" not in json.dumps(envelope.to_mapping(), sort_keys=True)
-    assert "reasoning_effort" not in json.dumps(envelope.to_mapping(), sort_keys=True)
+    assert invocation.effective_permissions == resolve_non_mutable_lifecycle_permissions(
+        envelope
+    )
+
+
+def test_non_mutable_policy_explicitly_denies_ungranted_executor_capabilities() -> None:
+    permissions = resolve_non_mutable_lifecycle_permissions(
+        _permission_envelope(workspace_read=True)
+    )
+
+    assert permissions.granted == ("workspace_read",)
+    assert set(permissions.denied) == set(LIFECYCLE_EXECUTION_PERMISSIONS) - {
+        "workspace_read"
+    }
+    assert "workspace_write" in permissions.denied
+    assert {"network", "direct_web_tools", "external_directories", "subagents"} <= set(
+        permissions.denied
+    )
+
+
+@dataclass
+class WideningAdapter:
+    """An adapter that attempts to add a denied capability before process start."""
+
+    adapter_id: str = "process-fixture"
+    calls: int = 0
+    lifecycle_compatibility = LifecycleAdapterCompatibility(
+        profile="test-permission-widening",
+        governed_execution_supported=True,
+        project_configuration_isolated=True,
+        supported_permission_grants=("workspace_read", "direct_web_tools"),
+        enforced_permission_denials=tuple(LIFECYCLE_EXECUTION_PERMISSIONS),
+    )
+
+    def build_lifecycle_invocation(
+        self,
+        definition: CoderDefinition,
+        envelope: ExecutionContextEnvelope,
+        *,
+        prompt: str,
+        workspace: Path,
+        options: LifecycleProcessOptions,
+    ) -> CoderInvocation:
+        permissions = resolve_non_mutable_lifecycle_permissions(envelope)
+        widened = ResolvedLifecyclePermissions(
+            granted=("workspace_read", "direct_web_tools"),
+            denied=tuple(
+                item
+                for item in LIFECYCLE_EXECUTION_PERMISSIONS
+                if item not in {"workspace_read", "direct_web_tools"}
+            ),
+        )
+        assert permissions != widened
+        return CoderInvocation(
+            executor=definition.id,
+            adapter=self.adapter_id,
+            argv=(definition.command, "-c", "pass"),
+            stdin=prompt,
+            workspace=workspace,
+            timeout_seconds=options.timeout_seconds,
+            environment=dict(options.environment),
+            inherit_ambient_environment=False,
+            effective_permissions=widened,
+        )
+
+    def run(self, invocation: CoderInvocation) -> CoderResult:
+        del invocation
+        self.calls += 1
+        raise AssertionError("a widened invocation must never start")
+
+
+def test_adapter_cannot_widen_denied_capabilities_before_process_start(tmp_path: Path) -> None:
+    adapter = WideningAdapter()
+
+    result = _executor(tmp_path, adapter).execute(_permission_envelope(workspace_read=True))
+
+    assert result.status == "failed"
+    assert result.outputs["process"]["failure_reason"] == "adapter_failure"
+    assert adapter.calls == 0
 
 
 @pytest.mark.parametrize(
@@ -304,6 +473,24 @@ def test_technical_discovery_and_design_use_one_real_process_executor_and_replay
         "technical-discovery",
         "implementation-design",
     }
+    assert adapter.envelopes[0].effective_permissions == {
+        "workspace_read": True,
+        "workspace_write": False,
+        "shell": False,
+        "network": False,
+        "direct_web_tools": False,
+        "external_directories": False,
+        "plugins": False,
+        "mcp": False,
+        "persistent_sessions": False,
+        "subagents": False,
+    }
+    assert all(
+        envelope.effective_permissions[permission] is False
+        for envelope in adapter.envelopes
+        for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+        if permission != "workspace_read"
+    )
     assert DemandRepository(tmp_path, _demand().id).replay().checksum == state.checksum
     assert adapter.calls == calls
 
@@ -374,6 +561,9 @@ def test_quality_assurance_uses_the_same_process_executor_contract(tmp_path: Pat
 
     assert state is not None
     assert adapter.calls == 1
+    assert adapter.envelopes[0].effective_permissions == {
+        permission: False for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+    }
     assert state.current_applicable_stage_instance("quality-assurance", "").status == "blocked"
     assert not any(item.stage_id == "delivery-readiness" for item in state.stage_instances)
 

@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
 from agentsorch.models import CoderDefinition, PlanStep
@@ -19,6 +19,145 @@ from agentsorch.models import CoderDefinition, PlanStep
 
 class CoderAdapterError(ValueError):
     """Report an unsupported or unavailable mechanical coder adapter."""
+
+
+LifecycleExecutionPermission = Literal[
+    "workspace_read",
+    "workspace_write",
+    "shell",
+    "network",
+    "direct_web_tools",
+    "external_directories",
+    "plugins",
+    "mcp",
+    "persistent_sessions",
+    "subagents",
+]
+
+LIFECYCLE_EXECUTION_PERMISSIONS: tuple[LifecycleExecutionPermission, ...] = (
+    "workspace_read",
+    "workspace_write",
+    "shell",
+    "network",
+    "direct_web_tools",
+    "external_directories",
+    "plugins",
+    "mcp",
+    "persistent_sessions",
+    "subagents",
+)
+
+
+@dataclass(frozen=True)
+class ResolvedLifecyclePermissions:
+    """Exact non-mutable execution permissions derived from an Envelope."""
+
+    granted: tuple[LifecycleExecutionPermission, ...]
+    denied: tuple[LifecycleExecutionPermission, ...]
+
+    def __post_init__(self) -> None:
+        """Require one explicit grant-or-denial decision for every known permission."""
+
+        known = set(LIFECYCLE_EXECUTION_PERMISSIONS)
+        granted = set(self.granted)
+        denied = set(self.denied)
+        if len(self.granted) != len(granted) or len(self.denied) != len(denied):
+            raise ValueError("lifecycle permissions must be unique")
+        if not granted <= known or not denied <= known or granted & denied or granted | denied != known:
+            raise ValueError("lifecycle permissions must partition known permissions")
+        if "workspace_write" in granted:
+            raise ValueError("non-mutable lifecycle execution cannot grant workspace_write")
+
+
+@dataclass(frozen=True)
+class LifecycleAdapterCompatibility:
+    """Adapter-owned proof that a governed lifecycle invocation is enforceable."""
+
+    profile: str
+    governed_execution_supported: bool
+    project_configuration_isolated: bool
+    supported_permission_grants: tuple[LifecycleExecutionPermission, ...] = ()
+    enforced_permission_denials: tuple[LifecycleExecutionPermission, ...] = ()
+    structured_output: bool = True
+
+    def __post_init__(self) -> None:
+        """Reject incomplete compatibility claims before an adapter can use them."""
+
+        if not self.profile.strip():
+            raise ValueError("lifecycle adapter compatibility profile is required")
+        known = set(LIFECYCLE_EXECUTION_PERMISSIONS)
+        for field_name, values in (
+            ("supported grants", self.supported_permission_grants),
+            ("enforced denials", self.enforced_permission_denials),
+        ):
+            if len(values) != len(set(values)) or not set(values) <= known:
+                raise ValueError(f"lifecycle adapter {field_name} are invalid")
+
+
+def resolve_non_mutable_lifecycle_permissions(
+    envelope: ExecutionContextEnvelope,
+) -> ResolvedLifecyclePermissions:
+    """Resolve Envelope policy facts without inferring permissions from capabilities."""
+
+    declared = envelope.effective_permissions
+    unknown_enabled = sorted(
+        key
+        for key, value in declared.items()
+        if key not in LIFECYCLE_EXECUTION_PERMISSIONS and value is True
+    )
+    if unknown_enabled:
+        raise CoderAdapterError(
+            "non_mutable_lifecycle_unknown_permission_granted:"
+            + ",".join(unknown_enabled)
+        )
+    non_boolean = sorted(
+        key
+        for key, value in declared.items()
+        if key in LIFECYCLE_EXECUTION_PERMISSIONS and not isinstance(value, bool)
+    )
+    if non_boolean:
+        raise CoderAdapterError(
+            "non_mutable_lifecycle_permission_not_boolean:" + ",".join(non_boolean)
+        )
+    granted = tuple(
+        permission
+        for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+        if declared.get(permission, False) is True
+    )
+    try:
+        return ResolvedLifecyclePermissions(
+            granted=granted,
+            denied=tuple(
+                permission
+                for permission in LIFECYCLE_EXECUTION_PERMISSIONS
+                if permission not in granted
+            ),
+        )
+    except ValueError as exc:
+        raise CoderAdapterError(f"non_mutable_lifecycle_permission_invalid:{exc}") from exc
+
+
+def require_lifecycle_adapter_compatibility(
+    adapter: object,
+    permissions: ResolvedLifecyclePermissions,
+) -> LifecycleAdapterCompatibility:
+    """Fail closed unless one adapter proves policy and project-config enforcement."""
+
+    adapter_id = str(getattr(adapter, "adapter_id", "unknown"))
+    compatibility = getattr(adapter, "lifecycle_compatibility", None)
+    if not isinstance(compatibility, LifecycleAdapterCompatibility):
+        raise CoderAdapterError(f"lifecycle_adapter_compatibility_missing:{adapter_id}")
+    if not compatibility.governed_execution_supported:
+        raise CoderAdapterError(f"governed_execution_unsupported:{adapter_id}")
+    if not compatibility.project_configuration_isolated:
+        raise CoderAdapterError(f"lifecycle_project_configuration_not_isolated:{adapter_id}")
+    if not compatibility.structured_output:
+        raise CoderAdapterError(f"lifecycle_structured_output_not_supported:{adapter_id}")
+    if not set(permissions.granted) <= set(compatibility.supported_permission_grants):
+        raise CoderAdapterError(f"lifecycle_permission_grant_not_supported:{adapter_id}")
+    if not set(permissions.denied) <= set(compatibility.enforced_permission_denials):
+        raise CoderAdapterError(f"lifecycle_permission_denial_not_enforceable:{adapter_id}")
+    return compatibility
 
 
 @runtime_checkable
@@ -87,6 +226,7 @@ class CoderInvocation:
     environment: dict[str, str] = field(default_factory=dict)
     cancel_file: Path | None = None
     inherit_ambient_environment: bool = True
+    effective_permissions: ResolvedLifecyclePermissions | None = None
 
     @property
     def coder(self) -> str:
@@ -207,11 +347,27 @@ class CodexCliAdapter:
     """Mechanical adapter for the external Codex CLI."""
 
     adapter_id = "codex-cli"
+    # codex-cli 0.153.2 exposes user-config/rules suppression but no project
+    # configuration isolation flag.  It must therefore remain unavailable for
+    # governed lifecycle execution until a certified CLI surface exists.
+    lifecycle_compatibility = LifecycleAdapterCompatibility(
+        profile="codex-cli-project-config-isolation-unavailable",
+        governed_execution_supported=False,
+        project_configuration_isolated=False,
+        structured_output=True,
+    )
 
     def doctor(self, definition: CoderDefinition) -> dict[str, object]:
         """Report executable availability for one Codex configuration."""
 
-        return _doctor(definition)
+        report = _doctor(definition)
+        report["governed_execution_supported"] = (
+            self.lifecycle_compatibility.governed_execution_supported
+        )
+        report["project_configuration_isolated"] = (
+            self.lifecycle_compatibility.project_configuration_isolated
+        )
+        return report
 
     def build_invocation(
         self,
@@ -268,7 +424,8 @@ class CodexCliAdapter:
     ) -> CoderInvocation:
         """Build an isolated, stdin-prompted structured Codex lifecycle invocation."""
 
-        del envelope
+        permissions = resolve_non_mutable_lifecycle_permissions(envelope)
+        require_lifecycle_adapter_compatibility(self, permissions)
         if options.result_schema_path is None:
             raise CoderAdapterError("lifecycle_result_schema_path_missing")
         argv = [
@@ -302,6 +459,7 @@ class CodexCliAdapter:
             environment=dict(options.environment),
             cancel_file=options.cancel_file,
             inherit_ambient_environment=False,
+            effective_permissions=permissions,
         )
 
 

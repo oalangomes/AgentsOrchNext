@@ -15,6 +15,9 @@ from agentsorch.execution.adapters import (
     CoderResult,
     LifecycleProcessAdapter,
     LifecycleProcessOptions,
+    ResolvedLifecyclePermissions,
+    require_lifecycle_adapter_compatibility,
+    resolve_non_mutable_lifecycle_permissions,
 )
 from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
 from agentsorch.models import CoderDefinition
@@ -76,6 +79,17 @@ class ProcessBackedLifecycleExecutor:
         """Return one normalized process result without mutating lifecycle state."""
 
         prompt = _lifecycle_prompt(envelope)
+        try:
+            permissions = resolve_non_mutable_lifecycle_permissions(envelope)
+            require_lifecycle_adapter_compatibility(self.adapter, permissions)
+        except Exception as exc:  # noqa: BLE001 - unsupported adapters fail as audit-safe results
+            return _failure_result(
+                summary="Lifecycle process adapter cannot enforce governed execution.",
+                reason="governed_execution_unsupported",
+                adapter_id=self.adapter.adapter_id,
+                executor_id=self.definition.id,
+                diagnostic=str(exc),
+            )
         with tempfile.TemporaryDirectory(prefix="agentsorch-lifecycle-result-") as directory:
             schema_path = Path(directory) / "result.schema.json"
             schema_path.write_text(
@@ -96,6 +110,7 @@ class ProcessBackedLifecycleExecutor:
                     workspace=self.workspace,
                     prompt=prompt,
                     options=options,
+                    permissions=permissions,
                 )
                 raw_result = self.adapter.run(invocation)
             except Exception as exc:  # noqa: BLE001 - adapter errors become audit-safe results
@@ -135,6 +150,7 @@ def _validate_invocation(
     workspace: Path,
     prompt: str,
     options: LifecycleProcessOptions,
+    permissions: ResolvedLifecyclePermissions,
 ) -> None:
     """Reject an adapter invocation that expands the resolved process contract."""
 
@@ -150,6 +166,8 @@ def _validate_invocation(
         raise ValueError("lifecycle invocation environment is not explicitly isolated")
     if invocation.cancel_file != options.cancel_file:
         raise ValueError("lifecycle invocation cancellation path differs from resolved options")
+    if invocation.effective_permissions != permissions:
+        raise ValueError("lifecycle invocation permissions differ from Envelope policy")
 
 
 def _normalize_result(

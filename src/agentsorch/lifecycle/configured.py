@@ -103,6 +103,25 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(str(item) for item in value) if isinstance(value, (list, tuple)) else ()
 
 
+def _non_mutable_effective_permissions(policy: ExecutionPolicy) -> dict[str, bool]:
+    """Compile non-mutable policy capabilities into explicit executor permissions."""
+
+    required = set(policy.required_capabilities)
+    return {
+        "workspace_read": "source-inspection" in required
+        or "inspect-targeted-source" in required,
+        "workspace_write": False,
+        "shell": False,
+        "network": False,
+        "direct_web_tools": False,
+        "external_directories": False,
+        "plugins": False,
+        "mcp": False,
+        "persistent_sessions": False,
+        "subagents": False,
+    }
+
+
 def _explicit_context_need_refs(provenance: Mapping[str, object]) -> tuple[str, ...]:
     """Read only explicit governed Need refs; never infer them from evidence facts."""
 
@@ -1599,6 +1618,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             role_profile_ref=role.id, role_profile_version=role.version,
             input_artifact_refs=self._governed_input_artifact_refs(repository, state, definition, stage), required_input_contract_refs=definition.required_inputs,
             context_view_ref=context_view.id, context_view_checksum=context_view.checksum, effective_discovery=role.default_discovery,
+            effective_permissions=_non_mutable_effective_permissions(policy),
             effective_constraints=decision_constraints,
             expected_artifact_contracts=contracts, completion_criteria=("configured outputs proposed",), provenance=envelope_provenance,
         )

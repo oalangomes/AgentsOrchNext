@@ -58,7 +58,7 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
         stage_id
         for stage_id, audit in by_stage.items()
         if audit.real_codex_runnable
-    } == generic_stages
+    } == set()
 
     by_check = {item.id: item for item in checks}
     for stage_id, audit in by_stage.items():
@@ -90,14 +90,13 @@ def test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex(
     )
     assert {
         item.id for item in named_real_checks if item.passed
-    } == {
-        "technical_discovery_real_executor",
-        "implementation_design_real_executor",
-        "quality_assurance_real_executor",
-    }
+    } == set()
     assert by_check["real_process_backed_lifecycle_executor"].passed is True
     assert by_check["no_cognitive_stage_fake_only"].passed is False
-    assert by_check["real_codex_lifecycle_adapter"].passed is True
+    assert by_check["real_codex_lifecycle_adapter"].passed is False
+    assert "project configuration isolation" in by_check[
+        "technical_discovery_real_executor"
+    ].detail
 
 
 def test_coder_settings_require_a_concrete_model_before_freeze() -> None:

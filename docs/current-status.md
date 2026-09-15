@@ -89,15 +89,18 @@ Demand -> ExecutionPlan -> CanonicalContextState
   `ExecutionContextEnvelope` diretamente, sem fabricar `PlanStep`, e delega a
   um adapter mecânico configurado; resultados JSON estritos são normalizados
   para `ExecutionResult` antes do caminho existente de proposals, validation,
-  gates e transitions. Codex CLI é uma bridge substituível com prompt por stdin,
-  schema de saída, sandbox read-only, workspace explícito, ambiente não
-  herdado e isolamento de config/rules de usuário; timeout, cancelamento,
-  non-zero, executável/adapter indisponível e resultado malformado tornam-se
-  falhas auditáveis sem proposal. O binding `governed-agent` agora declara uma
-  implementação `executor` process-backed, selecionável para Technical
-  Discovery, Implementation Design e QA. Replay não reinicia o processo.
-  Implementation mutável continua deliberadamente limitada ao
-  `DeterministicMutableFake` nesta foundation.
+  gates e transitions. Antes de iniciar o processo, o executor resolve as
+  permissões efetivas do Envelope e exige que o adapter prove isolamento de
+  configuração do projeto, grants e denials; escrita de workspace permanece
+  negada. O Codex CLI instalado só isola config/rules de usuário, não a
+  descoberta de configuração do projeto: sua compatibilidade de execução
+  governada é portanto `false` e ele falha fechado antes de iniciar. O Product
+  Gate não o contabiliza como Codex executável. O binding `governed-agent`
+  continua uma implementação `executor` process-backed selecionável para
+  Technical Discovery, Implementation Design e QA, mas requer um adapter com
+  compatibilidade certificada. Replay não reinicia o processo. Implementation
+  mutável continua deliberadamente limitada ao `DeterministicMutableFake`
+  nesta foundation.
 
 - zero agentes builtin e zero dependencia obrigatoria de Agent Registry;
 - um profile declarativo inicial: `developer`;

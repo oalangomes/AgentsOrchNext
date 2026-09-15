@@ -1,6 +1,6 @@
 # Exec plan — Product Gate process-backed lifecycle executor
 
-status: completed
+status: in_progress
 issue: #12
 pr: pending
 owner: human/coder
@@ -48,9 +48,12 @@ The process result remains an unapproved proposal for the existing runtime.
   Envelope.
 - Effective model/options/timeout/sandbox/environment belong to constructor
   configuration, never to the Envelope semantic checksum.
-- Non-mutable processes are read-only and run with explicit workspace,
-  non-argv prompt transport, bounded diagnostics, no ambient environment, and
-  Codex user-config/rule isolation.
+- Non-mutable processes resolve explicit Envelope permissions before start and
+  require adapter-certified project-configuration isolation plus enforcement
+  of every grant and denial. Workspace mutation is always denied.
+- Codex user-config/rule isolation is insufficient: until a certified Codex
+  CLI surface isolates project configuration too, its governed lifecycle
+  compatibility is false and it must fail closed.
 - Malformed structured output becomes a normalized failed `ExecutionResult`,
   never a proposal.
 
@@ -76,9 +79,10 @@ The process result remains an unapproved proposal for the existing runtime.
 |---|---|---|---|---|
 | AC-01 | Generic process executor accepts Envelope and returns normalized result | `test_process_backed_executor_accepts_envelope_without_plan_step_and_normalizes_output` | `execution/lifecycle_process.py`; focused test | passed |
 | AC-02 | TD, Design and QA use the contract with real process boundary | TD/Design and QA process-executor tests | `tests/test_process_backed_lifecycle_executor.py` | passed |
-| AC-03 | Codex is a replaceable isolated mechanical bridge | `test_codex_lifecycle_invocation_is_isolated_and_keeps_options_out_of_envelope` | `execution/adapters.py`; focused test | passed |
+| AC-03 | Codex cannot execute governed lifecycle work without project-config isolation | `test_codex_project_configuration_cannot_widen_governed_lifecycle_execution` | `execution/adapters.py`; focused test | passed (fail closed) |
 | AC-04 | failure and replay have no proposal/state/process side effect | normalization + malformed-output/replay tests | `tests/test_process_backed_lifecycle_executor.py` | passed |
-| AC-05 | preflight reports three non-mutable stages runnable and Implementation blocked | `test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex` | Product Gate preflight JSON report | passed |
+| AC-05 | preflight reports the generic non-mutable seam but blocks uncertified Codex execution | `test_stage_readiness_distinguishes_generic_seam_from_real_process_and_codex` | Product Gate preflight JSON report | passed (Foundation blocker retained) |
+| AC-06 | adapter/project configuration cannot widen denied non-mutable capabilities | permission-resolution, project-config, and widening-adapter tests | `execution/lifecycle_process.py`; `execution/adapters.py` | passed |
 
 ## Negative assertions
 
@@ -86,6 +90,9 @@ The process result remains an unapproved proposal for the existing runtime.
 - no process execution during replay;
 - no mutable execution path or `DeterministicMutableFake` behavior changed;
 - no provider/model/options added to an Envelope.
+- a permissive Codex project configuration starts no governed process;
+- denied direct-network/web, external-directory, delegation, plugin/MCP and
+  workspace-write capabilities cannot be widened by an adapter invocation.
 
 ## Open questions
 
@@ -112,7 +119,7 @@ because the ambient interpreter lacks the optional document-test dependencies.
 
 ### Verdict
 
-PASS.
+PASS WITH CONCERNS.
 
 ### Invariants checked
 
@@ -120,13 +127,13 @@ AG-01, AG-05, AG-08, AG-13, AG-14, AG-16 and AG-20.
 
 ### Findings
 
-No findings. The new class is a generic mechanical boundary: it receives an
-immutable Envelope, validates the exact resolved process invocation, and
-returns only an `ExecutionResult`. Existing configured-runtime code owns
-proposal validation, gates, state, outcomes and transitions. Codex-specific
-flags remain in its adapter, and the reference pack declares a truthful
-executor binding without adding Codex to lifecycle semantics. Replay reads the
-persisted execution/result facts and does not call the adapter.
+No architecture violation in the fail-closed path. The executor derives
+permission decisions from the Envelope and validates the exact invocation;
+existing configured-runtime code still owns proposal validation, gates, state,
+outcomes and transitions. The concern is operational, not hidden: installed
+Codex has no proven project-configuration isolation or full capability
+enforcement, so `governed_execution_supported=false` and Product Gate reports
+a Foundation blocker rather than treating a CLI flag as proof.
 
 ### Scope drift
 
@@ -134,7 +141,7 @@ None. Mutable execution remains unchanged and fake-only.
 
 ## Completion record
 
-- final status: complete
+- final status: in progress pending current validation
 - merged PR: pending
 - residual risks: mutable execution remains intentionally fake-only. The full
   `.venv` suite completed with 1580 passed / 4 skipped and one failure in the

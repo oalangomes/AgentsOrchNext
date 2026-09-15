@@ -348,8 +348,18 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         callable(getattr(codex_adapter, method, None))
         for method in ("build_lifecycle_invocation", "run")
     )
+    codex_compatibility = getattr(codex_adapter, "lifecycle_compatibility", None)
+    codex_governed_execution_supported = bool(
+        getattr(codex_compatibility, "governed_execution_supported", False)
+        and getattr(codex_compatibility, "project_configuration_isolated", False)
+        and getattr(codex_compatibility, "structured_output", False)
+    )
     process_executor_exists = bool(lifecycle_implementations)
-    codex_bridge_available = process_executor_exists and codex_mechanical_adapter
+    codex_bridge_available = (
+        process_executor_exists
+        and codex_mechanical_adapter
+        and codex_governed_execution_supported
+    )
 
     audits: list[StageAudit] = []
     checks: list[Check] = []
@@ -370,7 +380,7 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         fake_only = runtime_fake_only or not capable_non_fake
         generic_seam = bool(capable_non_fake) and not runtime_fake_only
         real_process_executor = generic_seam and process_executor_exists
-        real_codex = real_process_executor and codex_mechanical_adapter
+        real_codex = real_process_executor and codex_governed_execution_supported
         blockers: list[str] = []
         if not capable_non_fake:
             blockers.append("no non-fake binding satisfies the policy capabilities")
@@ -380,6 +390,11 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             blockers.append("no concrete process-backed LifecycleExecutor adapter is shipped")
         elif not codex_mechanical_adapter:
             blockers.append("Codex mechanical adapter cannot build and run an invocation")
+        elif not codex_governed_execution_supported:
+            blockers.append(
+                "Codex governed execution is unsupported because project configuration "
+                "isolation and capability enforcement are not certified"
+            )
         classification: Readiness = "READY" if real_codex else "FOUNDATION_BLOCKER"
         audits.append(
             StageAudit(
@@ -478,7 +493,12 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             "FOUNDATION_BLOCKER",
             "concrete implementations: " + ", ".join(lifecycle_implementations)
             if codex_bridge_available
-            else "CodexCliAdapter cannot build a structured Envelope lifecycle invocation",
+            else (
+                "CodexCliAdapter lacks certified project-configuration isolation "
+                "and capability enforcement"
+                if codex_mechanical_adapter
+                else "CodexCliAdapter cannot build a structured Envelope lifecycle invocation"
+            ),
         )
     )
     return tuple(audits), tuple(checks)
