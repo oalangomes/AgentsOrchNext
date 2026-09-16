@@ -14,6 +14,20 @@ _FAMILY = frozenset(core.BENCHMARK_SPECS)
 def _register_drivers() -> None:
     core.DRIVERS.update(
         {
+            "006-opensearch": core.DriverSpec(
+                driver_id="006-opensearch",
+                supported_benchmark_specs=frozenset({"006"}),
+                scripts_by_mode={
+                    "lexical": "benchmarks/006/native/run-opensearch-lexical.sh",
+                    "dense": "benchmarks/006/native/run-opensearch-dense.sh",
+                    "hybrid": "benchmarks/006/native/run-opensearch-hybrid.sh",
+                },
+                candidate_budget=80,
+                requires_solr=False,
+                requires_qdrant=False,
+                ollama_modes=frozenset({"dense", "hybrid"}),
+                ollama_model="embeddinggemma",
+            ),
             "006-family-opensearch": core.DriverSpec(
                 driver_id="006-family-opensearch",
                 supported_benchmark_specs=_FAMILY,
@@ -54,12 +68,13 @@ def _build_plan_with_backend_requirements(
     payload: Mapping[str, Any], repository_sha: str
 ) -> dict[str, Any]:
     plan = _ORIGINAL_BUILD_PLAN(payload, repository_sha)
-    if plan.get("driver") != "006-family-opensearch":
-        return plan
     requirements = plan.get("requirements")
     if not isinstance(requirements, dict):
         raise core.BenchmarkManifestError("benchmark plan requirements must be an object")
-    requirements["opensearch"] = True
+    requirements["opensearch"] = plan.get("driver") in {
+        "006-opensearch",
+        "006-family-opensearch",
+    }
     return plan
 
 
