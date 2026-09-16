@@ -1,10 +1,10 @@
 schema_version: 1
-benchmark_id: 006-hybrid
-driver: 006-native
+benchmark_id: 006-qdrant-dense
+driver: 006-qdrant
 corpus:
   id: "006"
   repository: oalangomes/NeuroTrack_MS
   revision: "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
 parameters:
-  retrieval_mode: hybrid
+  retrieval_mode: dense
   candidate_budget: 80
