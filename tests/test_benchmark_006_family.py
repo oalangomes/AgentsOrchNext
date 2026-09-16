@@ -74,6 +74,7 @@ def test_frozen_artifact_contract_accepts_recorded_006a_identity(tmp_path: Path)
     result = _module().check(artifact, "006A", "hybrid")
 
     assert result["status"] == "frozen-contract-valid"
+    assert result["fusion"] == {"strategy": "rrf", "k": 60}
     assert (artifact / "frozen-contract.json").is_file()
 
 
@@ -111,3 +112,11 @@ def test_runtime_specs_do_not_contain_evaluator_paths() -> None:
     for scenario_truth in ground_truth["scenarios"].values():
         for path in scenario_truth["ground_truth_sources"]:
             assert path not in specs_text
+
+
+def test_runtime_runner_has_no_ground_truth_dependency() -> None:
+    runner = (FAMILY / "run.py").read_text(encoding="utf-8")
+
+    assert "ground-truth.json" not in runner
+    assert "GROUND_TRUTH" not in runner
+    assert "_ground_truth" not in runner
