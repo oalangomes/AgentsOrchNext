@@ -31,10 +31,12 @@ Use branch names such as:
 benchmark/006-lexical
 benchmark/006-dense
 benchmark/006-hybrid
+benchmark/006-qdrant-dense
+benchmark/006-qdrant-hybrid
 benchmark/graph-expansion-1hop
 ```
 
-The convention is navigation only. Branch names never define benchmark semantics, comparability, budgets, corpus identity, retrieval mode, or promotion state. Those remain manifest-owned.
+The convention is navigation only. Branch names never define benchmark semantics, comparability, budgets, corpus identity, retrieval mode, backend, or promotion state. Those remain manifest-owned through the selected allowlisted driver and parameters.
 
 ## No arbitrary command surface
 
@@ -44,7 +46,7 @@ Adding a new benchmark family therefore requires a reviewed driver registration 
 
 ## v1 manifest
 
-Example:
+Solr-backed Benchmark 006 example:
 
 ```yaml
 schema_version: 1
@@ -59,7 +61,22 @@ parameters:
   candidate_budget: 80
 ```
 
-`006-native` intentionally preserves the frozen Benchmark 006 constraints. Its candidate budget is fixed at 80 by the existing benchmark protocol. That driver-local restriction is not a global benchmark default.
+Qdrant-backed Benchmark 006 example:
+
+```yaml
+schema_version: 1
+benchmark_id: 006-qdrant-dense
+driver: 006-qdrant
+corpus:
+  id: "006"
+  repository: oalangomes/NeuroTrack_MS
+  revision: "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+parameters:
+  retrieval_mode: dense
+  candidate_budget: 80
+```
+
+`006-native` and `006-qdrant` intentionally preserve the frozen Benchmark 006 constraints. Their candidate budget is fixed at 80 by the existing benchmark protocol. The Qdrant driver supports only `dense` and `hybrid`; the workflow provisions an isolated pinned Qdrant runtime only when that driver requires it. These driver-local restrictions are not global benchmark defaults.
 
 ## Execution identity
 
@@ -71,6 +88,12 @@ execution_identity   = sha256(repository SHA + manifest fingerprint)
 ```
 
 Changing either the manifest semantics or the repository SHA creates a different execution identity.
+
+## Runtime isolation
+
+Runtime requirements are declared by the allowlisted driver rather than inferred from branch names. The generic executor may provision Solr or Qdrant and resolve the approved Ollama model depending on the selected driver/mode.
+
+Qdrant runs use the repository-pinned Compose image and an isolated Compose project, host port, collection prefix and project-scoped volume for the GitHub run. Startup and teardown do not reuse or clean unrelated developer Qdrant state.
 
 ## Evidence
 
@@ -97,5 +120,6 @@ Raw stdout/stderr and copied driver payload are stored beside `evidence.json` an
 | Driver | Corpus | Modes | Runtime |
 |---|---|---|---|
 | `006-native` | frozen NeuroTrack_MS revision | lexical, dense, hybrid | Solr; Ollama for dense/hybrid |
+| `006-qdrant` | frozen NeuroTrack_MS revision | dense, hybrid | pinned isolated Qdrant; Ollama |
 
-Future studies such as typed graph expansion should add a new allowlisted driver while keeping `.github/workflows/benchmark.yml` unchanged.
+Future studies such as typed graph expansion should add a new allowlisted driver while keeping `.github/workflows/benchmark.yml` generic.
