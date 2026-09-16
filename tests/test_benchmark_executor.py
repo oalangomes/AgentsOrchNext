@@ -53,6 +53,7 @@ def test_manifest_builds_frozen_hybrid_plan(tmp_path: Path) -> None:
     assert plan["driver"] == "006-native"
     assert plan["requirements"] == {
         "solr": True,
+        "opensearch": False,
         "qdrant": False,
         "ollama": True,
         "ollama_model": "embeddinggemma",
@@ -60,6 +61,46 @@ def test_manifest_builds_frozen_hybrid_plan(tmp_path: Path) -> None:
     assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
     assert plan["manifest_fingerprint"].startswith("sha256:")
     assert plan["execution_identity"].startswith("sha256:")
+
+
+def test_opensearch_dense_plan_uses_isolated_opensearch_without_solr(tmp_path: Path) -> None:
+    payload = load_manifest(
+        _write_manifest(
+            tmp_path,
+            _manifest_text(mode="dense", driver="006-opensearch"),
+        )
+    )
+
+    plan = build_plan(payload, SHA)
+
+    assert plan["driver"] == "006-opensearch"
+    assert plan["requirements"] == {
+        "solr": False,
+        "opensearch": True,
+        "qdrant": False,
+        "ollama": True,
+        "ollama_model": "embeddinggemma",
+    }
+    assert plan["parameters"] == {"retrieval_mode": "dense", "candidate_budget": 80}
+
+
+def test_opensearch_lexical_plan_does_not_require_ollama(tmp_path: Path) -> None:
+    payload = load_manifest(
+        _write_manifest(
+            tmp_path,
+            _manifest_text(mode="lexical", driver="006-opensearch"),
+        )
+    )
+
+    plan = build_plan(payload, SHA)
+
+    assert plan["requirements"] == {
+        "solr": False,
+        "opensearch": True,
+        "qdrant": False,
+        "ollama": False,
+        "ollama_model": None,
+    }
 
 
 def test_qdrant_dense_plan_uses_isolated_qdrant_without_solr(tmp_path: Path) -> None:
@@ -75,6 +116,7 @@ def test_qdrant_dense_plan_uses_isolated_qdrant_without_solr(tmp_path: Path) -> 
     assert plan["driver"] == "006-qdrant"
     assert plan["requirements"] == {
         "solr": False,
+        "opensearch": False,
         "qdrant": True,
         "ollama": True,
         "ollama_model": "embeddinggemma",
@@ -151,6 +193,7 @@ def test_lexical_plan_does_not_require_ollama(tmp_path: Path) -> None:
 
     assert plan["requirements"] == {
         "solr": True,
+        "opensearch": False,
         "qdrant": False,
         "ollama": False,
         "ollama_model": None,
@@ -185,6 +228,20 @@ def test_workflow_dispatch_requires_explicit_exact_sha_and_no_secret_inheritance
     assert 'benchmark_sha="$DISPATCH_SHA"' in workflow
     assert "Benchmark SHA must be an exact full commit SHA." in workflow
     assert "secrets: inherit" not in workflow
+
+
+def test_workflow_provisions_opensearch_only_for_opensearch_driver() -> None:
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "benchmark.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "requires_opensearch" in workflow
+    assert "Start pinned isolated OpenSearch" in workflow
+    assert "--profile opensearch" in workflow
+    assert "OPENSEARCH_URL=$opensearch_url" in workflow
+    assert "OPENSEARCH_INDEX: agentsorch-governed-benchmark-${{ github.run_id }}" in workflow
+    assert "agentsorch-governed-benchmark-${GITHUB_RUN_ID}" in workflow
+    assert "Stop isolated benchmark services" in workflow
 
 
 def test_workflow_provisions_qdrant_only_for_qdrant_driver() -> None:

@@ -31,6 +31,9 @@ Use branch names such as:
 benchmark/006-lexical
 benchmark/006-dense
 benchmark/006-hybrid
+benchmark/006-opensearch-lexical
+benchmark/006-opensearch-dense
+benchmark/006-opensearch-hybrid
 benchmark/006-qdrant-dense
 benchmark/006-qdrant-hybrid
 benchmark/graph-expansion-1hop
@@ -61,6 +64,21 @@ parameters:
   candidate_budget: 80
 ```
 
+OpenSearch-backed Benchmark 006 example:
+
+```yaml
+schema_version: 1
+benchmark_id: 006-opensearch-dense
+driver: 006-opensearch
+corpus:
+  id: "006"
+  repository: oalangomes/NeuroTrack_MS
+  revision: "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+parameters:
+  retrieval_mode: dense
+  candidate_budget: 80
+```
+
 Qdrant-backed Benchmark 006 example:
 
 ```yaml
@@ -76,7 +94,7 @@ parameters:
   candidate_budget: 80
 ```
 
-`006-native` and `006-qdrant` intentionally preserve the frozen Benchmark 006 constraints. Their candidate budget is fixed at 80 by the existing benchmark protocol. The Qdrant driver supports only `dense` and `hybrid`; the workflow provisions an isolated pinned Qdrant runtime only when that driver requires it. These driver-local restrictions are not global benchmark defaults.
+`006-native`, `006-opensearch`, and `006-qdrant` intentionally preserve the frozen Benchmark 006 constraints. Their candidate budget is fixed at 80 by the existing benchmark protocol. The OpenSearch driver supports lexical, dense, and hybrid; the Qdrant driver supports only dense and hybrid. The workflow provisions only the isolated pinned backend required by the selected driver. These driver-local restrictions are not global benchmark defaults.
 
 ## Execution identity
 
@@ -91,7 +109,9 @@ Changing either the manifest semantics or the repository SHA creates a different
 
 ## Runtime isolation
 
-Runtime requirements are declared by the allowlisted driver rather than inferred from branch names. The generic executor may provision Solr or Qdrant and resolve the approved Ollama model depending on the selected driver/mode.
+Runtime requirements are declared by the allowlisted driver rather than inferred from branch names. The generic executor may provision Solr, OpenSearch, or Qdrant and resolve the approved Ollama model depending on the selected driver/mode.
+
+OpenSearch runs use the repository-pinned Compose image and an isolated Compose project, host port, index identity, and project-scoped volume for the GitHub run. Startup and teardown do not reuse developer OpenSearch state.
 
 Qdrant runs use the repository-pinned Compose image and an isolated Compose project, host port, collection prefix and project-scoped volume for the GitHub run. Startup and teardown do not reuse or clean unrelated developer Qdrant state.
 
@@ -120,6 +140,7 @@ Raw stdout/stderr and copied driver payload are stored beside `evidence.json` an
 | Driver | Corpus | Modes | Runtime |
 |---|---|---|---|
 | `006-native` | frozen NeuroTrack_MS revision | lexical, dense, hybrid | Solr; Ollama for dense/hybrid |
+| `006-opensearch` | frozen NeuroTrack_MS revision | lexical, dense, hybrid | pinned isolated OpenSearch; Ollama for dense/hybrid |
 | `006-qdrant` | frozen NeuroTrack_MS revision | dense, hybrid | pinned isolated Qdrant; Ollama |
 
 Future studies such as typed graph expansion should add a new allowlisted driver while keeping `.github/workflows/benchmark.yml` generic.
