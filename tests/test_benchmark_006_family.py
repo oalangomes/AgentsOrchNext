@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.executor.core import build_plan, load_manifest
+from benchmarks.executor.core import BenchmarkManifestError, build_plan, load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILY = ROOT / "benchmarks" / "006" / "family"
@@ -26,26 +26,83 @@ def _module():
 
 
 @pytest.mark.parametrize(
-    ("manifest_name", "spec_id"),
+    ("manifest_name", "spec_id", "driver", "requirements"),
     [
-        ("006a-hybrid.yaml", "006A"),
-        ("006b-hybrid.yaml", "006B"),
-        ("006c-hybrid.yaml", "006C"),
+        (
+            "006a-hybrid.yaml",
+            "006A",
+            "006-family-solr",
+            {"solr": True, "qdrant": False, "opensearch": False},
+        ),
+        (
+            "006b-opensearch-hybrid.yaml",
+            "006B",
+            "006-family-opensearch",
+            {"solr": False, "qdrant": False, "opensearch": True},
+        ),
+        (
+            "006c-qdrant-hybrid.yaml",
+            "006C",
+            "006-family-qdrant",
+            {"solr": False, "qdrant": True, "opensearch": False},
+        ),
     ],
 )
-def test_governed_family_hybrid_manifests_validate(manifest_name: str, spec_id: str) -> None:
+def test_governed_family_backends_validate(
+    manifest_name: str,
+    spec_id: str,
+    driver: str,
+    requirements: dict[str, bool],
+) -> None:
     payload = load_manifest(FAMILY / "manifests" / manifest_name)
     plan = build_plan(payload, SHA)
 
     assert plan["benchmark_spec"] == spec_id
-    assert plan["driver"] == "006-family-solr"
+    assert plan["driver"] == driver
     assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
     assert plan["requirements"] == {
-        "solr": True,
-        "qdrant": False,
+        **requirements,
         "ollama": True,
         "ollama_model": "embeddinggemma",
     }
+
+
+@pytest.mark.parametrize(
+    "manifest_name",
+    [
+        "006a-opensearch-hybrid.yaml",
+        "006b-opensearch-hybrid.yaml",
+        "006c-opensearch-hybrid.yaml",
+        "006a-qdrant-hybrid.yaml",
+        "006b-qdrant-hybrid.yaml",
+        "006c-qdrant-hybrid.yaml",
+    ],
+)
+def test_cross_backend_smoke_manifests_are_registered(manifest_name: str) -> None:
+    payload = load_manifest(FAMILY / "manifests" / manifest_name)
+    plan = build_plan(payload, SHA)
+    assert plan["benchmark_spec"] in {"006A", "006B", "006C"}
+    assert plan["parameters"]["candidate_budget"] == 80
+
+
+def test_qdrant_lexical_mode_fails_closed(tmp_path: Path) -> None:
+    manifest = tmp_path / "manifest.yaml"
+    manifest.write_text(
+        """schema_version: 1
+benchmark_id: 006a-qdrant-lexical
+driver: 006-family-qdrant
+corpus:
+  id: \"006A\"
+  repository: oalangomes/NeuroTrack_Web
+  revision: \"53a129faab4feff42d1e4fe239ccbeb3f206b4c0\"
+parameters:
+  retrieval_mode: lexical
+  candidate_budget: 80
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(BenchmarkManifestError, match="does not support retrieval mode"):
+        load_manifest(manifest)
 
 
 def test_frozen_artifact_contract_accepts_recorded_006a_identity(tmp_path: Path) -> None:
@@ -71,9 +128,10 @@ def test_frozen_artifact_contract_accepts_recorded_006a_identity(tmp_path: Path)
         json.dumps({"snapshot": snapshot}), encoding="utf-8"
     )
 
-    result = _module().check(artifact, "006A", "hybrid")
+    result = _module().check(artifact, "006A", "hybrid", "solr")
 
     assert result["status"] == "frozen-contract-valid"
+    assert result["backend"] == "solr"
     assert result["fusion"] == {"strategy": "rrf", "k": 60}
     assert (artifact / "frozen-contract.json").is_file()
 
@@ -102,7 +160,7 @@ def test_frozen_artifact_contract_rejects_serializer_drift(tmp_path: Path) -> No
     )
 
     with pytest.raises(ValueError, match="artifact drift"):
-        _module().check(artifact, "006B", "hybrid")
+        _module().check(artifact, "006B", "hybrid", "solr")
 
 
 def test_runtime_specs_do_not_contain_evaluator_paths() -> None:
@@ -114,9 +172,9 @@ def test_runtime_specs_do_not_contain_evaluator_paths() -> None:
             assert path not in specs_text
 
 
-def test_runtime_runner_has_no_ground_truth_dependency() -> None:
-    runner = (FAMILY / "run.py").read_text(encoding="utf-8")
-
-    assert "ground-truth.json" not in runner
-    assert "GROUND_TRUTH" not in runner
-    assert "_ground_truth" not in runner
+def test_runtime_runners_have_no_ground_truth_dependency() -> None:
+    for name in ("run.py", "run-backend.py"):
+        runner = (FAMILY / name).read_text(encoding="utf-8")
+        assert "ground-truth.json" not in runner
+        assert "GROUND_TRUTH" not in runner
+        assert "_ground_truth" not in runner
