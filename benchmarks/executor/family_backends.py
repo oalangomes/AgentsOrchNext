@@ -54,10 +54,12 @@ def _build_plan_with_backend_requirements(
     payload: Mapping[str, Any], repository_sha: str
 ) -> dict[str, Any]:
     plan = _ORIGINAL_BUILD_PLAN(payload, repository_sha)
+    if plan.get("driver") != "006-family-opensearch":
+        return plan
     requirements = plan.get("requirements")
     if not isinstance(requirements, dict):
         raise core.BenchmarkManifestError("benchmark plan requirements must be an object")
-    requirements["opensearch"] = plan.get("driver") == "006-family-opensearch"
+    requirements["opensearch"] = True
     return plan
 
 
