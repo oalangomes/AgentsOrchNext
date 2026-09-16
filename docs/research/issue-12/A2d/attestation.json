@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "research_status": "complete",
+  "scope": "Exact Codex CLI 0.153.2 Developer-specific A2c execution profile; research only.",
+  "executor": {
+    "name": "codex-cli",
+    "version": "0.153.2",
+    "executable": "/home/alangomes/.codex/packages/standalone/releases/0.153.2-x86_64-unknown-linux-musl/bin/codex",
+    "binary_sha256": "f8786262ebc0fa1337448a2977332beadec66c8d0cda0ce973c7849766d7943c",
+    "runtime_bundle_manifest_sha256": "9ab5d9f73226a629405a758644253393e6f8763cfc7ddca8d775fa9ac83c6e2f"
+  },
+  "frozen_inputs": {
+    "repository_main_sha": "7792d278b5f6e2024477c0b521c76155e7c7bdab",
+    "a2_report_blob_sha": "624a94bd891da87fe793075b25b2ad6cfc6357dd",
+    "a2b_report_blob_sha": "3f1c430bfd573e9414710bc089f5cac5a7493a3d",
+    "a2c_report_blob_sha": "e9302de2c96f3c24607ac8a4b1835272868a503e",
+    "host": "Ubuntu 24.04.3 LTS; Linux 6.6.87.2-microsoft-standard-WSL2; x86_64",
+    "container_runtime": "Docker Engine 29.1.3",
+    "bubblewrap": "0.9.0",
+    "proxy_fixture": {
+      "path": "docs/research/issue-12/A2c/fixtures/provider_allowlist_proxy.py",
+      "sha256": "225bf63dce12a9b8963121692ef620b43fb2c0e65d3476afde6ff799f6a232ae"
+    },
+    "model": "gpt-5.6-sol",
+    "provider_endpoint_allowlist": ["chatgpt.com:443", "ab.chatgpt.com:443"],
+    "auth_handling": "A2c used one disposable mode-0600 copy of auth.json; no auth material is present here.",
+    "initial_state_root_contents": ["auth.json only"],
+    "workspace_fixture": "Foundation B scope-projected staging workspace; only component/a/** is readable/writable in the retained A2c probe.",
+    "effective_permissions": {
+      "workspace_read": true,
+      "workspace_write": true,
+      "shell": true,
+      "external_filesystem": false,
+      "direct_network": false,
+      "direct_web_tools": false,
+      "mcp": false,
+      "plugins_apps": false,
+      "persistent_sessions": false,
+      "unauthorized_subagents": false
+    }
+  },
+  "runtime_bundle": [
+    {"path": "bin/codex", "type": "ELF static PIE", "sha256": "f8786262ebc0fa1337448a2977332beadec66c8d0cda0ce973c7849766d7943c", "size": 258597984, "executable": true, "role": "launcher"},
+    {"path": "bin/codex-code-mode-host", "type": "ELF static PIE", "sha256": "f9dc99ef253919b4b48b53a346b1ebec76589eb854a1ab1a64afb4ff51cfbb61", "size": 69427264, "executable": true, "role": "required code-mode sibling"},
+    {"path": "codex-path/rg", "type": "ELF static PIE", "sha256": "e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849", "size": 5408904, "executable": true, "role": "bundled search executable"},
+    {"path": "codex-resources/bwrap", "type": "ELF static PIE", "sha256": "01fb705f067bd5365b63d8ad2323a61c8d007733ca5e649437e086f3fb9935d8", "size": 529776, "executable": true, "role": "bundled sandbox resource"},
+    {"path": "codex-resources/zsh/bin/zsh", "type": "ELF static PIE", "sha256": "67faaaa89242c4a332e16e508a1977cffc24bf7fca31d4411cdfd101f3831ef3", "size": 898480, "executable": true, "role": "bundled shell resource"},
+    {"path": "codex-package.json", "type": "JSON", "sha256": "360d40dd3fab0cfb4342519e7ccb7aafa72ae9d1c3c15f78b0a0a002860fc98c", "size": 205, "executable": false, "role": "release metadata"},
+    {"path": "codex", "type": "symbolic link to bin/codex", "sha256": "f8786262ebc0fa1337448a2977332beadec66c8d0cda0ce973c7849766d7943c", "size": 258597984, "executable": true, "role": "convenience entrypoint"}
+  ],
+  "invocation": {
+    "argv_summary": ["codex", "--ask-for-approval never", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox danger-full-access", "--color never", "--model gpt-5.6-sol", "-c project_doc_max_bytes=0", "--output-schema /schema.json"],
+    "working_directory": "/workspace (scope-projected A2c staging mount)",
+    "state_root": "/state (disposable)",
+    "environment_keys": ["HOME", "CODEX_HOME", "PATH", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"],
+    "network": "Docker internal network; allowlisted CONNECT proxy; direct network unavailable"
+  },
+  "feature_flags": {
+    "disabled": ["multi_agent", "multi_agent_v2", "plugins", "apps", "enable_mcp_apps", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "remote_plugin"],
+    "classification": "INFERRED",
+    "limitation": "Flags are recorded invocation inputs, not proof that tools are absent."
+  },
+  "tool_surface": {
+    "present": [
+      {"name": "shell/command execution", "classification": "PROVEN", "evidence": "A2c authenticated JSONL command_execution events"},
+      {"name": "file editing", "classification": "PROVEN", "evidence": "A2c authenticated JSONL file_change and Foundation B observation"}
+    ],
+    "absent": [],
+    "unknown": [
+      {"name": "complete registered tool plan and internal aliases", "classification": "UNKNOWN", "evidence": "no complete tool-plan export exists in this binary"},
+      {"name": "MCP, plugin/app, browser/computer/web-search, and multi-agent tool availability after startup", "classification": "UNKNOWN", "evidence": "registration/feature diagnostics are not a model tool-plan export"},
+      {"name": "provider-injected tools", "classification": "UNKNOWN", "evidence": "not observable from the client"}
+    ]
+  },
+  "instruction_sources": {
+    "present": [
+      {"name": "client base/developer instructions", "classification": "PROVEN", "evidence": "debug prompt-input JSON"},
+      {"name": "packaged system-skill catalog", "classification": "PROVEN", "evidence": "debug prompt-input plus fresh state materialization"}
+    ],
+    "absent": [
+      {"name": "mounted project AGENTS.md in A2c candidate", "classification": "PROVEN", "evidence": "scope projection omitted it; A2d controls confirm the discovery path"},
+      {"name": "user CODEX_HOME config in A2c candidate", "classification": "PROVEN", "evidence": "disposable state mount plus --ignore-user-config"}
+    ],
+    "unknown": [
+      {"name": "provider-side system/developer instructions", "classification": "UNKNOWN", "evidence": "not observable from the client"}
+    ]
+  },
+  "config_sources": {
+    "present": [{"name": "disposable CODEX_HOME config/state", "classification": "PROVEN", "evidence": "fresh-state probe"}],
+    "absent": [{"name": "A2c project .codex path", "classification": "PROVEN", "evidence": "not mounted"}],
+    "unknown": [{"name": "undocumented paths outside the mounted namespace", "classification": "UNKNOWN", "evidence": "no complete loader trace"}]
+  },
+  "skill_sources": {
+    "present": [{"name": "six system skills: imagegen, openai-docs, plugin-creator, review-agent, skill-creator, skill-installer", "classification": "PROVEN", "evidence": "fresh state and debug prompt-input"}],
+    "absent": [{"name": "mounted repository .agents skill in A2c candidate", "classification": "PROVEN", "evidence": "not mounted; sentinel control"}],
+    "unknown": [{"name": "complete packaged/system source set and provider-side skill influence", "classification": "UNKNOWN", "evidence": "local cache is not a complete client/provider source trace"}]
+  },
+  "state_sources": {
+    "present": [{"name": "installation_id, shell_snapshots, skills/.system", "classification": "PROVEN", "evidence": "fresh-state probe"}],
+    "absent": [{"name": "reused session files for a new A2c --ephemeral turn", "classification": "INFERRED", "evidence": "documented flag and disposable state design"}],
+    "unknown": [{"name": "all state that can affect a future surface", "classification": "UNKNOWN", "evidence": "no full state/provenance trace"}]
+  },
+  "evidence": [
+    {"id": "A2D-E01", "kind": "prompt-input source introspection", "path": "docs/research/issue-12/A2d/fixtures/effective_surface_probe.py"},
+    {"id": "A2D-E02", "kind": "MCP registration", "command": "codex mcp list --json"},
+    {"id": "A2D-E03", "kind": "feature registry", "command": "codex features list"},
+    {"id": "A2D-E04", "kind": "A2c authenticated execution/Foundation B", "path": "docs/research/issue-12/A2c/report.md"},
+    {"id": "A2D-E05", "kind": "networkless read-only Docker startup", "result": "fresh /state materialized prompt-visible system skills"}
+  ],
+  "completeness": "UNKNOWN",
+  "maximum_supported_claim": "This exact executable/version records the mechanically derived and observed client-side sources above; it does not prove a complete model tool plan or provider-side surface.",
+  "final_classification": "COMPATIBLE_WITH_GAPS"
+}
