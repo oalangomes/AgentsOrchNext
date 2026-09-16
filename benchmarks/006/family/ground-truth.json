@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "scenarios": {
+    "006": {
+      "ground_truth_sources": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+        "src/modules/medicationUsage/controllers/medicationUsageController.js",
+        "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+      ],
+      "satisfying_sources": {
+        "implementation": [
+          "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+          "src/modules/medicationUsage/controllers/medicationUsageController.js"
+        ],
+        "tests": [
+          "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+        ]
+      }
+    },
+    "006A": {
+      "ground_truth_sources": [
+        "src/lib/store/subjectContextStore.ts",
+        "src/components/neuro/neuro-page-header.tsx",
+        "src/app/dashboard/page.tsx",
+        "src/components/medications/MedicationRoutineManager.tsx",
+        "tests/subject-context-contract.test.mjs"
+      ],
+      "satisfying_sources": {
+        "implementation": [
+          "src/lib/store/subjectContextStore.ts",
+          "src/components/neuro/neuro-page-header.tsx",
+          "src/app/dashboard/page.tsx",
+          "src/components/medications/MedicationRoutineManager.tsx"
+        ],
+        "tests": ["tests/subject-context-contract.test.mjs"]
+      }
+    },
+    "006B": {
+      "ground_truth_sources": [
+        "lib/src/services/medication_service.dart",
+        "lib/src/models/medication_model.dart",
+        "lib/src/screens/medications_screen.dart",
+        "test/services/medication_service_test.dart"
+      ],
+      "satisfying_sources": {
+        "implementation": [
+          "lib/src/services/medication_service.dart",
+          "lib/src/models/medication_model.dart",
+          "lib/src/screens/medications_screen.dart"
+        ],
+        "tests": ["test/services/medication_service_test.dart"]
+      }
+    },
+    "006C": {
+      "ground_truth_sources": [
+        "src/runtime/context_resolver.py",
+        "src/runtime/service.py",
+        "tests/unit/test_runtime/test_context_resolver.py"
+      ],
+      "satisfying_sources": {
+        "implementation": [
+          "src/runtime/context_resolver.py",
+          "src/runtime/service.py"
+        ],
+        "tests": ["tests/unit/test_runtime/test_context_resolver.py"]
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+schema_version: 1
+benchmark_id: 006a-hybrid
+driver: 006-family-solr
+corpus:
+  id: "006A"
+  repository: oalangomes/NeuroTrack_Web
+  revision: "53a129faab4feff42d1e4fe239ccbeb3f206b4c0"
+parameters:
+  retrieval_mode: hybrid
+  candidate_budget: 80

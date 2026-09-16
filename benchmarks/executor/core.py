@@ -17,6 +17,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = Path(__file__).with_name("manifest.schema.json")
+FAMILY_SPECS_PATH = REPO_ROOT / "benchmarks" / "006" / "family" / "specs.json"
 
 
 class BenchmarkManifestError(ValueError):
@@ -24,32 +25,92 @@ class BenchmarkManifestError(ValueError):
 
 
 @dataclass(frozen=True)
-class DriverSpec:
-    """Allowlisted benchmark driver and its frozen corpus/runtime constraints."""
+class BenchmarkSpec:
+    """Frozen scientific identity for one benchmark scenario/corpus."""
 
-    driver_id: str
-    corpus_id: str
+    spec_id: str
     corpus_repository: str
     corpus_revision: str
     corpus_env_var: str
     corpus_directory_name: str
+    corpus_checksum: str
+    projection_fingerprint: str
+
+
+@dataclass(frozen=True)
+class DriverSpec:
+    """Allowlisted execution mechanism independent from frozen corpus identity."""
+
+    driver_id: str
+    supported_benchmark_specs: frozenset[str]
     scripts_by_mode: Mapping[str, str]
     candidate_budget: int
     requires_solr: bool
-    requires_opensearch: bool
     requires_qdrant: bool
     ollama_modes: frozenset[str]
     ollama_model: str | None
+    passes_benchmark_spec: bool = False
 
+
+def _load_benchmark_specs() -> dict[str, BenchmarkSpec]:
+    try:
+        payload = json.loads(FAMILY_SPECS_PATH.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("unable to load frozen Benchmark 006 family specs") from exc
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise RuntimeError("Benchmark 006 family spec registry must be schema_version 1")
+    raw_scenarios = payload.get("scenarios")
+    if not isinstance(raw_scenarios, list) or not raw_scenarios:
+        raise RuntimeError("Benchmark 006 family spec registry must contain scenarios")
+
+    specs: dict[str, BenchmarkSpec] = {}
+    for index, raw in enumerate(raw_scenarios):
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"Benchmark 006 family scenario {index} must be an object")
+        required = (
+            "id",
+            "repository",
+            "revision",
+            "corpus_env_var",
+            "repository_dir",
+            "corpus_checksum",
+            "projection_fingerprint",
+        )
+        values = {key: raw.get(key) for key in required}
+        if not all(isinstance(value, str) and value for value in values.values()):
+            raise RuntimeError(f"Benchmark 006 family scenario {index} lacks frozen identity")
+        spec_id = str(values["id"])
+        revision = str(values["revision"])
+        checksum = str(values["corpus_checksum"])
+        projection_fingerprint = str(values["projection_fingerprint"])
+        if len(revision) != 40 or any(char not in "0123456789abcdef" for char in revision):
+            raise RuntimeError(f"Benchmark 006 family scenario {spec_id} has invalid revision")
+        if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
+            raise RuntimeError(f"Benchmark 006 family scenario {spec_id} has invalid corpus checksum")
+        if not projection_fingerprint.startswith("sha256:"):
+            raise RuntimeError(
+                f"Benchmark 006 family scenario {spec_id} has invalid projection fingerprint"
+            )
+        if spec_id in specs:
+            raise RuntimeError(f"duplicate Benchmark 006 family scenario: {spec_id}")
+        specs[spec_id] = BenchmarkSpec(
+            spec_id=spec_id,
+            corpus_repository=str(values["repository"]),
+            corpus_revision=revision,
+            corpus_env_var=str(values["corpus_env_var"]),
+            corpus_directory_name=str(values["repository_dir"]),
+            corpus_checksum=checksum,
+            projection_fingerprint=projection_fingerprint,
+        )
+    return specs
+
+
+BENCHMARK_SPECS = _load_benchmark_specs()
 
 DRIVERS: dict[str, DriverSpec] = {
     "006-native": DriverSpec(
         driver_id="006-native",
-        corpus_id="006",
-        corpus_repository="oalangomes/NeuroTrack_MS",
-        corpus_revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-        corpus_env_var="BENCHMARK_006_CORPUS",
-        corpus_directory_name="NeuroTrack_MS",
+        supported_benchmark_specs=frozenset({"006"}),
         scripts_by_mode={
             "lexical": "benchmarks/006/native/run-solr-lexical.sh",
             "dense": "benchmarks/006/native/run-solr-dense.sh",
@@ -57,47 +118,37 @@ DRIVERS: dict[str, DriverSpec] = {
         },
         candidate_budget=80,
         requires_solr=True,
-        requires_opensearch=False,
-        requires_qdrant=False,
-        ollama_modes=frozenset({"dense", "hybrid"}),
-        ollama_model="embeddinggemma",
-    ),
-    "006-opensearch": DriverSpec(
-        driver_id="006-opensearch",
-        corpus_id="006",
-        corpus_repository="oalangomes/NeuroTrack_MS",
-        corpus_revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-        corpus_env_var="BENCHMARK_006_CORPUS",
-        corpus_directory_name="NeuroTrack_MS",
-        scripts_by_mode={
-            "lexical": "benchmarks/006/native/run-opensearch-lexical.sh",
-            "dense": "benchmarks/006/native/run-opensearch-dense.sh",
-            "hybrid": "benchmarks/006/native/run-opensearch-hybrid.sh",
-        },
-        candidate_budget=80,
-        requires_solr=False,
-        requires_opensearch=True,
         requires_qdrant=False,
         ollama_modes=frozenset({"dense", "hybrid"}),
         ollama_model="embeddinggemma",
     ),
     "006-qdrant": DriverSpec(
         driver_id="006-qdrant",
-        corpus_id="006",
-        corpus_repository="oalangomes/NeuroTrack_MS",
-        corpus_revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
-        corpus_env_var="BENCHMARK_006_CORPUS",
-        corpus_directory_name="NeuroTrack_MS",
+        supported_benchmark_specs=frozenset({"006"}),
         scripts_by_mode={
             "dense": "benchmarks/006/native/run-qdrant-dense.sh",
             "hybrid": "benchmarks/006/native/run-qdrant-hybrid.sh",
         },
         candidate_budget=80,
         requires_solr=False,
-        requires_opensearch=False,
         requires_qdrant=True,
         ollama_modes=frozenset({"dense", "hybrid"}),
         ollama_model="embeddinggemma",
+    ),
+    "006-family-solr": DriverSpec(
+        driver_id="006-family-solr",
+        supported_benchmark_specs=frozenset(BENCHMARK_SPECS),
+        scripts_by_mode={
+            "lexical": "benchmarks/006/family/run-solr-lexical.sh",
+            "dense": "benchmarks/006/family/run-solr-dense.sh",
+            "hybrid": "benchmarks/006/family/run-solr-hybrid.sh",
+        },
+        candidate_budget=80,
+        requires_solr=True,
+        requires_qdrant=False,
+        ollama_modes=frozenset({"dense", "hybrid"}),
+        ollama_model="embeddinggemma",
+        passes_benchmark_spec=True,
     ),
 }
 
@@ -109,8 +160,19 @@ def _schema() -> dict[str, Any]:
     return payload
 
 
+def _benchmark_spec(payload: Mapping[str, Any]) -> BenchmarkSpec:
+    corpus = payload.get("corpus")
+    if not isinstance(corpus, Mapping):
+        raise BenchmarkManifestError("benchmark manifest corpus must be an object")
+    spec_id = str(corpus.get("id", ""))
+    spec = BENCHMARK_SPECS.get(spec_id)
+    if spec is None:
+        raise BenchmarkManifestError(f"benchmark spec is not allowlisted: {spec_id}")
+    return spec
+
+
 def load_manifest(path: Path) -> dict[str, Any]:
-    """Load and validate a benchmark manifest against schema and driver policy."""
+    """Load and validate a benchmark manifest against schema and driver/spec policy."""
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
@@ -135,20 +197,26 @@ def _validate_driver_policy(payload: Mapping[str, Any]) -> None:
     if driver is None:
         raise BenchmarkManifestError(f"benchmark driver is not allowlisted: {driver_id}")
 
+    spec = _benchmark_spec(payload)
+    if spec.spec_id not in driver.supported_benchmark_specs:
+        raise BenchmarkManifestError(
+            f"driver {driver_id} does not support benchmark spec {spec.spec_id!r}"
+        )
+
     corpus = payload["corpus"]
     parameters = payload["parameters"]
     assert isinstance(corpus, dict)
     assert isinstance(parameters, dict)
 
     expected_corpus = {
-        "id": driver.corpus_id,
-        "repository": driver.corpus_repository,
-        "revision": driver.corpus_revision,
+        "id": spec.spec_id,
+        "repository": spec.corpus_repository,
+        "revision": spec.corpus_revision,
     }
     actual_corpus = {key: corpus.get(key) for key in expected_corpus}
     if actual_corpus != expected_corpus:
         raise BenchmarkManifestError(
-            f"driver {driver_id} requires frozen corpus identity {expected_corpus!r}"
+            f"benchmark spec {spec.spec_id} requires frozen corpus identity {expected_corpus!r}"
         )
 
     mode = str(parameters["retrieval_mode"])
@@ -190,22 +258,24 @@ def execution_identity(payload: Mapping[str, Any], repository_sha: str) -> str:
 def build_plan(payload: Mapping[str, Any], repository_sha: str) -> dict[str, Any]:
     """Build a deterministic execution plan without running benchmark code."""
     driver = DRIVERS[str(payload["driver"])]
+    spec = _benchmark_spec(payload)
     parameters = payload["parameters"]
-    corpus = payload["corpus"]
     assert isinstance(parameters, dict)
-    assert isinstance(corpus, dict)
     mode = str(parameters["retrieval_mode"])
     return {
         "schema_version": 1,
         "benchmark_id": payload["benchmark_id"],
+        "benchmark_spec": spec.spec_id,
         "driver": driver.driver_id,
         "manifest_fingerprint": manifest_fingerprint(payload),
         "repository_sha": repository_sha,
         "execution_identity": execution_identity(payload, repository_sha),
         "corpus": {
-            "id": corpus["id"],
-            "repository": corpus["repository"],
-            "revision": corpus["revision"],
+            "id": spec.spec_id,
+            "repository": spec.corpus_repository,
+            "revision": spec.corpus_revision,
+            "checksum": spec.corpus_checksum,
+            "projection_fingerprint": spec.projection_fingerprint,
         },
         "parameters": {
             "retrieval_mode": mode,
@@ -213,7 +283,6 @@ def build_plan(payload: Mapping[str, Any], repository_sha: str) -> dict[str, Any
         },
         "requirements": {
             "solr": driver.requires_solr,
-            "opensearch": driver.requires_opensearch,
             "qdrant": driver.requires_qdrant,
             "ollama": mode in driver.ollama_modes,
             "ollama_model": driver.ollama_model if mode in driver.ollama_modes else None,
@@ -228,14 +297,14 @@ def locate_corpus(
 ) -> Path:
     """Resolve an allowlisted local corpus and verify its frozen revision."""
     environment = os.environ if environ is None else environ
-    driver = DRIVERS[str(payload["driver"])]
-    configured = environment.get(driver.corpus_env_var, "").strip()
+    spec = _benchmark_spec(payload)
+    configured = environment.get(spec.corpus_env_var, "").strip()
     home = Path(environment.get("HOME", str(Path.home()))).expanduser()
     candidates = [
         Path(configured).expanduser() if configured else None,
-        home / "projetos" / "GitHub" / driver.corpus_directory_name,
-        home / "projects" / driver.corpus_directory_name,
-        home / driver.corpus_directory_name,
+        home / "projetos" / "GitHub" / spec.corpus_directory_name,
+        home / "projects" / spec.corpus_directory_name,
+        home / spec.corpus_directory_name,
     ]
 
     for candidate in candidates:
@@ -248,18 +317,18 @@ def locate_corpus(
                     "-C",
                     str(candidate),
                     "rev-parse",
-                    f"{driver.corpus_revision}^{{commit}}",
+                    f"{spec.corpus_revision}^{{commit}}",
                 ],
                 text=True,
                 stderr=subprocess.DEVNULL,
             ).strip()
         except (OSError, subprocess.CalledProcessError):
             continue
-        if actual == driver.corpus_revision:
+        if actual == spec.corpus_revision:
             return candidate.resolve()
 
     raise BenchmarkManifestError(
-        f"frozen corpus {driver.corpus_id} was not found at revision {driver.corpus_revision}"
+        f"frozen corpus {spec.spec_id} was not found at revision {spec.corpus_revision}"
     )
 
 
@@ -267,6 +336,7 @@ def _driver_command(
     payload: Mapping[str, Any], corpus_path: Path, python_executable: str
 ) -> list[str]:
     driver = DRIVERS[str(payload["driver"])]
+    spec = _benchmark_spec(payload)
     parameters = payload["parameters"]
     assert isinstance(parameters, dict)
     mode = str(parameters["retrieval_mode"])
@@ -275,13 +345,16 @@ def _driver_command(
         raise BenchmarkManifestError("driver script escapes repository root")
     if not script.is_file():
         raise BenchmarkManifestError(f"registered driver script does not exist: {script}")
-    return [
+    command = [
         "bash",
         str(script),
         str(corpus_path),
         python_executable,
         str(parameters["candidate_budget"]),
     ]
+    if driver.passes_benchmark_spec:
+        command.append(spec.spec_id)
+    return command
 
 
 def _utc_now() -> str:
@@ -328,6 +401,7 @@ def _evidence_envelope(
         "kind": "GovernedBenchmarkEvidence",
         "status": "success" if failure_category is None else "failed",
         "benchmark_id": payload["benchmark_id"],
+        "benchmark_spec": plan.get("benchmark_spec"),
         "driver": payload["driver"],
         "manifest_fingerprint": plan["manifest_fingerprint"],
         "repository_sha": plan["repository_sha"],
@@ -417,8 +491,11 @@ def execute_manifest(
             validation = json.loads(validation_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
             validation = None
-        if isinstance(validation, dict) and validation.get("status") is not None:
-            validation_status = str(validation["status"])
+        if isinstance(validation, dict):
+            if validation.get("status") is not None:
+                validation_status = str(validation["status"])
+            elif validation.get("classification") is not None:
+                validation_status = str(validation["classification"])
 
     if result.returncode != 0:
         failure_category = failure_category or "driver_failure"
