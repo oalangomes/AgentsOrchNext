@@ -36,6 +36,7 @@ class DriverSpec:
     scripts_by_mode: Mapping[str, str]
     candidate_budget: int
     requires_solr: bool
+    requires_opensearch: bool
     requires_qdrant: bool
     ollama_modes: frozenset[str]
     ollama_model: str | None
@@ -56,6 +57,26 @@ DRIVERS: dict[str, DriverSpec] = {
         },
         candidate_budget=80,
         requires_solr=True,
+        requires_opensearch=False,
+        requires_qdrant=False,
+        ollama_modes=frozenset({"dense", "hybrid"}),
+        ollama_model="embeddinggemma",
+    ),
+    "006-opensearch": DriverSpec(
+        driver_id="006-opensearch",
+        corpus_id="006",
+        corpus_repository="oalangomes/NeuroTrack_MS",
+        corpus_revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+        corpus_env_var="BENCHMARK_006_CORPUS",
+        corpus_directory_name="NeuroTrack_MS",
+        scripts_by_mode={
+            "lexical": "benchmarks/006/native/run-opensearch-lexical.sh",
+            "dense": "benchmarks/006/native/run-opensearch-dense.sh",
+            "hybrid": "benchmarks/006/native/run-opensearch-hybrid.sh",
+        },
+        candidate_budget=80,
+        requires_solr=False,
+        requires_opensearch=True,
         requires_qdrant=False,
         ollama_modes=frozenset({"dense", "hybrid"}),
         ollama_model="embeddinggemma",
@@ -73,6 +94,7 @@ DRIVERS: dict[str, DriverSpec] = {
         },
         candidate_budget=80,
         requires_solr=False,
+        requires_opensearch=False,
         requires_qdrant=True,
         ollama_modes=frozenset({"dense", "hybrid"}),
         ollama_model="embeddinggemma",
@@ -191,6 +213,7 @@ def build_plan(payload: Mapping[str, Any], repository_sha: str) -> dict[str, Any
         },
         "requirements": {
             "solr": driver.requires_solr,
+            "opensearch": driver.requires_opensearch,
             "qdrant": driver.requires_qdrant,
             "ollama": mode in driver.ollama_modes,
             "ollama_model": driver.ollama_model if mode in driver.ollama_modes else None,
