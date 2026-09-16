@@ -113,20 +113,25 @@ def _validate_snapshot(
 ) -> None:
     payload = _load(path)
     snapshot = _mapping(payload.get("snapshot"), "snapshot")
-    embedding = _mapping(document.get("embedding"), "embedding")
     expected: dict[str, object] = {
         "snapshot_revision": scenario["revision"],
         "corpus_checksum": scenario["corpus_checksum"],
         "projection_version": document["projection_version"],
         "projection_fingerprint": scenario["projection_fingerprint"],
         "snapshot_status": "ready",
-        "embedding_provider": embedding["provider"],
-        "embedding_model": embedding["model"],
-        "vector_dimensions": embedding["dimensions"],
-        "embedding_serializer_mode": embedding["serializer_mode"],
-        "embedding_serializer_version": embedding["serializer_version"],
-        "embedding_serializer_fingerprint": embedding["serializer_fingerprint"],
     }
+    if mode in {"dense", "hybrid"}:
+        embedding = _mapping(document.get("embedding"), "embedding")
+        expected.update(
+            {
+                "embedding_provider": embedding["provider"],
+                "embedding_model": embedding["model"],
+                "vector_dimensions": embedding["dimensions"],
+                "embedding_serializer_mode": embedding["serializer_mode"],
+                "embedding_serializer_version": embedding["serializer_version"],
+                "embedding_serializer_fingerprint": embedding["serializer_fingerprint"],
+            }
+        )
     if backend == "qdrant":
         from agentsorch.knowledge.qdrant_sparse import (
             SPARSE_ANALYZER_FINGERPRINT,
@@ -148,6 +153,21 @@ def _validate_snapshot(
             raise BenchmarkError(
                 f"frozen {backend} snapshot drift: {key}={snapshot.get(key)!r}, expected {value!r}"
             )
+    if backend == "opensearch" and mode == "lexical":
+        leaked = [
+            key
+            for key in (
+                "embedding_provider",
+                "embedding_model",
+                "vector_dimensions",
+                "embedding_serializer_mode",
+                "embedding_serializer_version",
+                "embedding_serializer_fingerprint",
+            )
+            if snapshot.get(key) is not None
+        ]
+        if leaked:
+            raise BenchmarkError(f"lexical OpenSearch arm leaked vector identity: {leaked!r}")
     if mode == "hybrid":
         from agentsorch.knowledge.fusion import DEFAULT_RRF_K
 
@@ -206,6 +226,15 @@ def main() -> int:
     try:
         _run(["git", "-C", str(corpus), "worktree", "add", "--detach", str(worktree), revision], env=os.environ)
         worktree_added = True
+        dirty = subprocess.run(
+            ["git", "-C", str(worktree), "status", "--short"],
+            check=True,
+            text=True,
+            capture_output=True,
+        ).stdout.strip()
+        if dirty:
+            raise BenchmarkError("frozen worktree is not clean")
+
         demand = _string(scenario.get("demand"), "scenario.demand")
         fixture = family_run._context_fixture(scenario)
         demand_path.write_text(demand, encoding="utf-8")
