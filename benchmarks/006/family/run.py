@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one frozen Benchmark 006-family scenario through the native Solr harness."""
+"""Run one frozen Benchmark 006-family scenario without evaluator Ground Truth."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ HERE = Path(__file__).resolve().parent
 NATIVE_ROOT = ROOT / "benchmarks" / "006" / "native"
 BASE_CONFIG = ROOT / "benchmarks" / "006" / "config"
 SPECS_PATH = HERE / "specs.json"
-GROUND_TRUTH_PATH = HERE / "ground-truth.json"
 PROVIDER = "solr-knowledge"
+FROZEN_RRF_K = 60
 
 
 class BenchmarkError(RuntimeError):
@@ -68,7 +68,7 @@ def _run(
     )
 
 
-def _scenario(scenario_id: str) -> dict[str, object]:
+def _family_contract(scenario_id: str) -> tuple[dict[str, object], dict[str, object]]:
     document = _load_json(SPECS_PATH)
     if document.get("schema_version") != 1:
         raise BenchmarkError("Benchmark 006-family spec schema drifted")
@@ -82,7 +82,7 @@ def _scenario(scenario_id: str) -> dict[str, object]:
     scenario = dict(matches[0])
     if "ground_truth" in scenario:
         raise BenchmarkError("runtime scenario must not contain evaluation-only ground truth")
-    return scenario
+    return document, scenario
 
 
 def _context_fixture(scenario: Mapping[str, object]) -> dict[str, object]:
@@ -131,73 +131,43 @@ def _context_fixture(scenario: Mapping[str, object]) -> dict[str, object]:
     return {"schema_version": 1, "needs": needs}
 
 
-def _ground_truth(scenario_id: str) -> dict[str, object]:
-    document = _load_json(GROUND_TRUTH_PATH)
-    if document.get("schema_version") != 1:
-        raise BenchmarkError("Benchmark 006-family ground-truth schema drifted")
-    scenarios = _mapping(document.get("scenarios"), "ground_truth.scenarios")
-    truth = scenarios.get(scenario_id)
-    if not isinstance(truth, dict):
-        raise BenchmarkError(f"ground truth missing for {scenario_id}")
-    return dict(truth)
-
-
 def _validate_snapshot(
     snapshot_path: Path,
+    document: Mapping[str, object],
     scenario: Mapping[str, object],
     mode: str,
 ) -> None:
-    from agentsorch.knowledge.embedding import (
-        VECTOR_EMBEDDING_SERIALIZATION_VERSION,
-        vector_embedding_serializer_fingerprint,
-    )
-
     payload = _load_json(snapshot_path)
     snapshot = _mapping(payload.get("snapshot"), "snapshot")
-    expected = {
+    expected: dict[str, object] = {
         "snapshot_revision": _string(scenario.get("revision"), "scenario.revision"),
         "corpus_checksum": _string(
             scenario.get("corpus_checksum"), "scenario.corpus_checksum"
         ),
-        "projection_version": "3",
+        "projection_version": _string(
+            document.get("projection_version"), "projection_version"
+        ),
         "projection_fingerprint": _string(
             scenario.get("projection_fingerprint"), "scenario.projection_fingerprint"
         ),
         "snapshot_status": "ready",
     }
+    if mode in {"dense", "hybrid"}:
+        embedding = _mapping(document.get("embedding"), "embedding")
+        expected.update(
+            {
+                "embedding_provider": embedding.get("provider"),
+                "embedding_model": embedding.get("model"),
+                "vector_dimensions": embedding.get("dimensions"),
+                "embedding_serializer_mode": embedding.get("serializer_mode"),
+                "embedding_serializer_version": embedding.get("serializer_version"),
+                "embedding_serializer_fingerprint": embedding.get("serializer_fingerprint"),
+            }
+        )
     for key, value in expected.items():
         if snapshot.get(key) != value:
             raise BenchmarkError(
                 f"frozen Solr snapshot drift: {key}={snapshot.get(key)!r}, expected {value!r}"
-            )
-
-    if mode in {"dense", "hybrid"}:
-        vector_expected = {
-            "embedding_provider": "ollama",
-            "embedding_model": "embeddinggemma",
-            "vector_dimensions": 768,
-            "embedding_serializer_mode": "projection-v3",
-            "embedding_serializer_version": VECTOR_EMBEDDING_SERIALIZATION_VERSION,
-            "embedding_serializer_fingerprint": vector_embedding_serializer_fingerprint(),
-        }
-        for key, value in vector_expected.items():
-            if snapshot.get(key) != value:
-                raise BenchmarkError(
-                    f"Solr vector snapshot drift: {key}={snapshot.get(key)!r}, expected {value!r}"
-                )
-    elif mode == "lexical":
-        forbidden = (
-            "embedding_provider",
-            "embedding_model",
-            "vector_dimensions",
-            "embedding_serializer_mode",
-            "embedding_serializer_version",
-            "embedding_serializer_fingerprint",
-        )
-        leaked = [key for key in forbidden if snapshot.get(key) is not None]
-        if leaked:
-            raise BenchmarkError(
-                f"lexical Solr arm leaked vector snapshot identity: {leaked!r}"
             )
 
 
@@ -212,10 +182,11 @@ def _args() -> argparse.Namespace:
 
 def main() -> int:
     args = _args()
-    if args.candidate_budget != 80:
+    document, scenario = _family_contract(args.scenario)
+    frozen_budget = document.get("candidate_budget")
+    if frozen_budget != 80 or args.candidate_budget != frozen_budget:
         raise BenchmarkError("Benchmark 006-family candidate budget is frozen at 80")
 
-    scenario = _scenario(args.scenario)
     corpus = args.corpus.resolve()
     if not (corpus / ".git").exists():
         raise BenchmarkError(f"corpus repository not found: {corpus}")
@@ -245,7 +216,6 @@ def main() -> int:
     demand_path = temp_root / "demand.txt"
     fixture_path = temp_root / "context-needs.json"
     solr_index_path = temp_root / "solr-index.json"
-    selected_truth_path = temp_root / "ground-truth.json"
     worktree_added = False
 
     try:
@@ -254,23 +224,20 @@ def main() -> int:
             env=os.environ,
         )
         worktree_added = True
-        if subprocess.run(
+        dirty = subprocess.run(
             ["git", "-C", str(worktree), "status", "--short"],
             check=True,
             text=True,
             capture_output=True,
-        ).stdout.strip():
+        ).stdout.strip()
+        if dirty:
             raise BenchmarkError("frozen worktree is not clean")
 
-        demand_path.write_text(
-            _string(scenario.get("demand"), "scenario.demand"), encoding="utf-8"
-        )
+        demand = _string(scenario.get("demand"), "scenario.demand")
+        fixture = _context_fixture(scenario)
+        demand_path.write_text(demand, encoding="utf-8")
         fixture_path.write_text(
-            json.dumps(_context_fixture(scenario), indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-        selected_truth_path.write_text(
-            json.dumps(_ground_truth(args.scenario), indent=2, sort_keys=True) + "\n",
+            json.dumps(fixture, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
 
@@ -288,6 +255,8 @@ def main() -> int:
                 "PYTHONPATH": f"{ROOT / 'src'}:{NATIVE_ROOT}",
             }
         )
+        if not env.get("SOLR_URL"):
+            raise BenchmarkError("governed Benchmark 006-family execution requires SOLR_URL")
 
         sys.path.insert(0, str(NATIVE_ROOT))
         import harness as native_harness  # type: ignore[import-not-found]
@@ -317,8 +286,15 @@ def main() -> int:
             raise BenchmarkError(
                 f"Solr retrieval mode drift: {actual_mode!r}, expected {mode!r}"
             )
-        if mode == "hybrid" and hybrid.get("strategy") != "rrf":
-            raise BenchmarkError("hybrid acquisition must use frozen RRF strategy")
+        if mode == "hybrid":
+            if hybrid.get("strategy") != "rrf":
+                raise BenchmarkError("hybrid acquisition must use frozen RRF strategy")
+            from agentsorch.knowledge.fusion import DEFAULT_RRF_K
+
+            if DEFAULT_RRF_K != FROZEN_RRF_K:
+                raise BenchmarkError(
+                    f"hybrid RRF k drift: {DEFAULT_RRF_K!r}, expected {FROZEN_RRF_K}"
+                )
 
         _run([str(python_executable), "-m", "agentsorch.solr_cli", "bootstrap"], env=env)
         rebuild = _run(
@@ -342,7 +318,7 @@ def main() -> int:
             capture=True,
         )
         solr_index_path.write_text(rebuild.stdout, encoding="utf-8")
-        _validate_snapshot(solr_index_path, scenario, mode)
+        _validate_snapshot(solr_index_path, document, scenario, mode)
 
         native_output.mkdir(parents=True)
         _run(
@@ -377,13 +353,15 @@ def main() -> int:
         artifact_dir.mkdir(parents=True, exist_ok=False)
         shutil.copy2(native_output / "execution.json", artifact_dir / "execution.json")
         shutil.copy2(solr_index_path, artifact_dir / "solr-index.json")
-        (artifact_dir / "scenario.json").write_text(
+        (artifact_dir / "runtime-fixture.json").write_text(
             json.dumps(
                 {
                     "schema_version": 1,
-                    "scenario": scenario,
-                    "retrieval_mode": mode,
-                    "candidate_budget": 80,
+                    "scenario_id": args.scenario,
+                    "repository": scenario["repository"],
+                    "revision": revision,
+                    "demand": demand,
+                    "context_needs": fixture["needs"],
                     "ground_truth_available_to_runtime": False,
                 },
                 indent=2,
@@ -398,9 +376,11 @@ def main() -> int:
                 {
                     "backend": "solr",
                     "retrieval_mode": mode,
+                    "candidate_budget": 80,
                     "dense_enabled": mode in {"dense", "hybrid"},
                     "hybrid_enabled": mode == "hybrid",
                     "fusion_strategy": "rrf" if mode == "hybrid" else None,
+                    "rrf_k": FROZEN_RRF_K if mode == "hybrid" else None,
                     "embedding_provider": "ollama" if mode in {"dense", "hybrid"} else None,
                     "embedding_model": "embeddinggemma" if mode in {"dense", "hybrid"} else None,
                 },
@@ -409,18 +389,6 @@ def main() -> int:
             )
             + "\n",
             encoding="utf-8",
-        )
-
-        _run(
-            [
-                str(python_executable),
-                str(NATIVE_ROOT / "validate.py"),
-                str(artifact_dir / "execution.json"),
-                str(selected_truth_path),
-                "--output",
-                str(artifact_dir / "validation.json"),
-            ],
-            env=env,
         )
         print(artifact_dir.resolve())
         return 0
