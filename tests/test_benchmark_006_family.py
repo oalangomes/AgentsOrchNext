@@ -32,7 +32,7 @@ def _module():
             "006a-hybrid.yaml",
             "006A",
             "006-family-solr",
-            {"solr": True, "qdrant": False, "opensearch": False},
+            {"solr": True, "qdrant": False},
         ),
         (
             "006b-opensearch-hybrid.yaml",
@@ -44,7 +44,7 @@ def _module():
             "006c-qdrant-hybrid.yaml",
             "006C",
             "006-family-qdrant",
-            {"solr": False, "qdrant": True, "opensearch": False},
+            {"solr": False, "qdrant": True},
         ),
     ],
 )
