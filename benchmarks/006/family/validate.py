@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,19 @@ sys.path.insert(0, str(NATIVE_ROOT))
 import validate as native_validate  # type: ignore[import-not-found]  # noqa: E402
 
 
+def _scenario_truth(truth_path: Path, scenario_id: str) -> dict[str, Any]:
+    payload = json.loads(truth_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("family ground truth must be a JSON object")
+    scenarios = payload.get("scenarios")
+    if isinstance(scenarios, dict):
+        selected = scenarios.get(scenario_id)
+        if not isinstance(selected, dict):
+            raise ValueError(f"family ground truth missing scenario {scenario_id!r}")
+        return dict(selected)
+    return payload
+
+
 def validate_family(
     execution_path: Path,
     truth_path: Path,
@@ -22,7 +36,15 @@ def validate_family(
     scenario_id: str,
 ) -> tuple[bool, dict[str, Any]]:
     """Reuse frozen native invariants and emit scenario-neutral family metrics."""
-    valid, result = native_validate.validate(execution_path, truth_path)
+    selected_truth = _scenario_truth(truth_path, scenario_id)
+    with tempfile.TemporaryDirectory(prefix="agentsorch-006-family-validation-") as temp_dir:
+        selected_path = Path(temp_dir) / "ground-truth.json"
+        selected_path.write_text(
+            json.dumps(selected_truth, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        valid, result = native_validate.validate(execution_path, selected_path)
+
     transformed = dict(result)
     transformed["benchmark"] = f"006-family-context-resolution-v1:{scenario_id}"
     transformed["scenario_id"] = scenario_id
