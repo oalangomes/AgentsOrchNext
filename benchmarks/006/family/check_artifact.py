@@ -30,7 +30,27 @@ def _scenario(document: dict[str, Any], scenario_id: str) -> dict[str, Any]:
     return dict(matches[0])
 
 
-def check(artifact_dir: Path, scenario_id: str, retrieval_mode: str) -> dict[str, Any]:
+def _index_path(artifact_dir: Path, backend: str) -> Path:
+    if backend == "solr":
+        path = artifact_dir / "solr-index.json"
+    else:
+        path = artifact_dir / "backend-index.json"
+    if not path.is_file():
+        raise ValueError(f"{backend} artifact index is missing: {path}")
+    return path
+
+
+def check(
+    artifact_dir: Path,
+    scenario_id: str,
+    retrieval_mode: str,
+    backend: str = "solr",
+) -> dict[str, Any]:
+    if backend not in {"solr", "opensearch", "qdrant"}:
+        raise ValueError(f"unsupported Benchmark 006-family backend: {backend!r}")
+    if backend == "qdrant" and retrieval_mode == "lexical":
+        raise ValueError("Qdrant does not expose a lexical-only Benchmark 006-family capability")
+
     document = _load(SPECS_PATH)
     if document.get("schema_version") != 1:
         raise ValueError("family spec schema drifted")
@@ -39,10 +59,10 @@ def check(artifact_dir: Path, scenario_id: str, retrieval_mode: str) -> dict[str
     if not isinstance(embedding, dict):
         raise ValueError("family embedding contract is missing")
 
-    index = _load(artifact_dir / "solr-index.json")
+    index = _load(_index_path(artifact_dir, backend))
     snapshot = index.get("snapshot")
     if not isinstance(snapshot, dict):
-        raise ValueError("Solr artifact lacks snapshot")
+        raise ValueError(f"{backend} artifact lacks snapshot")
 
     expected = {
         "snapshot_revision": scenario["revision"],
@@ -85,6 +105,7 @@ def check(artifact_dir: Path, scenario_id: str, retrieval_mode: str) -> dict[str
     result = {
         "schema_version": 1,
         "scenario_id": scenario_id,
+        "backend": backend,
         "retrieval_mode": retrieval_mode,
         "status": "frozen-contract-valid",
         "repository": scenario["repository"],
@@ -105,9 +126,15 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("artifact_dir", type=Path)
     parser.add_argument("--scenario", required=True)
+    parser.add_argument("--backend", choices=("solr", "opensearch", "qdrant"), default="solr")
     parser.add_argument("--retrieval-mode", choices=("lexical", "dense", "hybrid"), required=True)
     args = parser.parse_args()
-    result = check(args.artifact_dir.resolve(), args.scenario, args.retrieval_mode)
+    result = check(
+        args.artifact_dir.resolve(),
+        args.scenario,
+        args.retrieval_mode,
+        args.backend,
+    )
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 
