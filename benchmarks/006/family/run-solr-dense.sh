@@ -8,8 +8,17 @@ BUDGET="${3:?candidate budget is required}"
 SCENARIO="${4:?benchmark scenario id is required}"
 
 export BENCHMARK_SOLR_RETRIEVAL_MODE=dense
-exec "$PYTHON" "$FAMILY_ROOT/run.py" \
+log_file="$(mktemp)"
+trap 'rm -f "$log_file"' EXIT
+"$PYTHON" "$FAMILY_ROOT/run.py" \
   --scenario "$SCENARIO" \
   --corpus "$CORPUS" \
   --python "$PYTHON" \
-  --candidate-budget "$BUDGET"
+  --candidate-budget "$BUDGET" | tee "$log_file"
+artifact_dir="$(tail -n 1 "$log_file")"
+"$PYTHON" "$FAMILY_ROOT/validate.py" \
+  "$artifact_dir/execution.json" \
+  "$FAMILY_ROOT/ground-truth.json" \
+  --scenario "$SCENARIO" \
+  --output "$artifact_dir/validation.json"
+echo "$artifact_dir"
