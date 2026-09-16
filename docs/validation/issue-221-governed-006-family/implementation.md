@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation candidate ready for CI. Operational hybrid smokes for 006A/006B/006C remain required before #221 is considered complete.
+Implementation candidate ready for CI. Governed hybrid portability smokes for 006A/006B/006C across the selectable backends remain required before #221 is considered complete.
 
 ## Architectural separation
 
@@ -11,7 +11,7 @@ BenchmarkSpec
   = frozen scientific/corpus identity
 
 DriverSpec
-  = allowlisted execution mechanism
+  = allowlisted backend execution capability
 
 Manifest
   = one authorized governed execution
@@ -20,11 +20,21 @@ GovernedBenchmarkEvidence
   = immutable execution evidence
 ```
 
-The reusable Solr family driver is not allowed to redefine corpus identity. It can execute only benchmark specs registered at the exact repository SHA under `benchmarks/006/family/specs.json`.
+A BenchmarkSpec is backend-independent. The same frozen 006/006A/006B/006C scenario can be paired only with an allowlisted DriverSpec that declares support for that spec and retrieval mode.
+
+## Backend capability matrix
+
+| Driver | 006/A/B/C | lexical | dense | hybrid |
+|---|---|---|---|---|
+| `006-family-solr` | yes | yes | yes | yes |
+| `006-family-opensearch` | yes | yes | yes | yes |
+| `006-family-qdrant` | yes | no | yes | yes |
+
+Qdrant lexical-only is intentionally unsupported and fails closed. No fallback or lexical emulation is allowed.
 
 ## Frozen source of truth
 
-006/006A/006B/006C repository revisions, corpus checksums, Projection v3 fingerprint and embedding serializer identity were taken from the previously persisted heterogeneous evidence produced by Benchmark #123 (workflow run `34590738570`, artifact `10267000012`).
+006/006A/006B/006C repository revisions, corpus checksums, Projection v3 fingerprint, Demand/ContextNeeds and embedding serializer identity are preserved from the previously persisted heterogeneous evidence/contracts. Hybrid fusion remains RRF with frozen `k=60`.
 
 The migration does not infer new frozen values after observing new rankings.
 
@@ -32,20 +42,28 @@ The migration does not infer new frozen values after observing new rankings.
 
 Runtime specs contain Demand and ContextNeeds only. Evaluation Ground Truth is stored separately in `benchmarks/006/family/ground-truth.json` and is selected only after runtime execution completes.
 
-The family validator reuses native Benchmark 006 harness invariants but deliberately removes 006-only historical conclusions (`historical_arm_a`, `product_goal_3_of_3_false_coverage_zero`). It emits a scenario-neutral `all_ground_truth_recovered_false_coverage_zero` diagnostic instead.
+The family validator reuses native Benchmark 006 harness invariants but deliberately removes 006-only historical conclusions (`historical_arm_a`, `product_goal_3_of_3_false_coverage_zero`). It emits scenario-neutral recovery and false-coverage diagnostics instead.
+
+## Governed backend lifecycle
+
+- Solr reuses the existing isolated governed lifecycle.
+- OpenSearch uses the pinned `opensearchproject/opensearch:3.8.0` service under the `opensearch` compose profile, with a per-run port and index identity.
+- Qdrant reuses the pinned `qdrant/qdrant:v1.19.0` isolated lifecycle.
+- Backend services are started only when the selected driver requires them and are torn down with volumes after execution.
+- Ollama is required only for dense/hybrid modes and the allowlisted model remains `embeddinggemma`.
 
 ## Compatibility
 
-The existing `006-native` and `006-qdrant` driver identifiers remain allowlisted and restricted to the original `006` BenchmarkSpec. The existing `.agentsorch/benchmark.yaml` therefore remains valid.
+The existing `006-native` and `006-qdrant` identifiers remain allowlisted and restricted to the original `006` BenchmarkSpec. Existing legacy manifests retain their requirement shape.
 
-The new `006-family-solr` driver can execute registered 006-family single-repository scenarios without duplicating one driver per corpus.
+New family drivers select backend capability without duplicating BenchmarkSpec, Demand, ContextNeeds or Ground Truth.
 
 ## Operational proof still required
 
-Run the following manifests through the governed workflow using an exact repository SHA:
+Versioned hybrid smoke manifests exist for 006A/006B/006C under each supported family backend:
 
-- `benchmarks/006/family/manifests/006a-hybrid.yaml`
-- `benchmarks/006/family/manifests/006b-hybrid.yaml`
-- `benchmarks/006/family/manifests/006c-hybrid.yaml`
+- Solr: `006a-hybrid.yaml`, `006b-hybrid.yaml`, `006c-hybrid.yaml`
+- OpenSearch: `006a-opensearch-hybrid.yaml`, `006b-opensearch-hybrid.yaml`, `006c-opensearch-hybrid.yaml`
+- Qdrant: `006a-qdrant-hybrid.yaml`, `006b-qdrant-hybrid.yaml`, `006c-qdrant-hybrid.yaml`
 
-These runs are reproducibility/genericity smokes, not a replacement for the historical 9-arm research matrix and not a product-default promotion study.
+These runs are portability/reproducibility smokes, not a replacement for the historical research matrix and not a product-default promotion study.
