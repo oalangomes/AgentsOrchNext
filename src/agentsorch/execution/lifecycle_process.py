@@ -17,6 +17,7 @@ from agentsorch.execution.adapters import (
     LifecycleProcessOptions,
     ResolvedLifecyclePermissions,
     require_lifecycle_adapter_compatibility,
+    resolve_mutable_lifecycle_permissions,
     resolve_non_mutable_lifecycle_permissions,
 )
 from agentsorch.lifecycle.definitions import ExecutionContextEnvelope
@@ -78,9 +79,57 @@ class ProcessBackedLifecycleExecutor:
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
         """Return one normalized process result without mutating lifecycle state."""
 
-        prompt = _lifecycle_prompt(envelope)
+        if self.options.sandbox != "read-only":
+            return _failure_result(
+                summary="Lifecycle process options cannot enforce a read-only workspace.",
+                reason="governed_execution_unsupported",
+                adapter_id=self.adapter.adapter_id,
+                executor_id=self.definition.id,
+                diagnostic="non_mutable_lifecycle_requires_read_only_sandbox",
+            )
+        return self._execute(envelope, workspace=self.workspace, mutable=False)
+
+    def execute_in_workspace(
+        self,
+        envelope: ExecutionContextEnvelope,
+        workspace: Path,
+    ) -> ExecutionResult:
+        """Execute a mutable Envelope only in the runtime-provided staging workspace."""
+
+        if self.options.sandbox != "workspace-write":
+            return _failure_result(
+                summary="Lifecycle process options cannot enforce staging workspace writes.",
+                reason="governed_execution_unsupported",
+                adapter_id=self.adapter.adapter_id,
+                executor_id=self.definition.id,
+                diagnostic="mutable_lifecycle_requires_workspace_write_sandbox",
+            )
+        if not workspace.is_absolute():
+            return _failure_result(
+                summary="Lifecycle staging workspace is invalid.",
+                reason="governed_execution_unsupported",
+                adapter_id=self.adapter.adapter_id,
+                executor_id=self.definition.id,
+                diagnostic="mutable_lifecycle_workspace_not_absolute",
+            )
+        return self._execute(envelope, workspace=workspace.resolve(), mutable=True)
+
+    def _execute(
+        self,
+        envelope: ExecutionContextEnvelope,
+        *,
+        workspace: Path,
+        mutable: bool,
+    ) -> ExecutionResult:
+        """Run the shared provider-neutral process boundary for one workspace mode."""
+
+        prompt = _lifecycle_prompt(envelope, mutable=mutable)
         try:
-            permissions = resolve_non_mutable_lifecycle_permissions(envelope)
+            permissions = (
+                resolve_mutable_lifecycle_permissions(envelope)
+                if mutable
+                else resolve_non_mutable_lifecycle_permissions(envelope)
+            )
             require_lifecycle_adapter_compatibility(self.adapter, permissions)
         except Exception as exc:  # noqa: BLE001 - unsupported adapters fail as audit-safe results
             return _failure_result(
@@ -101,13 +150,13 @@ class ProcessBackedLifecycleExecutor:
                     self.definition,
                     envelope,
                     prompt=prompt,
-                    workspace=self.workspace,
+                    workspace=workspace,
                     options=options,
                 )
                 _validate_invocation(
                     invocation,
                     definition=self.definition,
-                    workspace=self.workspace,
+                    workspace=workspace,
                     prompt=prompt,
                     options=options,
                     permissions=permissions,
@@ -128,14 +177,31 @@ class ProcessBackedLifecycleExecutor:
         )
 
 
-def _lifecycle_prompt(envelope: ExecutionContextEnvelope) -> str:
+def _lifecycle_prompt(
+    envelope: ExecutionContextEnvelope,
+    *,
+    mutable: bool = False,
+) -> str:
     """Project only the immutable governed contract into a process prompt."""
 
+    boundary = (
+        (
+            "You are executing one governed mutable lifecycle stage in an isolated staging workspace.",
+            "Edit only paths authorized by write_scope inside the current workspace. The runtime ",
+            "will observe and verify actual filesystem changes; your changed-file claims are not ",
+            "authoritative.",
+        )
+        if mutable
+        else (
+            "You are executing one governed, non-mutable lifecycle stage.",
+            "Do not edit files.",
+        )
+    )
     return "\n".join(
         (
-            "You are executing one governed, non-mutable lifecycle stage.",
+            *boundary,
             "Use only the capability grants and effective permissions in this envelope.",
-            "Do not edit files, invoke ungranted tools, or claim approval, gates, outcomes,",
+            "Do not invoke ungranted tools or claim approval, gates, outcomes,",
             "transitions, or state changes. Return only the required structured result.",
             "ExecutionContextEnvelope:",
             json.dumps(envelope.to_mapping(), sort_keys=True, separators=(",", ":")),

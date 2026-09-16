@@ -46,11 +46,14 @@ LIFECYCLE_EXECUTION_PERMISSIONS: tuple[LifecycleExecutionPermission, ...] = (
     "persistent_sessions",
     "subagents",
 )
+_RUNTIME_OWNED_PERMISSION_FACTS = frozenset(
+    {"allow_isolated_parallel", "secret_environment"}
+)
 
 
 @dataclass(frozen=True)
 class ResolvedLifecyclePermissions:
-    """Exact non-mutable execution permissions derived from an Envelope."""
+    """Exact lifecycle execution permissions derived from an Envelope."""
 
     granted: tuple[LifecycleExecutionPermission, ...]
     denied: tuple[LifecycleExecutionPermission, ...]
@@ -65,10 +68,6 @@ class ResolvedLifecyclePermissions:
             raise ValueError("lifecycle permissions must be unique")
         if not granted <= known or not denied <= known or granted & denied or granted | denied != known:
             raise ValueError("lifecycle permissions must partition known permissions")
-        if "workspace_write" in granted:
-            raise ValueError("non-mutable lifecycle execution cannot grant workspace_write")
-
-
 @dataclass(frozen=True)
 class LifecycleAdapterCompatibility:
     """Adapter-owned proof that a governed lifecycle invocation is enforceable."""
@@ -99,16 +98,54 @@ def resolve_non_mutable_lifecycle_permissions(
 ) -> ResolvedLifecyclePermissions:
     """Resolve Envelope policy facts without inferring permissions from capabilities."""
 
+    permissions = _resolve_lifecycle_permissions(envelope, boundary="non_mutable_lifecycle")
+    if "workspace_write" in permissions.granted:
+        raise CoderAdapterError("non_mutable_lifecycle_workspace_write_granted")
+    return permissions
+
+
+def resolve_mutable_lifecycle_permissions(
+    envelope: ExecutionContextEnvelope,
+) -> ResolvedLifecyclePermissions:
+    """Resolve a mutable Envelope while requiring an explicit staging write grant."""
+
+    if envelope.schema_version != 5 or not all(
+        (
+            envelope.source_ref,
+            envelope.workspace_ref,
+            envelope.base_revision,
+            envelope.read_scope,
+            envelope.write_scope,
+            envelope.isolation_ref,
+        )
+    ):
+        raise CoderAdapterError("mutable_lifecycle_coordinates_incomplete")
+    permissions = _resolve_lifecycle_permissions(envelope, boundary="mutable_lifecycle")
+    if "workspace_read" not in permissions.granted:
+        raise CoderAdapterError("mutable_lifecycle_workspace_read_denied")
+    if "workspace_write" not in permissions.granted:
+        raise CoderAdapterError("mutable_lifecycle_workspace_write_denied")
+    return permissions
+
+
+def _resolve_lifecycle_permissions(
+    envelope: ExecutionContextEnvelope,
+    *,
+    boundary: str,
+) -> ResolvedLifecyclePermissions:
+    """Resolve the known permission partition for one lifecycle boundary."""
+
     declared = envelope.effective_permissions
     unknown_enabled = sorted(
         key
         for key, value in declared.items()
-        if key not in LIFECYCLE_EXECUTION_PERMISSIONS and value is True
+        if key not in LIFECYCLE_EXECUTION_PERMISSIONS
+        and key not in _RUNTIME_OWNED_PERMISSION_FACTS
+        and value is True
     )
     if unknown_enabled:
         raise CoderAdapterError(
-            "non_mutable_lifecycle_unknown_permission_granted:"
-            + ",".join(unknown_enabled)
+            f"{boundary}_unknown_permission_granted:" + ",".join(unknown_enabled)
         )
     non_boolean = sorted(
         key
@@ -117,7 +154,7 @@ def resolve_non_mutable_lifecycle_permissions(
     )
     if non_boolean:
         raise CoderAdapterError(
-            "non_mutable_lifecycle_permission_not_boolean:" + ",".join(non_boolean)
+            f"{boundary}_permission_not_boolean:" + ",".join(non_boolean)
         )
     granted = tuple(
         permission
@@ -134,7 +171,7 @@ def resolve_non_mutable_lifecycle_permissions(
             ),
         )
     except ValueError as exc:
-        raise CoderAdapterError(f"non_mutable_lifecycle_permission_invalid:{exc}") from exc
+        raise CoderAdapterError(f"{boundary}_permission_invalid:{exc}") from exc
 
 
 def require_lifecycle_adapter_compatibility(
@@ -249,7 +286,7 @@ class CoderInvocation:
 
 @dataclass(frozen=True)
 class LifecycleProcessOptions:
-    """Effective operational options for one non-mutable lifecycle process."""
+    """Effective operational options for one lifecycle process."""
 
     model: str | None
     reasoning_effort: str | None
@@ -262,8 +299,8 @@ class LifecycleProcessOptions:
     def __post_init__(self) -> None:
         """Reject unresolved or unsafe process configuration."""
 
-        if self.sandbox != "read-only":
-            raise ValueError("non-mutable lifecycle process requires read-only sandbox")
+        if self.sandbox not in {"read-only", "workspace-write"}:
+            raise ValueError("lifecycle process sandbox must be read-only or workspace-write")
         if self.timeout_seconds < 1:
             raise ValueError("lifecycle process timeout must be positive")
         if self.result_schema_path is not None and not self.result_schema_path.is_absolute():

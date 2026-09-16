@@ -340,6 +340,15 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         and "only_deterministic_mutable_fake_supported" in mutable_source
         and "not isinstance(executor, DeterministicMutableFake)" in configured_source
     )
+    mutable_external_seam = all(
+        marker in mutable_source
+        for marker in (
+            "StagingWorkspaceExecutor",
+            "execute_in_workspace",
+            "staging_workspace(read_scope=coordinates.read_scope)",
+            "recover_staged_mutable_execution",
+        )
+    )
     lifecycle_implementations = _process_lifecycle_executor_implementations(root)
     from agentsorch.execution.adapters import get_coder_adapter
 
@@ -378,7 +387,7 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         mutable = policy.mutable_execution is not None
         runtime_fake_only = mutable and fake_type_enforced
         fake_only = runtime_fake_only or not capable_non_fake
-        generic_seam = not mutable
+        generic_seam = not mutable or mutable_external_seam
         process_backed_bindings = tuple(
             binding.id
             for binding in capable
@@ -419,7 +428,12 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
                 executor_contract=(
                     "exact DeterministicMutableFake + MutableCapabilities"
                     if runtime_fake_only
-                    else "LifecycleExecutor.execute(ExecutionContextEnvelope) -> ExecutionResult"
+                    else (
+                        "LifecycleExecutor.execute_in_workspace("
+                        "ExecutionContextEnvelope, staging_workspace) -> ExecutionResult"
+                        if mutable
+                        else "LifecycleExecutor.execute(ExecutionContextEnvelope) -> ExecutionResult"
+                    )
                 ),
                 configured_bindings=tuple(
                     f"{item.id}:{item.implementation_kind}" for item in bindings
@@ -434,10 +448,14 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
             )
         )
         seam_detail = (
-            f"{stage_id} reaches the generic LifecycleExecutor contract; A1 does not "
-            "change its selected organization binding"
+            (
+                f"{stage_id} reaches the generic governed mutable staging contract"
+                if mutable
+                else f"{stage_id} reaches the generic LifecycleExecutor contract; "
+                "A1 does not change its selected organization binding"
+            )
             if generic_seam
-            else f"{stage_id} does not expose the non-mutable generic LifecycleExecutor contract"
+            else f"{stage_id} does not expose a generic LifecycleExecutor contract"
         )
         checks.append(
             _check(
@@ -466,7 +484,10 @@ def _stage_audits(root: Path) -> tuple[tuple[StageAudit, ...], tuple[Check, ...]
         real_detail = (
             f"{stage_id} has a real process-backed LifecycleExecutor wired to Codex"
             if real_codex
-            else f"{stage_id}: {'; '.join(blockers)}"
+            else (
+                f"A2 BLOCKED_BY_EXECUTOR_CAPABILITY — {stage_id}: "
+                f"{'; '.join(blockers)}"
+            )
         )
         checks.append(
             _check(
