@@ -16,6 +16,10 @@ trap 'rm -f "$log_file"' EXIT
   --python "$PYTHON" \
   --candidate-budget "$BUDGET" | tee "$log_file"
 artifact_dir="$(tail -n 1 "$log_file")"
+"$PYTHON" "$FAMILY_ROOT/check_artifact.py" \
+  "$artifact_dir" \
+  --scenario "$SCENARIO" \
+  --retrieval-mode dense
 "$PYTHON" "$FAMILY_ROOT/validate.py" \
   "$artifact_dir/execution.json" \
   "$FAMILY_ROOT/ground-truth.json" \
