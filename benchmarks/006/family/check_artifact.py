@@ -10,6 +10,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 SPECS_PATH = HERE / "specs.json"
+FROZEN_RRF_K = 60
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -70,6 +71,17 @@ def check(artifact_dir: Path, scenario_id: str, retrieval_mode: str) -> dict[str
     if drift:
         raise ValueError(f"frozen Benchmark 006-family artifact drift: {drift!r}")
 
+    rrf_k: int | None = None
+    if retrieval_mode == "hybrid":
+        from agentsorch.knowledge.fusion import DEFAULT_RRF_K
+
+        if DEFAULT_RRF_K != FROZEN_RRF_K:
+            raise ValueError(
+                f"frozen Benchmark 006-family RRF k drift: "
+                f"actual={DEFAULT_RRF_K!r}, expected={FROZEN_RRF_K!r}"
+            )
+        rrf_k = DEFAULT_RRF_K
+
     result = {
         "schema_version": 1,
         "scenario_id": scenario_id,
@@ -80,6 +92,7 @@ def check(artifact_dir: Path, scenario_id: str, retrieval_mode: str) -> dict[str
         "corpus_checksum": scenario["corpus_checksum"],
         "projection_fingerprint": scenario["projection_fingerprint"],
         "embedding_identity": embedding if retrieval_mode in {"dense", "hybrid"} else None,
+        "fusion": {"strategy": "rrf", "k": rrf_k} if retrieval_mode == "hybrid" else None,
     }
     (artifact_dir / "frozen-contract.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n",
