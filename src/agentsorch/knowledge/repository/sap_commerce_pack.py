@@ -124,6 +124,7 @@ class SapCommerceTypeSystemCodec:
             evidence = SapCommerceTypeSystemEvidence.from_mapping(
                 cast(Mapping[str, object], raw_evidence)
             )
+            _validate_type_system_evidence_shape(evidence, index)
             unit = SapCommerceTypeSystemUnit(
                 evidence=evidence,
                 line_start=line_start,
@@ -198,7 +199,7 @@ class SapCommerceTypeSystemEnricher:
         source: SafeSource,
         document: KnowledgeDocument,
     ) -> KnowledgeDocument:
-        """Attach only type-system units owned by the current canonical chunk."""
+        """Attach only type-system units represented by the current canonical chunk."""
 
         if not source.relative.casefold().endswith("-items.xml"):
             return document
@@ -389,6 +390,39 @@ def _type_system_unit_to_mapping(unit: SapCommerceTypeSystemUnit) -> dict[str, o
         "line_start": unit.line_start,
         "line_end": unit.line_end,
     }
+
+
+def _validate_type_system_evidence_shape(
+    evidence: SapCommerceTypeSystemEvidence,
+    index: int,
+) -> None:
+    fields = {
+        "item-type": "item_type",
+        "attribute": "attribute",
+        "relation": "relation",
+        "enum-type": "enum_type",
+        "collection-type": "collection_type",
+        "map-type": "map_type",
+    }
+    expected = fields.get(evidence.kind)
+    if expected is None:
+        raise ValueError(
+            f"SAP Commerce type-system unit {index} has unsupported evidence kind {evidence.kind!r}"
+        )
+    populated = tuple(
+        field
+        for field in fields.values()
+        if getattr(evidence, field) is not None
+    )
+    if populated != (expected,):
+        raise ValueError(
+            f"SAP Commerce type-system unit {index} evidence kind {evidence.kind!r} "
+            f"requires only {expected!r}"
+        )
+    if not evidence.symbol_name.strip(". "):
+        raise ValueError(
+            f"SAP Commerce type-system unit {index} requires a non-empty semantic symbol"
+        )
 
 
 def _positive_line(value: object, index: int, field: str) -> int:
