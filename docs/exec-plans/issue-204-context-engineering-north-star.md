@@ -20,7 +20,7 @@ The issue must establish a reproducible answer to:
 - `docs/AGENTS.md`
 - `tests/AGENTS.md`
 - `docs/context-need.md`
-- current ContextView / ContextProjector contracts and implementation when instrumentation work begins
+- current ContextView / ContextProjector contracts
 - `skills/agentsorch-architecture-guardian/references/architecture-invariants.md`, especially AG-09, AG-10, AG-11, AG-15, AG-16 and AG-20
 - #184 governed benchmark executor contract
 
@@ -37,10 +37,11 @@ The issue must establish a reproducible answer to:
 
 - a documented backend-neutral North-Star evaluation contract;
 - a versioned evaluator-only evidence schema;
-- deterministic calculation of required-evidence coverage, useful-context yield and guardrail metrics;
+- deterministic required-evidence coverage, useful-context yield and guardrail metrics;
 - evidence-derived failure attribution where stage telemetry exists;
-- explicit instrumentation gaps where historical/runtime evidence cannot support a metric;
+- explicit instrumentation gaps where evidence cannot support a metric;
 - retrospective evaluation of existing heterogeneous evidence where scientifically valid;
+- post-execution adapter integrated with the governed 006-family drivers;
 - governed execution proof through #184;
 - recorded ADR/no-ADR decision based on exercised evidence.
 
@@ -60,66 +61,70 @@ The issue must establish a reproducible answer to:
 - Ground Truth and evaluator annotations remain offline/evaluator-only — AG-15/AG-16.
 - `Projection v3` and `ContextProjector` remain distinct boundaries.
 - `acquisition != fusion != reranking != selection != satisfaction != projection`.
-- the diagnostic path distinguishes `Resolver Selection -> Satisfaction -> ContextProjector`; selected evidence is not automatically satisfying evidence.
+- Acquisition/Ranking are observed at the governed global candidate-pool boundary because Resolver may reuse candidates across Needs.
+- Resolver Selection and RequirementSatisfaction remain per-Need boundaries.
 - the primary evaluation boundary is the bounded `ContextView`; stage-local metrics remain diagnostic.
 - required evidence may use frozen acceptable-evidence groups when multiple artifacts materially establish the same fact; this never becomes runtime retrieval metadata.
 - macro scenario aggregation is primary for heterogeneous suites; micro aggregation is supplementary.
 - fixed-budget treatments receive no free candidate/context budget.
-- #184 remains the execution/orchestration authority; North-Star metric meaning belongs to evaluator artifacts, not the generic executor.
+- #184 remains execution/orchestration authority; metric meaning belongs to evaluator artifacts inside the payload, not the generic executor.
 
 ## Affected contracts / files
 
-Initial slice:
+Evaluator contract and implementation:
 
 - `docs/benchmarks/context-engineering-north-star.md`
 - `docs/benchmarks/context-north-star-retrospective-006-family.md`
 - `benchmarks/evaluation/context-evaluation.schema.json`
 - `benchmarks/evaluation/core.py`
+- `benchmarks/evaluation/native_execution.py`
 - `benchmarks/evaluation/__init__.py`
 - `tests/test_context_evaluation.py`
+- `tests/test_context_evaluation_native.py`
+- `tests/test_context_evaluation_driver_boundary.py`
 
-Later slices may add:
+Post-execution integration:
 
-- retrospective 006-family annotation/evidence adapters under benchmark scope;
-- narrowly scoped instrumentation only where the evaluator proves a concrete evidence gap;
-- benchmark manifests/drivers required to exercise the evaluator through #184.
+- `benchmarks/006/family/evaluate-context.sh`
+- Solr lexical/dense/hybrid wrappers;
+- OpenSearch lexical/dense/hybrid wrappers;
+- Qdrant dense/hybrid wrappers.
 
-Product runtime files are not affected by the initial slice.
+No product runtime file under `src/agentsorch/**` is changed by this work.
 
 ## Risks and failure modes
 
-- GT/evaluator metadata accidentally leaks into product runtime or retrieval behavior.
-- a metric rewards high useful-context ratio while mandatory evidence is missing.
-- exact historical file paths are treated as the only acceptable proof when equivalent evidence exists.
-- duplicate/irrelevant classifications are accepted as arbitrary caller assertions without deterministic/evaluator evidence.
-- Resolver selection is mistaken for ContextNeed satisfaction.
-- failure attribution is guessed rather than derived from observed stage boundaries.
-- missing historical telemetry is silently interpreted as success/failure instead of an instrumentation gap.
-- macro aggregation hides a corpus-level correctness regression.
-- a treatment wins because it received more candidate/context budget or exceeded the allowed operational envelope.
-- generic #184 executor becomes coupled to retrieval-specific metric semantics.
-- thresholds are chosen after holdout results are seen.
+- GT/evaluator metadata leaks into product runtime or retrieval behavior;
+- useful-context ratio hides missing mandatory evidence;
+- exact historical paths are treated as the only acceptable proof despite valid frozen alternatives;
+- duplicate/irrelevant classifications are accepted as arbitrary caller assertions;
+- Resolver selection is mistaken for ContextNeed satisfaction;
+- Need-specific query ranking is mistaken for the global pool even though Resolver may reuse candidates across Needs;
+- failure attribution is guessed rather than derived;
+- missing telemetry is interpreted as success/failure rather than an instrumentation gap;
+- macro aggregation hides corpus-level correctness regression;
+- a treatment wins through extra candidate/context budget or an undeclared operational envelope;
+- generic #184 executor becomes coupled to retrieval-specific metric semantics;
+- thresholds are chosen after holdout outcomes are seen.
 
 ## Acceptance evidence
 
 | AC | Behavior to prove | Test(s) / evidence | Evidence/file | Status |
 |---|---|---|---|---|
-| AC-01 | Backend-neutral North-Star statement and metric semantics are documented | architecture review | `docs/benchmarks/context-engineering-north-star.md` | implemented; validation pending |
-| AC-02 | Required evidence supports frozen acceptable alternatives without runtime leakage | evaluator unit tests + contract review | `benchmarks/evaluation/core.py`, schema, tests | implemented; validation pending |
-| AC-03 | Required Evidence Coverage and Useful Context Yield are deterministic under declared measurement mode | unit tests | `tests/test_context_evaluation.py` | implemented; validation pending |
-| AC-04 | False coverage, irrelevant context, duplicate context and unresolved needs remain explicit guardrails | unit tests | `tests/test_context_evaluation.py` | implemented; validation pending |
-| AC-05 | Macro and micro aggregation are distinct and reproducible | unit tests | `tests/test_context_evaluation.py` | implemented; validation pending |
-| AC-06 | Loss boundary is derived from observed acquisition/ranking/selection/satisfaction/ContextView evidence; missing telemetry becomes unknown/gap | unit tests | `tests/test_context_evaluation.py` | implemented; validation pending |
-| AC-07 | Evaluator artifacts have deterministic versioned identity and schema validation | unit tests | `context-evaluation.schema.json`, `core.py` | implemented; validation pending |
-| AC-08 | Existing 006/006A/006B/006C evidence is evaluated only where inputs are actually present | retrospective evidence report | `docs/benchmarks/context-north-star-retrospective-006-family.md` | complete |
-| AC-09 | Missing historical/runtime inputs are recorded separately as instrumentation gaps | retrospective/evaluator evidence | retrospective report + evaluator `instrumentation_gaps` | complete for historical audit; runtime follow-up pending |
-| AC-10 | At least one governed run exercises the contract through #184 without moving metric semantics into the executor | governed benchmark artifact | pending | pending |
-| AC-11 | PROMOTE/NEUTRAL/REGRESSION/INCONCLUSIVE decision semantics are exercised with predeclared thresholds/guardrails where applicable | comparison/report | pending | pending |
-| AC-12 | ADR/no-ADR decision is recorded after cross-treatment evidence | issue decision record | pending | pending |
+| AC-01 | Backend-neutral North-Star statement and metric semantics | architecture review | `docs/benchmarks/context-engineering-north-star.md` | implemented; CI/review pending |
+| AC-02 | Frozen acceptable evidence without runtime leakage | evaluator + driver boundary tests | evaluator files + `tests/test_context_evaluation_driver_boundary.py` | implemented; CI pending |
+| AC-03 | Required Evidence Coverage and Useful Context Yield deterministic | unit tests | `tests/test_context_evaluation.py`, `tests/test_context_evaluation_native.py` | implemented; CI pending |
+| AC-04 | False coverage, irrelevant, duplicate and unresolved guardrails explicit | unit tests | evaluator tests | implemented; CI pending |
+| AC-05 | Macro and micro aggregation distinct/reproducible | unit tests | `tests/test_context_evaluation.py` | implemented; CI pending |
+| AC-06 | Loss boundary derived across acquisition/ranking/selection/satisfaction/ContextView | unit + historical artifact audit | evaluator tests + retrospective | implemented; CI pending |
+| AC-07 | Versioned deterministic evaluator artifact identity/schema | unit tests | schema + evaluator tests | implemented; CI pending |
+| AC-08 | 006/006A/006B/006C historical evidence used only where inputs exist | retrospective audit | retrospective document | complete |
+| AC-09 | Missing inputs become instrumentation gaps, not invented metrics | adapter tests + retrospective audit | evaluator adapter + retrospective | implemented; CI pending |
+| AC-10 | Governed #184 run emits evaluator evidence without moving semantics into executor | governed benchmark artifact | `context-evaluation.json` inside #184 payload | pending run |
+| AC-11 | PROMOTE/NEUTRAL/REGRESSION/INCONCLUSIVE semantics exercised under predeclared criteria | comparison/report | pending | pending |
+| AC-12 | ADR/no-ADR decision after cross-treatment evidence | issue decision record | pending | pending |
 
 ## Retrospective finding from #123
-
-The preserved #123 evidence exposed the exact reason this contract is needed:
 
 ```text
 hybrid candidate opportunity: 14/15 GT
@@ -128,43 +133,44 @@ resolved required ContextNeeds: 0/8
 final ContextViews produced: 0/4
 ```
 
-This does not reclassify #123 and does not prove a retrieval regression. It demonstrates that candidate-pool recall is insufficient as a final context-quality metric and that Selection, Satisfaction and ContextView production must remain separately observable.
+This does not reclassify #123 and does not prove a retrieval regression. It demonstrates that candidate-pool recall is insufficient as a final context-quality metric.
 
-The descriptive retrospective therefore reports:
+The preserved artifact also proved that current runtime evidence already contains the required per-Need stage facts:
 
-- final ContextView Required Evidence Coverage: `0/8 = 0.0` under the documented Need-level alternative mapping;
-- Useful Context Yield: `N/A` because no bounded ContextView exists;
-- Unresolved Need Rate: `8/8 = 1.0`;
-- North-Star False Coverage Rate: `N/A` because zero Needs were reported covered;
-- ContextView irrelevant/duplicate ratios: `N/A` because no ContextView exists.
+- `report.selected` + `candidate_need_associations` derive per-Need Resolver selection;
+- `candidate_need_evaluations` derives per-Need RequirementSatisfaction;
+- `LifecycleContextView v2` and ContextProjector telemetry already expose final evidence identities, projection actions, coverage loss and budget data when a view is produced.
 
-See `docs/benchmarks/context-north-star-retrospective-006-family.md` for provenance, limitations and instrumentation-readiness classification.
+Therefore no new product-runtime telemetry contract is currently justified for Selection or Satisfaction.
 
 ## Negative assertions
 
 - evaluator code performs no retrieval/provider/network/runtime calls;
 - benchmark annotations never become query hints, boosts, filters, Resolver input or ContextProjector policy;
-- no product runtime source under `src/agentsorch/**` changes in the initial evaluator-contract slice;
-- no treatment receives additional candidate/context budget merely because it adds intent conditioning, graph expansion or reranking;
-- no selected candidate is treated as satisfying evidence without the satisfaction boundary proving it;
+- no `src/agentsorch/**` change is required for the current evaluator/integration slice;
+- no treatment receives extra candidate/context budget;
+- no selected candidate is treated as satisfying evidence without RequirementSatisfaction evidence;
+- no absence from Ground Truth is automatically classified as irrelevant;
 - no unknown stage is guessed when evidence cannot isolate the boundary;
-- no historical metric is fabricated when required artifacts are absent.
+- no historical metric is fabricated when required artifacts are absent;
+- all family wrappers invoke evaluation only after runtime execution and frozen validation/check steps.
 
 ## Open questions
 
-- Which minimal per-Need selection/satisfaction observations should be captured durably in future benchmark/runtime evidence without adding evaluator semantics to product state?
-- Can existing ContextView records already provide stable item identity + token accounting, or is a narrow benchmark observation adapter sufficient?
-- After exercising multiple treatments, does this philosophy warrant a dedicated ADR or remain an evaluation/harness contract?
+- Does a governed #184 run preserve enough parent identity inside/beside `context-evaluation.json` for downstream comparison without changing the generic executor contract?
+- Which produced ContextViews expose exact per-item token counts versus requiring item-weighted approximation?
+- What operational latency/cost envelope should a future treatment predeclare before promotion evaluation?
+- After exercising multiple treatment classes, does this philosophy warrant a dedicated ADR or remain an evaluation/harness contract?
 
 ## Implementation notes
 
-Implement in slices:
+Slices:
 
-1. contract + evaluator schema + deterministic metrics;
-2. retrospective evidence audit/adapters for 006-family;
-3. narrowly scoped instrumentation gaps, if any;
-4. governed #184 execution and comparison proof;
-5. ADR/no-ADR decision.
+1. contract + evaluator schema + deterministic metrics — implemented, validation pending;
+2. retrospective evidence audit — complete;
+3. post-execution native adapter + backend-neutral 006-family integration — implemented, validation pending;
+4. governed #184 execution and comparison proof — pending;
+5. ADR/no-ADR decision — pending.
 
 Do not combine a retrieval treatment change with evaluator/instrumentation work in the same causal benchmark.
 
@@ -180,15 +186,15 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
-Additionally for this benchmark evaluator slice:
+Evaluator slice:
 
 ```bash
-ruff check benchmarks/evaluation tests/test_context_evaluation.py
-pytest -q tests/test_context_evaluation.py
+ruff check benchmarks/evaluation tests/test_context_evaluation.py tests/test_context_evaluation_native.py tests/test_context_evaluation_driver_boundary.py
+pytest -q tests/test_context_evaluation.py tests/test_context_evaluation_native.py tests/test_context_evaluation_driver_boundary.py tests/test_benchmark_006_family.py
 ```
 
 ## Completion record
 
 - final status: pending
 - merged PR: pending
-- residual risks: current HEAD validation, future per-Need selection/satisfaction telemetry and governed #184 execution proof remain pending
+- residual risks: current HEAD validation, governed #184 proof, operational guardrail calibration and ADR/no-ADR decision
