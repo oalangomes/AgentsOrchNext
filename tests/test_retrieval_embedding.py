@@ -4,7 +4,9 @@ import ast
 from io import BytesIO
 import json
 from pathlib import Path
+from typing import Self
 from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -57,7 +59,7 @@ def test_ollama_embedding_batches_large_requests_without_reordering(
         def __init__(self, raw: bytes) -> None:
             self.raw = raw
 
-        def __enter__(self) -> Response:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *args: object) -> None:
@@ -66,9 +68,9 @@ def test_ollama_embedding_batches_large_requests_without_reordering(
         def read(self) -> bytes:
             return self.raw
 
-    def fake_urlopen(request: object, *, timeout: float) -> Response:
+    def fake_urlopen(request: Request, *, timeout: float) -> Response:
         assert timeout == 30.0
-        raw_data = getattr(request, "data")
+        raw_data = request.data
         assert isinstance(raw_data, bytes)
         payload = json.loads(raw_data.decode("utf-8"))
         inputs = payload["input"]
