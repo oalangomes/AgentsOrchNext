@@ -84,7 +84,8 @@ def _raw_evaluation(*, measurement_mode: str = "token_weighted") -> dict:
                 "stage_observation": {
                     "acquired_evidence_ids": ["service.py", "controller.py"],
                     "ranked_evidence_ids": ["service.py", "controller.py"],
-                    "resolver_accepted_evidence_ids": ["service.py", "controller.py"],
+                    "selected_evidence_ids": ["service.py", "controller.py"],
+                    "satisfying_evidence_ids": ["service.py", "controller.py"],
                     "executor_status": "not_evaluated",
                 },
             },
@@ -116,7 +117,8 @@ def _raw_evaluation(*, measurement_mode: str = "token_weighted") -> dict:
                 "stage_observation": {
                     "acquired_evidence_ids": ["test_service.py"],
                     "ranked_evidence_ids": ["test_service.py"],
-                    "resolver_accepted_evidence_ids": ["test_service.py"],
+                    "selected_evidence_ids": ["test_service.py"],
+                    "satisfying_evidence_ids": ["test_service.py"],
                     "executor_status": "not_evaluated",
                 },
             },
@@ -160,7 +162,7 @@ def test_duplicate_ratio_is_derived_from_equivalence_not_caller_boolean() -> Non
     )
 
 
-def test_missing_required_group_is_attributed_to_context_projector_from_stage_evidence() -> None:
+def test_satisfying_evidence_missing_from_context_is_context_projector_loss() -> None:
     artifact = build_context_evaluation(_raw_evaluation())
 
     assert artifact["needs"][0]["failure_attributions"] == [
@@ -168,42 +170,38 @@ def test_missing_required_group_is_attributed_to_context_projector_from_stage_ev
             "group_id": "controller-contract",
             "stage": "context_projector",
             "reason": (
-                "acceptable Resolver-accepted evidence was absent from the bounded "
-                "ContextView"
+                "acceptable satisfying evidence was absent from the bounded ContextView"
             ),
         }
     ]
     assert artifact["instrumentation_gaps"] == []
 
 
-def test_failure_attribution_distinguishes_acquisition_ranking_and_resolver() -> None:
+def test_selected_evidence_that_does_not_satisfy_is_not_projector_loss() -> None:
+    raw = _raw_evaluation()
+    raw["needs"][0]["stage_observation"]["satisfying_evidence_ids"] = ["service.py"]
+
+    artifact = build_context_evaluation(raw)
+
+    attribution = artifact["needs"][0]["failure_attributions"][0]
+    assert attribution["stage"] == "satisfaction"
+    assert "not recorded as satisfying evidence" in attribution["reason"]
+
+
+def test_failure_attribution_distinguishes_acquisition_ranking_and_selection() -> None:
     cases = [
-        (
-            "acquisition",
-            [],
-            [],
-            [],
-        ),
-        (
-            "ranking_fusion",
-            ["controller.py"],
-            [],
-            [],
-        ),
-        (
-            "resolver",
-            ["controller.py"],
-            ["controller.py"],
-            [],
-        ),
+        ("acquisition", [], [], []),
+        ("ranking_fusion", ["controller.py"], [], []),
+        ("resolver_selection", ["controller.py"], ["controller.py"], []),
     ]
 
-    for expected_stage, acquired, ranked, accepted in cases:
+    for expected_stage, acquired, ranked, selected in cases:
         raw = _raw_evaluation()
         observation = raw["needs"][0]["stage_observation"]
         observation["acquired_evidence_ids"] = ["service.py", *acquired]
         observation["ranked_evidence_ids"] = ["service.py", *ranked]
-        observation["resolver_accepted_evidence_ids"] = ["service.py", *accepted]
+        observation["selected_evidence_ids"] = ["service.py", *selected]
+        observation["satisfying_evidence_ids"] = ["service.py"]
 
         artifact = build_context_evaluation(raw)
 
@@ -211,7 +209,20 @@ def test_failure_attribution_distinguishes_acquisition_ranking_and_resolver() ->
         assert attribution["stage"] == expected_stage
 
 
-def test_missing_stage_telemetry_remains_unknown_and_records_instrumentation_gap() -> None:
+def test_missing_satisfaction_telemetry_does_not_guess_projector_or_satisfaction() -> None:
+    raw = _raw_evaluation()
+    raw["needs"][0]["stage_observation"]["satisfying_evidence_ids"] = None
+
+    artifact = build_context_evaluation(raw)
+
+    attribution = artifact["needs"][0]["failure_attributions"][0]
+    assert attribution["stage"] == "unknown"
+    assert artifact["instrumentation_gaps"] == [
+        "need-1: stage attribution unavailable for required group controller-contract"
+    ]
+
+
+def test_missing_all_stage_telemetry_remains_unknown_and_records_gap() -> None:
     raw = _raw_evaluation()
     raw["needs"][0].pop("stage_observation")
 
@@ -253,17 +264,36 @@ def test_executor_failure_is_attributed_only_after_required_context_is_complete(
     ]
 
 
-def test_stage_observation_fails_closed_when_later_stage_invents_evidence() -> None:
+def test_stage_observation_fails_closed_when_selection_invents_ranked_evidence() -> None:
     raw = _raw_evaluation()
     raw["needs"][0]["stage_observation"] = {
         "acquired_evidence_ids": ["service.py"],
         "ranked_evidence_ids": ["service.py"],
-        "resolver_accepted_evidence_ids": ["service.py", "controller.py"],
+        "selected_evidence_ids": ["service.py", "controller.py"],
+        "satisfying_evidence_ids": [],
         "executor_status": "not_evaluated",
     }
 
     with pytest.raises(ContextEvaluationError, match="must be a subset of ranked evidence"):
         build_context_evaluation(raw)
+
+
+def test_empty_context_view_has_zero_required_coverage_and_undefined_yield() -> None:
+    raw = _raw_evaluation()
+    need = raw["needs"][0]
+    need["system_status"] = "unresolved"
+    need["context_items"] = []
+    need["stage_observation"]["satisfying_evidence_ids"] = []
+
+    artifact = build_context_evaluation(raw)
+
+    metrics = artifact["needs"][0]["metrics"]
+    assert metrics["required_evidence_coverage"] == 0.0
+    assert metrics["useful_context_yield"] is None
+    assert metrics["irrelevant_context_ratio"] is None
+    assert metrics["duplicate_context_ratio"] is None
+    assert metrics["false_coverage"] is False
+    assert metrics["unresolved"] is True
 
 
 def test_aggregate_reports_macro_and_micro_without_hiding_required_groups() -> None:
@@ -295,7 +325,7 @@ def test_item_weighted_approximation_does_not_require_token_counts() -> None:
     artifact = build_context_evaluation(raw)
 
     assert artifact["evaluator"]["measurement_mode"] == "item_weighted_approximation"
-    assert artifact["needs"][0]["metrics"]["useful_context_yield"] == pytest.approx(0.5)
+    assert artifact["needs"][0]["metrics"]["useful_context_yield"] == pytest.approx(0.75)
 
 
 def test_token_weighted_mode_fails_closed_without_token_count() -> None:
