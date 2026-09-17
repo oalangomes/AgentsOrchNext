@@ -21,13 +21,12 @@ from agentsorch.knowledge.repository.semantic import (
     decode_semantic_evidence,
     encode_semantic_evidence,
 )
-from agentsorch.knowledge.repository.semantic_indexing import (
-    KnowledgeDocumentEnricher,
-    KnowledgeSourceInterpreter,
-    KnowledgeSourceUnit,
-)
+from agentsorch.knowledge.repository.semantic_indexing import KnowledgeSourceUnit
 
 _SUPPORTED_OPERATIONS = frozenset({"INSERT_UPDATE", "INSERT", "UPDATE", "REMOVE"})
+_IMPEX_IDENTIFIER = re.compile(r"^[A-Za-z_@&][A-Za-z0-9_.@&-]*$")
+_IMPEX_EXPRESSION = re.compile(r"^[A-Za-z0-9_.$@&(),:\- \t]+$")
+_MACRO_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 _JAVA_CLASS = re.compile(
     r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$"
 )
@@ -218,28 +217,31 @@ def _unit_to_mapping(unit: SapCommerceImpexUnit) -> dict[str, object]:
 def _validate_header_evidence(evidence: SapCommerceImpexHeaderEvidence) -> None:
     if evidence.operation not in _SUPPORTED_OPERATIONS:
         raise ValueError(f"unsupported SAP Commerce ImpEx operation {evidence.operation!r}")
-    if not evidence.item_type.strip():
-        raise ValueError("SAP Commerce ImpEx item type must not be empty")
+    if _IMPEX_IDENTIFIER.fullmatch(evidence.item_type) is None:
+        raise ValueError("SAP Commerce ImpEx item type is not a safe structural identifier")
     if evidence.processor and _JAVA_CLASS.fullmatch(evidence.processor) is None:
         raise ValueError("SAP Commerce ImpEx processor must be a safe Java class reference")
+    for macro in evidence.referenced_macros:
+        if _MACRO_NAME.fullmatch(macro) is None:
+            raise ValueError("SAP Commerce ImpEx referenced macro is invalid")
     for column in evidence.columns:
-        if not column.name.strip() or not column.expression.strip():
-            raise ValueError("SAP Commerce ImpEx columns require name and expression")
+        if _IMPEX_IDENTIFIER.fullmatch(column.name) is None:
+            raise ValueError("SAP Commerce ImpEx column name is not a safe identifier")
+        if _IMPEX_EXPRESSION.fullmatch(column.expression) is None:
+            raise ValueError("SAP Commerce ImpEx column expression is not structurally safe")
+        if any(_IMPEX_IDENTIFIER.fullmatch(item) is None for item in column.reference_path):
+            raise ValueError("SAP Commerce ImpEx reference path contains an invalid identifier")
+        if column.source_macro and _MACRO_NAME.fullmatch(column.source_macro) is None:
+            raise ValueError("SAP Commerce ImpEx source macro is invalid")
         if column.translator and _JAVA_CLASS.fullmatch(column.translator) is None:
             raise ValueError("SAP Commerce ImpEx translator must be a safe Java class reference")
+        if any("\r" in key or "\n" in key or not key.strip() for key in column.modifier_keys):
+            raise ValueError("SAP Commerce ImpEx column modifier key is invalid")
+    if any("\r" in key or "\n" in key or not key.strip() for key in evidence.modifier_keys):
+        raise ValueError("SAP Commerce ImpEx header modifier key is invalid")
 
 
 def _positive_line(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"SAP Commerce ImpEx {field} must be a positive integer")
     return value
-
-
-__all__ = [
-    "SapCommerceImpexCodec",
-    "SapCommerceImpexEnricher",
-    "SapCommerceImpexSourceInterpreter",
-    "sap_commerce_impex_evidence_from_document",
-    "KnowledgeDocumentEnricher",
-    "KnowledgeSourceInterpreter",
-]
