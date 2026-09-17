@@ -179,10 +179,10 @@ class SapCommerceSpringBeanEvidence:
         if self.factory_bean:
             values.append(self.factory_bean)
         values.extend(self.depends_on)
-        for item in self.property_references:
-            values.extend(item.targets)
+        for property_reference in self.property_references:
+            values.extend(property_reference.targets)
         values.extend(self.constructor_references)
-        values.extend(item.target for item in self.namespace_references)
+        values.extend(reference.target for reference in self.namespace_references)
         return _dedupe(tuple(values))
 
     def to_mapping(self) -> dict[str, object]:
@@ -535,8 +535,8 @@ class _SpringHandler(ContentHandler):
             self.beans[-1].namespace_references.extend(references)
             return
         if self.collections:
-            for item in references:
-                self._add_collection_reference(item.target)
+            for reference in references:
+                self._add_collection_reference(reference.target)
             return
         unit_name = attrs.get("id") or attrs.get("name") or f"{name}:wiring"
         self._append(
@@ -744,12 +744,18 @@ def render_sap_commerce_spring_unit(evidence: SapCommerceSpringEvidence) -> str:
             lines.append("aliases: " + ", ".join(bean.aliases))
         if bean.depends_on:
             lines.append("depends_on: " + ", ".join(bean.depends_on))
-        for item in bean.property_references:
-            lines.append(f"property_ref {item.name}: " + ", ".join(item.targets))
+        for property_reference in bean.property_references:
+            lines.append(
+                f"property_ref {property_reference.name}: "
+                + ", ".join(property_reference.targets)
+            )
         if bean.constructor_references:
             lines.append("constructor_refs: " + ", ".join(bean.constructor_references))
-        for item in bean.namespace_references:
-            lines.append(f"{item.element}.{item.attribute}: {item.target}")
+        for namespace_reference in bean.namespace_references:
+            lines.append(
+                f"{namespace_reference.element}.{namespace_reference.attribute}: "
+                f"{namespace_reference.target}"
+            )
     elif evidence.alias is not None:
         lines.append(f"target: {evidence.alias.name}")
     elif evidence.imported_resource is not None:
@@ -757,8 +763,11 @@ def render_sap_commerce_spring_unit(evidence: SapCommerceSpringEvidence) -> str:
     elif evidence.component_scan is not None:
         lines.append("base_packages: " + ", ".join(evidence.component_scan.base_packages))
     elif evidence.namespace_wiring is not None:
-        for item in evidence.namespace_wiring.references:
-            lines.append(f"{item.element}.{item.attribute}: {item.target}")
+        for namespace_reference in evidence.namespace_wiring.references:
+            lines.append(
+                f"{namespace_reference.element}.{namespace_reference.attribute}: "
+                f"{namespace_reference.target}"
+            )
     elif evidence.collection_wiring is not None:
         lines.append("references: " + ", ".join(evidence.collection_wiring.references))
     return "\n".join(lines) + "\n"
