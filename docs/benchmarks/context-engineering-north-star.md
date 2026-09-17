@@ -18,7 +18,8 @@ This is a multi-dimensional evaluation contract, not a single opaque score.
 ContextNeed
   -> Acquisition
   -> Ranking / Fusion
-  -> Resolver
+  -> Resolver Selection
+  -> Satisfaction
   -> ContextProjector
   -> ContextView
   -> Executor
@@ -27,8 +28,10 @@ ContextNeed
 The stages remain distinct:
 
 ```text
-acquisition != fusion != reranking != selection != satisfaction
+acquisition != fusion != reranking != selection != satisfaction != projection
 ```
+
+Selection means evidence was retained/selected by the governed resolution path. Satisfaction means that selected or otherwise governed evidence actually met the `ContextNeed` satisfaction contract. Evidence may be useful enough to navigate or select without being sufficient to satisfy a Need.
 
 `Projection v3` is a repository retrieval representation. `ContextProjector` is the downstream bounded composition step. They are not interchangeable concepts.
 
@@ -42,7 +45,7 @@ Results MAY be aggregated to corpus and benchmark-suite views, but the per-scena
 
 ## Evaluator-only evidence model
 
-Ground Truth and evaluator annotations MUST NOT influence query planning, acquisition, ranking, Resolver behavior, projection, `ContextView` composition or executor behavior.
+Ground Truth and evaluator annotations MUST NOT influence query planning, acquisition, ranking, Resolver behavior, satisfaction, projection, `ContextView` composition or executor behavior.
 
 A required fact SHOULD be modeled as a required-evidence group rather than an exact file path whenever multiple independently acceptable artifacts can establish the same fact.
 
@@ -98,6 +101,8 @@ The report MUST state the concrete budget, for example `@2K`, `@4K` or `@8K`.
 
 If exact token accounting is unavailable in historical artifacts, an item-weighted approximation MAY be reported only when clearly labeled as an approximation. It MUST NOT be mixed with token-weighted results as if directly comparable.
 
+When no bounded `ContextView` exists, Useful Context Yield is not applicable/undefined because there is no final-context denominator. It MUST NOT be silently reported as zero.
+
 ## Guardrail metrics
 
 ### False Coverage
@@ -150,31 +155,37 @@ The following remain important diagnostic evidence but are not the North Star in
 - fusion promotion/demotion;
 - reranker promotion/demotion;
 - graph-only recovery and relationship contribution;
-- Resolver rejection reason;
+- Resolver selection/rejection reason;
+- satisfaction outcome/reason;
 - projection/truncation loss;
 - candidate and context token counts;
 - latency and cost.
 
-Failure attribution SHOULD follow the narrowest evidenced boundary:
+Failure attribution MUST be derived from observed stage evidence where possible rather than accepted as a caller-provided diagnosis. It SHOULD follow the narrowest evidenced boundary:
 
 ```text
 required evidence absent from candidate pool
   -> acquisition/query/index/representation
 
-required evidence present but ranked below usable cutoff
+required evidence acquired but absent from usable ranked set
   -> intent/ranking/fusion
 
-required evidence retrieved but rejected
-  -> Resolver/authority/currentness/trust
+required evidence ranked but not selected
+  -> Resolver selection/authority/currentness/trust
 
-required evidence accepted but omitted from ContextView
+required evidence selected but not satisfying
+  -> satisfaction contract
+
+required evidence satisfying but omitted from ContextView
   -> ContextProjector/composition/budget
 
 ContextView sufficient but task execution fails
   -> executor/model/instructions/TaskContract
 ```
 
-If evidence is insufficient to isolate the stage, classify the result as unresolved/inconclusive rather than guessing a boundary.
+A downstream observed fact takes precedence over incomplete upstream telemetry for attribution. For example, explicitly recorded satisfying evidence that is absent from the `ContextView` is a ContextProjector/composition loss even if the acquisition trace is incomplete.
+
+If evidence is insufficient to isolate the stage, report `unknown` plus an instrumentation gap. Do not guess a stage merely to complete a taxonomy.
 
 ## Budget and operational controls
 
@@ -289,7 +300,9 @@ Rules:
 - report metrics only when required inputs are present;
 - clearly mark approximations;
 - classify unavailable metrics as instrumentation gaps;
-- instrumentation gaps are separate from retrieval-quality failures.
+- instrumentation gaps are separate from retrieval-quality failures;
+- do not reinterpret historical candidate-pool recall as final `ContextView` coverage;
+- preserve the historical selection/satisfaction semantics that actually existed in the captured runtime.
 
 ## Relationship to current fronts
 
@@ -299,7 +312,7 @@ This contract is intended to provide a stable evaluation target for independent 
 - representation/readiness audits (#187);
 - bounded graph expansion (#14 and related slices);
 - future retrieval/fusion/reranking experiments;
-- future Resolver and ContextProjector experiments.
+- future Resolver, satisfaction and ContextProjector experiments.
 
 Independent variables should first be evaluated independently. A later composition may combine proven capabilities, but should not erase evidence about which capability produced the gain.
 
