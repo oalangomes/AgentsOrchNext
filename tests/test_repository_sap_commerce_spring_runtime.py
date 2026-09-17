@@ -41,10 +41,17 @@ def test_spring_wiring_flows_through_canonical_evidence_and_projection(
     result = runtime.indexer.index(tmp_path)
 
     assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
+    assert [item.indexing_contract_id for item in runtime.indexer.source_interpreters] == [
+        "sap.commerce.impex-source"
+    ]
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
         "sap.commerce.spring-wiring",
+        "sap.commerce.impex-header",
+    ]
+    assert [item.indexing_contract_id for item in runtime.indexer.corpus_resolvers] == [
+        "sap.commerce.exact-cross-source"
     ]
 
     documents = [item for item in result.documents if item.path.endswith("catalog-spring.xml")]
