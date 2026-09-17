@@ -378,10 +378,10 @@ class _SpringHandler(ContentHandler):
         self.beans: list[_BeanBuilder] = []
         self.collections: list[_CollectionBuilder | None] = []
 
-    def setDocumentLocator(self, locator: Any) -> None:  # noqa: N802
+    def setDocumentLocator(self, locator: Any) -> None:
         self.locator = locator
 
-    def startElement(self, raw_name: str, attrs: Any) -> None:  # noqa: N802
+    def startElement(self, raw_name: str, attrs: Any) -> None:
         name = _local_name(raw_name)
         line = self._line()
         if name == "bean":
@@ -498,7 +498,7 @@ class _SpringHandler(ContentHandler):
             line,
         )
 
-    def endElement(self, raw_name: str) -> None:  # noqa: N802
+    def endElement(self, raw_name: str) -> None:
         name = _local_name(raw_name)
         line = self._line()
         if name == "property" and self.beans:
