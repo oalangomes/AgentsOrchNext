@@ -29,6 +29,8 @@ class SapCommerceRelationEndpointEvidence:
     ordered: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize relation-endpoint evidence."""
+
         return {
             "type_name": self.type_name,
             "qualifier": self.qualifier,
@@ -39,6 +41,8 @@ class SapCommerceRelationEndpointEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceRelationEndpointEvidence:
+        """Hydrate relation-endpoint evidence from a mapping."""
+
         return cls(
             type_name=str(value.get("type_name", "")),
             qualifier=str(value.get("qualifier", "")),
@@ -50,6 +54,8 @@ class SapCommerceRelationEndpointEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceItemTypeEvidence:
+    """One item type declared by an SAP Commerce items file."""
+
     code: str
     extends: str | None = None
     autocreate: bool | None = None
@@ -60,6 +66,8 @@ class SapCommerceItemTypeEvidence:
     deployment_typecode: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize item-type evidence."""
+
         return {
             "code": self.code,
             "extends": self.extends,
@@ -73,6 +81,8 @@ class SapCommerceItemTypeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceItemTypeEvidence:
+        """Hydrate item-type evidence from a mapping."""
+
         return cls(
             code=str(value.get("code", "")),
             extends=_optional_string(value.get("extends")),
@@ -87,6 +97,8 @@ class SapCommerceItemTypeEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceAttributeEvidence:
+    """One attribute declared on an SAP Commerce item type."""
+
     owner_type: str
     qualifier: str
     declared_type: str
@@ -105,9 +117,13 @@ class SapCommerceAttributeEvidence:
 
     @property
     def qualified_name(self) -> str:
+        """Return the owner-qualified attribute name."""
+
         return f"{self.owner_type}.{self.qualifier}"
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize attribute evidence."""
+
         return {
             "owner_type": self.owner_type,
             "qualifier": self.qualifier,
@@ -128,6 +144,8 @@ class SapCommerceAttributeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceAttributeEvidence:
+        """Hydrate attribute evidence from a mapping."""
+
         return cls(
             owner_type=str(value.get("owner_type", "")),
             qualifier=str(value.get("qualifier", "")),
@@ -149,6 +167,8 @@ class SapCommerceAttributeEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceRelationEvidence:
+    """One relation declaration and its explicit source/target endpoints."""
+
     code: str
     source: SapCommerceRelationEndpointEvidence
     target: SapCommerceRelationEndpointEvidence
@@ -157,6 +177,8 @@ class SapCommerceRelationEvidence:
     generate: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize relation evidence."""
+
         return {
             "code": self.code,
             "source": self.source.to_mapping(),
@@ -168,6 +190,8 @@ class SapCommerceRelationEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceRelationEvidence:
+        """Hydrate relation evidence from a mapping."""
+
         raw_source = value.get("source")
         raw_target = value.get("target")
         return cls(
@@ -186,6 +210,8 @@ class SapCommerceRelationEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceEnumTypeEvidence:
+    """One enum type and the values explicitly declared in source."""
+
     code: str
     values: tuple[str, ...] = ()
     dynamic: bool | None = None
@@ -193,6 +219,8 @@ class SapCommerceEnumTypeEvidence:
     generate: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize enum-type evidence."""
+
         return {
             "code": self.code,
             "values": list(self.values),
@@ -203,6 +231,8 @@ class SapCommerceEnumTypeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceEnumTypeEvidence:
+        """Hydrate enum-type evidence from a mapping."""
+
         return cls(
             code=str(value.get("code", "")),
             values=_strings(value.get("values")),
@@ -214,6 +244,8 @@ class SapCommerceEnumTypeEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceCollectionTypeEvidence:
+    """One collection type and its declared element type."""
+
     code: str
     element_type: str
     collection_kind: str
@@ -221,6 +253,8 @@ class SapCommerceCollectionTypeEvidence:
     generate: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize collection-type evidence."""
+
         return {
             "code": self.code,
             "element_type": self.element_type,
@@ -231,6 +265,8 @@ class SapCommerceCollectionTypeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceCollectionTypeEvidence:
+        """Hydrate collection-type evidence from a mapping."""
+
         return cls(
             code=str(value.get("code", "")),
             element_type=str(value.get("element_type", "")),
@@ -242,11 +278,15 @@ class SapCommerceCollectionTypeEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceMapTypeEvidence:
+    """One map type with its declared argument and return types."""
+
     code: str
     argument_type: str
     return_type: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize map-type evidence."""
+
         return {
             "code": self.code,
             "argument_type": self.argument_type,
@@ -255,6 +295,8 @@ class SapCommerceMapTypeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceMapTypeEvidence:
+        """Hydrate map-type evidence from a mapping."""
+
         return cls(
             code=str(value.get("code", "")),
             argument_type=str(value.get("argument_type", "")),
@@ -276,6 +318,8 @@ class SapCommerceTypeSystemEvidence:
 
     @property
     def symbol_name(self) -> str:
+        """Return the semantic symbol represented by this type-system unit."""
+
         if self.item_type is not None:
             return self.item_type.code
         if self.attribute is not None:
@@ -292,6 +336,8 @@ class SapCommerceTypeSystemEvidence:
 
     @property
     def referenced_types(self) -> tuple[str, ...]:
+        """Return distinct type identities directly referenced by this unit."""
+
         values: list[str] = []
         if self.item_type is not None and self.item_type.extends:
             values.append(self.item_type.extends)
@@ -306,6 +352,8 @@ class SapCommerceTypeSystemEvidence:
         return tuple(dict.fromkeys(item for item in values if item))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize one typed type-system unit."""
+
         return {
             "kind": self.kind,
             "item_type": None if self.item_type is None else self.item_type.to_mapping(),
@@ -320,6 +368,8 @@ class SapCommerceTypeSystemEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceTypeSystemEvidence:
+        """Hydrate one typed type-system unit from a mapping."""
+
         return cls(
             kind=str(value.get("kind", "unknown")),
             item_type=_optional_mapped(value.get("item_type"), SapCommerceItemTypeEvidence),
@@ -335,6 +385,8 @@ class SapCommerceTypeSystemEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceTypeSystemUnit:
+    """One type-system semantic unit with exact source-line provenance."""
+
     evidence: SapCommerceTypeSystemEvidence
     line_start: int
     line_end: int
