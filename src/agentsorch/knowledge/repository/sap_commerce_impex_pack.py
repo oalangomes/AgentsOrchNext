@@ -40,9 +40,13 @@ class SapCommerceImpexCodec:
     version = "1"
 
     def to_payload(self, value: SapCommerceImpexUnit) -> Mapping[str, object]:
+        """Serialize one canonical ImpEx header unit."""
+
         return _unit_to_mapping(value)
 
     def from_payload(self, value: Mapping[str, object]) -> SapCommerceImpexUnit:
+        """Hydrate one exact canonical ImpEx header payload fail-closed."""
+
         expected = {"evidence", "line_start", "line_end"}
         if set(value) != expected:
             raise ValueError(
@@ -74,6 +78,8 @@ class SapCommerceImpexSourceInterpreter:
     indexing_contract_version = "1"
 
     def interpret(self, source: SafeSource) -> tuple[KnowledgeSourceUnit, ...] | None:
+        """Replace raw ImpEx chunking with sanitized header-only source units."""
+
         if not source.relative.casefold().endswith(".impex"):
             return None
 
@@ -108,6 +114,8 @@ class SapCommerceImpexEnricher:
     indexing_contract_version = "1"
 
     def __init__(self) -> None:
+        """Initialize the canonical ImpEx evidence codec."""
+
         self.codec = SapCommerceImpexCodec()
 
     def enrich(
@@ -115,6 +123,8 @@ class SapCommerceImpexEnricher:
         source: SafeSource,
         document: KnowledgeDocument,
     ) -> KnowledgeDocument:
+        """Attach typed evidence for the exact ImpEx header represented by the document."""
+
         if not source.relative.casefold().endswith(".impex"):
             return document
         matches = tuple(
