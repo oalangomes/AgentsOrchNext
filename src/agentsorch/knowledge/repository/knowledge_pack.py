@@ -8,6 +8,7 @@ from typing import Protocol
 
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
 from agentsorch.knowledge.repository.semantic_indexing import (
+    KnowledgeCorpusResolver,
     KnowledgeDocumentEnricher,
     KnowledgeSourceInterpreter,
 )
@@ -43,6 +44,10 @@ class RepositoryKnowledgePack(Protocol):
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
         """Return ordered semantic enrichers contributed by this pack."""
+        ...
+
+    def corpus_resolvers(self) -> tuple[KnowledgeCorpusResolver, ...]:
+        """Return ordered corpus-wide resolvers contributed by this pack."""
         ...
 
 
@@ -97,3 +102,11 @@ def semantic_enrichers_from_packs(
     """Flatten active pack enrichers while preserving pack registration order."""
 
     return tuple(enricher for pack in packs for enricher in pack.semantic_enrichers())
+
+
+def corpus_resolvers_from_packs(
+    packs: Iterable[RepositoryKnowledgePack],
+) -> tuple[KnowledgeCorpusResolver, ...]:
+    """Flatten active corpus resolvers while preserving pack registration order."""
+
+    return tuple(resolver for pack in packs for resolver in pack.corpus_resolvers())
