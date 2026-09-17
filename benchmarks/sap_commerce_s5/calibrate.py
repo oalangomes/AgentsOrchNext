@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -417,6 +417,8 @@ def _empty_bucket() -> dict[str, int]:
         "ambiguous": 0,
         "absent": 0,
         "resolver_mismatches": 0,
+        "resolver_false_positives": 0,
+        "resolver_false_negatives": 0,
     }
 
 
@@ -441,10 +443,14 @@ def classify_resolution(
 
         emitted_exact = _resolver_emitted_exact(documents, observation)
         mismatch = emitted_exact != (status == "exact")
+        false_positive = mismatch and emitted_exact
+        false_negative = mismatch and not emitted_exact
 
         total["observations"] += 1
         total[status] += 1
         total["resolver_mismatches"] += int(mismatch)
+        total["resolver_false_positives"] += int(false_positive)
+        total["resolver_false_negatives"] += int(false_negative)
 
         family = families.setdefault(
             observation.family,
@@ -455,6 +461,8 @@ def classify_resolution(
         family_summary["observations"] += 1
         family_summary[status] += 1
         family_summary["resolver_mismatches"] += int(mismatch)
+        family_summary["resolver_false_positives"] += int(false_positive)
+        family_summary["resolver_false_negatives"] += int(false_negative)
 
         kinds = family["kinds"]
         assert isinstance(kinds, dict)
@@ -462,6 +470,8 @@ def classify_resolution(
         kind_bucket["observations"] += 1
         kind_bucket[status] += 1
         kind_bucket["resolver_mismatches"] += int(mismatch)
+        kind_bucket["resolver_false_positives"] += int(false_positive)
+        kind_bucket["resolver_false_negatives"] += int(false_negative)
 
     return {
         "summary": total,
@@ -529,11 +539,7 @@ def run_scope(
             "files_evaluated": telemetry.files_evaluated,
             "files_eligible": telemetry.files_eligible,
             "files_read": telemetry.files_read,
-            "bytes_read": sum(
-                int(document.metadata.get("source_size_bytes", 0))
-                for document in result.documents
-                if document.metadata.get("chunk_discriminator")
-            ),
+            "bytes_read": telemetry.bytes_read,
             "scan_truncated": telemetry.scan_truncated,
             "scan_traversal_complete": telemetry.scan_traversal_complete,
             "truncation_reasons": list(telemetry.truncation_reasons),
