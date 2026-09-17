@@ -8,6 +8,7 @@ BUDGET="${3:?candidate budget is required}"
 SCENARIO="${4:?benchmark scenario id is required}"
 
 export BENCHMARK_SOLR_RETRIEVAL_MODE=hybrid
+export PYTHONPATH="$FAMILY_ROOT/diagnostics${PYTHONPATH:+:$PYTHONPATH}"
 log_file="$(mktemp)"
 trap 'rm -f "$log_file"' EXIT
 "$PYTHON" "$FAMILY_ROOT/run.py" \
