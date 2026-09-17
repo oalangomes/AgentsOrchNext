@@ -45,6 +45,7 @@ from agentsorch.knowledge.repository.knowledge_pack import (
     configure_repository_knowledge_packs,
     select_repository_knowledge_packs,
     semantic_enrichers_from_packs,
+    source_interpreters_from_packs,
 )
 from agentsorch.knowledge.repository.semantic_indexing import (
     SemanticDocumentRepositoryIndexer,
@@ -120,11 +121,13 @@ def prepare_repository_index_runtime(
             revision=revision,
         ),
         packs,
+        apply_defaults=policy.source is None,
     )
     indexer = SemanticDocumentRepositoryIndexer(
         config,
         symbol_extractors=extractors,
         document_policy=document_policy,
+        source_interpreters=source_interpreters_from_packs(packs),
         semantic_enrichers=semantic_enrichers_from_packs(packs),
     )
     if policy.enabled_extractors is not None:
