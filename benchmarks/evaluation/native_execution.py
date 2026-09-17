@@ -118,13 +118,13 @@ def _required_groups(
     scenario: Mapping[str, Any], role: str
 ) -> list[dict[str, Any]]:
     satisfying = _mapping(scenario.get("satisfying_sources", {}), "satisfying_sources")
-    raw_sources = satisfying.get(role)
-    if not isinstance(raw_sources, list) or not raw_sources:
+    sources = satisfying.get(role)
+    if not isinstance(sources, list) or not sources:
         raise ContextEvaluationError(
             f"scenario annotations lack satisfying sources for role {role!r}"
         )
     alternatives: list[dict[str, Any]] = []
-    for source in raw_sources:
+    for source in sources:
         if not isinstance(source, str) or not source:
             raise ContextEvaluationError(
                 f"scenario satisfying source for role {role!r} must be a string"
@@ -138,27 +138,28 @@ def _required_groups(
     ]
 
 
-def _provider_stage_sources(
-    report: Mapping[str, Any], need_id: str
+def _global_retrieval_sources(
+    report: Mapping[str, Any],
 ) -> tuple[list[str] | None, list[str] | None]:
+    """Return global acquisition and admitted/ranked candidate source identities.
+
+    Resolver selection is global and may reuse a candidate discovered for another
+    Need. Therefore acquisition/ranking diagnostics must describe the governed
+    candidate pool, not pretend each selected candidate came from the same Need's
+    provider call.
+    """
+
     providers = report.get("providers")
     if not isinstance(providers, list):
         return None, None
-
     acquired: set[str] = set()
     ranked: set[str] = set()
     observed = False
-    for raw_provider in providers:
-        if not isinstance(raw_provider, Mapping):
-            continue
-        metadata = raw_provider.get("metadata", {})
-        if not isinstance(metadata, Mapping):
-            metadata = {}
-        if metadata.get("context_need_ref") != need_id:
+    for provider in providers:
+        if not isinstance(provider, Mapping):
             continue
         observed = True
-
-        candidates = raw_provider.get("candidates", [])
+        candidates = provider.get("candidates", [])
         if isinstance(candidates, list):
             for candidate in candidates:
                 if not isinstance(candidate, Mapping):
@@ -167,16 +168,16 @@ def _provider_stage_sources(
                 if isinstance(source, str) and source:
                     acquired.add(source)
                     ranked.add(source)
-
-        pre_cutoff = metadata.get("candidate_order_before_cutoff")
-        if isinstance(pre_cutoff, list):
-            for row in pre_cutoff:
-                if not isinstance(row, Mapping):
-                    continue
-                source = row.get("source")
-                if isinstance(source, str) and source:
-                    acquired.add(source)
-
+        metadata = provider.get("metadata", {})
+        if isinstance(metadata, Mapping):
+            pre_cutoff = metadata.get("candidate_order_before_cutoff")
+            if isinstance(pre_cutoff, list):
+                for row in pre_cutoff:
+                    if not isinstance(row, Mapping):
+                        continue
+                    source = row.get("source")
+                    if isinstance(source, str) and source:
+                        acquired.add(source)
     if not observed:
         return None, None
     return sorted(acquired), sorted(ranked)
@@ -198,22 +199,23 @@ def _candidate_source_map(report: Mapping[str, Any]) -> dict[str, str]:
         ):
             by_id[candidate_id] = source
 
-    raw_candidates = report.get("candidates", [])
-    if isinstance(raw_candidates, list):
-        for candidate in raw_candidates:
+    candidates = report.get("candidates", [])
+    if isinstance(candidates, list):
+        for candidate in candidates:
             observe(candidate)
-    raw_selected = report.get("selected", [])
-    if isinstance(raw_selected, list):
-        for candidate in raw_selected:
+    selected = report.get("selected", [])
+    if isinstance(selected, list):
+        for candidate in selected:
             observe(candidate)
-    raw_providers = report.get("providers", [])
-    if isinstance(raw_providers, list):
-        for provider in raw_providers:
-            if isinstance(provider, Mapping):
-                candidates = provider.get("candidates", [])
-                if isinstance(candidates, list):
-                    for candidate in candidates:
-                        observe(candidate)
+    providers = report.get("providers", [])
+    if isinstance(providers, list):
+        for provider in providers:
+            if not isinstance(provider, Mapping):
+                continue
+            provider_candidates = provider.get("candidates", [])
+            if isinstance(provider_candidates, list):
+                for candidate in provider_candidates:
+                    observe(candidate)
     need_resolution = report.get("need_resolution", {})
     if isinstance(need_resolution, Mapping):
         evaluations = need_resolution.get("candidate_need_evaluations", [])
@@ -433,6 +435,7 @@ def build_native_context_evaluation(
     raw_view = final_state.get("context_view")
     view = raw_view if isinstance(raw_view, Mapping) else None
     source_by_id = _candidate_source_map(report)
+    acquired, ranked = _global_retrieval_sources(report)
     measurement_mode, measurement_gaps = _context_measurement_mode(view)
 
     identity = _mapping(execution.get("identity", {}), "identity")
@@ -457,7 +460,8 @@ def build_native_context_evaluation(
     source_meta = dict(source_execution or {})
     source_meta.setdefault("execution_identity", None)
     source_meta.setdefault("manifest_fingerprint", None)
-    source_meta.setdefault("repository_sha", runtime_repository_sha)
+    if not source_meta.get("repository_sha"):
+        source_meta["repository_sha"] = runtime_repository_sha
     if historical_source is not None:
         source_meta["historical_source"] = historical_source
 
@@ -471,7 +475,6 @@ def build_native_context_evaluation(
         if not isinstance(need_id, str) or not need_id:
             raise ContextEvaluationError("native ContextNeed lacks id")
         groups = _required_groups(scenario, _need_role(need))
-        acquired, ranked = _provider_stage_sources(report, need_id)
         selected, satisfying = _resolver_need_observation(report, need_id, source_by_id)
         context_items, view_gaps = _context_items_for_need(
             view=view,
