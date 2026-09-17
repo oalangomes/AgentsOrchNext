@@ -2,19 +2,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
+from agentsorch.knowledge.projection import ProjectionV3Compiler
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
-from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
-from agentsorch.knowledge.repository.sap_commerce_indexing import (
+from agentsorch.knowledge.repository.sap_commerce_pack import (
     SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS,
-    SapCommerceRepositoryIndexer,
-    sap_commerce_evidence_from_document,
+    sap_commerce_topology_evidence_from_document,
+)
+from agentsorch.knowledge.repository.semantic_indexing import (
+    SemanticDocumentRepositoryIndexer,
 )
 
 
-def test_canonical_runtime_enriches_supported_sap_commerce_sources(tmp_path: Path) -> None:
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(
+def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "manifest.json").write_text(
         """{
   "commerceSuiteVersion": "2211.5",
   "solrVersion": "8.11",
@@ -43,35 +45,47 @@ def test_canonical_runtime_enriches_supported_sap_commerce_sources(tmp_path: Pat
     )
     result = runtime.indexer.index(tmp_path)
 
-    assert isinstance(runtime.indexer, SapCommerceRepositoryIndexer)
+    assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
+    assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
+        "sap.commerce.extension-topology"
+    ]
+
     manifest_document = next(item for item in result.documents if item.path == "manifest.json")
-    manifest_evidence = sap_commerce_evidence_from_document(manifest_document)
+    manifest_evidence = sap_commerce_topology_evidence_from_document(manifest_document)
     assert manifest_evidence is not None
     assert manifest_evidence.project_manifest is not None
     assert manifest_evidence.project_manifest.commerce_suite_version == "2211.5"
-    assert (
-        manifest_evidence.project_manifest.extension_config_location
-        == "hybris/config/cloudextensions.xml"
+    assert manifest_document.evidence.semantic[0].schema_id == (
+        "sap.commerce/extension-topology@1"
     )
+    assert not any(key.startswith("sap_commerce") for key in manifest_document.metadata)
 
     extension_document = next(
         item for item in result.documents if item.path == "hybris/config/cloudextensions.xml"
     )
-    extension_evidence = sap_commerce_evidence_from_document(extension_document)
+    extension_evidence = sap_commerce_topology_evidence_from_document(extension_document)
     assert extension_evidence is not None
     assert extension_evidence.extension_set is not None
-    assert extension_evidence.extension_set.profile == "cloud"
-    assert extension_evidence.extension_set.extensions == (
-        "customcore",
-        "commerceservices",
-    )
+    assert extension_evidence.extension_set.extensions == ("customcore", "commerceservices")
+
+    projection = ProjectionV3Compiler().compile(extension_document).to_mapping()
+    assert "includes" in projection["relation_types"]
+    assert "customcore" in projection["relation_targets"]
+    assert "includes:customcore" in projection["relation_tokens"]
 
 
-def test_default_sap_runtime_adds_impex_and_bounded_large_corpus_limits(tmp_path: Path) -> None:
-    config_dir = tmp_path / "hybris" / "config"
-    config_dir.mkdir(parents=True)
-    (config_dir / "cloudextensions.xml").write_text(
-        "<hybrisconfig><extensions><extension name=\"customcore\" /></extensions></hybrisconfig>",
+def test_extensioninfo_dependencies_reuse_existing_generic_dependency_relation(
+    tmp_path: Path,
+) -> None:
+    extension_info = tmp_path / "hybris" / "bin" / "custom" / "orders" / "extensioninfo.xml"
+    extension_info.parent.mkdir(parents=True)
+    extension_info.write_text(
+        """<extensioninfo>
+  <extension name="orders">
+    <requires-extension name="commerceservices" />
+    <requires-extension name="basecommerce" />
+  </extension>
+</extensioninfo>""",
         encoding="utf-8",
     )
 
@@ -79,16 +93,19 @@ def test_default_sap_runtime_adds_impex_and_bounded_large_corpus_limits(tmp_path
         tmp_path,
         repository="acme/commerce",
         branch="main",
-        revision="rev-sap-defaults",
+        revision="rev-topology",
     )
+    result = runtime.indexer.index(tmp_path)
+    document = next(item for item in result.documents if item.path.endswith("extensioninfo.xml"))
 
-    assert isinstance(runtime.indexer, SapCommerceRepositoryIndexer)
-    assert "*.impex" in runtime.indexer.config.include_patterns
-    assert runtime.indexer.config.max_files == 10_000
-    assert runtime.indexer.config.max_total_bytes == 128_000_000
+    assert document.evidence.relations.dependencies == ("commerceservices", "basecommerce")
+    projection = ProjectionV3Compiler().compile(document).to_mapping()
+    assert "depends_on" in projection["relation_types"]
+    assert "commerceservices" in projection["relation_targets"]
+    assert "depends_on:commerceservices" in projection["relation_tokens"]
 
 
-def test_explicit_repository_policy_remains_authoritative_for_sap_selection_and_limits(
+def test_explicit_repository_policy_remains_authoritative_when_sap_pack_is_active(
     tmp_path: Path,
 ) -> None:
     config_dir = tmp_path / "hybris" / "config"
@@ -119,16 +136,16 @@ limits:
         revision="rev-policy",
     )
 
-    assert isinstance(runtime.indexer, SapCommerceRepositoryIndexer)
     assert runtime.policy.source is not None
     assert runtime.indexer.config.include_patterns == ("*.xml",)
     assert runtime.indexer.config.max_files == 17
     assert runtime.indexer.config.max_total_bytes == 12345
+    assert set(SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS).issubset(
+        set(runtime.indexer.config.exclude_patterns)
+    )
 
 
-def test_canonical_runtime_does_not_activate_sap_pack_for_unrelated_manifest_json(
-    tmp_path: Path,
-) -> None:
+def test_unrelated_manifest_does_not_activate_sap_pack(tmp_path: Path) -> None:
     manifest = tmp_path / "web" / "manifest.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"files":{"main.js":"main.123.js"}}', encoding="utf-8")
@@ -142,11 +159,12 @@ def test_canonical_runtime_does_not_activate_sap_pack_for_unrelated_manifest_jso
     result = runtime.indexer.index(tmp_path)
     document = next(item for item in result.documents if item.path == "web/manifest.json")
 
-    assert type(runtime.indexer) is DocumentRepositoryIndexer
-    assert sap_commerce_evidence_from_document(document) is None
+    assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
+    assert runtime.indexer.semantic_enrichers == ()
+    assert sap_commerce_topology_evidence_from_document(document) is None
 
 
-def test_sap_pack_excludes_sensitive_sources_before_acquisition_even_with_broad_include(
+def test_sap_pack_excludes_sensitive_sources_before_acquisition(
     tmp_path: Path,
 ) -> None:
     config_dir = tmp_path / "hybris" / "config"
@@ -163,19 +181,26 @@ def test_sap_pack_excludes_sensitive_sources_before_acquisition_even_with_broad_
         "safe.setting=visible",
         encoding="utf-8",
     )
-    (config_dir / "synthetic.key").write_text(
-        "must-not-be-indexed",
+    (config_dir / "synthetic.key").write_text("must-not-be-indexed", encoding="utf-8")
+    policy_dir = tmp_path / ".agentsorch"
+    policy_dir.mkdir()
+    (policy_dir / "indexing.yaml").write_text(
+        """version: 1
+selection:
+  replace_default_includes: true
+  include:
+    - "*"
+""",
         encoding="utf-8",
     )
-    indexer = SapCommerceRepositoryIndexer(
-        RepositoryIndexConfig(
-            repository="acme/commerce",
-            revision="rev-a",
-            include_patterns=("*",),
-        )
-    )
 
-    result = indexer.index(tmp_path)
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-safe",
+    )
+    result = runtime.indexer.index(tmp_path)
     indexed_paths = {item.path for item in result.documents}
     indexed_content = "\n".join(item.content for item in result.documents)
 
@@ -183,6 +208,3 @@ def test_sap_pack_excludes_sensitive_sources_before_acquisition_even_with_broad_
     assert "hybris/config/local.properties" not in indexed_paths
     assert "hybris/config/synthetic.key" not in indexed_paths
     assert "must-not-be-indexed" not in indexed_content
-    assert set(SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS).issubset(
-        set(indexer.config.exclude_patterns)
-    )
