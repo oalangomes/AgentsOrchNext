@@ -10,7 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,6 +25,20 @@ FROZEN_RRF_K = 60
 
 class BenchmarkError(RuntimeError):
     """Fail-closed error for the governed Benchmark 006 family runner."""
+
+
+@contextmanager
+def _temporary_environment(env: Mapping[str, str]) -> Iterator[None]:
+    """Apply the governed driver environment to in-process config loading."""
+
+    previous = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(previous)
 
 
 def _load_json(path: Path) -> dict[str, object]:
@@ -269,7 +284,8 @@ def main() -> int:
             embedding_model="embeddinggemma",
         )
         native_harness.assert_native_defaults()
-        config = native_harness.load_native_config(worktree, config_dir)
+        with _temporary_environment(env):
+            config = native_harness.load_native_config(worktree, config_dir)
         retrieval = config.context_providers[PROVIDER].settings.get("retrieval")
         if not isinstance(retrieval, dict):
             raise BenchmarkError("neutral retrieval config missing")
