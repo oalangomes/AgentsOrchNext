@@ -195,6 +195,11 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
             candidate = interpreter.interpret(source)
             if candidate is None:
                 continue
+            validated = _validate_interpreted_units(
+                candidate,
+                interpreter=interpreter,
+                path=source.relative,
+            )
             if claimed_by is not None:
                 raise ValueError(
                     "repository source was claimed by multiple interpreters: "
@@ -202,7 +207,7 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
                     f"{interpreter.indexing_contract_id!r}; path={source.relative!r}"
                 )
             claimed_by = interpreter
-            units = candidate
+            units = validated
         if claimed_by is None or units is None:
             return None
         if not units:
@@ -278,6 +283,36 @@ def _validate_unique_component_ids(components: tuple[object, ...], subject: str)
     identities = tuple(_component_contract(item)["id"] for item in components)
     if len(identities) != len(set(identities)):
         raise ValueError(f"{subject} indexing_contract_id values must be unique")
+
+
+def _validate_interpreted_units(
+    value: object,
+    *,
+    interpreter: KnowledgeSourceInterpreter,
+    path: str,
+) -> tuple[KnowledgeSourceUnit, ...]:
+    if not isinstance(value, tuple):
+        raise TypeError(
+            "knowledge source interpreter must return a tuple, None, or an empty tuple: "
+            f"{interpreter.indexing_contract_id!r}; path={path!r}"
+        )
+    units: list[KnowledgeSourceUnit] = []
+    discriminators: set[str] = set()
+    for index, item in enumerate(value):
+        if not isinstance(item, KnowledgeSourceUnit):
+            raise TypeError(
+                "knowledge source interpreter returned an invalid unit: "
+                f"{interpreter.indexing_contract_id!r}; path={path!r}; index={index}"
+            )
+        if item.discriminator in discriminators:
+            raise ValueError(
+                "knowledge source interpreter emitted duplicate unit discriminator: "
+                f"{interpreter.indexing_contract_id!r}; path={path!r}; "
+                f"discriminator={item.discriminator!r}"
+            )
+        discriminators.add(item.discriminator)
+        units.append(item)
+    return tuple(units)
 
 
 def _validate_semantic_only_change(
