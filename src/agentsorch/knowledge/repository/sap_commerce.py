@@ -26,10 +26,14 @@ class SapCommerceExtensionPackEvidence:
     version: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize extension-pack evidence."""
+
         return {"name": self.name, "version": self.version}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceExtensionPackEvidence:
+        """Hydrate extension-pack evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             version=_optional_string(value.get("version")),
@@ -45,6 +49,8 @@ class SapCommercePropertySourceEvidence:
     aspect: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize manifest property-source evidence."""
+
         return {
             "location": self.location,
             "persona": self.persona,
@@ -53,6 +59,8 @@ class SapCommercePropertySourceEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommercePropertySourceEvidence:
+        """Hydrate manifest property-source evidence from a mapping."""
+
         return cls(
             location=str(value.get("location", "")),
             persona=_optional_string(value.get("persona")),
@@ -69,6 +77,8 @@ class SapCommerceStorefrontAddonEvidence:
     template: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize storefront-addon evidence."""
+
         return {
             "addon": self.addon,
             "storefront": self.storefront,
@@ -77,6 +87,8 @@ class SapCommerceStorefrontAddonEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceStorefrontAddonEvidence:
+        """Hydrate storefront-addon evidence from a mapping."""
+
         return cls(
             addon=str(value.get("addon", "")),
             storefront=str(value.get("storefront", "")),
@@ -92,10 +104,14 @@ class SapCommerceWebappEvidence:
     context_path: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize webapp evidence."""
+
         return {"name": self.name, "context_path": self.context_path}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceWebappEvidence:
+        """Hydrate webapp evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             context_path=_optional_string(value.get("context_path")),
@@ -110,6 +126,8 @@ class SapCommerceAspectEvidence:
     webapps: tuple[SapCommerceWebappEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize cloud-aspect evidence."""
+
         return {
             "name": self.name,
             "webapps": [item.to_mapping() for item in self.webapps],
@@ -117,6 +135,8 @@ class SapCommerceAspectEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceAspectEvidence:
+        """Hydrate cloud-aspect evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             webapps=_mapped_items(value.get("webapps"), SapCommerceWebappEvidence.from_mapping),
@@ -136,6 +156,8 @@ class SapCommerceProjectManifestEvidence:
     aspects: tuple[SapCommerceAspectEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize project-manifest evidence."""
+
         return {
             "commerce_suite_version": self.commerce_suite_version,
             "solr_version": self.solr_version,
@@ -148,6 +170,8 @@ class SapCommerceProjectManifestEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceProjectManifestEvidence:
+        """Hydrate project-manifest evidence from a mapping."""
+
         return cls(
             commerce_suite_version=str(value.get("commerce_suite_version", "")),
             solr_version=_optional_string(value.get("solr_version")),
@@ -176,10 +200,14 @@ class SapCommerceExtensionPathEvidence:
     autoload: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize extension path evidence."""
+
         return {"directory": self.directory, "autoload": self.autoload}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceExtensionPathEvidence:
+        """Hydrate extension path evidence from a mapping."""
+
         return cls(
             directory=str(value.get("directory", "")),
             autoload=_optional_bool(value.get("autoload")),
@@ -195,6 +223,8 @@ class SapCommerceExtensionSetEvidence:
     extensions: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize extension-set evidence."""
+
         return {
             "profile": self.profile,
             "paths": [item.to_mapping() for item in self.paths],
@@ -203,6 +233,8 @@ class SapCommerceExtensionSetEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceExtensionSetEvidence:
+        """Hydrate extension-set evidence from a mapping."""
+
         return cls(
             profile=str(value.get("profile", "unknown")),
             paths=_mapped_items(value.get("paths"), SapCommerceExtensionPathEvidence.from_mapping),
@@ -222,6 +254,8 @@ class SapCommerceModuleEvidence:
     jsp_compile: bool | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize extension-module evidence."""
+
         return {
             "kind": self.kind,
             "generated": self.generated,
@@ -233,6 +267,8 @@ class SapCommerceModuleEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceModuleEvidence:
+        """Hydrate extension-module evidence from a mapping."""
+
         return cls(
             kind=str(value.get("kind", "unknown")),
             generated=_optional_bool(value.get("generated")),
@@ -251,10 +287,14 @@ class SapCommerceMetaEvidence:
     value: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize literal extension metadata evidence."""
+
         return {"key": self.key, "value": self.value}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceMetaEvidence:
+        """Hydrate literal extension metadata evidence from a mapping."""
+
         return cls(key=str(value.get("key", "")), value=str(value.get("value", "")))
 
 
@@ -269,6 +309,8 @@ class SapCommerceExtensionEvidence:
     metadata: tuple[SapCommerceMetaEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize extension topology evidence."""
+
         return {
             "name": self.name,
             "distribution_kind": self.distribution_kind,
@@ -279,6 +321,8 @@ class SapCommerceExtensionEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceExtensionEvidence:
+        """Hydrate extension topology evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             distribution_kind=str(value.get("distribution_kind", "unknown")),
@@ -297,6 +341,8 @@ class SapCommerceEvidence:
     extension: SapCommerceExtensionEvidence | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the supported SAP Commerce topology evidence envelope."""
+
         return {
             "project_manifest": (
                 None if self.project_manifest is None else self.project_manifest.to_mapping()
@@ -307,6 +353,8 @@ class SapCommerceEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceEvidence:
+        """Hydrate the supported SAP Commerce topology evidence envelope."""
+
         raw_manifest = value.get("project_manifest")
         raw_extension_set = value.get("extension_set")
         raw_extension = value.get("extension")
