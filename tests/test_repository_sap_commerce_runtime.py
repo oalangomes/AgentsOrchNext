@@ -143,6 +143,53 @@ def test_items_type_system_flows_through_canonical_evidence_and_projection(
     assert "typed_as:channeltype" in projection["relation_tokens"]
 
 
+def test_items_semantic_units_are_partitioned_across_canonical_chunks(
+    tmp_path: Path,
+) -> None:
+    custom = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    custom.mkdir(parents=True)
+    expected = [f"CustomType{index}" for index in range(20)]
+    body = ["<items>", "  <itemtypes>"]
+    body.extend(
+        f'    <itemtype code="{name}" extends="Product"/>'
+        for name in expected
+    )
+    body.extend(("  </itemtypes>", "</items>"))
+    (custom / "bulk-items.xml").write_text("\n".join(body) + "\n", encoding="utf-8")
+
+    policy_dir = tmp_path / ".agentsorch"
+    policy_dir.mkdir()
+    (policy_dir / "indexing.yaml").write_text(
+        """version: 1
+chunking:
+  max_lines: 8
+  overlap_lines: 2
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-items-chunked",
+    )
+    result = runtime.indexer.index(tmp_path)
+    documents = [item for item in result.documents if item.path.endswith("bulk-items.xml")]
+
+    assert len(documents) > 1
+    observed: list[str] = []
+    for document in documents:
+        units = sap_commerce_type_system_evidence_from_document(document)
+        if units is None:
+            continue
+        observed.extend(unit.evidence.symbol_name for unit in units)
+        assert all(document.line_start <= unit.line_start <= document.line_end for unit in units)
+
+    assert sorted(observed) == sorted(expected)
+    assert len(observed) == len(set(observed))
+
+
 def test_extensioninfo_dependencies_reuse_existing_generic_dependency_relation(
     tmp_path: Path,
 ) -> None:
