@@ -32,12 +32,16 @@ class SapCommerceSpringCodec:
         self,
         value: tuple[SapCommerceSpringUnit, ...],
     ) -> Mapping[str, object]:
+        """Serialize canonical Spring wiring units with line provenance."""
+
         return {"units": [_unit_to_mapping(unit) for unit in value]}
 
     def from_payload(
         self,
         value: Mapping[str, object],
     ) -> tuple[SapCommerceSpringUnit, ...]:
+        """Hydrate exact canonical Spring wiring units fail-closed."""
+
         if set(value) != {"units"}:
             raise ValueError("SAP Commerce Spring payload requires only the units field")
         raw_units = value.get("units")
@@ -84,9 +88,13 @@ class SapCommerceSpringEnricher:
     indexing_contract_version = "1"
 
     def __init__(self) -> None:
+        """Initialize the canonical Spring wiring codec."""
+
         self.codec = SapCommerceSpringCodec()
 
     def enrich(self, source: SafeSource, document: KnowledgeDocument) -> KnowledgeDocument:
+        """Attach Spring units represented by the current canonical document window."""
+
         parsed = extract_sap_commerce_spring_units(source.content)
         if not parsed:
             return document
