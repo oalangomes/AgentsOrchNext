@@ -55,6 +55,7 @@ Implementation detail and extension references:
 - [Context provider development](context-provider-development.md)
 - [Knowledge search](knowledge-search.md)
 - [Repository indexing](repository-indexing.md)
+- [Intent-profile signal coverage audit](retrieval/intent-profile-signal-coverage.md)
 - [Solr knowledge search](solr-knowledge-search.md)
 
 ## ADRs
