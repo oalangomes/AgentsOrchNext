@@ -104,6 +104,7 @@ class OllamaEmbeddingSettings:
     url: str = "http://localhost:11434"
     model: str = "embeddinggemma"
     timeout_seconds: float = 30.0
+    request_batch_size: int = 32
 
 
 class OllamaEmbeddingProvider:
@@ -118,6 +119,7 @@ class OllamaEmbeddingProvider:
         url: str | None = None,
         model: str | None = None,
         timeout_seconds: float | None = None,
+        request_batch_size: int | None = None,
     ) -> None:
         """Initialize OllamaEmbeddingProvider with its explicit dependencies."""
         resolved = settings or OllamaEmbeddingSettings()
@@ -125,6 +127,11 @@ class OllamaEmbeddingProvider:
         self.model_id = (model or resolved.model).strip()
         self.timeout_seconds = (
             resolved.timeout_seconds if timeout_seconds is None else timeout_seconds
+        )
+        self.request_batch_size = (
+            resolved.request_batch_size
+            if request_batch_size is None
+            else request_batch_size
         )
         if not self.model_id:
             raise KnowledgeSearchError(
@@ -136,11 +143,35 @@ class OllamaEmbeddingProvider:
                 "embedding timeout_seconds must be positive",
                 category="schema_mismatch",
             )
+        if self.request_batch_size < 1:
+            raise KnowledgeSearchError(
+                "embedding request_batch_size must be positive",
+                category="schema_mismatch",
+            )
 
     def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
-        """Embed the supplied texts using the configured embedding identity."""
+        """Embed the supplied texts using bounded transport batches while preserving order."""
         if not texts:
             return ()
+        vectors: list[tuple[float, ...]] = []
+        for offset in range(0, len(texts), self.request_batch_size):
+            batch = texts[offset : offset + self.request_batch_size]
+            vectors.extend(
+                self._embed_batch(
+                    batch,
+                    batch_offset=offset,
+                    total_input_count=len(texts),
+                )
+            )
+        return tuple(vectors)
+
+    def _embed_batch(
+        self,
+        texts: tuple[str, ...],
+        *,
+        batch_offset: int,
+        total_input_count: int,
+    ) -> tuple[tuple[float, ...], ...]:
         request = Request(
             f"{self.url}/api/embed",
             data=json.dumps(
@@ -154,17 +185,19 @@ class OllamaEmbeddingProvider:
             method="POST",
             headers={"Accept": "application/json", "Content-Type": "application/json"},
         )
+        diagnostics = {
+            "embedding_model": self.model_id,
+            "input_count": len(texts),
+            "batch_offset": batch_offset,
+            "total_input_count": total_input_count,
+            "max_input_chars": max((len(text) for text in texts), default=0),
+            "total_input_chars": sum(len(text) for text in texts),
+        }
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 raw = response.read()
         except HTTPError as exc:
-            metadata: dict[str, object] = {
-                "http_status": exc.code,
-                "embedding_model": self.model_id,
-                "input_count": len(texts),
-                "max_input_chars": max((len(text) for text in texts), default=0),
-                "total_input_chars": sum(len(text) for text in texts),
-            }
+            metadata: dict[str, object] = {"http_status": exc.code, **diagnostics}
             provider_error = _ollama_http_error_message(exc)
             if provider_error is not None:
                 metadata["provider_error"] = provider_error
@@ -177,13 +210,13 @@ class OllamaEmbeddingProvider:
             raise KnowledgeSearchError(
                 "embedding request timed out",
                 category="timeout",
-                metadata={"embedding_model": self.model_id},
+                metadata=diagnostics,
             ) from exc
         except URLError as exc:
             raise KnowledgeSearchError(
                 "embedding provider is unavailable",
                 category="unavailable",
-                metadata={"embedding_model": self.model_id},
+                metadata=diagnostics,
             ) from exc
 
         payload = _json_object(raw, source="embedding provider", operation="/api/embed")
@@ -192,6 +225,7 @@ class OllamaEmbeddingProvider:
             raise KnowledgeSearchError(
                 "embedding provider returned an unexpected vector count",
                 category="response_parsing_failure",
+                metadata=diagnostics,
             )
         vectors: list[tuple[float, ...]] = []
         for raw_vector in raw_embeddings:
@@ -199,12 +233,14 @@ class OllamaEmbeddingProvider:
                 raise KnowledgeSearchError(
                     "embedding provider returned an invalid vector",
                     category="response_parsing_failure",
+                    metadata=diagnostics,
                 )
             vector = tuple(_finite_float(item, "embedding value") for item in raw_vector)
             if not vector:
                 raise KnowledgeSearchError(
                     "embedding provider returned an empty vector",
                     category="response_parsing_failure",
+                    metadata=diagnostics,
                 )
             vectors.append(vector)
         return tuple(vectors)
