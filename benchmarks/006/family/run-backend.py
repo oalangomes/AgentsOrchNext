@@ -260,7 +260,8 @@ def main() -> int:
         config_path = native_harness.create_temporary_benchmark_config(BASE_CONFIG, config_dir)
         _configure_backend(backend=backend, mode=mode, config_path=config_path, env=env)
         native_harness.assert_native_defaults()
-        config = native_harness.load_native_config(worktree, config_dir)
+        with family_run._temporary_environment(env):
+            config = native_harness.load_native_config(worktree, config_dir)
         settings = config.context_providers[PROVIDER].settings
         expected_backend = "opensearch" if backend == "opensearch" else "qdrant-vector"
         if settings.get("backend") != expected_backend:
