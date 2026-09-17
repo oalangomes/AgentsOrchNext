@@ -58,10 +58,9 @@ def test_governed_environment_is_restored_after_exception(
     env = dict(os.environ)
     env["BENCHMARK_CANDIDATE_BUDGET"] = "80"
 
-    with pytest.raises(RuntimeError, match="boom"):
-        with runner._temporary_environment(env):
-            assert os.environ["BENCHMARK_CANDIDATE_BUDGET"] == "80"
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"), runner._temporary_environment(env):
+        assert os.environ["BENCHMARK_CANDIDATE_BUDGET"] == "80"
+        raise RuntimeError("boom")
 
     assert os.environ["BENCHMARK_CANDIDATE_BUDGET"] == "outside"
 
