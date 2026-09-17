@@ -1,6 +1,6 @@
 # Exec plan — SAP Commerce cross-source linking
 
-status: planned; blocked on S0-S4 executable gate
+status: implementation in progress; first exact-canonical slice implemented
 issue: none
 pr: #245 (draft)
 owner: architecture / implementation
@@ -11,38 +11,34 @@ Resolve deterministic relationships across independently extracted SAP Commerce 
 
 Resolution is `exact-unique` only. Zero candidates and multiple candidates both remain unresolved.
 
-## Current architectural finding
+## Implemented architecture
 
-The historical research implementation in `sap_commerce_linking.py` contains useful resolver intelligence but its integration contract is obsolete:
-
-- it reads `sap_commerce_*` semantic facts from `KnowledgeDocument.metadata`;
-- it writes `sap_commerce_links` / `sap_commerce_prelink` back to metadata;
-- it defines a parallel `SapCommerceResolvedLink` model;
-- it assumes legacy SAP-specific indexer lifecycle hooks.
-
-Those surfaces must not be restored.
-
-The reusable part is the **exact-unique resolution algorithm**, not the old storage model.
-
-## Required generic seam before S5 implementation
-
-S5 is inherently corpus-wide: a source-local enricher cannot know whether a bean, type, class, extension or path has zero, one or multiple canonical targets until the complete corpus exists.
-
-The likely generic lifecycle is:
+S5 now uses the generic backend/domain-neutral corpus resolution seam:
 
 ```text
 source acquisition / interpretation
         -> canonical KnowledgeDocument set
         -> source-local semantic enrichment
-        -> generic corpus semantic resolver(s)
+        -> KnowledgeCorpusResolver(s)
         -> exact resolved SemanticRelationEvidence
         -> canonical diff / persistence
         -> Projection v3 / backend
 ```
 
-The resolver contract must remain domain-neutral. A SAP pack may contribute a resolver implementation, but `RepositoryIndexer`, Projection v3 and backend schemas must not learn SAP concepts.
+`SemanticDocumentRepositoryIndexer` accepts ordered, fingerprinted `KnowledgeCorpusResolver` implementations. A resolver:
 
-A resolved relationship should reuse the existing generic relation surface, for example:
+- runs only after the complete current corpus exists;
+- must return the same document membership and ordering;
+- may change only `KnowledgeDocument.evidence`;
+- participates in the indexing fingerprint through id/version/type;
+- conservatively forces a full scan for any changed/removed path while incremental re-resolution is not proven;
+- runs before the final canonical diff is computed, so relation-only changes become ordinary document updates.
+
+A SAP pack contributes `SapCommerceCorpusResolver`; the generic runtime, Projection v3 and search backends do not know SAP concepts.
+
+## Canonical resolved relation
+
+Resolved relationships reuse the existing relation surface:
 
 ```text
 SemanticRelationEvidence(
@@ -56,114 +52,132 @@ SemanticRelationEvidence(
 )
 ```
 
-No second canonical link model is required.
+The directly observed relation remains canonical alongside the resolved relation. This preserves the distinction between source observation and corpus-derived resolution without introducing a second link model.
 
-## ImpEx row-reference boundary
+## Implemented first S5 resolution set
 
-S4 deliberately prevents ImpEx data rows from becoming canonical document content or semantic payload. S5 must preserve that invariant.
+The first resolver slice derives exact targets entirely from canonical evidence already produced by S0-S4:
 
-Some SAP Solr configuration references (for example provider bean IDs) exist only in allowlisted ImpEx data-row columns. Historical research hashed those values and persisted prelink metadata before later resolution.
-
-The target architecture should be stricter:
-
-1. inspect an admitted ImpEx source transiently under an allowlisted structural rule;
-2. compare candidate identity against the canonical exact Spring-bean index;
-3. persist only the final exact-unique generic relation when resolution succeeds;
-4. persist neither the raw row value nor a prelink hash when resolution fails or is ambiguous.
-
-If the implementation needs transient observations between source interpretation and corpus resolution, they should be execution-local resolver inputs rather than canonical `KnowledgeDocument.metadata`.
-
-## Reusable research classification
-
-| Research capability | Decision | Reason |
-|---|---|---|
-| exact-unique candidate rule | KEEP / PORT | core governance invariant |
-| Spring bean + alias index | PORT | build from canonical Spring semantic evidence |
-| Type declaration index | PORT | build from canonical Type System evidence |
-| Java FQCN index | KEEP / PORT | already backend/domain neutral |
-| extension identity index | PORT | build from canonical topology evidence |
-| path/source index | KEEP / PORT | generic exact path identity |
-| ambiguous => unresolved | KEEP | mandatory, no guessing |
-| fuzzy/suffix matching | REMOVE / FORBIDDEN | violates resolution governance |
-| `SapCommerceResolvedLink` canonical model | REMOVE | duplicate relation model |
-| `sap_commerce_links` metadata | REMOVE | semantic facts do not belong in metadata |
-| `sap_commerce_prelink` metadata | REMOVE | transient row observations should not become canonical state |
-| SHA-256 row-candidate technique | REFACTOR | useful privacy technique only if needed transiently; do not persist by default |
-| overlay exact target path logic | PORT / DEFER | reusable once overlay semantics are on canonical evidence |
-
-## Initial S5 resolution set
-
-S5 should first prove relations that can be derived entirely from canonical evidence already produced by S0-S4:
-
-- Type System reference -> exact locally declared type;
-- Spring bean reference -> exact named bean/alias target;
-- Spring bean class -> exact Java FQCN;
-- ImpEx processor/translator -> exact Java FQCN;
+- Type System relations (`extends`, `typed_as`, relation endpoints, collection/map element/argument/return types) -> exact locally declared SAP type;
+- Spring bean references, parent, factory bean, depends-on and aliases -> exact named Spring bean / alias target;
+- Spring `implemented_by` class -> exact Java FQCN;
+- ImpEx `targets_type` -> exact canonical SAP type;
+- ImpEx processor / translator -> exact Java FQCN;
 - extension `requires-extension` -> exact locally declared extension source.
 
-The following should be a separate sub-slice if they require additional transient/source capabilities:
+Synthetic integration coverage proves a corpus containing items.xml, Spring, Java, ImpEx and extension topology can resolve these relations while preserving ImpEx data-row minimization.
 
-- allowlisted ImpEx provider row -> Spring bean;
-- `config/customize/**` overlay -> materialized target source.
+## Exact uniqueness is declaration-based, not chunk-based
 
-This keeps the first corpus resolver small and prevents source-observation concerns from contaminating the generic resolver contract.
+Repository chunking can represent one physical declaration in more than one canonical document through overlap or long-symbol segmentation. Therefore `exact-unique` must not mean "exactly one chunk exists".
+
+The resolver deduplicates candidate declarations by canonical declaration identity and source provenance before deciding uniqueness:
+
+- SAP type: source + semantic-unit source lines + semantic kind + symbol;
+- Spring bean: source + semantic-unit source lines + bean identity;
+- Java type: source + symbol source span + symbol kind + exact FQCN;
+- extension: source + exact extension name.
+
+When one declaration is represented by multiple chunks, a deterministic representative document is selected for target provenance. Multiple distinct declaration identities remain ambiguous and produce no resolved relation.
+
+## Historical linker classification
+
+The historical `sap_commerce_linking.py` contained useful resolver intelligence but its integration contract was obsolete:
+
+- it read `sap_commerce_*` semantic facts from `KnowledgeDocument.metadata`;
+- it wrote `sap_commerce_links` / `sap_commerce_prelink` back to metadata;
+- it defined a parallel `SapCommerceResolvedLink` model;
+- it assumed legacy SAP-specific indexer lifecycle hooks.
+
+It has been removed from the active `src/agentsorch` runtime. Its historical Git blob and reusable/rejected concepts are documented under `research/sap-commerce/legacy-linking/README.md`.
+
+Reusable decisions:
+
+| Research capability | Decision | Current implementation |
+|---|---|---|
+| exact-unique candidate rule | KEEP / PORT | implemented |
+| Spring bean + alias index | PORT | canonical Spring semantic evidence |
+| Type declaration index | PORT | canonical Type System semantic evidence |
+| Java FQCN index | KEEP / PORT | canonical Java symbol/structure evidence |
+| extension identity index | PORT | canonical topology evidence |
+| ambiguous => unresolved | KEEP | implemented |
+| fuzzy/suffix matching | REMOVE / FORBIDDEN | no path exists |
+| `SapCommerceResolvedLink` canonical model | REMOVE | deleted from active runtime |
+| `sap_commerce_links` metadata | REMOVE | deleted direction |
+| `sap_commerce_prelink` metadata | REMOVE | deleted direction |
+| SHA-256 row-candidate technique | REFACTOR / DEFER | transient-only design required before use |
+| overlay exact target path logic | PORT / DEFER | overlay evidence exists; resolution not in first S5 slice |
+
+## ImpEx row-reference boundary — DEFER
+
+S4 deliberately prevents ImpEx data rows from becoming canonical document content or semantic payload. S5 preserves that invariant.
+
+Some SAP Solr configuration references, such as provider bean IDs, can exist only in allowlisted ImpEx data-row columns. Historical research hashed those values and persisted prelink metadata before later resolution.
+
+That storage model is not restored merely for feature parity. A future sub-slice may introduce a bounded transient-observation contract that:
+
+1. inspects an admitted ImpEx source execution-locally under an allowlisted structural rule;
+2. compares candidate identity against the canonical exact Spring-bean index;
+3. emits only a final exact-unique generic relation when resolution succeeds;
+4. persists neither the raw row value nor an intermediate hash when resolution fails or is ambiguous.
+
+Until that contract is justified and tested, provider-row linking remains explicitly deferred.
+
+## Overlay boundary — DEFER
+
+`config/customize/**` overlay evidence and exact path interpretation remain reusable. Cross-source overlay target resolution is not part of the first S5 implementation slice and remains deferred rather than inferred.
 
 ## Exact-resolution rules
 
 - compare canonical identities exactly; case behavior follows the owning identity contract rather than ad-hoc normalization;
-- one distinct target => resolved relation;
-- zero targets => unresolved, no derived relation;
-- more than one distinct target => ambiguous, no derived relation;
-- self-link is suppressed when it carries no additional relationship meaning;
-- resolved target provenance is populated on `SemanticRelationEvidence`;
-- observed source relation remains distinguishable from resolved relation through `resolution` and `evidence_basis`;
+- one distinct declaration target => resolved relation;
+- zero declaration targets => unresolved, no derived relation;
+- more than one distinct declaration target => ambiguous, no derived relation;
+- target provenance is populated on exact-resolved `SemanticRelationEvidence`;
+- observed source relation remains distinguishable through `resolution="observed"` / `evidence_basis="source"`;
+- resolved relation uses `resolution="exact-unique"` / `evidence_basis="canonical-corpus"`;
 - no missing target is assigned SAP/product/custom origin by inference.
-
-## Full-corpus lifecycle requirement
-
-A change in one source can change a relation on another otherwise unchanged document. Until a proven incremental dependency/re-resolution algorithm exists, any active corpus resolver should conservatively require a full canonical scan + re-resolution for non-empty changed/removed path sets.
-
-Resolution must happen **before canonical diffing/persistence** so relation changes participate normally in added/updated/removed/unchanged semantics.
 
 ## Product Baseline boundary
 
 A target absent from the available corpus is not evidence that it belongs to SAP product baseline, an extension pack, or another repository. Product Baseline is a separate authority/source-provider concern.
 
-S5 therefore resolves only against canonical sources actually present in the resolver input. Missing authority remains missing authority.
+S5 resolves only against canonical sources actually present in the resolver input. Missing authority remains missing authority.
 
-## Real-corpus calibration
+## Validation implemented
 
-Historical research on the supplied SAP Commerce corpus found substantial exact, ambiguous and absent candidate populations across types, Spring beans, Java classes, extension dependencies and provider references. Those historical counts remain research evidence, not current product results.
+Generic resolver contract tests cover:
 
-After the canonical resolver exists, calibration must be rerun against a frozen/sanitized `sapcomm` revision with explicit:
+- resolver id/version changes indexing fingerprint;
+- resolver can add canonical evidence;
+- resolver cannot mutate document authority/content;
+- resolver cannot add/remove corpus members;
+- final diff is computed after corpus resolution, so a resolved-relation change produces an update.
 
-- corpus revision;
-- source-selection policy;
-- resolver version/fingerprint;
-- exact / ambiguous / absent counts per relation family;
-- no raw sensitive row values in artifacts.
+SAP-focused tests cover:
 
-## Acceptance criteria for implementation
+- exact Type System target resolution;
+- exact Spring bean-reference resolution;
+- exact Spring class -> Java FQCN resolution;
+- exact ImpEx target type / processor -> Java resolution;
+- exact extension dependency resolution;
+- ImpEx data rows remain absent from canonical content;
+- duplicate exact Java FQCN declarations remain ambiguous and do not produce an exact-resolved relation.
 
-- generic corpus resolver contract is backend/domain neutral;
-- SAP resolver consumes canonical semantic evidence, not SAP metadata keys;
-- exact-unique Type System, Spring, Java, ImpEx-class and extension links are represented as generic `SemanticRelationEvidence`;
-- target document/source/path provenance is populated on resolved relations;
-- ambiguous and absent targets produce no resolved relation;
-- no fuzzy/suffix/name-similarity path exists;
-- active corpus resolver participates in indexing fingerprint/version identity;
-- non-empty deltas conservatively force full re-resolution until a proven incremental algorithm exists;
-- resolver runs before canonical diff/persistence;
-- Projection v3 and Solr/OpenSearch/Qdrant require no SAP-specific changes;
-- Benchmark 006 remains untouched.
+## Executable gate status
 
-## Blocking gate
+Draft PR #245 is the executable validation surface.
 
-Do not implement the new corpus resolver seam until S0-S4 pass the executable gate in draft PR #245. The generic seam affects canonical indexing lifecycle and should not be stacked on top of an unvalidated source-interpreter change.
+Observed CI progress:
 
-## Validation when unblocked
+- repository guidance: passed;
+- Ruff previously exposed and then cleared obsolete SAX noqa directives from S2/S3;
+- the first S5 CI execution found one missing `Path` import in the new corpus-aware index method; that defect was corrected;
+- touched-file public-docstring cleanliness remains a branch-level gate for several existing/ported APIs before mypy and pytest can execute on the final branch state.
 
-At minimum:
+Therefore the implementation must not yet be called fully green or READY TO MERGE.
+
+Required repository validation remains:
 
 ```bash
 git diff --check
@@ -174,11 +188,29 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
-Add focused resolver tests for exact, ambiguous, absent and target-provenance behavior before running a real-corpus calibration.
+## Acceptance status
+
+| Acceptance criterion | Status |
+|---|---|
+| generic corpus resolver is backend/domain neutral | implemented |
+| SAP resolver consumes canonical evidence, not SAP semantic metadata | implemented |
+| exact Type/Spring/Java/ImpEx-class/extension links use `SemanticRelationEvidence` | implemented |
+| target document/source/path provenance populated | implemented |
+| ambiguous/absent target produces no exact-resolved relation | implemented/tested synthetically |
+| no fuzzy/suffix/name-similarity path | implemented |
+| resolver participates in indexing fingerprint | implemented/tested |
+| non-empty deltas conservatively force full re-resolution | implemented |
+| resolver runs before final canonical diff | implemented/tested |
+| Projection v3/backends remain SAP-neutral | implemented by architecture; executable regression pending |
+| ImpEx provider row -> Spring exact link | DEFER — transient observation seam required |
+| customize overlay -> exact target | DEFER |
+| full repository gate | BLOCKED on touched-file docstring hygiene before mypy/pytest |
 
 ## Completion record
 
-- current state: architecture/refactor plan ready; implementation intentionally blocked by S0-S4 gate
-- reusable research: exact-unique indexing/resolution logic
-- removed direction: SAP link/prelink metadata and parallel canonical link model
-- next implementation after green gate: generic corpus resolver seam + smallest exact-evidence resolution slice
+- current state: first canonical S5 exact-resolution slice implemented; executable gate still in progress
+- canonical model: existing `SemanticRelationEvidence`; no parallel SAP link model
+- generic lifecycle seam: `KnowledgeCorpusResolver`
+- historical metadata linker: quarantined/removed from active runtime
+- deferred: ImpEx provider-row transient resolution and customize-overlay target resolution
+- next: clear branch gate, run mypy/pytest/build, then calibrate exact/ambiguous/absent counts against a frozen sanitized SAP corpus
