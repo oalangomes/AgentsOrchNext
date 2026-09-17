@@ -203,13 +203,15 @@
       "required": [
         "acquired_evidence_ids",
         "ranked_evidence_ids",
-        "resolver_accepted_evidence_ids",
+        "selected_evidence_ids",
+        "satisfying_evidence_ids",
         "executor_status"
       ],
       "properties": {
         "acquired_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
         "ranked_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
-        "resolver_accepted_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "selected_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "satisfying_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
         "executor_status": {
           "enum": ["success", "failed", "not_evaluated", "unknown"]
         }
@@ -225,7 +227,8 @@
           "enum": [
             "acquisition",
             "ranking_fusion",
-            "resolver",
+            "resolver_selection",
+            "satisfaction",
             "context_projector",
             "executor",
             "unknown"
