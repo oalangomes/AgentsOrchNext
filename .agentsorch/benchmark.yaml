@@ -1,10 +1,10 @@
 schema_version: 1
-benchmark_id: 006-hybrid
-driver: 006-native
+benchmark_id: 006c-hybrid
+driver: 006-family-solr
 corpus:
-  id: "006"
-  repository: oalangomes/NeuroTrack_MS
-  revision: "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
+  id: "006C"
+  repository: oalangomes/agentsorch
+  revision: "63c9288bff7409c31ad19fda63e49f00894d4b4e"
 parameters:
   retrieval_mode: hybrid
   candidate_budget: 80
