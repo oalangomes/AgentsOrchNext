@@ -569,86 +569,86 @@ class _ItemsHandler(ContentHandler):
     def endElement(self, name: str) -> None:
         line = self._line()
         if name == "attribute" and self.attribute is not None:
-            current = self.attribute
+            current_attribute = self.attribute
             self.attribute = None
             self._append(
                 SapCommerceTypeSystemEvidence(
                     kind="attribute",
                     attribute=SapCommerceAttributeEvidence(
-                        owner_type=current.owner_type,
-                        qualifier=current.qualifier,
-                        declared_type=current.declared_type,
-                        redeclare=current.redeclare,
-                        autocreate=current.autocreate,
-                        generate=current.generate,
-                        persistence_type=current.persistence_type,
-                        attribute_handler=current.attribute_handler,
-                        readable=current.readable,
-                        writable=current.writable,
-                        searchable=current.searchable,
-                        unique=current.unique,
-                        initial=current.initial,
-                        optional=current.optional,
-                        partof=current.partof,
+                        owner_type=current_attribute.owner_type,
+                        qualifier=current_attribute.qualifier,
+                        declared_type=current_attribute.declared_type,
+                        redeclare=current_attribute.redeclare,
+                        autocreate=current_attribute.autocreate,
+                        generate=current_attribute.generate,
+                        persistence_type=current_attribute.persistence_type,
+                        attribute_handler=current_attribute.attribute_handler,
+                        readable=current_attribute.readable,
+                        writable=current_attribute.writable,
+                        searchable=current_attribute.searchable,
+                        unique=current_attribute.unique,
+                        initial=current_attribute.initial,
+                        optional=current_attribute.optional,
+                        partof=current_attribute.partof,
                     ),
                 ),
-                current.start,
+                current_attribute.start,
                 line,
             )
         elif name == "itemtype" and self.item is not None:
-            current = self.item
+            current_item = self.item
             self.item = None
             self._append(
                 SapCommerceTypeSystemEvidence(
                     kind="item-type",
                     item_type=SapCommerceItemTypeEvidence(
-                        code=current.code,
-                        extends=current.extends,
-                        autocreate=current.autocreate,
-                        generate=current.generate,
-                        abstract=current.abstract,
-                        jalo_class=current.jalo_class,
-                        deployment_table=current.deployment_table,
-                        deployment_typecode=current.deployment_typecode,
+                        code=current_item.code,
+                        extends=current_item.extends,
+                        autocreate=current_item.autocreate,
+                        generate=current_item.generate,
+                        abstract=current_item.abstract,
+                        jalo_class=current_item.jalo_class,
+                        deployment_table=current_item.deployment_table,
+                        deployment_typecode=current_item.deployment_typecode,
                     ),
                 ),
-                current.start,
+                current_item.start,
                 line,
             )
         elif name == "relation" and self.relation is not None:
-            current = self.relation
+            current_relation = self.relation
             self.relation = None
-            if current.source is not None and current.target is not None:
+            if current_relation.source is not None and current_relation.target is not None:
                 self._append(
                     SapCommerceTypeSystemEvidence(
                         kind="relation",
                         relation=SapCommerceRelationEvidence(
-                            code=current.code,
-                            source=current.source,
-                            target=current.target,
-                            localized=current.localized,
-                            autocreate=current.autocreate,
-                            generate=current.generate,
+                            code=current_relation.code,
+                            source=current_relation.source,
+                            target=current_relation.target,
+                            localized=current_relation.localized,
+                            autocreate=current_relation.autocreate,
+                            generate=current_relation.generate,
                         ),
                     ),
-                    current.start,
+                    current_relation.start,
                     line,
                 )
         elif name == "enumtype" and self.enum is not None:
-            current = self.enum
+            current_enum = self.enum
             self.enum = None
             self._append(
                 SapCommerceTypeSystemEvidence(
                     kind="enum-type",
                     enum_type=SapCommerceEnumTypeEvidence(
-                        code=current.code,
-                        values=tuple(current.values),
-                        dynamic=current.dynamic,
-                        autocreate=current.autocreate,
-                        generate=current.generate,
+                        code=current_enum.code,
+                        values=tuple(current_enum.values),
+                        dynamic=current_enum.dynamic,
+                        autocreate=current_enum.autocreate,
+                        generate=current_enum.generate,
                     ),
                 ),
-                current.start,
+                current_enum.start,
                 line,
             )
 
@@ -709,39 +709,39 @@ def render_sap_commerce_type_system_unit(evidence: SapCommerceTypeSystemEvidence
 
     lines = [f"SAP Commerce {evidence.kind}: {evidence.symbol_name}"]
     if evidence.item_type is not None:
-        item = evidence.item_type
-        _append_value(lines, "extends", item.extends)
-        _append_value(lines, "deployment_table", item.deployment_table)
-        _append_value(lines, "deployment_typecode", item.deployment_typecode)
+        item_type = evidence.item_type
+        _append_value(lines, "extends", item_type.extends)
+        _append_value(lines, "deployment_table", item_type.deployment_table)
+        _append_value(lines, "deployment_typecode", item_type.deployment_typecode)
     elif evidence.attribute is not None:
-        item = evidence.attribute
-        lines.append(f"owner_type: {item.owner_type}")
-        lines.append(f"declared_type: {item.declared_type}")
-        _append_value(lines, "persistence_type", item.persistence_type)
-        _append_value(lines, "attribute_handler", item.attribute_handler)
+        attribute = evidence.attribute
+        lines.append(f"owner_type: {attribute.owner_type}")
+        lines.append(f"declared_type: {attribute.declared_type}")
+        _append_value(lines, "persistence_type", attribute.persistence_type)
+        _append_value(lines, "attribute_handler", attribute.attribute_handler)
     elif evidence.relation is not None:
-        item = evidence.relation
+        relation = evidence.relation
         lines.extend(
             (
-                f"source_type: {item.source.type_name}",
-                f"source_qualifier: {item.source.qualifier}",
-                f"source_cardinality: {item.source.cardinality}",
-                f"target_type: {item.target.type_name}",
-                f"target_qualifier: {item.target.qualifier}",
-                f"target_cardinality: {item.target.cardinality}",
+                f"source_type: {relation.source.type_name}",
+                f"source_qualifier: {relation.source.qualifier}",
+                f"source_cardinality: {relation.source.cardinality}",
+                f"target_type: {relation.target.type_name}",
+                f"target_qualifier: {relation.target.qualifier}",
+                f"target_cardinality: {relation.target.cardinality}",
             )
         )
     elif evidence.enum_type is not None:
         if evidence.enum_type.values:
             lines.append("values: " + ", ".join(evidence.enum_type.values))
     elif evidence.collection_type is not None:
-        item = evidence.collection_type
-        lines.append(f"element_type: {item.element_type}")
-        lines.append(f"collection_kind: {item.collection_kind}")
+        collection_type = evidence.collection_type
+        lines.append(f"element_type: {collection_type.element_type}")
+        lines.append(f"collection_kind: {collection_type.collection_kind}")
     elif evidence.map_type is not None:
-        item = evidence.map_type
-        lines.append(f"argument_type: {item.argument_type}")
-        lines.append(f"return_type: {item.return_type}")
+        map_type = evidence.map_type
+        lines.append(f"argument_type: {map_type.argument_type}")
+        lines.append(f"return_type: {map_type.return_type}")
     return "\n".join(lines) + "\n"
 
 
