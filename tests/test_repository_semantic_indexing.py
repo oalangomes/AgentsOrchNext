@@ -80,6 +80,19 @@ def test_active_enricher_identity_and_version_participate_in_fingerprint() -> No
     assert indexing_contract_fingerprint(v1) != indexing_contract_fingerprint(v2)
 
 
+def test_active_semantic_enricher_forces_safe_full_scan_for_git_delta() -> None:
+    baseline = SemanticDocumentRepositoryIndexer(_config())
+    active = SemanticDocumentRepositoryIndexer(
+        _config(),
+        semantic_enrichers=(_RelationEnricher(),),
+    )
+
+    assert baseline.requires_full_scan_for_paths(("src/example.py",)) is False
+    assert active.requires_full_scan_for_paths(("src/example.py",)) is True
+    assert active.requires_full_scan_for_paths((), ("src/removed.py",)) is True
+    assert active.requires_full_scan_for_paths((), ()) is False
+
+
 def test_semantic_enricher_composes_without_private_indexer_contracts(tmp_path: Path) -> None:
     source = tmp_path / "example.py"
     source.write_text("class Example:\n    pass\n", encoding="utf-8")
