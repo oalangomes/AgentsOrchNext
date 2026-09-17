@@ -156,7 +156,7 @@
     "contextItem": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["evidence_id", "classification", "token_count"],
+      "required": ["evidence_id", "classification", "token_count", "duplicate"],
       "properties": {
         "evidence_id": {"type": "string", "minLength": 1, "maxLength": 512},
         "classification": {
@@ -164,7 +164,7 @@
         },
         "token_count": {"type": ["integer", "null"], "minimum": 0},
         "equivalence_group": {"type": ["string", "null"], "maxLength": 128},
-        "duplicate": {"type": "boolean", "default": false}
+        "duplicate": {"type": "boolean"}
       }
     },
     "needMetrics": {
@@ -187,11 +187,40 @@
         "unresolved": {"type": "boolean"}
       }
     },
-    "stageAttribution": {
+    "evidenceIdSetOrNull": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512},
+          "uniqueItems": true
+        },
+        {"type": "null"}
+      ]
+    },
+    "stageObservation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["stage", "reason"],
+      "required": [
+        "acquired_evidence_ids",
+        "ranked_evidence_ids",
+        "resolver_accepted_evidence_ids",
+        "executor_status"
+      ],
       "properties": {
+        "acquired_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "ranked_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "resolver_accepted_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "executor_status": {
+          "enum": ["success", "failed", "not_evaluated", "unknown"]
+        }
+      }
+    },
+    "failureAttribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group_id", "stage", "reason"],
+      "properties": {
+        "group_id": {"type": ["string", "null"], "maxLength": 128},
         "stage": {
           "enum": [
             "acquisition",
@@ -199,11 +228,10 @@
             "resolver",
             "context_projector",
             "executor",
-            "unknown",
-            "none"
+            "unknown"
           ]
         },
-        "reason": {"type": ["string", "null"], "maxLength": 1024}
+        "reason": {"type": "string", "minLength": 1, "maxLength": 1024}
       }
     },
     "needEvaluation": {
@@ -215,7 +243,8 @@
         "required_evidence_groups",
         "context_items",
         "metrics",
-        "stage_attribution"
+        "stage_observation",
+        "failure_attributions"
       ],
       "properties": {
         "need_id": {"type": "string", "minLength": 1, "maxLength": 256},
@@ -230,7 +259,11 @@
           "items": {"$ref": "#/$defs/contextItem"}
         },
         "metrics": {"$ref": "#/$defs/needMetrics"},
-        "stage_attribution": {"$ref": "#/$defs/stageAttribution"}
+        "stage_observation": {"$ref": "#/$defs/stageObservation"},
+        "failure_attributions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/failureAttribution"}
+        }
       }
     },
     "aggregateMetrics": {
