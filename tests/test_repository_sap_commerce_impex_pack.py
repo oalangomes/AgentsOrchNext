@@ -20,6 +20,18 @@ def _units():
     )
 
 
+def _source(tmp_path, content: str) -> SafeSource:
+    path = tmp_path / "data.impex"
+    path.write_text(content, encoding="utf-8")
+    return SafeSource(
+        path=path,
+        relative="data.impex",
+        content=content,
+        size_bytes=len(content.encode()),
+        checksum="sha256:test",
+    )
+
+
 def test_impex_codec_round_trip_preserves_exact_header_and_line_provenance() -> None:
     units = _units()
     assert len(units) == 1
@@ -65,14 +77,34 @@ def test_impex_codec_rejects_unknown_operation() -> None:
 def test_impex_source_interpreter_claims_data_only_source_without_raw_fallback(
     tmp_path,
 ) -> None:
-    path = tmp_path / "data.impex"
-    path.write_text("; secret ; data\n", encoding="utf-8")
-    source = SafeSource(
-        path=path,
-        relative="data.impex",
-        content="; secret ; data\n",
-        size_bytes=len("; secret ; data\n".encode()),
-        checksum="sha256:test",
-    )
+    source = _source(tmp_path, "; secret ; data\n")
 
     assert SapCommerceImpexSourceInterpreter().interpret(source) == ()
+
+
+def test_duplicate_impex_headers_keep_deterministic_occurrence_discriminators(
+    tmp_path,
+) -> None:
+    source = _source(
+        tmp_path,
+        """INSERT_UPDATE Product; code[unique=true]
+; first
+INSERT_UPDATE Product; code[unique=true]
+; second
+INSERT_UPDATE Product; code[unique=true]
+; third
+""",
+    )
+
+    units = SapCommerceImpexSourceInterpreter().interpret(source)
+
+    assert units is not None
+    assert [unit.discriminator for unit in units] == [
+        "sap:impex:INSERT_UPDATE:Product:occurrence:0",
+        "sap:impex:INSERT_UPDATE:Product:occurrence:1",
+        "sap:impex:INSERT_UPDATE:Product:occurrence:2",
+    ]
+    assert [unit.line_start for unit in units] == [1, 3, 5]
+    assert all("first" not in unit.content for unit in units)
+    assert all("second" not in unit.content for unit in units)
+    assert all("third" not in unit.content for unit in units)
