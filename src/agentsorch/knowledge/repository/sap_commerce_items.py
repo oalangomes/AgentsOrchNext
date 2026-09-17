@@ -404,10 +404,10 @@ class _ItemsHandler(ContentHandler):
         self.relation: _RelationBuilder | None = None
         self.enum: _EnumBuilder | None = None
 
-    def setDocumentLocator(self, locator: Any) -> None:  # noqa: N802
+    def setDocumentLocator(self, locator: Any) -> None:
         self.locator = locator
 
-    def startElement(self, name: str, attrs: Any) -> None:  # noqa: N802
+    def startElement(self, name: str, attrs: Any) -> None:
         line = self._line()
         if name == "itemtype":
             code = attrs.get("code")
@@ -514,7 +514,7 @@ class _ItemsHandler(ContentHandler):
                     line,
                 )
 
-    def endElement(self, name: str) -> None:  # noqa: N802
+    def endElement(self, name: str) -> None:
         line = self._line()
         if name == "attribute" and self.attribute is not None:
             current = self.attribute
