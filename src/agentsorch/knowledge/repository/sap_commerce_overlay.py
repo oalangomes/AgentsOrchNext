@@ -29,6 +29,8 @@ class SapCommerceOverlayEvidence:
     operation: str = "copy-to-bin"
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize path-derived overlay evidence."""
+
         return {
             "target_bin_path": self.target_bin_path,
             "target_tree": self.target_tree,
@@ -41,6 +43,8 @@ class SapCommerceOverlayEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceOverlayEvidence:
+        """Hydrate path-derived overlay evidence from a canonical mapping."""
+
         return cls(
             target_bin_path=str(value.get("target_bin_path", "")),
             target_tree=str(value.get("target_tree", "")),
