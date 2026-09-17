@@ -1,7 +1,7 @@
 """Domain-neutral semantic evidence extension contracts for Repository Knowledge.
 
-Domain knowledge packs own their typed models and codecs.  The canonical core stores
-only a schema-qualified, versioned envelope plus generic relationships.  This keeps
+Domain knowledge packs own their typed models and codecs. The canonical core stores
+only a schema-qualified, versioned envelope plus generic relationships. This keeps
 technology-specific semantics out of operational metadata without teaching the core
 about SAP Commerce, Spring, Flutter, or any future domain.
 """
@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar, cast
 
 _SEMANTIC_NAME = re.compile(r"^[a-z][a-z0-9._-]*$")
+_SEMANTIC_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 _RELATION_KIND = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -22,7 +23,7 @@ _RELATION_KIND = re.compile(r"^[a-z][a-z0-9_]*$")
 class SemanticEvidenceEnvelope:
     """Versioned canonical payload produced by one domain semantic codec.
 
-    ``payload_json`` is deliberately opaque to the Repository Knowledge core.  The
+    ``payload_json`` is deliberately opaque to the Repository Knowledge core. The
     domain codec is responsible for the payload's typed schema; the envelope makes
     that ownership/version explicit and preserves deterministic canonical bytes.
     """
@@ -40,8 +41,8 @@ class SemanticEvidenceEnvelope:
             raise ValueError("semantic evidence namespace is invalid")
         if not kind or _SEMANTIC_NAME.fullmatch(kind) is None:
             raise ValueError("semantic evidence kind is invalid")
-        if not version:
-            raise ValueError("semantic evidence version must not be empty")
+        if not version or _SEMANTIC_VERSION.fullmatch(version) is None:
+            raise ValueError("semantic evidence version is invalid")
         try:
             payload = json.loads(self.payload_json)
         except json.JSONDecodeError as exc:
@@ -63,6 +64,8 @@ class SemanticEvidenceEnvelope:
         version: str,
         payload: Mapping[str, object],
     ) -> SemanticEvidenceEnvelope:
+        """Build a canonical envelope from a pack-owned typed payload mapping."""
+
         return cls(
             namespace=namespace,
             kind=kind,
@@ -72,15 +75,21 @@ class SemanticEvidenceEnvelope:
 
     @property
     def schema_id(self) -> str:
+        """Return the stable pack-owned schema identity for this evidence."""
+
         return f"{self.namespace}/{self.kind}@{self.version}"
 
     def payload(self) -> dict[str, object]:
+        """Return a fresh mapping for the validated canonical JSON payload."""
+
         value = json.loads(self.payload_json)
         if not isinstance(value, dict):  # guarded by __post_init__; defensive for typing.
             raise ValueError("semantic evidence payload must be an object")
         return cast(dict[str, object], value)
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the canonical envelope without exposing internal JSON bytes."""
+
         return {
             "namespace": self.namespace,
             "kind": self.kind,
@@ -90,13 +99,15 @@ class SemanticEvidenceEnvelope:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SemanticEvidenceEnvelope:
+        """Hydrate one canonical envelope and reject malformed schema identity."""
+
         payload = value.get("payload")
         if not isinstance(payload, Mapping):
             raise ValueError("semantic evidence mapping requires an object payload")
         return cls.from_payload(
-            namespace=str(value.get("namespace", "")),
-            kind=str(value.get("kind", "")),
-            version=str(value.get("version", "")),
+            namespace=_required_string(value, "namespace", "semantic evidence"),
+            kind=_required_string(value, "kind", "semantic evidence"),
+            version=_required_string(value, "version", "semantic evidence"),
             payload=cast(Mapping[str, object], payload),
         )
 
@@ -136,7 +147,11 @@ def decode_semantic_evidence(
 ) -> SemanticValue:
     """Decode only an envelope owned by the supplied typed codec."""
 
-    expected = (codec.namespace.casefold(), codec.kind.casefold(), codec.version)
+    expected = (
+        codec.namespace.strip().casefold(),
+        codec.kind.strip().casefold(),
+        codec.version.strip(),
+    )
     actual = (envelope.namespace, envelope.kind, envelope.version)
     if actual != expected:
         raise ValueError(
@@ -166,16 +181,29 @@ class SemanticRelationEvidence:
             raise ValueError("semantic relation kind is invalid")
         if not target:
             raise ValueError("semantic relation target must not be empty")
-        if not resolution:
-            raise ValueError("semantic relation resolution must not be empty")
-        if not evidence_basis:
-            raise ValueError("semantic relation evidence_basis must not be empty")
+        if not resolution or _SEMANTIC_NAME.fullmatch(resolution) is None:
+            raise ValueError("semantic relation resolution is invalid")
+        if not evidence_basis or _SEMANTIC_NAME.fullmatch(evidence_basis) is None:
+            raise ValueError("semantic relation evidence_basis is invalid")
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "target", target)
         object.__setattr__(self, "resolution", resolution)
         object.__setattr__(self, "evidence_basis", evidence_basis)
+        object.__setattr__(
+            self,
+            "target_document_id",
+            _optional_string(self.target_document_id),
+        )
+        object.__setattr__(
+            self,
+            "target_source_ref",
+            _optional_string(self.target_source_ref),
+        )
+        object.__setattr__(self, "target_path", _optional_string(self.target_path))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the generic relation without backend or graph concepts."""
+
         return {
             "kind": self.kind,
             "target": self.target,
@@ -188,46 +216,103 @@ class SemanticRelationEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SemanticRelationEvidence:
+        """Hydrate one generic relation and reject malformed canonical evidence."""
+
         return cls(
-            kind=str(value.get("kind", "")),
-            target=str(value.get("target", "")),
-            resolution=str(value.get("resolution", "observed")),
-            evidence_basis=str(value.get("evidence_basis", "source")),
-            target_document_id=_optional_string(value.get("target_document_id")),
-            target_source_ref=_optional_string(value.get("target_source_ref")),
-            target_path=_optional_string(value.get("target_path")),
+            kind=_required_string(value, "kind", "semantic relation"),
+            target=_required_string(value, "target", "semantic relation"),
+            resolution=_optional_mapping_string(value, "resolution", "observed"),
+            evidence_basis=_optional_mapping_string(
+                value,
+                "evidence_basis",
+                "source",
+            ),
+            target_document_id=_optional_mapping_string(
+                value,
+                "target_document_id",
+            ),
+            target_source_ref=_optional_mapping_string(
+                value,
+                "target_source_ref",
+            ),
+            target_path=_optional_mapping_string(value, "target_path"),
         )
 
 
-def semantic_evidence_from_mapping(value: object) -> tuple[SemanticEvidenceEnvelope, ...]:
-    if not isinstance(value, (list, tuple)):
+def semantic_evidence_from_mapping(
+    value: object,
+) -> tuple[SemanticEvidenceEnvelope, ...]:
+    """Hydrate semantic envelopes strictly so corruption cannot disappear silently."""
+
+    if value is None:
         return ()
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("semantic evidence must be a sequence")
     result: list[SemanticEvidenceEnvelope] = []
-    for item in value:
-        if isinstance(item, Mapping):
-            result.append(SemanticEvidenceEnvelope.from_mapping(item))
+    for index, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"semantic evidence item {index} must be an object")
+        result.append(SemanticEvidenceEnvelope.from_mapping(item))
     return tuple(result)
 
 
-def semantic_relations_from_mapping(value: object) -> tuple[SemanticRelationEvidence, ...]:
-    if not isinstance(value, (list, tuple)):
+def semantic_relations_from_mapping(
+    value: object,
+) -> tuple[SemanticRelationEvidence, ...]:
+    """Hydrate generic relations strictly so corruption cannot disappear silently."""
+
+    if value is None:
         return ()
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("semantic relations must be a sequence")
     result: list[SemanticRelationEvidence] = []
-    for item in value:
-        if isinstance(item, Mapping):
-            result.append(SemanticRelationEvidence.from_mapping(item))
+    for index, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"semantic relation item {index} must be an object")
+        result.append(SemanticRelationEvidence.from_mapping(item))
     return tuple(result)
 
 
 def _canonical_json(value: Mapping[str, object]) -> str:
     try:
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
     except (TypeError, ValueError) as exc:
         raise ValueError("semantic evidence payload must be JSON-serializable") from exc
 
 
-def _optional_string(value: object) -> str | None:
+def _required_string(
+    value: Mapping[str, object],
+    key: str,
+    subject: str,
+) -> str:
+    raw = value.get(key)
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"{subject} {key} must be a non-empty string")
+    return raw
+
+
+def _optional_mapping_string(
+    value: Mapping[str, object],
+    key: str,
+    default: str | None = None,
+) -> str | None:
+    if key not in value:
+        return default
+    raw = value[key]
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError(f"semantic relation {key} must be a string or null")
+    return raw
+
+
+def _optional_string(value: str | None) -> str | None:
     if value is None:
         return None
-    rendered = str(value)
+    rendered = value.strip()
     return rendered if rendered else None
