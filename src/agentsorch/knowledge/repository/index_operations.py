@@ -43,6 +43,7 @@ from agentsorch.knowledge.repository.index_policy import (
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
 from agentsorch.knowledge.repository.knowledge_pack import (
     configure_repository_knowledge_packs,
+    corpus_resolvers_from_packs,
     select_repository_knowledge_packs,
     semantic_enrichers_from_packs,
     source_interpreters_from_packs,
@@ -74,6 +75,8 @@ class RepositoryIndexRuntime:
     fingerprint: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize runtime diagnostics without exposing backend implementation state."""
+
         document_extractors = getattr(self.indexer, "document_extractors", {})
         semantic_contract = getattr(self.indexer, "semantic_indexing_contract", None)
         return {
@@ -129,6 +132,7 @@ def prepare_repository_index_runtime(
         document_policy=document_policy,
         source_interpreters=source_interpreters_from_packs(packs),
         semantic_enrichers=semantic_enrichers_from_packs(packs),
+        corpus_resolvers=corpus_resolvers_from_packs(packs),
     )
     if policy.enabled_extractors is not None:
         # RepositoryIndexer keeps a legacy Python fallback when callers do not
