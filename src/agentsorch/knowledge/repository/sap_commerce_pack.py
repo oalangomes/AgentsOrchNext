@@ -1,10 +1,11 @@
-"""SAP Commerce knowledge pack for activation and extension-topology evidence."""
+"""SAP Commerce knowledge pack for activation and typed canonical evidence."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument, RepositoryIndexConfig
 from agentsorch.knowledge.repository.safe_scan import SafeSource
@@ -14,6 +15,11 @@ from agentsorch.knowledge.repository.sap_commerce import (
     sap_commerce_declared_dependencies,
 )
 from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
+from agentsorch.knowledge.repository.sap_commerce_items import (
+    SapCommerceTypeSystemEvidence,
+    SapCommerceTypeSystemUnit,
+    extract_sap_commerce_type_system_units,
+)
 from agentsorch.knowledge.repository.semantic import (
     SemanticEvidenceEnvelope,
     SemanticRelationEvidence,
@@ -68,6 +74,69 @@ class SapCommerceTopologyCodec:
         return hydrated
 
 
+class SapCommerceTypeSystemCodec:
+    """Typed versioned codec for one SAP Commerce ``*-items.xml`` source."""
+
+    namespace = "sap.commerce"
+    kind = "type-system"
+    version = "1"
+
+    def to_payload(
+        self,
+        value: tuple[SapCommerceTypeSystemUnit, ...],
+    ) -> Mapping[str, object]:
+        """Serialize typed items units while retaining exact source-line provenance."""
+
+        return {"units": [_type_system_unit_to_mapping(unit) for unit in value]}
+
+    def from_payload(
+        self,
+        value: Mapping[str, object],
+    ) -> tuple[SapCommerceTypeSystemUnit, ...]:
+        """Hydrate only the exact canonical type-system payload supported by version 1."""
+
+        if set(value) != {"units"}:
+            raise ValueError("SAP Commerce type-system payload requires only the units field")
+        raw_units = value.get("units")
+        if not isinstance(raw_units, list):
+            raise ValueError("SAP Commerce type-system units must be a list")
+
+        units: list[SapCommerceTypeSystemUnit] = []
+        for index, raw_unit in enumerate(raw_units):
+            if not isinstance(raw_unit, Mapping):
+                raise ValueError(f"SAP Commerce type-system unit {index} must be an object")
+            expected_fields = {"evidence", "line_start", "line_end"}
+            if set(raw_unit) != expected_fields:
+                raise ValueError(
+                    f"SAP Commerce type-system unit {index} requires exactly {sorted(expected_fields)}"
+                )
+            raw_evidence = raw_unit.get("evidence")
+            if not isinstance(raw_evidence, Mapping):
+                raise ValueError(
+                    f"SAP Commerce type-system unit {index} evidence must be an object"
+                )
+            line_start = _positive_line(raw_unit.get("line_start"), index, "line_start")
+            line_end = _positive_line(raw_unit.get("line_end"), index, "line_end")
+            if line_end < line_start:
+                raise ValueError(
+                    f"SAP Commerce type-system unit {index} line_end precedes line_start"
+                )
+            evidence = SapCommerceTypeSystemEvidence.from_mapping(
+                cast(Mapping[str, object], raw_evidence)
+            )
+            unit = SapCommerceTypeSystemUnit(
+                evidence=evidence,
+                line_start=line_start,
+                line_end=line_end,
+            )
+            if _type_system_unit_to_mapping(unit) != dict(raw_unit):
+                raise ValueError(
+                    f"SAP Commerce type-system unit {index} is not canonical for version 1"
+                )
+            units.append(unit)
+        return tuple(units)
+
+
 class SapCommerceTopologyEnricher:
     """Project direct SAP Commerce topology into canonical semantic evidence."""
 
@@ -115,11 +184,48 @@ class SapCommerceTopologyEnricher:
         return replace(document, evidence=evidence)
 
 
+class SapCommerceTypeSystemEnricher:
+    """Project ``*-items.xml`` facts into typed evidence and generic relations."""
+
+    indexing_contract_id = "sap.commerce.type-system"
+    indexing_contract_version = "1"
+
+    def __init__(self) -> None:
+        self.codec = SapCommerceTypeSystemCodec()
+
+    def enrich(
+        self,
+        source: SafeSource,
+        document: KnowledgeDocument,
+    ) -> KnowledgeDocument:
+        """Attach bounded typed type-system evidence without changing core indexing."""
+
+        if not source.relative.casefold().endswith("-items.xml"):
+            return document
+        units = extract_sap_commerce_type_system_units(source.content)
+        if not units:
+            return document
+
+        envelope = encode_semantic_evidence(self.codec, units)
+        evidence = replace(
+            document.evidence,
+            semantic=_append_semantic(document.evidence.semantic, envelope),
+            relations=replace(
+                document.evidence.relations,
+                semantic=_append_relations(
+                    document.evidence.relations.semantic,
+                    _type_system_relations(units),
+                ),
+            ),
+        )
+        return replace(document, evidence=evidence)
+
+
 class SapCommerceKnowledgePack:
-    """Fail-closed SAP Commerce activation, safety policy and topology semantics."""
+    """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "1"
+    version = "2"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
@@ -141,9 +247,12 @@ class SapCommerceKnowledgePack:
         return replace(config, exclude_patterns=safe_excludes)
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
-        """Return the bounded S1 topology capability contributed by this pack."""
+        """Return ordered canonical capabilities contributed by this pack."""
 
-        return (SapCommerceTopologyEnricher(),)
+        return (
+            SapCommerceTopologyEnricher(),
+            SapCommerceTypeSystemEnricher(),
+        )
 
 
 def sap_commerce_topology_evidence_from_document(
@@ -162,6 +271,25 @@ def sap_commerce_topology_evidence_from_document(
         return None
     if len(matches) != 1:
         raise ValueError("document contains duplicate SAP Commerce topology evidence")
+    return decode_semantic_evidence(codec, matches[0])
+
+
+def sap_commerce_type_system_evidence_from_document(
+    document: KnowledgeDocument,
+) -> tuple[SapCommerceTypeSystemUnit, ...] | None:
+    """Hydrate typed items evidence from the canonical semantic surface."""
+
+    codec = SapCommerceTypeSystemCodec()
+    matches = tuple(
+        item
+        for item in document.evidence.semantic
+        if (item.namespace, item.kind, item.version)
+        == (codec.namespace, codec.kind, codec.version)
+    )
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("document contains duplicate SAP Commerce type-system evidence")
     return decode_semantic_evidence(codec, matches[0])
 
 
@@ -202,3 +330,63 @@ def _topology_relations(
         for extension in extension_set.extensions
         if extension
     )
+
+
+def _type_system_relations(
+    units: tuple[SapCommerceTypeSystemUnit, ...],
+) -> tuple[SemanticRelationEvidence, ...]:
+    relations: list[SemanticRelationEvidence] = []
+    for unit in units:
+        evidence = unit.evidence
+        if evidence.item_type is not None and evidence.item_type.extends:
+            relations.append(_observed_relation("extends", evidence.item_type.extends))
+        if evidence.attribute is not None and evidence.attribute.declared_type:
+            relations.append(_observed_relation("typed_as", evidence.attribute.declared_type))
+        if evidence.relation is not None:
+            if evidence.relation.source.type_name:
+                relations.append(
+                    _observed_relation("source_type", evidence.relation.source.type_name)
+                )
+            if evidence.relation.target.type_name:
+                relations.append(
+                    _observed_relation("target_type", evidence.relation.target.type_name)
+                )
+        if evidence.collection_type is not None and evidence.collection_type.element_type:
+            relations.append(
+                _observed_relation("element_type", evidence.collection_type.element_type)
+            )
+        if evidence.map_type is not None:
+            if evidence.map_type.argument_type:
+                relations.append(
+                    _observed_relation("argument_type", evidence.map_type.argument_type)
+                )
+            if evidence.map_type.return_type:
+                relations.append(
+                    _observed_relation("return_type", evidence.map_type.return_type)
+                )
+    return tuple(dict.fromkeys(relations))
+
+
+def _observed_relation(kind: str, target: str) -> SemanticRelationEvidence:
+    return SemanticRelationEvidence(
+        kind=kind,
+        target=target,
+        resolution="observed",
+        evidence_basis="source",
+    )
+
+
+def _type_system_unit_to_mapping(unit: SapCommerceTypeSystemUnit) -> dict[str, object]:
+    return {
+        "evidence": unit.evidence.to_mapping(),
+        "line_start": unit.line_start,
+        "line_end": unit.line_end,
+    }
+
+
+def _positive_line(value: object, index: int, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(
+            f"SAP Commerce type-system unit {index} {field} must be a positive integer"
+        )
+    return value
