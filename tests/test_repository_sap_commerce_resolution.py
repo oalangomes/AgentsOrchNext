@@ -3,6 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
+from agentsorch.knowledge.repository.sap_commerce_pack import (
+    sap_commerce_type_system_evidence_from_document,
+)
 
 
 def _exact_relations(document):
@@ -200,3 +203,93 @@ def test_ambiguous_exact_targets_remain_unresolved(tmp_path: Path) -> None:
         for document in spring_documents
         for relation in document.evidence.relations.semantic
     )
+
+
+def test_absent_exact_target_remains_unresolved(tmp_path: Path) -> None:
+    resources = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    resources.mkdir(parents=True)
+    (resources / "catalog-items.xml").write_text(
+        """<items>
+  <itemtypes>
+    <itemtype code="ChildType" extends="MissingType"/>
+  </itemtypes>
+</items>
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-absent",
+    )
+    result = runtime.indexer.index(tmp_path)
+    documents = [item for item in result.documents if item.path.endswith("catalog-items.xml")]
+
+    assert any(
+        relation.kind == "extends"
+        and relation.target == "MissingType"
+        and relation.resolution == "observed"
+        for document in documents
+        for relation in document.evidence.relations.semantic
+    )
+    assert not any(
+        relation.kind == "extends"
+        and relation.target == "MissingType"
+        for document in documents
+        for relation in _exact_relations(document)
+    )
+
+
+def test_chunk_overlap_does_not_create_false_ambiguity(tmp_path: Path) -> None:
+    resources = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    resources.mkdir(parents=True)
+    lines = ["<items>", "  <itemtypes>"]
+    lines.extend(f'    <itemtype code="Filler{index}"/>' for index in range(5))
+    lines.append('    <itemtype code="SharedBase"/>')
+    lines.extend(f'    <itemtype code="Later{index}"/>' for index in range(6))
+    lines.append('    <itemtype code="ChildType" extends="SharedBase"/>')
+    lines.extend(("  </itemtypes>", "</items>"))
+    (resources / "overlap-items.xml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    policy_dir = tmp_path / ".agentsorch"
+    policy_dir.mkdir()
+    (policy_dir / "indexing.yaml").write_text(
+        """version: 1
+chunking:
+  max_lines: 8
+  overlap_lines: 2
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-overlap-resolution",
+    )
+    result = runtime.indexer.index(tmp_path)
+    documents = [item for item in result.documents if item.path.endswith("overlap-items.xml")]
+
+    shared_declarations = 0
+    for document in documents:
+        units = sap_commerce_type_system_evidence_from_document(document)
+        if units is None:
+            continue
+        shared_declarations += sum(
+            unit.evidence.symbol_name == "SharedBase" for unit in units
+        )
+    assert shared_declarations > 1
+
+    exact = tuple(
+        relation
+        for document in documents
+        for relation in _exact_relations(document)
+        if relation.kind == "extends" and relation.target == "SharedBase"
+    )
+    assert exact
+    assert all(relation.target_document_id for relation in exact)
+    assert all(relation.target_source_ref for relation in exact)
+    assert all(relation.target_path.endswith("overlap-items.xml") for relation in exact)
