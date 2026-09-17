@@ -13,8 +13,10 @@ from agentsorch.knowledge.repository.document_policy import RepositoryDocumentIn
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     RepositoryIndexConfig,
+    RepositoryIndexResult,
     SymbolExtractor,
     _Chunk,
+    _diff_documents,
     _source_ref,
     _utc_now,
 )
@@ -39,6 +41,8 @@ class KnowledgeSourceUnit:
     strategy: str = "interpreted-source"
 
     def __post_init__(self) -> None:
+        """Validate the bounded source-local unit contract."""
+
         if not self.discriminator.strip():
             raise ValueError("knowledge source unit discriminator must not be empty")
         if not self.content.strip():
@@ -82,8 +86,28 @@ class KnowledgeDocumentEnricher(Protocol):
         ...
 
 
+class KnowledgeCorpusResolver(Protocol):
+    """Resolve corpus-wide relationships without changing document authority.
+
+    Resolvers run only after source interpretation and semantic enrichment have
+    produced the complete current corpus. They may derive canonical evidence from
+    exact corpus facts, but may not change document identity, provenance, content,
+    classification, ordering, or membership.
+    """
+
+    indexing_contract_id: str
+    indexing_contract_version: str
+
+    def resolve(
+        self,
+        documents: tuple[KnowledgeDocument, ...],
+    ) -> tuple[KnowledgeDocument, ...]:
+        """Return the same corpus with evidence-only deterministic resolution."""
+        ...
+
+
 class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
-    """Canonical indexer with fingerprinted source interpreters and semantic enrichers."""
+    """Canonical indexer with governed, fingerprinted repository extensions."""
 
     def __init__(
         self,
@@ -94,9 +118,12 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
         document_policy: RepositoryDocumentIndexPolicy | None = None,
         source_interpreters: Iterable[KnowledgeSourceInterpreter] = (),
         semantic_enrichers: Iterable[KnowledgeDocumentEnricher] = (),
+        corpus_resolvers: Iterable[KnowledgeCorpusResolver] = (),
         clock: Callable[[], str] = _utc_now,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize ordered repository extensions and validate their identities."""
+
         super().__init__(
             config,
             symbol_extractors=symbol_extractors,
@@ -107,20 +134,26 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
         )
         interpreters = tuple(source_interpreters)
         enrichers = tuple(semantic_enrichers)
+        resolvers = tuple(corpus_resolvers)
         _validate_unique_component_ids(interpreters, "source interpreter")
         _validate_unique_component_ids(enrichers, "semantic enricher")
+        _validate_unique_component_ids(resolvers, "corpus resolver")
         self.source_interpreters = interpreters
         self.semantic_enrichers = enrichers
+        self.corpus_resolvers = resolvers
 
     @property
     def semantic_indexing_contract(self) -> dict[str, object]:
-        """Return deterministic extension identities for diagnostics."""
+        """Return deterministic repository-extension identities for diagnostics."""
 
         return {
             "source_interpreters": [
                 _component_contract(item) for item in self.source_interpreters
             ],
             "enrichers": [_component_contract(item) for item in self.semantic_enrichers],
+            "corpus_resolvers": [
+                _component_contract(item) for item in self.corpus_resolvers
+            ],
         }
 
     @property
@@ -136,6 +169,10 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
             payload["semantic_enrichers"] = [
                 _component_contract(item) for item in self.semantic_enrichers
             ]
+        if self.corpus_resolvers:
+            payload["corpus_resolvers"] = [
+                _component_contract(item) for item in self.corpus_resolvers
+            ]
         return payload
 
     def requires_full_scan_for_paths(
@@ -143,13 +180,59 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
         changed_paths: Sequence[str],
         removed_paths: Sequence[str] = (),
     ) -> bool:
-        """Keep pack semantics deterministic until delta indexing can replay extensions."""
+        """Use a full scan until deltas can safely replay every active extension."""
 
-        if (self.source_interpreters or self.semantic_enrichers) and (
-            changed_paths or removed_paths
-        ):
+        if (
+            self.source_interpreters
+            or self.semantic_enrichers
+            or self.corpus_resolvers
+        ) and (changed_paths or removed_paths):
             return True
         return super().requires_full_scan_for_paths(changed_paths, removed_paths)
+
+    def index(
+        self,
+        workspace: Path,
+        *,
+        previous_documents: Iterable[KnowledgeDocument] = (),
+    ) -> RepositoryIndexResult:
+        """Index source-local facts, resolve the full corpus, then compute the final diff."""
+
+        started = self.timer()
+        previous = tuple(previous_documents)
+        base = super().index(workspace, previous_documents=previous)
+        if not self.corpus_resolvers:
+            return base
+
+        current = base.documents
+        for resolver in self.corpus_resolvers:
+            candidate = resolver.resolve(current)
+            current = _validate_corpus_resolution(
+                current,
+                candidate,
+                resolver=resolver,
+            )
+
+        changes = _diff_documents(
+            current,
+            previous,
+            removal_detection_complete=base.changes.removal_detection_complete,
+        )
+        telemetry = replace(
+            base.telemetry,
+            documents_produced=len(current),
+            added=len(changes.added),
+            updated=len(changes.updated),
+            removed=len(changes.removed),
+            unchanged=len(changes.unchanged),
+            duration_ms=max(0, round((self.timer() - started) * 1_000)),
+        )
+        return replace(
+            base,
+            documents=current,
+            changes=changes,
+            telemetry=telemetry,
+        )
 
     def _documents_for_source(
         self,
@@ -328,3 +411,37 @@ def _validate_semantic_only_change(
         raise ValueError(
             f"semantic enricher {enricher.indexing_contract_id!r} may only change evidence"
         )
+
+
+def _validate_corpus_resolution(
+    original: tuple[KnowledgeDocument, ...],
+    resolved: object,
+    *,
+    resolver: KnowledgeCorpusResolver,
+) -> tuple[KnowledgeDocument, ...]:
+    if not isinstance(resolved, tuple):
+        raise TypeError(
+            f"corpus resolver {resolver.indexing_contract_id!r} must return a tuple"
+        )
+    if len(resolved) != len(original):
+        raise ValueError(
+            f"corpus resolver {resolver.indexing_contract_id!r} may not change corpus membership"
+        )
+
+    validated: list[KnowledgeDocument] = []
+    for index, (before, candidate) in enumerate(zip(original, resolved, strict=True)):
+        if not isinstance(candidate, KnowledgeDocument):
+            raise TypeError(
+                f"corpus resolver {resolver.indexing_contract_id!r} returned an invalid "
+                f"document at index {index}"
+            )
+        if candidate.id != before.id:
+            raise ValueError(
+                f"corpus resolver {resolver.indexing_contract_id!r} may not reorder documents"
+            )
+        if replace(candidate, evidence=before.evidence) != before:
+            raise ValueError(
+                f"corpus resolver {resolver.indexing_contract_id!r} may only change evidence"
+            )
+        validated.append(candidate)
+    return tuple(validated)
