@@ -210,7 +210,7 @@ def _spring_bean_index(
         for evidence, line_start, line_end in _spring_units(document):
             if evidence.bean is not None and evidence.bean.identity_kind == "named":
                 bean = evidence.bean
-                declaration = _Declaration(
+                bean_declaration = _Declaration(
                     identity=(
                         "spring-bean",
                         document.source_ref,
@@ -220,9 +220,9 @@ def _spring_bean_index(
                     ),
                     document=document,
                 )
-                values[bean.name].append(declaration)
+                values[bean.name].append(bean_declaration)
                 for alias in bean.aliases:
-                    values[alias].append(declaration)
+                    values[alias].append(bean_declaration)
             elif evidence.alias is not None:
                 explicit_aliases.append((evidence.alias.alias, evidence.alias.name))
 
@@ -230,11 +230,11 @@ def _spring_bean_index(
     for _ in range(len(explicit_aliases) + 1):
         changed = False
         for alias, target in explicit_aliases:
-            declaration = _unique_declaration(tuple(values.get(target, ())))
-            if declaration is None:
+            alias_declaration = _unique_declaration(tuple(values.get(target, ())))
+            if alias_declaration is None:
                 continue
             before = len(values[alias])
-            values[alias].append(declaration)
+            values[alias].append(alias_declaration)
             values[alias] = list(_dedupe_declarations(values[alias]))
             changed = changed or len(values[alias]) != before
         if not changed:
