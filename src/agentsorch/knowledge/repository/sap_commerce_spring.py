@@ -31,6 +31,8 @@ class SapCommerceSpringPropertyReferenceEvidence:
     targets: tuple[str, ...]
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize Spring property-reference evidence."""
+
         return {"name": self.name, "targets": list(self.targets)}
 
     @classmethod
@@ -38,6 +40,8 @@ class SapCommerceSpringPropertyReferenceEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringPropertyReferenceEvidence:
+        """Hydrate Spring property-reference evidence from a mapping."""
+
         return cls(name=str(value.get("name", "")), targets=_strings(value.get("targets")))
 
 
@@ -50,6 +54,8 @@ class SapCommerceSpringNamespaceReferenceEvidence:
     target: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize a namespace bean-reference attribute."""
+
         return {"element": self.element, "attribute": self.attribute, "target": self.target}
 
     @classmethod
@@ -57,6 +63,8 @@ class SapCommerceSpringNamespaceReferenceEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringNamespaceReferenceEvidence:
+        """Hydrate a namespace bean-reference attribute from a mapping."""
+
         return cls(
             element=str(value.get("element", "")),
             attribute=str(value.get("attribute", "")),
@@ -74,9 +82,13 @@ class SapCommerceSpringNamespaceWiringEvidence:
 
     @property
     def referenced_beans(self) -> tuple[str, ...]:
+        """Return distinct bean identities referenced by the namespace element."""
+
         return _dedupe(tuple(item.target for item in self.references))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize namespace wiring evidence."""
+
         return {
             "element": self.element,
             "name": self.name,
@@ -88,6 +100,8 @@ class SapCommerceSpringNamespaceWiringEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringNamespaceWiringEvidence:
+        """Hydrate namespace wiring evidence from a mapping."""
+
         return cls(
             element=str(value.get("element", "")),
             name=str(value.get("name", "")),
@@ -108,9 +122,13 @@ class SapCommerceSpringCollectionWiringEvidence:
 
     @property
     def referenced_beans(self) -> tuple[str, ...]:
+        """Return explicit bean identities referenced by the collection."""
+
         return self.references
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize named collection wiring evidence."""
+
         return {
             "collection_kind": self.collection_kind,
             "name": self.name,
@@ -122,6 +140,8 @@ class SapCommerceSpringCollectionWiringEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringCollectionWiringEvidence:
+        """Hydrate named collection wiring evidence from a mapping."""
+
         return cls(
             collection_kind=str(value.get("collection_kind", "unknown")),
             name=str(value.get("name", "")),
@@ -151,6 +171,8 @@ class SapCommerceSpringBeanEvidence:
 
     @property
     def referenced_beans(self) -> tuple[str, ...]:
+        """Return all explicit bean identities referenced by this bean declaration."""
+
         values: list[str] = []
         if self.parent:
             values.append(self.parent)
@@ -164,6 +186,8 @@ class SapCommerceSpringBeanEvidence:
         return _dedupe(tuple(values))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize Spring bean structural evidence."""
+
         return {
             "name": self.name,
             "identity_kind": self.identity_kind,
@@ -184,6 +208,8 @@ class SapCommerceSpringBeanEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceSpringBeanEvidence:
+        """Hydrate Spring bean structural evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             identity_kind=str(value.get("identity_kind", "unknown")),
@@ -211,34 +237,50 @@ class SapCommerceSpringBeanEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceSpringAliasEvidence:
+    """One explicit Spring alias declaration."""
+
     name: str
     alias: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize Spring alias evidence."""
+
         return {"name": self.name, "alias": self.alias}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceSpringAliasEvidence:
+        """Hydrate Spring alias evidence from a mapping."""
+
         return cls(name=str(value.get("name", "")), alias=str(value.get("alias", "")))
 
 
 @dataclass(frozen=True)
 class SapCommerceSpringImportEvidence:
+    """One Spring resource import declared in source."""
+
     resource: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize Spring import evidence."""
+
         return {"resource": self.resource}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceSpringImportEvidence:
+        """Hydrate Spring import evidence from a mapping."""
+
         return cls(resource=str(value.get("resource", "")))
 
 
 @dataclass(frozen=True)
 class SapCommerceSpringComponentScanEvidence:
+    """One Spring component-scan package declaration."""
+
     base_packages: tuple[str, ...]
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize component-scan evidence."""
+
         return {"base_packages": list(self.base_packages)}
 
     @classmethod
@@ -246,6 +288,8 @@ class SapCommerceSpringComponentScanEvidence:
         cls,
         value: Mapping[str, object],
     ) -> SapCommerceSpringComponentScanEvidence:
+        """Hydrate component-scan evidence from a mapping."""
+
         return cls(base_packages=_strings(value.get("base_packages")))
 
 
@@ -263,6 +307,8 @@ class SapCommerceSpringEvidence:
 
     @property
     def symbol_name(self) -> str:
+        """Return the semantic identity represented by this Spring unit."""
+
         if self.bean is not None:
             return self.bean.name
         if self.alias is not None:
@@ -279,6 +325,8 @@ class SapCommerceSpringEvidence:
 
     @property
     def referenced_beans(self) -> tuple[str, ...]:
+        """Return explicit bean identities referenced by this Spring unit."""
+
         if self.bean is not None:
             return self.bean.referenced_beans
         if self.alias is not None:
@@ -290,6 +338,8 @@ class SapCommerceSpringEvidence:
         return ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize one semantic Spring wiring unit."""
+
         return {
             "kind": self.kind,
             "bean": None if self.bean is None else self.bean.to_mapping(),
@@ -310,6 +360,8 @@ class SapCommerceSpringEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceSpringEvidence:
+        """Hydrate one semantic Spring wiring unit from a mapping."""
+
         return cls(
             kind=str(value.get("kind", "unknown")),
             bean=_optional_mapped(value.get("bean"), SapCommerceSpringBeanEvidence.from_mapping),
@@ -333,6 +385,8 @@ class SapCommerceSpringEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceSpringUnit:
+    """One Spring semantic wiring unit with exact source-line provenance."""
+
     evidence: SapCommerceSpringEvidence
     line_start: int
     line_end: int
