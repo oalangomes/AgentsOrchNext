@@ -33,6 +33,12 @@ from agentsorch.knowledge.repository.python_documentation import (
     extract_python_docstring_evidence,
 )
 from agentsorch.knowledge.repository.references import ReferenceEvidence, extract_reference_evidence
+from agentsorch.knowledge.repository.semantic import (
+    SemanticEvidenceEnvelope,
+    SemanticRelationEvidence,
+    semantic_evidence_from_mapping,
+    semantic_relations_from_mapping,
+)
 
 
 @dataclass(frozen=True)
@@ -186,17 +192,19 @@ class BehaviorEvidence:
 
 @dataclass(frozen=True)
 class RelationEvidence:
-    """Relations directly observable from source syntax or declared manifests."""
+    """Relations directly observed or deterministically resolved from evidence."""
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
+    semantic: tuple[SemanticRelationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "dependencies": list(self.dependencies),
             "references": [item.to_mapping() for item in self.references],
             "calls": [item.to_mapping() for item in self.calls],
+            "semantic": [item.to_mapping() for item in self.semantic],
         }
 
     @classmethod
@@ -205,6 +213,7 @@ class RelationEvidence:
             dependencies=_strings(value.get("dependencies")),
             references=_reference_evidence(value.get("references")),
             calls=_call_evidence(value.get("calls")),
+            semantic=semantic_relations_from_mapping(value.get("semantic")),
         )
 
 
@@ -242,6 +251,7 @@ class KnowledgeEvidence:
     manifest: ManifestEvidence | None = None
     documentation: tuple[DocumentationEvidence, ...] = ()
     lexical: LexicalEvidence = field(default_factory=LexicalEvidence)
+    semantic: tuple[SemanticEvidenceEnvelope, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -253,6 +263,7 @@ class KnowledgeEvidence:
             "manifest": None if self.manifest is None else self.manifest.to_mapping(),
             "documentation": [item.to_mapping() for item in self.documentation],
             "lexical": self.lexical.to_mapping(),
+            "semantic": [item.to_mapping() for item in self.semantic],
         }
 
     @classmethod
@@ -302,6 +313,7 @@ class KnowledgeEvidence:
                 if isinstance(raw_lexical, Mapping)
                 else None
             ),
+            semantic=semantic_evidence_from_mapping(data.get("semantic")),
         )
 
 
