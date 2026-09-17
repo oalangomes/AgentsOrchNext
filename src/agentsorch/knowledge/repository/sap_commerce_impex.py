@@ -38,6 +38,8 @@ class SapCommerceImpexColumnEvidence:
     resolved: bool = True
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize structural ImpEx column evidence."""
+
         return {
             "name": self.name,
             "expression": self.expression,
@@ -51,6 +53,8 @@ class SapCommerceImpexColumnEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceImpexColumnEvidence:
+        """Hydrate structural ImpEx column evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             expression=str(value.get("expression", "")),
@@ -77,14 +81,20 @@ class SapCommerceImpexHeaderEvidence:
 
     @property
     def symbol_name(self) -> str:
+        """Return a stable operation/type semantic symbol."""
+
         return f"{self.operation}:{self.item_type}"
 
     @property
     def column_names(self) -> tuple[str, ...]:
+        """Return observed non-empty header column names in source order."""
+
         return tuple(item.name for item in self.columns if item.name)
 
     @property
     def referenced_classes(self) -> tuple[str, ...]:
+        """Return safe processor and translator Java class references."""
+
         values: list[str] = []
         if self.processor:
             values.append(self.processor)
@@ -92,6 +102,8 @@ class SapCommerceImpexHeaderEvidence:
         return tuple(dict.fromkeys(values))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize one ImpEx header schema."""
+
         return {
             "operation": self.operation,
             "item_type": self.item_type,
@@ -104,6 +116,8 @@ class SapCommerceImpexHeaderEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SapCommerceImpexHeaderEvidence:
+        """Hydrate one ImpEx header schema from a mapping."""
+
         return cls(
             operation=str(value.get("operation", "")),
             item_type=str(value.get("item_type", "")),
@@ -120,6 +134,8 @@ class SapCommerceImpexHeaderEvidence:
 
 @dataclass(frozen=True)
 class SapCommerceImpexUnit:
+    """One sanitized ImpEx header unit with exact source-line provenance."""
+
     evidence: SapCommerceImpexHeaderEvidence
     line_start: int
     line_end: int
