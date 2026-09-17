@@ -1,211 +1,145 @@
 # Exec plan — SAP Commerce Product Baseline
 
-status: complete
+status: deferred; research retained
 branch: feat/sap-commerce-knowledge-pack
-owner: implementation
+owner: architecture / future implementation
 
 ## Goal
 
-Represent an installed/extracted SAP Commerce product distribution as a shared, versioned canonical knowledge source independent from project Git.
+Represent an installed or otherwise authorized SAP Commerce product distribution as a shared, versioned knowledge source that can participate in canonical context resolution without being copied into each project repository.
 
-The baseline must reuse the existing canonical repository pipeline and SAP Commerce extractors/linker without copying project custom code, inventing extension-pack membership, or treating a product version string as sufficient snapshot identity.
+Product Baseline remains useful, but it is **not part of the active SAP Commerce knowledge-pack runtime in S0-S5**.
 
-## Architectural boundary
+## Current decision
 
-```text
-SAP Commerce distribution
-        │
-        │ local/read-only provider
-        ▼
-MaterializedRepository
-  revision = product version
-  revision_scheme = sap-commerce-version
-  source_checksum = sha256(distribution source corpus)
-        │
-        ▼
-Product Baseline Runtime
-  snapshot revision = version@checksum
-        │
-        ▼
-SapCommerceProductBaselineRepositoryIndexer
-        │
-        ├── generic language evidence
-        ├── items.xml semantics
-        ├── Spring wiring
-        ├── ImpEx semantics
-        └── exact-unique cross-source links
-        │
-        ▼
-KnowledgeDocument[]
-  source_origin = mirrored
-  corpus_purpose = mixed
-  sap_commerce_product_baseline = {...}
-        │
-        ▼
-Solr projection v2
-```
+The experimental provider was removed from `src/agentsorch/**` during S5 validation because it depended on source-identity fields that are not part of the current generic `MaterializedRepository` contract.
 
-## Frozen decisions
-
-- Product acquisition is a source-provider responsibility, not an indexer responsibility.
-- The v1 provider is local and read-only. It does not download SAP Commerce, request credentials, or mutate/copy the distribution.
-- The product version is explicit provider input (`revision=<commerce suite version>`); it is not inferred from directory names.
-- `MaterializedRepository.revision_scheme` records how source revision identity was established, so non-Git sources do not masquerade as Git revisions.
-- Git materialization declares `revision_scheme=git`; explicit local revisions declare `explicit`; SAP product baseline declares `sap-commerce-version`.
-- The SAP baseline source checksum covers every source kind that the baseline indexer may admit below `hybris/bin`, while excluding `hybris/bin/custom/**` by construction.
-- A product snapshot is operationally identified as `<product-version>@<source-checksum>` so a changed distribution cannot be treated as unchanged merely because the product version string is the same.
-- The baseline is a separate shared corpus (`sap-commerce/<version>` by default), not duplicated into each project repository.
-- `source_origin=mirrored` remains a generic corpus fact. SAP-specific distribution identity lives in typed SAP metadata.
-- `hybris/bin/platform/**` is classified as `platform`.
-- `hybris/bin/modules/<group>/<extension>/**` is classified as `bundled-module` with observable group/extension path facts.
-- Other non-custom `hybris/bin/<tree>/<extension>/**` sources are classified as `product-extension-tree`.
-- Path structure alone never assigns an extension to an SAP extension pack such as `hybris-b2ctelco-suite`.
-- `hybris/bin/custom/**` is excluded from baseline indexing and from the product checksum.
-- Symlinked source files or directories outside the pruned custom tree fail closed during provider checksum observation.
-- Product baseline indexing fails closed when bounded scanning is truncated, traversal is incomplete, or complete removal detection cannot be guaranteed.
-- Existing SAP items/Spring/ImpEx semantic extractors and exact-unique cross-source linker are reused instead of creating a second product parser stack.
-- Solr projection remains v2 because typed baseline metadata and links round-trip through the existing canonical payload.
-
-## Source identity contract
-
-### Git
-
-```yaml
-revision_scheme: git
-revision: <commit-sha>
-source_checksum: null
-```
-
-### SAP Commerce product baseline
-
-```yaml
-provider: sap-commerce-product
-source_ref: sap-commerce://2211.5
-repository: sap-commerce/2211.5
-revision_scheme: sap-commerce-version
-revision: "2211.5"
-source_checksum: sha256:...
-```
-
-Runtime snapshot identity:
+The reusable research is preserved under:
 
 ```text
-2211.5@sha256:...
+research/sap-commerce/product-baseline/README.md
 ```
 
-Product metadata continues to preserve `product_version=2211.5` separately.
+Historical implementation remains recoverable from Git history; the last active provider blob is recorded in that research note.
 
-## Provider and orchestration
+This is a deliberate architectural defer, not a rejection of Product Baseline.
 
-The multi-repository orchestration registry includes the builtin provider:
+## Why it is deferred
+
+The current repository source contract models a materialized source with generic acquisition identity:
 
 ```text
-local-workspace
-git
-sap-commerce-product
+workspace
+repository
+branch
+revision
+provider
+source_ref
 ```
 
-Example manifest shape:
+The experimental Product Baseline implementation attempted to add additional source identity directly around that contract, including product-version revision schemes and distribution checksums.
 
-```yaml
-version: 1
-purposes:
-  sap-product:
-    projection:
-      backend: solr
-      collection: agentsorch-sap-product
-repositories:
-  - name: sap-commerce-2211
-    purpose: sap-product
-    revision: 2211.5
-    source:
-      provider: sap-commerce-product
-      path: /opt/sap-commerce-2211
-```
+Those concerns are potentially reusable beyond SAP Commerce. Promoting them only to support SAP would leak a domain-specific need into a generic source-acquisition boundary before the broader authority model is designed.
 
-Prepared orchestration output exposes provider, source ref, revision scheme, source checksum and runtime snapshot revision for auditability.
+The future capability should therefore start from a backend/domain-neutral source-authority contract rather than a SAP-specific extension to `MaterializedRepository`.
 
-## Canonical product evidence
+## Preserved architectural intent
 
-Each baseline document may carry:
+A future Product Baseline should retain these principles:
 
-```yaml
-sap_commerce_product_baseline:
-  product_version: "2211.5"
-  revision_scheme: sap-commerce-version
-  source_checksum: sha256:...
-  distribution_kind: bundled-module
-  product_tree: modules
-  module_group: commerce-services
-  extension: commerceservices
-```
+- acquisition is a source-provider responsibility, not an indexer responsibility;
+- the distribution is read-only from the AgentsOrch point of view;
+- product/version identity must be explicit and auditable;
+- version text alone is insufficient if the underlying admitted source corpus can differ;
+- `hybris/bin/custom/**` is not part of the shared SAP product baseline;
+- source scope and symlink/traversal boundaries fail closed;
+- Product Baseline is a separate authority/source corpus, not metadata injected into project documents;
+- project custom sources and product sources keep independent provenance;
+- missing targets are not classified as SAP product merely because they are absent from the project corpus;
+- the existing canonical SAP semantic extractors should be reused where their source shapes apply;
+- exact cross-source resolution remains governed by canonical evidence and exact-unique rules;
+- Projection v3 and search backends remain domain-neutral;
+- no extension-pack membership is inferred from path/name alone.
 
-No `extension_pack` field is produced without a source that explicitly proves such membership.
+## Relationship to S5
 
-## Acceptance evidence
+S5 resolves only against canonical sources actually present in the resolver input.
 
-| AC | Behavior | Evidence | Status |
-|---|---|---|---|
-| AC-01 | Provider rejects missing version/branch/product layout | `tests/test_repository_sap_commerce_product_baseline.py` | implemented |
-| AC-02 | Product checksum ignores `bin/custom` and changes for product source changes | product baseline tests | implemented |
-| AC-03 | Symlinked product source paths fail closed outside the pruned custom tree | baseline hardening tests | implemented |
-| AC-04 | Git materialization explicitly preserves `revision_scheme=git` | hardening test | implemented |
-| AC-05 | Product runtime uses `version@checksum` snapshot revision | baseline + hardening tests | implemented |
-| AC-06 | Product baseline excludes project custom code | baseline tests | implemented |
-| AC-07 | Platform/module/product-tree provenance is path-derived only | baseline tests | implemented |
-| AC-08 | Product baseline reuses items/Spring/Java/ImpEx exact linking | hardening test | implemented |
-| AC-09 | Product metadata round-trips through Solr v2 | baseline test | implemented |
-| AC-10 | Builtin `sap-commerce-product` works through multi-repository orchestration | product orchestration test | implemented |
-| AC-11 | Prepared target exposes source revision scheme/checksum | product orchestration test | implemented |
-| AC-12 | Canonical semantics bump indexing contract v26→v27 without Solr projection bump | `tests/test_repository_index_contract.py` | implemented |
-| AC-13 | Baseline rejects truncated/incomplete canonical scans | `tests/test_repository_sap_commerce_product_baseline_completeness.py` | implemented |
-| AC-14 | Generic source kinds admitted by baseline selection also participate in source checksum identity | baseline hardening test | implemented |
-
-## Negative assertions
-
-- no SAP product distribution is committed to AgentsOrchNext;
-- no supplied corporate/custom corpus is copied into tests;
-- no SAP download/auth/licensing flow is introduced;
-- no `bin/custom` artifact is admitted into the shared baseline;
-- no extension-pack membership is inferred from module path/name;
-- no product version alone is treated as complete snapshot identity;
-- no partial/truncated baseline is accepted as authoritative;
-- no Git SHA is invented for product sources;
-- no Graph projection contract is introduced;
-- no Solr projection-v3 field is required by this slice.
-
-## Relationship to the real custom corpus
-
-The supplied SAP Commerce project corpus contains custom/runtime evidence but not the OOTB `hybris/bin/platform` or `hybris/bin/modules` source trees. Cross-source calibration therefore leaves many exact references unresolved by design. Those unresolved references are the architectural reason for a separate Product Baseline corpus; they are not resolved heuristically in this slice.
-
-The baseline implementation is validated with synthetic SAP distribution fixtures that preserve the observable source shapes without committing customer/project source material.
-
-## Contract versions
+Therefore:
 
 ```text
-INDEXING_CONTRACT_VERSION = 27
-SOLR_PROJECTION_VERSION = 2
+project corpus only
+        -> custom declaration present      -> exact-unique may resolve
+        -> target absent                    -> unresolved
+        -> multiple declarations            -> ambiguous / unresolved
 ```
 
-## Validation commands
+The resolver must **not** reinterpret an absent target as proof that the target belongs to SAP product code.
 
-The repository-standard validation remains:
+When a governed Product Baseline source exists in the future, its canonical documents may become an additional trusted corpus available to a higher-level resolver/context flow. That future composition must preserve authority and provenance rather than flattening product and custom sources together implicitly.
 
-```bash
-git diff --check
-ruff check src tests
-mypy src/agentsorch
-pytest -q
-pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-python -m build
-python scripts/verify_repository_guidance.py
+## Reusable research
+
+The quarantined prototype demonstrated useful implementation ideas that may be ported behind a generic source-authority contract:
+
+- explicit SAP Commerce version as provider input;
+- local/read-only materialization;
+- exclusion of `hybris/bin/custom/**` from product authority;
+- checksum over admitted product source files;
+- fail-closed symlink and source-scope checks;
+- deterministic product source references.
+
+These are research findings, not current runtime contracts.
+
+## Not current product state
+
+The active branch does **not** currently claim:
+
+- a builtin `sap-commerce-product` runtime provider;
+- `revision_scheme` or `source_checksum` fields on `MaterializedRepository`;
+- a SAP Product Baseline repository indexer;
+- SAP-specific product-baseline metadata on `KnowledgeDocument`;
+- a Product Baseline Solr schema/projection;
+- Product Baseline orchestration through the multi-repository registry;
+- Product Baseline acceptance tests as passing product evidence.
+
+Historical documents or commits that contain those shapes should be treated as research, not canonical architecture.
+
+## Future prerequisite
+
+Before Product Baseline returns to runtime, define and validate a generic authority/source identity capability that can answer, without SAP-specific leakage:
+
+```text
+What source was materialized?
+How is its revision/snapshot identity established?
+What authoritative scope does it cover?
+What corpus checksum or immutable identity proves currentness?
+How does provenance survive into canonical knowledge?
+How can multiple authoritative corpora participate in resolution without flattening trust boundaries?
 ```
 
-These commands have not been claimed as passing in the connector-only execution environment because no executable checkout is available here.
+Only after that contract is stable should the SAP provider be reintroduced as an adapter/provider implementation.
+
+## Future validation
+
+A Product Baseline implementation should eventually prove at least:
+
+- explicit version/snapshot identity;
+- read-only and bounded materialization;
+- exclusion of project custom code;
+- source checksum/currentness behavior;
+- symlink/traversal safety;
+- canonical evidence reuse for items/Spring/Java/ImpEx;
+- exact resolution without origin guessing;
+- authority/provenance preservation when project and product corpora are combined;
+- backend-neutral Projection v3 compatibility;
+- sanitized synthetic fixtures or an explicitly governed private corpus, never copied customer source.
 
 ## Completion record
 
-- final status: implementation complete; full local validation still required before merge
-- commits: direct to `feat/sap-commerce-knowledge-pack`
-- Solr projection: unchanged at v2
-- next architectural slice: project Runtime View joining custom/runtime evidence with one or more separately indexed product baselines and explicit enabled-extension closure
+- current status: **DEFERRED**
+- active runtime implementation: **none**
+- research preserved: **yes**
+- blocker: generic source-authority/snapshot identity contract is not yet productized
+- relationship to S5: absent product targets intentionally remain unresolved
+- recommended timing: after the canonical SAP layer is stable and when cross-authority resolution becomes a concrete product need
