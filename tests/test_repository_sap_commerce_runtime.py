@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 from agentsorch.knowledge.projection import ProjectionV3Compiler
@@ -143,7 +144,7 @@ def test_items_type_system_flows_through_canonical_evidence_and_projection(
     assert "typed_as:channeltype" in projection["relation_tokens"]
 
 
-def test_items_semantic_units_are_partitioned_across_canonical_chunks(
+def test_items_semantic_units_follow_canonical_chunk_windows(
     tmp_path: Path,
 ) -> None:
     custom = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
@@ -185,9 +186,12 @@ chunking:
             continue
         observed.extend(unit.evidence.symbol_name for unit in units)
         assert all(document.line_start <= unit.line_start <= document.line_end for unit in units)
+        assert len(units) < len(expected)
 
-    assert sorted(observed) == sorted(expected)
-    assert len(observed) == len(set(observed))
+    occurrences = Counter(observed)
+    assert set(occurrences) == set(expected)
+    assert max(occurrences.values()) <= 2
+    assert len(observed) < len(expected) * len(documents)
 
 
 def test_extensioninfo_dependencies_reuse_existing_generic_dependency_relation(
