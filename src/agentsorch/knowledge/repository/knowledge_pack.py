@@ -7,11 +7,14 @@ from pathlib import Path
 from typing import Protocol
 
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
-from agentsorch.knowledge.repository.semantic_indexing import KnowledgeDocumentEnricher
+from agentsorch.knowledge.repository.semantic_indexing import (
+    KnowledgeDocumentEnricher,
+    KnowledgeSourceInterpreter,
+)
 
 
 class RepositoryKnowledgePack(Protocol):
-    """Workspace-selected bundle of repository semantic indexing capabilities."""
+    """Workspace-selected bundle of repository indexing capabilities."""
 
     pack_id: str
     version: str
@@ -20,8 +23,22 @@ class RepositoryKnowledgePack(Protocol):
         """Return whether explicit workspace evidence activates this pack."""
         ...
 
-    def configure(self, config: RepositoryIndexConfig) -> RepositoryIndexConfig:
-        """Return bounded indexing configuration required by this pack."""
+    def configure(
+        self,
+        config: RepositoryIndexConfig,
+        *,
+        apply_defaults: bool,
+    ) -> RepositoryIndexConfig:
+        """Return bounded configuration required by this pack.
+
+        ``apply_defaults`` is false when the repository owns an explicit indexing
+        policy. Mandatory safety constraints may still be applied, but pack-owned
+        admission/limit defaults must not silently override repository policy.
+        """
+        ...
+
+    def source_interpreters(self) -> tuple[KnowledgeSourceInterpreter, ...]:
+        """Return ordered source interpreters contributed by this pack."""
         ...
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
@@ -53,13 +70,25 @@ def select_repository_knowledge_packs(
 def configure_repository_knowledge_packs(
     config: RepositoryIndexConfig,
     packs: Iterable[RepositoryKnowledgePack],
+    *,
+    apply_defaults: bool,
 ) -> RepositoryIndexConfig:
     """Apply active pack configuration in deterministic registration order."""
 
     resolved = config
     for pack in packs:
-        resolved = pack.configure(resolved)
+        resolved = pack.configure(resolved, apply_defaults=apply_defaults)
     return resolved
+
+
+def source_interpreters_from_packs(
+    packs: Iterable[RepositoryKnowledgePack],
+) -> tuple[KnowledgeSourceInterpreter, ...]:
+    """Flatten active source interpreters while preserving pack registration order."""
+
+    return tuple(
+        interpreter for pack in packs for interpreter in pack.source_interpreters()
+    )
 
 
 def semantic_enrichers_from_packs(
