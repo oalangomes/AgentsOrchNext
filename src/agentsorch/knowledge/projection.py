@@ -18,7 +18,7 @@ from agentsorch.knowledge.search import KnowledgeSearchError
 
 
 PROJECTION_VERSION = "3"
-_PROJECTION_CONTRACT_REVISION = "1"
+_PROJECTION_CONTRACT_REVISION = "2"
 _PROJECTED_KNOWLEDGE_FIELDS = (
     "branch",
     "canonical_payload",
@@ -73,6 +73,7 @@ _KNOWN_EVIDENCE_FIELDS = frozenset(
         "manifest",
         "documentation",
         "lexical",
+        "semantic",
     }
 )
 
@@ -213,6 +214,10 @@ def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelatio
         ("depends_on", dependency)
         for dependency in document.evidence.relations.dependencies
     )
+    candidates.extend(
+        (relation.kind, relation.target)
+        for relation in document.evidence.relations.semantic
+    )
 
     manifest = document.evidence.manifest
     if manifest is not None:
@@ -288,6 +293,9 @@ def _structural_tokens(document: KnowledgeDocument) -> tuple[str, ...]:
         f"documentation_kind:{documentation.kind}"
         for documentation in document.evidence.documentation
         if documentation.kind
+    )
+    values.extend(
+        f"semantic_kind:{item.namespace}:{item.kind}" for item in document.evidence.semantic
     )
     return _casefold_identifiers(values)
 
