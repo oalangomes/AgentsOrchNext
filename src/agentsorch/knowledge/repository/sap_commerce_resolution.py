@@ -399,7 +399,9 @@ def _semantic_payloads(
 
 def _has_schema(document: KnowledgeDocument, kind: str) -> bool:
     return any(
-        envelope.namespace == "sap.commerce" and envelope.kind == kind
+        envelope.namespace == "sap.commerce"
+        and envelope.kind == kind
+        and envelope.version == "1"
         for envelope in document.evidence.semantic
     )
 
