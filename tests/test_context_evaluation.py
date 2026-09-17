@@ -61,33 +61,31 @@ def _raw_evaluation(*, measurement_mode: str = "token_weighted") -> dict:
                         "classification": "required",
                         "token_count": 100,
                         "equivalence_group": "service-behavior",
-                        "duplicate": False,
                     },
                     {
                         "evidence_id": "support.md",
                         "classification": "supporting",
                         "token_count": 50,
                         "equivalence_group": None,
-                        "duplicate": False,
                     },
                     {
                         "evidence_id": "noise.md",
                         "classification": "irrelevant",
                         "token_count": 25,
                         "equivalence_group": None,
-                        "duplicate": False,
                     },
                     {
                         "evidence_id": "service-copy.py",
                         "classification": "supporting",
                         "token_count": 25,
                         "equivalence_group": "service-behavior",
-                        "duplicate": True,
                     },
                 ],
-                "stage_attribution": {
-                    "stage": "context_projector",
-                    "reason": "controller evidence did not reach bounded ContextView",
+                "stage_observation": {
+                    "acquired_evidence_ids": ["service.py", "controller.py"],
+                    "ranked_evidence_ids": ["service.py", "controller.py"],
+                    "resolver_accepted_evidence_ids": ["service.py", "controller.py"],
+                    "executor_status": "not_evaluated",
                 },
             },
             {
@@ -107,17 +105,20 @@ def _raw_evaluation(*, measurement_mode: str = "token_weighted") -> dict:
                         "classification": "required",
                         "token_count": 100,
                         "equivalence_group": "test-behavior",
-                        "duplicate": False,
                     },
                     {
                         "evidence_id": "unknown.md",
                         "classification": "unclassified",
                         "token_count": 100,
                         "equivalence_group": None,
-                        "duplicate": False,
                     },
                 ],
-                "stage_attribution": {"stage": "unknown", "reason": None},
+                "stage_observation": {
+                    "acquired_evidence_ids": ["test_service.py"],
+                    "ranked_evidence_ids": ["test_service.py"],
+                    "resolver_accepted_evidence_ids": ["test_service.py"],
+                    "executor_status": "not_evaluated",
+                },
             },
         ],
         "comparability": {"status": "comparable", "reasons": []},
@@ -138,16 +139,131 @@ def test_build_context_evaluation_computes_required_and_quality_metrics() -> Non
     assert first["required_evidence_groups"][0]["covered"] is True
     assert first["required_evidence_groups"][0]["matched_evidence_ids"] == ["service.py"]
     assert first["required_evidence_groups"][1]["covered"] is False
-    assert first["metrics"] == pytest.approx(
+    assert first["metrics"]["required_evidence_coverage"] == pytest.approx(0.5)
+    assert first["metrics"]["useful_context_yield"] == pytest.approx(0.75)
+    assert first["metrics"]["irrelevant_context_ratio"] == pytest.approx(0.125)
+    assert first["metrics"]["duplicate_context_ratio"] == pytest.approx(0.125)
+    assert first["metrics"]["false_coverage"] is True
+    assert first["metrics"]["unresolved"] is False
+
+
+def test_duplicate_ratio_is_derived_from_equivalence_not_caller_boolean() -> None:
+    raw = _raw_evaluation()
+    raw["needs"][0]["context_items"][-1]["duplicate"] = False
+
+    artifact = build_context_evaluation(raw)
+
+    copied = artifact["needs"][0]["context_items"][-1]
+    assert copied["duplicate"] is True
+    assert artifact["needs"][0]["metrics"]["duplicate_context_ratio"] == pytest.approx(
+        0.125
+    )
+
+
+def test_missing_required_group_is_attributed_to_context_projector_from_stage_evidence() -> None:
+    artifact = build_context_evaluation(_raw_evaluation())
+
+    assert artifact["needs"][0]["failure_attributions"] == [
         {
-            "required_evidence_coverage": 0.5,
-            "useful_context_yield": 0.75,
-            "irrelevant_context_ratio": 0.125,
-            "duplicate_context_ratio": 0.125,
-            "false_coverage": True,
-            "unresolved": False,
+            "group_id": "controller-contract",
+            "stage": "context_projector",
+            "reason": (
+                "acceptable Resolver-accepted evidence was absent from the bounded "
+                "ContextView"
+            ),
+        }
+    ]
+    assert artifact["instrumentation_gaps"] == []
+
+
+def test_failure_attribution_distinguishes_acquisition_ranking_and_resolver() -> None:
+    cases = [
+        (
+            "acquisition",
+            [],
+            [],
+            [],
+        ),
+        (
+            "ranking_fusion",
+            ["controller.py"],
+            [],
+            [],
+        ),
+        (
+            "resolver",
+            ["controller.py"],
+            ["controller.py"],
+            [],
+        ),
+    ]
+
+    for expected_stage, acquired, ranked, accepted in cases:
+        raw = _raw_evaluation()
+        observation = raw["needs"][0]["stage_observation"]
+        observation["acquired_evidence_ids"] = ["service.py", *acquired]
+        observation["ranked_evidence_ids"] = ["service.py", *ranked]
+        observation["resolver_accepted_evidence_ids"] = ["service.py", *accepted]
+
+        artifact = build_context_evaluation(raw)
+
+        attribution = artifact["needs"][0]["failure_attributions"][0]
+        assert attribution["stage"] == expected_stage
+
+
+def test_missing_stage_telemetry_remains_unknown_and_records_instrumentation_gap() -> None:
+    raw = _raw_evaluation()
+    raw["needs"][0].pop("stage_observation")
+
+    artifact = build_context_evaluation(raw)
+
+    attribution = artifact["needs"][0]["failure_attributions"][0]
+    assert attribution["stage"] == "unknown"
+    assert artifact["instrumentation_gaps"] == [
+        "need-1: stage attribution unavailable for required group controller-contract"
+    ]
+
+
+def test_executor_failure_is_attributed_only_after_required_context_is_complete() -> None:
+    raw = _raw_evaluation()
+    first = raw["needs"][0]
+    first["context_items"].append(
+        {
+            "evidence_id": "controller.py",
+            "classification": "required",
+            "token_count": 100,
+            "equivalence_group": "controller-contract",
         }
     )
+    first["stage_observation"]["executor_status"] = "failed"
+
+    artifact = build_context_evaluation(raw)
+
+    assert artifact["needs"][0]["metrics"]["required_evidence_coverage"] == pytest.approx(
+        1.0
+    )
+    assert artifact["needs"][0]["failure_attributions"] == [
+        {
+            "group_id": None,
+            "stage": "executor",
+            "reason": (
+                "required ContextView evidence was complete but observed executor status failed"
+            ),
+        }
+    ]
+
+
+def test_stage_observation_fails_closed_when_later_stage_invents_evidence() -> None:
+    raw = _raw_evaluation()
+    raw["needs"][0]["stage_observation"] = {
+        "acquired_evidence_ids": ["service.py"],
+        "ranked_evidence_ids": ["service.py"],
+        "resolver_accepted_evidence_ids": ["service.py", "controller.py"],
+        "executor_status": "not_evaluated",
+    }
+
+    with pytest.raises(ContextEvaluationError, match="must be a subset of ranked evidence"):
+        build_context_evaluation(raw)
 
 
 def test_aggregate_reports_macro_and_micro_without_hiding_required_groups() -> None:
