@@ -1,8 +1,8 @@
 # Intent-profile signal coverage against Repository Knowledge and Projection v3
 
-Issue: #187  
-Epic: #183  
-Architecture baseline: ADR 0033 / #186  
+Issue: #187
+Epic: #183
+Architecture baseline: ADR 0033 / #186
 Audit baseline: `main@9ebb90ee3ca3c11d3da615a17dcaae389c2dd50c`
 
 ## Purpose
@@ -64,10 +64,11 @@ about ranking quality or authority:
 - `DERIVABLE_STRUCTURAL`: current projected canonical facts can be combined
   deterministically without inventing a new semantic fact.
 - `QUERY_HINT_ONLY`: the concept may be useful as bounded request-side semantic
-  text, but current projected metadata does not type the concept.
-- `REPOSITORY_POLICY_DEPENDENT`: the repository can explicitly opt into
-  inclusion/classification that produces a canonical fact, but the platform
-  does not provide that semantic classification zero-config.
+  text, but current projected metadata does not type the concept and repository
+  pattern/role policy would not itself prove the requested semantic behavior.
+- `REPOSITORY_POLICY_DEPENDENT`: an explicit repository-owned selection or
+  classification rule can legitimately create the relevant canonical corpus
+  fact, but the platform does not provide that fact zero-config.
 - `UNAVAILABLE`: the required representation cannot be truthfully obtained from
   current canonical/indexed evidence and Projection v3 for the stated purpose.
 
@@ -108,6 +109,11 @@ relations:
 documentation/config/manifest structure:
   documentation_text, structural_tokens
 ```
+
+`documentation_text` is extracted code-documentation evidence; ordinary
+repository documentation remains searchable through canonical `content` plus
+its broad classification/path signals. It must not be treated as a typed
+architecture/requirement/runbook channel.
 
 `structural_tokens` currently include canonical values for `source_type`,
 `knowledge_type`, `language`, `symbol_kind`, section strategy/kind, config keys,
@@ -193,15 +199,15 @@ PDF/XLSX are not part of this repository's current indexed zero-config corpus.
 | implementation | implemented interface/protocol | declarations/references may exist | structural/relation extraction | symbol + relation channels | Partial | Policy cannot prove implementation semantics | `QUERY_HINT_ONLY` | HINT | Current neutral projection has no universal `implements` relation contract; do not infer one from proximity alone. | `repository/structure.py`; `evidence.py`; `projection.py` |
 | implementation | nearby tests | test classification + path/relation facts | classifier + relation extraction | `knowledge_type`, `technical_role`, path/relation fields | Yes | Policy can refine project-specific test layout | `DERIVABLE_STRUCTURAL` | STRUCTURAL | Neighborhood does not prove test adequacy or requirement satisfaction. | `repository/indexing.py`; `projection.py`; ADR 0033 |
 | qa | generic test evidence | `knowledge_type=tests`, `technical_role=test` | test classification then special role precedence | both fields + structural tokens | Yes | Rules can replace test patterns | `EXACT_TYPED` | STRUCTURAL | Does not identify unit/integration/contract/e2e subtype. | `repository/indexing.py::_classify/_technical_role`; `projection.py` |
-| qa | `qa_kind=unit` | no canonical subtype | content/path terms only | content/path fields | No typed subtype | Repository could create explicit owned classification | `QUERY_HINT_ONLY` | HINT | `test` or `*.spec.*` does not prove unit scope. | ADR 0033; `repository/indexing.py` |
-| qa | `qa_kind=integration` | no canonical subtype | content/path terms only | content/path fields | No typed subtype | Repository could create explicit owned classification | `QUERY_HINT_ONLY` | HINT | Same limitation. | same |
-| qa | `qa_kind=contract` | no canonical subtype | content/path + possible API evidence | content/path/routes/symbols | No typed subtype | Repository can classify its own contract-test convention | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Route/interface evidence beside a test does not turn it into a typed contract test. | `index_policy.py`; ADR 0033 |
-| qa | `qa_kind=e2e/regression/acceptance` | no canonical subtype | content/path terms only | content/path fields | No typed subtype | Repository may classify owned conventions | `QUERY_HINT_ONLY` | HINT | No default QA-kind ontology. | ADR 0033; `repository/indexing.py` |
+| qa | `qa_kind=unit` | no default canonical subtype | content/path terms only zero-config | content/path fields | No typed subtype | Repository can explicitly classify an owned unit-test convention | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | `test` or `*.spec.*` alone does not prove unit scope. | ADR 0033; `index_policy.py` |
+| qa | `qa_kind=integration` | no default canonical subtype | content/path terms only zero-config | content/path fields | No typed subtype | Repository can explicitly classify an owned integration-test convention | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Same limitation. | ADR 0033; `index_policy.py` |
+| qa | `qa_kind=contract` | no default canonical subtype | content/path + possible API evidence | content/path/routes/symbols | No typed subtype | Repository can classify its own contract-test convention | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Route/interface evidence beside a test does not turn it into a typed contract test. | `index_policy.py`; ADR 0033 |
+| qa | `qa_kind=e2e/regression/acceptance` | no default canonical subtype | content/path terms only zero-config | content/path fields | No typed subtype | Repository can explicitly classify owned subtype conventions | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | No default QA-kind ontology. | ADR 0033; `index_policy.py` |
 | qa | fixture | `technical_role=fixture` when role classifier reaches the rule | role classifier | `technical_role` | Partial | Custom role rules available | `EXACT_TYPED` | STRUCTURAL | Common fixtures under a path already classified as `tests` become `technical_role=test` because test precedence wins. | `repository/indexing.py::_technical_role` |
-| qa | mock/stub/fake/test utility | no generic typed role | identifiers/content/path | lexical/path fields | No | Repository may define role rules | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Do not infer from arbitrary library imports. | `index_policy.py`; role policy tests |
+| qa | mock/stub/fake/test utility | no generic typed role | identifiers/content/path | lexical/path fields | No | Repository may define owned role rules/conventions | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Do not infer from arbitrary library imports. | `index_policy.py`; role policy tests |
 | qa | code-under-test neighborhood | explicit imports/calls/references from test evidence | relation extraction | relation channels + test classification | Partial by language | Policy can refine test identification, not relation truth | `DERIVABLE_STRUCTURAL` | STRUCTURAL | This is a relation neighborhood, not a canonical `code_under_test` semantic edge. | `evidence.py::RelationEvidence`; `projection.py` |
 | functional | requirement / acceptance criterion | broad docs/content only | generic indexing | content/path/documentation broad fields | No typed support | Repository may classify owned requirement artifacts | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | `requirements*.txt` is a configuration convention for dependency/config files; it must not be reinterpreted as a business requirement. | `repository/indexing.py::DEFAULT_CLASSIFICATION_RULES`; `index_policy.py` |
-| functional | business/domain rule | content and code structure | generic indexing | content/symbol/path fields | No typed support | Repository may classify owned sources | `QUERY_HINT_ONLY` | HINT | No business-rule semantic extractor. | `evidence.py`; ADR 0033 |
+| functional | business/domain rule | content and code structure | generic indexing | content/symbol/path fields | No typed support | Path/role policy does not itself prove arbitrary rule semantics | `QUERY_HINT_ONLY` | HINT | No business-rule semantic extractor. | `evidence.py`; ADR 0033 |
 | functional | domain model/entity | `technical_role=model/entity/dto` | role classifier | `technical_role` | Yes | Custom role rules available | `EXACT_TYPED` | STRUCTURAL | Model/entity role is useful supporting structure but does not prove a business-domain concept. | `repository/indexing.py` |
 | functional | functional flow | code relations + docs content | relation/docs indexing | relation/content fields | Partial | Policy can classify known flow docs | `DERIVABLE_STRUCTURAL` | STRUCTURAL or POLICY | Relations express technical structure; business-flow semantics remain untyped. | `evidence.py::RelationEvidence`; `projection.py` |
 | functional | feature/config behavior | `knowledge_type=configuration`; config-key section facts when extracted | config classification and JSON/YAML section extraction | knowledge type + `config_key:*` structural tokens | Yes, broad | Policy can specialize | `DERIVABLE_STRUCTURAL` | STRUCTURAL | Config key existence does not prove feature-flag semantics or expected business behavior. | `evidence.py::_section_evidence/build_knowledge_evidence`; `projection.py::_structural_tokens` |
@@ -213,13 +219,13 @@ PDF/XLSX are not part of this repository's current indexed zero-config corpus.
 | devops | Kubernetes / Helm | configuration/content/path | generic YAML/text indexing | content/path/config fields | No typed platform semantic | Repository may classify its conventions | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | Vendor/framework names do not become canonical intent identifiers. | ADR 0033; `index_policy.py` |
 | devops | Terraform / `.tf` IaC | none by default because format is not admitted | requires include policy | none zero-config | No | Must include `.tf`/`.tfvars`; may classify as IaC | `REPOSITORY_POLICY_DEPENDENT` | POLICY | Query hints cannot recover a file that was never indexed. No Terraform parser exists. | `repository/indexing.py::DEFAULT_INCLUDE_PATTERNS`; `index_policy.py` |
 | devops | package/build script | canonical `ManifestScriptEvidence` for supported manifests | manifest extractor | no dedicated script field; raw content remains | Canonical fact exists but not typed in projection | Policy does not fix projection | `QUERY_HINT_ONLY` | HINT | A latent projection omission, but not required to claim current V1 structural support. | `repository/manifest.py`; `projection.py` |
-| devops | observability / alert / SLO | content/config/document facts | generic indexing | content/path/config fields | No typed support | Repository may classify known artifacts | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | No observability/SLO semantic extractor. | `index_policy.py`; ADR 0033 |
-| devops | runbook / rollback | documentation/content/path facts | generic indexing | content/path/documentation broad fields | No typed support | Repository may classify known artifacts | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | A documentation file is not automatically a runbook or rollback plan. | `repository/indexing.py`; `index_policy.py` |
+| devops | observability / alert / SLO | content/config/document facts | generic indexing | content/path/config fields | No typed support | Repository may classify owned operational artifacts | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | No observability/SLO semantic extractor. | `index_policy.py`; ADR 0033 |
+| devops | runbook / rollback | documentation/content/path facts | generic indexing | content/path/documentation broad fields | No typed support | Repository may classify owned artifacts | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | A documentation file is not automatically a runbook or rollback plan. | `repository/indexing.py`; `index_policy.py` |
 | security | dependency surface | canonical manifest/import/dependency facts | manifest + structural extraction | dependency/import/relation channels | Yes for supported evidence | Policy not required | `EXACT_TYPED` | STRUCTURAL | Dependency presence is not a vulnerability, risk score or supply-chain verdict. | `repository/manifest.py`; `projection.py` |
 | security | `security_concern=dependency` | same dependency evidence | manifest + structural extraction | dependency targets/relations | Yes | Policy not required | `EXACT_TYPED` | STRUCTURAL | Safe candidate preference only; no vulnerability semantics. | same |
 | security | `security_concern=input_validation` | possible `technical_role=validator` plus content/symbol evidence | role classifier + source indexing | `technical_role`, symbols/content | Partial | Repository can define stronger owned roles | `DERIVABLE_STRUCTURAL` | STRUCTURAL + HINT | `validator` is not equivalent to security input validation; it is a supporting surface, not proof. | `repository/indexing.py`; ADR 0033 |
-| security | `security_concern=authn/authz` | content/symbol/config facts only | generic indexing | content/path/symbol/config fields | No typed concern | Repository may classify owned auth components | `REPOSITORY_POLICY_DEPENDENT` | HINT or POLICY | No canonical authn/authz ontology. | `index_policy.py`; ADR 0033 |
-| security | `security_concern=crypto` | content/dependency/config facts only | generic indexing | content/dependency/config fields | No typed concern | Repository may classify owned crypto components | `QUERY_HINT_ONLY` | HINT | Library/dependency names are evidence, not proof of cryptographic behavior or safety. | `projection.py`; ADR 0033 |
+| security | `security_concern=authn/authz` | content/symbol/config facts only | generic indexing | content/path/symbol/config fields | No typed concern | Repository policy may identify owned auth components but cannot prove runtime auth behavior | `QUERY_HINT_ONLY` | HINT | No canonical authn/authz behavioral ontology. | `index_policy.py`; ADR 0033 |
+| security | `security_concern=crypto` | content/dependency/config facts only | generic indexing | content/dependency/config fields | No typed concern | Pattern/role policy does not prove crypto behavior or safety | `QUERY_HINT_ONLY` | HINT | Library/dependency names are evidence, not proof of cryptographic behavior or safety. | `projection.py`; ADR 0033 |
 | security | `security_concern=supply_chain` | manifest/dependency facts | manifest extractor | dependency + manifest structural channels | Partial structural evidence | Repository may classify SBOM/provenance artifacts if indexed | `DERIVABLE_STRUCTURAL` | STRUCTURAL + HINT | No signature, provenance-attestation, CVE or policy verdict is produced by Repository Knowledge. | `repository/manifest.py`; `projection.py` |
 | security | vulnerability / secret / credential evidence | no such canonical evidence boundary in this repository-knowledge path | none | none | No | Indexing policy must not invent it | `UNAVAILABLE` | NO | ADR 0033 explicitly does not turn security intent into a secret scanner/vulnerability engine. | ADR 0033 |
 | all | `context_granularity=symbol` | symbol/chunk identity | structural chunking | symbols, symbol types, chunk/path fields | Yes on structurally supported languages | Extractor selection affects coverage | `EXACT_TYPED` | PLANNER + STRUCTURAL | Unsupported languages may have line chunks rather than symbol chunks. | `repository/structure.py`; `repository/indexing.py` |
@@ -290,10 +296,11 @@ Bounded query hints are the truthful V1 route for concepts whose words are
 semantically useful but lack typed metadata. Important examples include:
 
 - QA subtype terms such as `unit test`, `integration test`, `regression test`,
-  `acceptance test`;
-- `architecture decision`, `ADR`, `design`, `runtime topology`;
+  `acceptance test` when no explicit repository classification is present;
+- `architecture decision`, `ADR`, `design`, `runtime topology` when no explicit
+  repository classification is present;
 - `OpenAPI`, `Swagger`, `AsyncAPI`, `GraphQL`, `RPC` when the underlying file is
-  already in the corpus;
+  already in the corpus and no explicit repository classification is present;
 - `requirement`, `acceptance criteria`, `business rule`, `feature flag`;
 - `deployment pipeline`, `observability`, `alert`, `SLO`, `rollback`;
 - `authentication`, `authorization`, `cryptography`.
@@ -312,9 +319,9 @@ Examples include:
 - adding `.graphql`, `.proto`, `.tf` or another missing text pattern to the
   corpus;
 - classifying `api/**` or `openapi/**` as a repository-specific contract type;
-- classifying owned architecture/ADR, requirement, pipeline, IaC, schema or
-  runbook locations;
-- adding repository-specific technical roles;
+- classifying owned architecture/ADR, QA subtype, requirement, pipeline, IaC,
+  schema or runbook locations;
+- adding repository-specific technical roles for owned naming conventions;
 - enabling PDF/XLSX document ingestion through the separate document policy.
 
 For #188/#192, a policy-dependent structural preference is valid only when the
@@ -327,7 +334,7 @@ generic support on a repository where the policy is absent.
 The current Repository Knowledge + Projection v3 contract does not provide a
 truthful typed representation for:
 
-- QA subtype as a generic canonical fact;
+- QA subtype as a generic zero-config canonical fact;
 - a universal `code_under_test` semantic edge;
 - requirement satisfaction or acceptance satisfaction;
 - authority/currentness/trust of architecture, requirement or runbook content;
@@ -339,8 +346,8 @@ truthful typed representation for:
 - event-contract evidence as a projected structural preference;
 - manifest entrypoints as a projected structural preference.
 
-Some of those concepts remain usable as query hints or planner controls. That
-does not change their representation classification.
+Some of those concepts remain usable as query hints, repository-policy facts or
+planner controls. That does not change their zero-config representation status.
 
 ## Demonstrated representation gaps
 
@@ -434,7 +441,8 @@ The following treatments would not be representation-valid today if they claim
 structural support:
 
 - PRIMARY `unit`, `integration`, `contract`, `e2e`, `regression` or `acceptance`
-  test metadata as though QA subtype were a default typed fact;
+  test metadata as though QA subtype were a default typed fact, unless an
+  explicit frozen repository policy created that local canonical classification;
 - PRIMARY `architecture_doc`, `requirement`, `pipeline`, `iac`, `schema` or
   `runbook` without the explicit repository policy that creates the fact;
 - Terraform/IaC retrieval that assumes `.tf` was indexed zero-config;
@@ -447,7 +455,7 @@ structural support:
   evidence;
 - authn/authz/crypto/vulnerability/secret verdicts as typed security metadata;
 - any treatment that parses `canonical_payload` inside a backend to manufacture
-  an otherwise missing field;
+  an otherwise missing neutral projection field;
 - any treatment that uses Ground Truth to decide which semantic metadata the
   runtime supposedly supports.
 
