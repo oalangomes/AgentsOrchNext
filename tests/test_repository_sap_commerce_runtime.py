@@ -7,6 +7,7 @@ from agentsorch.knowledge.repository.index_operations import prepare_repository_
 from agentsorch.knowledge.repository.sap_commerce_pack import (
     SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS,
     sap_commerce_topology_evidence_from_document,
+    sap_commerce_type_system_evidence_from_document,
 )
 from agentsorch.knowledge.repository.semantic_indexing import (
     SemanticDocumentRepositoryIndexer,
@@ -47,7 +48,8 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
 
     assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
-        "sap.commerce.extension-topology"
+        "sap.commerce.extension-topology",
+        "sap.commerce.type-system",
     ]
 
     manifest_document = next(item for item in result.documents if item.path == "manifest.json")
@@ -72,6 +74,73 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
     assert "includes" in projection["relation_types"]
     assert "customcore" in projection["relation_targets"]
     assert "includes:customcore" in projection["relation_tokens"]
+
+
+def test_items_type_system_flows_through_canonical_evidence_and_projection(
+    tmp_path: Path,
+) -> None:
+    custom = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    custom.mkdir(parents=True)
+    items = custom / "catalog-items.xml"
+    items.write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<items>
+  <collectiontypes>
+    <collectiontype code="TagList" elementtype="Tag" type="list"/>
+  </collectiontypes>
+  <relations>
+    <relation code="Product2Tag">
+      <sourceElement type="Product" qualifier="products" cardinality="many"/>
+      <targetElement type="Tag" qualifier="tags" cardinality="many"/>
+    </relation>
+  </relations>
+  <itemtypes>
+    <itemtype code="CustomProduct" extends="Product">
+      <attributes>
+        <attribute qualifier="channel" type="ChannelType"/>
+      </attributes>
+    </itemtype>
+  </itemtypes>
+</items>
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-items",
+    )
+    result = runtime.indexer.index(tmp_path)
+    document = next(item for item in result.documents if item.path.endswith("catalog-items.xml"))
+
+    units = sap_commerce_type_system_evidence_from_document(document)
+    assert units is not None
+    assert {unit.evidence.kind for unit in units} == {
+        "attribute",
+        "collection-type",
+        "item-type",
+        "relation",
+    }
+    item_type = next(unit for unit in units if unit.evidence.kind == "item-type")
+    assert item_type.evidence.item_type is not None
+    assert item_type.evidence.item_type.code == "CustomProduct"
+    assert item_type.evidence.item_type.extends == "Product"
+    assert 1 <= item_type.line_start <= item_type.line_end
+    assert not any(key.startswith("sap_commerce") for key in document.metadata)
+
+    projection = ProjectionV3Compiler().compile(document).to_mapping()
+    assert "extends" in projection["relation_types"]
+    assert "typed_as" in projection["relation_types"]
+    assert "source_type" in projection["relation_types"]
+    assert "target_type" in projection["relation_types"]
+    assert "element_type" in projection["relation_types"]
+    assert "Product" in projection["relation_targets"]
+    assert "ChannelType" in projection["relation_targets"]
+    assert "Tag" in projection["relation_targets"]
+    assert "extends:product" in projection["relation_tokens"]
+    assert "typed_as:channeltype" in projection["relation_tokens"]
 
 
 def test_extensioninfo_dependencies_reuse_existing_generic_dependency_relation(
@@ -162,6 +231,7 @@ def test_unrelated_manifest_does_not_activate_sap_pack(tmp_path: Path) -> None:
     assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
     assert runtime.indexer.semantic_enrichers == ()
     assert sap_commerce_topology_evidence_from_document(document) is None
+    assert sap_commerce_type_system_evidence_from_document(document) is None
 
 
 def test_sap_pack_excludes_sensitive_sources_before_acquisition(
