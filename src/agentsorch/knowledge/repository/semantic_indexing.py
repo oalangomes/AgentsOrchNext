@@ -64,11 +64,22 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
 
     @property
     def semantic_indexing_contract(self) -> dict[str, object]:
-        """Return deterministic semantic extension identity for index fingerprints."""
+        """Return deterministic semantic extension identity for diagnostics."""
 
         return {
             "enrichers": [_enricher_contract(item) for item in self.semantic_enrichers],
         }
+
+    @property
+    def document_indexing_contract(self) -> dict[str, object]:
+        """Extend the existing fingerprint contract only when enrichers are active."""
+
+        payload = dict(super().document_indexing_contract)
+        if self.semantic_enrichers:
+            payload["semantic_enrichers"] = [
+                _enricher_contract(item) for item in self.semantic_enrichers
+            ]
+        return payload
 
     def _documents_for_source(
         self,
