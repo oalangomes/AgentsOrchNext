@@ -1,8 +1,8 @@
 # Intent-profile signal coverage against Repository Knowledge and Projection v3
 
-Issue: #187  
-Epic: #183  
-Architecture baseline: ADR 0033 / #186  
+Issue: #187
+Epic: #183
+Architecture baseline: ADR 0033 / #186
 Audit baseline: `main@9ebb90ee3ca3c11d3da615a17dcaae389c2dd50c`
 
 ## Purpose
