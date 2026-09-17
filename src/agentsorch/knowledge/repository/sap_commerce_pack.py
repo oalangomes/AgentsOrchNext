@@ -54,7 +54,7 @@ class SapCommerceTopologyCodec:
         return value.to_mapping()
 
     def from_payload(self, value: Mapping[str, object]) -> SapCommerceEvidence:
-        """Hydrate only the supported topology payload shape for this version."""
+        """Hydrate only the exact canonical topology payload supported by version 1."""
 
         expected = {"project_manifest", "extension_set", "extension"}
         unsupported = set(value) - expected
@@ -62,7 +62,10 @@ class SapCommerceTopologyCodec:
             raise ValueError(
                 f"unsupported SAP Commerce topology fields for version 1: {sorted(unsupported)}"
             )
-        return SapCommerceEvidence.from_mapping(value)
+        hydrated = SapCommerceEvidence.from_mapping(value)
+        if hydrated.to_mapping() != dict(value):
+            raise ValueError("SAP Commerce topology payload is not canonical for version 1")
+        return hydrated
 
 
 class SapCommerceTopologyEnricher:
