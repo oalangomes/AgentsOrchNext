@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Protocol
 
@@ -80,6 +80,17 @@ class SemanticDocumentRepositoryIndexer(DocumentRepositoryIndexer):
                 _enricher_contract(item) for item in self.semantic_enrichers
             ]
         return payload
+
+    def requires_full_scan_for_paths(
+        self,
+        changed_paths: Sequence[str],
+        removed_paths: Sequence[str] = (),
+    ) -> bool:
+        """Keep semantic enrichment deterministic until delta indexing can replay packs."""
+
+        if self.semantic_enrichers and (changed_paths or removed_paths):
+            return True
+        return super().requires_full_scan_for_paths(changed_paths, removed_paths)
 
     def _documents_for_source(
         self,
