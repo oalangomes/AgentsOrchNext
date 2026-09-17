@@ -38,6 +38,8 @@ translation = [
 [project.scripts]
 agentsorch = "agentsorch.cli:main"
 agentsorch-solr = "agentsorch.solr_cli:main"
+agentsorch-opensearch = "agentsorch.opensearch_cli:main"
+agentsorch-qdrant = "agentsorch.qdrant_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -51,6 +53,8 @@ testpaths = ["tests"]
 norecursedirs = ["fixtures"]
 markers = [
   "solr_integration: requires the opt-in local Docker Solr service",
+  "opensearch_integration: requires the opt-in local Docker OpenSearch service",
+  "qdrant_integration: requires the opt-in local Docker Qdrant service",
 ]
 
 [tool.ruff]
@@ -73,6 +77,7 @@ exclude = [
 
 [tool.coverage.run]
 branch = true
+relative_files = true
 source = ["agentsorch"]
 omit = [
   "src/agentsorch/advisor.py",

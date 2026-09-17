@@ -1,69 +1,87 @@
-# Architecture Guardian — Repository Knowledge Part 10.1/10.2
+# Architecture Guardian — Issue #77 Phase 7 final REVIEW
 
-- mode: `AUDIT`
-- status: `NEEDS_REVALIDATION`
-- reviewed at: `2026-08-21`
-- rules to recheck: `AG-03`, `AG-04`, `AG-09`, `AG-12`, `AG-16`, `AG-19`, `AG-20`
+Reviewed head: `8a3d2199ae2cf68004c42e71e61b7642907a7374`
 
-## Why the previous PASS is superseded
+Mode: `REVIEW`
 
-The first local multi-repository corpus run exposed two source-invalid failures
-that were initially documented as external observations:
+Verdict: **PASS**
 
-- `oalangomes/NeuroTrack_Web` failed on a partially overlapping `NeuroButton`
-  span. The root cause was an incorrect multiline TypeScript `interface` span
-  that consumed a following exported `const` declaration.
-- `oalangomes/open-notebook` failed on a partially overlapping
-  `convertReferencesToMarkdownLinks` span. Inspection of the real source showed
-  a preceding multiline TypeScript function whose callback-typed parameter
-  contains a nested `)`. The lightweight function matcher stopped at that inner
-  parenthesis and its statement-boundary helper then consumed source from the
-  following declaration.
+## Scope reviewed
 
-Those are branch-level structural extraction defects revealed by external
-corpora, not defects in the external repositories.
+The committed Projection v3 Tier A determinism evidence, the completed
+35-repository corpus artifacts, the P7-discovered polymorphic staged-snapshot
+hardening, and the bounded literal-v2 validation-harness remediation were
+reviewed against the actual branch head. P1–P6 were not reopened or deeply
+reaudited. P8 and Benchmark 006 were not started.
 
-The same run also counted persisted documents from stale snapshots after those
-rebuilds failed. The former `32,088 documents / zero findings` aggregate therefore
-mixed current-v9 rebuilds with historical projections and cannot authorize merge.
+The corpus validated AgentsOrchNext at
+`b648f7660b7fe502dbd3e0f4267e1c9840254cff`. The subsequent changes through the
+reviewed head contain only the published corpus evidence under this validation
+directory; no production, test, schema, query, ranking, Resolver, satisfaction,
+candidate-budget or canonical-contract file changed after that validated
+revision.
 
-## Remediation now present in the branch
+## Invariants checked
 
-- TypeScript class/interface/enum spans use a bounded, fail-closed multiline
-  declaration terminator and stop rather than consuming a later top-level
-  declaration.
-- JS/TS callable statement discovery is bounded across multiline signatures so a
-  nested callback parameter does not cause a function to consume the next
-  declaration.
-- Real-world regressions reproduce both the NeuroTrack Web interface/React case
-  and the open-notebook callback-typed multiline function case without relaxing
-  the chunker's partial-overlap invariant.
-- `.agentsorch/indexing.yaml` excludes `docs/validation/**` for AgentsOrchNext;
-  Markdown is not globally excluded.
-- the validation harness stages artifacts under `/tmp`, labels
-  `docsNeurotrackAPP` as `documentation-corpus`, and publishes only after corpus
-  capture;
-- stale snapshots from failed rebuilds are explicitly excluded from current-run
-  document totals and representative samples;
-- documents-per-source-path metrics are emitted overall and by knowledge type.
+- AG-02: providers/projectors do not acquire Resolver governance authority;
+- AG-03 and AG-04: canonical authority and provenance survive projection;
+- AG-09: retrieval/projection behavior promised as deterministic is diagnosable;
+- AG-12 and AG-17: stale, incomplete and unsafe repository observations remain
+  explicit and fail closed;
+- AG-16: validation hardening does not encode benchmark answers;
+- AG-19: the corpus classifier remains development tooling outside product
+  semantics;
+- AG-20: snapshot/projection compatibility is explicit and fingerprinted.
 
-## Invariants that remain intentional
+## Findings
 
-1. `KnowledgeDocument.metadata` remains operational only.
-2. `KnowledgeEvidence` remains first-class canonical evidence.
-3. Solr remains a rebuildable projection; projection version stays `2`.
-4. `RepositoryIndexer` remains backend-neutral.
-5. the chunker still rejects partially overlapping structural spans; production
-   extractors must prove safe spans rather than weakening that guard.
-6. Part 10.3 fields/ranking/schema changes remain out of scope.
-7. Dart, MJS/CJS/MTS and other coverage observations are not implemented here.
-8. documentation cardinality is measured separately from code structural quality;
-   `.md` remains eligible repository knowledge unless repository policy excludes
-   a specific generated path.
+None.
 
-## Required next action
+The persisted evidence supports the following conclusions:
 
-Run the corrected local corpus harness from the updated worktree, inspect the new
-`CURRENT_RUN_VALIDATED`/stale classifications, confirm the two TypeScript/TSX
-repositories rebuild successfully, and then repeat the Architecture Guardian
-AUDIT. Only that new audit may restore `PASS` for this delivery.
+- all five Tier A same-revision syncs are incremental no-ops with zero
+  add/update/delete mutations, unchanged canonical and projection digests, and
+  zero projection mismatches;
+- the corpus run is complete with process exit `0`, 35 catalog repositories,
+  34 materialized repositories, 33 current validated repositories, one expected
+  safety rejection and one empty repository;
+- the 33 current snapshots are ready Projection v3 snapshots with the same
+  projection fingerprint; their counts sum to `45,954` validated documents;
+- there are zero unexpected rebuild failures, invalid current snapshots, stale
+  documents counted as current, projection violations and objective findings;
+- the Sheffield rebuild is a typed `unsafe_snapshot` rejection for incomplete
+  `max_files` traversal/removal detection. The active snapshot was not changed,
+  no partial snapshot was activated, and the result is correctly classified as
+  `EXPECTED_SAFETY_REJECTION`;
+- compared with the preceding persisted v2 corpus, 30 repository document counts
+  are unchanged and the only three changes are increases at newer revisions
+  (`+24`, `+129`, `+243`), yielding `+396` documents overall. No unexplained
+  systemic loss is present.
+
+The post-P6 staged-reader defect failed closed before activation. Its bounded
+polymorphic reconstruction fix preserves the expected snapshot subtype and
+indexing fingerprint; it neither invents canonical fields nor bypasses staged
+comparison. No safety breach occurred.
+
+The literal-v2 classifier defect was confined to the validation harness. Its
+bounded remediation consumes the runtime projection version and fingerprint,
+retains incompatible-record violations as blocking evidence, and preserves
+current/stale/safety/empty classification. It is validation-harness hardening,
+not a production semantic change.
+
+## Missing regression proof
+
+None for P7 closure. The focused harness and staged-snapshot regressions pass,
+and the required operational proof is committed. Benchmark evidence belongs to
+P8 and is intentionally absent from this review.
+
+## Scope drift
+
+None. No P8 work, Benchmark 006 execution, ranking tuning, query mapping,
+candidate-budget, Context Resolver, RequirementSatisfaction or canonical
+contract change is present in P7 closure.
+
+## Minimal next action
+
+None for P7. Keep P8 and Benchmark 006 outside this closure unless separately
+authorized.

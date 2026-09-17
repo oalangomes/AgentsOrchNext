@@ -1,0 +1,100 @@
+{
+  "comparability_violations": [],
+  "expected_runtime": {
+    "device": "cpu",
+    "python_prefix": "3.11.",
+    "safetensors": "0.5.3",
+    "sentencepiece": "0.2.0",
+    "torch_prefix": "2.7.1",
+    "transformers": "4.51.3"
+  },
+  "experiment_contract": {
+    "product_promoted": false,
+    "protocol": "reranking-r0-r1-v1",
+    "query_serializer_id": "agentsorch.rerank-query",
+    "query_serializer_version": "1",
+    "window_rule": "min(80, captured_candidate_count)"
+  },
+  "materiality_ratio": 1.1,
+  "protocol": "reranking-scorer-selection-v1",
+  "qualification_capture": {
+    "candidate_set_fingerprint": "sha256:bbe038f2d0f19e3ef4d6056218a78f6268f11b7259a68bef0f28cd60258c2d8d",
+    "fixture_sha256": "sha256:365a63a56197f16cd470f9997dfb433f145bf31c878ac199bc1748d70cc567b5",
+    "query_fingerprint": "sha256:8a4c9b8992ec108b8262f92aa70befba7b6f2b91e4489753920f60284e5dde22",
+    "query_serializer_id": "agentsorch.rerank-query",
+    "query_serializer_version": "1"
+  },
+  "qualification_protocol": "reranking-scorer-qualification-v1",
+  "quality_evidence_used": false,
+  "reason": "materially lower 80-candidate median latency (>10% margin)",
+  "selected_scorer": {
+    "adapter_kind": "sequence_classification",
+    "model_id": "BAAI/bge-reranker-v2-m3",
+    "model_revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+    "parameters": {
+      "batch_size": 8,
+      "max_length": 2048
+    },
+    "qualification_environment": {
+      "device": "cpu",
+      "huggingface_hub": "0.36.2",
+      "machine": "x86_64",
+      "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+      "python": "3.11.16",
+      "safetensors": "0.5.3",
+      "sentencepiece": "0.2.0",
+      "torch": "2.7.1+cpu",
+      "transformers": "4.51.3"
+    },
+    "scorer_id": "bge-reranker-v2-m3",
+    "scorer_version": "953dc6f"
+  },
+  "selection_inputs": [
+    {
+      "path": ".artifacts/reranking-qualification/qwen.json",
+      "scorer": {
+        "adapter_kind": "causal_yes_no",
+        "integration_complexity_rank": 2,
+        "key": "qwen3-reranker-0.6b",
+        "model_id": "Qwen/Qwen3-Reranker-0.6B",
+        "model_revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+        "parameters": {
+          "batch_size": 8,
+          "instruction": "Given the retrieval-signal JSON query, score whether the document contains implementation evidence useful for satisfying that query.",
+          "max_length": 2048
+        },
+        "scorer_id": "qwen3-reranker",
+        "scorer_version": "0.6b-e61197e"
+      },
+      "sha256": "sha256:0aa7d416045100221b5d5d160a1a82ee38794ec6f4650222990c3981059dc87b",
+      "status": "PASS"
+    },
+    {
+      "path": ".artifacts/reranking-qualification/bge.json",
+      "scorer": {
+        "adapter_kind": "sequence_classification",
+        "integration_complexity_rank": 1,
+        "key": "bge-reranker-v2-m3",
+        "model_id": "BAAI/bge-reranker-v2-m3",
+        "model_revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+        "parameters": {
+          "batch_size": 8,
+          "max_length": 2048
+        },
+        "scorer_id": "bge-reranker-v2-m3",
+        "scorer_version": "953dc6f"
+      },
+      "sha256": "sha256:a37d387ada8df9ee9ccc2cf531373512fc8ad7280dbbc6d2424078fb4284b061",
+      "status": "PASS"
+    }
+  ],
+  "selection_order": [
+    "all qualification and comparability gates",
+    "material 80-candidate median latency",
+    "material peak RSS",
+    "predeclared integration complexity",
+    "stable scorer-key tie break"
+  ],
+  "status": "FROZEN",
+  "target_corpus_ground_truth_used": false
+}

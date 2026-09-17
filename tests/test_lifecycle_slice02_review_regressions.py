@@ -29,7 +29,7 @@ from tests.test_lifecycle_slice02 import (
     _functional_result,
     _gap_result,
     _solution_result,
-    _catalog,
+    _migration_catalog,
     _source,
 )
 
@@ -169,7 +169,7 @@ def test_empty_decision_actor_is_rejected_without_state_mutation(tmp_path: Path)
     assert after.pending_actions == before.pending_actions
 
 
-def test_scoped_gap_is_rejected_when_transition_scope_strategy_is_unscoped(
+def test_unknown_scope_cannot_route_even_when_destination_is_unscoped(
     tmp_path: Path,
 ) -> None:
     executor = SequenceExecutor([_solution_result(), _scoped_gap_result()])
@@ -195,7 +195,7 @@ def test_scoped_gap_is_rejected_when_transition_scope_strategy_is_unscoped(
         and event.stage_instance_id == functional.id
     ]
     assert any(
-        event.payload.get("diagnostic") == "gap_scope_not_allowed:unscoped"
+        event.payload.get("diagnostic") == "invalid_affected_scopes"
         for event in rejected
     )
 
@@ -308,7 +308,7 @@ def test_gap_resolution_requires_governed_causation(tmp_path: Path) -> None:
 
 
 def test_persisted_slice01_demand_migrates_explicitly_to_slice02_v5(tmp_path: Path) -> None:
-    current = _catalog()
+    current = _migration_catalog()
     old_functional = StageDefinition.from_mapping(
         {
             "schema_version": 1,
@@ -365,8 +365,7 @@ def test_persisted_slice01_demand_migrates_explicitly_to_slice02_v5(tmp_path: Pa
     assert first.state.state_schema_version == 4
     assert first.state.current_applicable_stage_instance("functional-design", "").status == "ready"
 
-    from tests.test_lifecycle_slice02 import _runtime
-    upgraded_runtime = _runtime(tmp_path)
+    upgraded_runtime = ConfiguredLifecycleRuntime(tmp_path, current)
     upgraded = upgraded_runtime.advance(
         demand=_demand(),
         sources=(_source(),),

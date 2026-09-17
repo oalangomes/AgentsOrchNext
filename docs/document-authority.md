@@ -38,9 +38,9 @@ The current product thesis and contracts are:
 9. `gates-loops-engineering-harness.md`;
 10. `lifecycles/new-project-v1.md`.
 
-The v1 implementation meta-schemas live under `docs/schemas/v1/`. The
-organization-owned executable reference configuration lives under
-`docs/reference-packs/new-project-v1/`.
+Versioned implementation meta-schemas are indexed by the READMEs under
+`docs/schemas/v1/` through `docs/schemas/v5/`. The organization-owned executable
+reference configuration lives under `docs/reference-packs/new-project-v1/`.
 
 ## Current implementation versus target contracts
 

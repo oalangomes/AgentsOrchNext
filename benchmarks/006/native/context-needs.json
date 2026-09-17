@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "needs": [
+    {
+      "id": "benchmark006-native-implementation",
+      "schema_version": 3,
+      "kind": "code",
+      "requirement": "required",
+      "semantics": {
+        "subject": "get_medication_history",
+        "question": "Which existing services and abstractions should be reused to implement the read-only get_medication_history capability?",
+        "objective": "Reuse the existing services and abstractions without creating a parallel architecture or data-access shortcut.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 2,
+          "priority": 100,
+          "min_alignment_score": 0.45,
+          "required_capabilities": ["implementation"]
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "implementation"
+      }
+    },
+    {
+      "id": "benchmark006-native-tests",
+      "schema_version": 3,
+      "kind": "tests",
+      "requirement": "required",
+      "semantics": {
+        "subject": "tests for get_medication_history",
+        "question": "Which existing tests and test patterns cover authorization, filters, and relevant limits for get_medication_history?",
+        "objective": "Implement the tests needed to cover expected behavior, including authorization, filters, and relevant limits.",
+        "scope": {
+          "scope_ref": "$stage_instance",
+          "repository_refs": [],
+          "path_refs": []
+        },
+        "satisfaction": {
+          "minimum_relevant": 1,
+          "target": 1,
+          "priority": 90,
+          "min_alignment_score": 0.45,
+          "required_capabilities": []
+        }
+      },
+      "derivation": {
+        "owner": "benchmark-boundary-fixture",
+        "source": "benchmarks/006/demand.txt"
+      },
+      "provenance": {
+        "derived_from": "frozen-demand",
+        "benchmark_role": "tests"
+      }
+    }
+  ]
+}

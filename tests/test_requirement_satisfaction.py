@@ -9,6 +9,7 @@ from agentsorch.context.resolution import (
     ContextQuery,
     EvidenceCandidate,
     EvidenceRelationship,
+    QueryMatchEvidence,
     evaluate_requirement_satisfaction,
 )
 from agentsorch.models import EvidenceRequirement
@@ -27,6 +28,7 @@ def _candidate(
     relationships: tuple[EvidenceRelationship, ...] = (),
     metadata: dict[str, object] | None = None,
     query_terms: tuple[str, ...] = (),
+    query_matches: tuple[QueryMatchEvidence, ...] = (),
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
         id=candidate_id,
@@ -39,6 +41,7 @@ def _candidate(
         capabilities=capabilities,
         capability_sources={item: capability_source for item in capabilities},
         query_terms=query_terms,
+        query_matches=query_matches,
         exact_reference=exact_reference,
         relationship_depth=1 if relationships else 0,
         resolved_via_relationships=relationships,
@@ -325,14 +328,33 @@ def test_generic_concept_cannot_close_mandatory_identifier_requirement() -> None
     "query_terms, exact, reason",
     [
         (("get_order_history",), True, "exact_structural_match"),
-        (("order", "history"), False, "protected_concepts_covered"),
+        (("order", "history"), False, "protected_concepts_structurally_co_located"),
     ],
 )
 def test_exact_or_complete_protected_support_can_close_requirement(
     query_terms: tuple[str, ...], exact: bool, reason: str
 ) -> None:
     query = _identifier_query("get_order_history", "order", "history")
-    candidate = _candidate("supported", query_terms=query_terms)
+    candidate = _candidate(
+        "supported",
+        query_terms=query_terms,
+        query_matches=(
+            tuple(
+                QueryMatchEvidence(
+                    signal=signal,
+                    match_type="path_structural",
+                    channels=("path_filename",),
+                    matched_values=(signal.value,),
+                    source_ref="src/supported.py",
+                    strength=0.9,
+                )
+                for signal in query.signals
+                if signal.value in query_terms
+            )
+            if not exact
+            else ()
+        ),
+    )
 
     decision = evaluate_requirement_satisfaction(
         candidate,
@@ -368,13 +390,24 @@ def test_local_filename_and_content_matches_do_not_fake_compound_structure() -> 
     mixed = _candidate(
         "mixed",
         query_terms=("order", "history"),
-        metadata={
-            "matched_terms_by_type": {
-                "filename": ["order"],
-                "semantic_phrases": [],
-                "semantic_words": ["order", "history"],
-            }
-        },
+        query_matches=(
+            QueryMatchEvidence(
+                signal=query.signals[1],
+                match_type="path_structural",
+                channels=("path_filename",),
+                matched_values=("order",),
+                source_ref="src/mixed.py",
+                strength=0.9,
+            ),
+            QueryMatchEvidence(
+                signal=query.signals[2],
+                match_type="semantic",
+                channels=("semantic_content",),
+                matched_values=("history",),
+                source_ref="src/mixed.py",
+                strength=0.9,
+            ),
+        ),
     )
 
     decision = evaluate_requirement_satisfaction(

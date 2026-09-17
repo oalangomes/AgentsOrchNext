@@ -1,0 +1,473 @@
+name: Governed benchmark executor
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      repository_sha:
+        description: Exact 40-character commit SHA containing benchmark code and manifest
+        required: true
+        type: string
+      manifest_path:
+        description: Versioned benchmark manifest path at repository_sha
+        required: false
+        default: .agentsorch/benchmark.yaml
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: governed-benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate benchmark authorization and manifest
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'Benchmark'
+    runs-on: ubuntu-latest
+    outputs:
+      benchmark_sha: ${{ steps.trust.outputs.benchmark_sha }}
+      manifest_path: ${{ steps.trust.outputs.manifest_path }}
+      benchmark_id: ${{ steps.plan.outputs.benchmark_id }}
+      requires_solr: ${{ steps.plan.outputs.requires_solr }}
+      requires_opensearch: ${{ steps.plan.outputs.requires_opensearch }}
+      requires_qdrant: ${{ steps.plan.outputs.requires_qdrant }}
+      requires_ollama: ${{ steps.plan.outputs.requires_ollama }}
+      ollama_model: ${{ steps.plan.outputs.ollama_model }}
+    steps:
+      - name: Establish trusted execution identity
+        id: trust
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_LABEL: ${{ github.event.label.name || '' }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          DISPATCH_SHA: ${{ inputs.repository_sha || '' }}
+          DISPATCH_MANIFEST: ${{ inputs.manifest_path || '.agentsorch/benchmark.yaml' }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ "$EVENT_LABEL" != "Benchmark" ]]; then
+              echo "Benchmark execution requires the Benchmark label." >&2
+              exit 2
+            fi
+            if [[ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+              echo "Fork PR benchmark execution is forbidden on self-hosted runners." >&2
+              exit 3
+            fi
+            benchmark_sha="$HEAD_SHA"
+            manifest_path=".agentsorch/benchmark.yaml"
+          else
+            benchmark_sha="$DISPATCH_SHA"
+            manifest_path="$DISPATCH_MANIFEST"
+          fi
+
+          if [[ ! "$benchmark_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Benchmark SHA must be an exact full commit SHA." >&2
+            exit 4
+          fi
+          if [[ "$manifest_path" == /* || "$manifest_path" == *".."* ]]; then
+            echo "Manifest path must remain repository-relative." >&2
+            exit 5
+          fi
+          if [[ ! "$manifest_path" =~ ^[A-Za-z0-9._/-]+\.ya?ml$ ]]; then
+            echo "Manifest path contains unsupported characters or extension." >&2
+            exit 6
+          fi
+
+          echo "benchmark_sha=$benchmark_sha" >> "$GITHUB_OUTPUT"
+          echo "manifest_path=$manifest_path" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact authorized SHA
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.trust.outputs.benchmark_sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install manifest validation dependencies
+        shell: bash
+        run: python -m pip install 'PyYAML>=6.0' 'jsonschema>=4.19'
+
+      - name: Validate versioned manifest
+        id: plan
+        shell: bash
+        env:
+          MANIFEST_PATH: ${{ steps.trust.outputs.manifest_path }}
+          BENCHMARK_SHA: ${{ steps.trust.outputs.benchmark_sha }}
+        run: |
+          set -euo pipefail
+          test -f "$MANIFEST_PATH"
+          python -m benchmarks.executor.cli validate \
+            --manifest "$MANIFEST_PATH" \
+            --repository-sha "$BENCHMARK_SHA" \
+            > "$RUNNER_TEMP/benchmark-plan.json"
+          cat "$RUNNER_TEMP/benchmark-plan.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads((Path(os.environ["RUNNER_TEMP"]) / "benchmark-plan.json").read_text())
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          with output.open("a", encoding="utf-8") as stream:
+              stream.write(f"benchmark_id={plan['benchmark_id']}\n")
+              stream.write(f"requires_solr={str(plan['requirements']['solr']).lower()}\n")
+              stream.write(f"requires_opensearch={str(plan['requirements']['opensearch']).lower()}\n")
+              stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
+              stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
+              stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
+          PY
+
+  route-runner:
+    name: Route benchmark runner
+    needs: preflight
+    uses: ./.github/workflows/runner-routing.yml
+    with:
+      runner_mode: self
+
+  execute:
+    name: Execute governed benchmark
+    needs: [preflight, route-runner]
+    runs-on: ${{ fromJSON(needs.route-runner.outputs.runs_on) }}
+    timeout-minutes: 300
+    env:
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONUNBUFFERED: "1"
+      BENCHMARK_SHA: ${{ needs.preflight.outputs.benchmark_sha }}
+      MANIFEST_PATH: ${{ needs.preflight.outputs.manifest_path }}
+      BENCHMARK_006_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
+      SOLR_PORT: "18987"
+      SOLR_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
+      OPENSEARCH_INDEX: agentsorch-governed-benchmark-${{ github.run_id }}
+      QDRANT_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
+    steps:
+      - name: Checkout exact authorized SHA
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BENCHMARK_SHA }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Create isolated Python environment
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+
+      - name: Install repository
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Revalidate exact manifest on self-hosted runner
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m benchmarks.executor.cli validate \
+            --manifest "$MANIFEST_PATH" \
+            --repository-sha "$BENCHMARK_SHA" \
+            > "$RUNNER_TEMP/benchmark-plan.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          plan = json.loads((Path(os.environ["RUNNER_TEMP"]) / "benchmark-plan.json").read_text())
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          with output.open("a", encoding="utf-8") as stream:
+              stream.write(f"benchmark_id={plan['benchmark_id']}\n")
+              stream.write(f"requires_solr={str(plan['requirements']['solr']).lower()}\n")
+              stream.write(f"requires_opensearch={str(plan['requirements']['opensearch']).lower()}\n")
+              stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
+              stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
+              stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
+              stream.write(f"manifest_fingerprint={plan['manifest_fingerprint']}\n")
+              stream.write(f"execution_identity={plan['execution_identity']}\n")
+          PY
+
+      - name: Resolve local Ollama
+        if: steps.plan.outputs.requires_ollama == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidates=("${OLLAMA_URL:-}" "http://127.0.0.1:11434" "http://localhost:11434")
+          gateway="$(ip route 2>/dev/null | awk '/default/ {print $3; exit}' || true)"
+          if [[ -n "$gateway" ]]; then
+            candidates+=("http://${gateway}:11434")
+          fi
+          resolved=""
+          tags=""
+          for candidate in "${candidates[@]}"; do
+            [[ -n "$candidate" ]] || continue
+            if tags="$(curl -fsS --max-time 5 "$candidate/api/tags" 2>/dev/null)"; then
+              resolved="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$resolved" ]]; then
+            echo "No reachable Ollama endpoint from the self-hosted runner." >&2
+            exit 4
+          fi
+          required_model="${{ steps.plan.outputs.ollama_model }}"
+          if [[ -z "$required_model" ]]; then
+            echo "Ollama requirement lacks an allowlisted model identity." >&2
+            exit 5
+          fi
+          if ! printf '%s' "$tags" | grep -q "\"name\":\"${required_model}"; then
+            echo "Ollama is reachable but required model $required_model is not installed." >&2
+            exit 5
+          fi
+          echo "OLLAMA_URL=$resolved" >> "$GITHUB_ENV"
+
+      - name: Resolve Docker engine
+        id: docker
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_opensearch == 'true' || steps.plan.outputs.requires_qdrant == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v docker >/dev/null 2>&1; then
+            engine="$(command -v docker)"
+            kind="linux"
+          elif command -v docker.exe >/dev/null 2>&1; then
+            engine="$(command -v docker.exe)"
+            kind="windows"
+          elif [[ -x "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" ]]; then
+            engine="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"
+            kind="windows"
+          else
+            echo "No Docker CLI is available to the self-hosted runner." >&2
+            exit 2
+          fi
+          "$engine" --version
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure Docker daemon is ready
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_opensearch == 'true' || steps.plan.outputs.requires_qdrant == 'true'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+            exit 0
+          fi
+          if [[ "$DOCKER_KIND" != "windows" ]]; then
+            echo "Docker CLI exists but its daemon is unavailable." >&2
+            exit 2
+          fi
+          desktop="/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe"
+          powershell="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+          if [[ -x "$desktop" ]]; then
+            "$desktop" >/dev/null 2>&1 &
+          elif [[ -x "$powershell" ]]; then
+            "$powershell" -NoProfile -NonInteractive -Command \
+              "Start-Process -FilePath 'C:\Program Files\Docker\Docker\Docker Desktop.exe'"
+          else
+            echo "Docker Desktop cannot be started from this runner." >&2
+            exit 2
+          fi
+          ready=false
+          for _ in $(seq 1 60); do
+            if "$DOCKER_ENGINE" info >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$ready" == true ]]
+
+      - name: Prepare isolated backend compose inputs
+        id: compose
+        if: steps.plan.outputs.requires_solr == 'true' || steps.plan.outputs.requires_opensearch == 'true' || steps.plan.outputs.requires_qdrant == 'true'
+        shell: bash
+        env:
+          DOCKER_KIND: ${{ steps.docker.outputs.kind }}
+        run: |
+          set -euo pipefail
+          opensearch_port=$((20000 + GITHUB_RUN_ID % 10000))
+          qdrant_port=$((30000 + GITHUB_RUN_ID % 10000))
+          env_file="$RUNNER_TEMP/governed-benchmark.env"
+          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\nOPENSEARCH_PORT=%s\nQDRANT_PORT=%s\n' \
+            "$SOLR_PORT" "$SOLR_COLLECTION" "$opensearch_port" "$qdrant_port" > "$env_file"
+          compose_file="$GITHUB_WORKSPACE/compose.yaml"
+          if [[ "$DOCKER_KIND" == "windows" ]]; then
+            compose_file="$(wslpath -w "$compose_file")"
+            env_file="$(wslpath -w "$env_file")"
+          fi
+          echo "compose_file=$compose_file" >> "$GITHUB_OUTPUT"
+          echo "env_file=$env_file" >> "$GITHUB_OUTPUT"
+          echo "project=agentsorch-governed-benchmark-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "opensearch_port=$opensearch_port" >> "$GITHUB_OUTPUT"
+          echo "qdrant_port=$qdrant_port" >> "$GITHUB_OUTPUT"
+
+      - name: Start pinned isolated Solr
+        if: steps.plan.outputs.requires_solr == 'true'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            up -d --wait solr
+          echo "SOLR_URL=http://localhost:${SOLR_PORT}/solr" >> "$GITHUB_ENV"
+
+      - name: Start pinned isolated OpenSearch
+        if: steps.plan.outputs.requires_opensearch == 'true'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+          OPENSEARCH_PORT: ${{ steps.compose.outputs.opensearch_port }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            --profile opensearch \
+            up -d opensearch
+          opensearch_url="http://localhost:${OPENSEARCH_PORT}"
+          ready=false
+          for _ in $(seq 1 90); do
+            if curl -fsS --max-time 3 "$opensearch_url/_cluster/health" >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Isolated OpenSearch did not become reachable." >&2
+            exit 6
+          fi
+          echo "OPENSEARCH_URL=$opensearch_url" >> "$GITHUB_ENV"
+
+      - name: Start pinned isolated Qdrant
+        if: steps.plan.outputs.requires_qdrant == 'true'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+          QDRANT_PORT: ${{ steps.compose.outputs.qdrant_port }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            --profile qdrant \
+            up -d qdrant
+          qdrant_url="http://localhost:${QDRANT_PORT}"
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 3 "$qdrant_url/collections" >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Isolated Qdrant did not become reachable." >&2
+            exit 6
+          fi
+          echo "QDRANT_URL=$qdrant_url" >> "$GITHUB_ENV"
+
+      - name: Execute allowlisted benchmark driver
+        id: benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.artifacts/benchmark-executor"
+          python -m benchmarks.executor.cli run \
+            --manifest "$MANIFEST_PATH" \
+            --repository-sha "$BENCHMARK_SHA" \
+            --evidence-dir "$GITHUB_WORKSPACE/.artifacts/benchmark-executor" \
+            | tee "$RUNNER_TEMP/benchmark-execution.json"
+
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"]) / ".artifacts" / "benchmark-executor"
+          evidence_files = sorted(root.glob("*/evidence.json"))
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          if not evidence_files:
+              summary.write_text("## Governed benchmark\n\nNo evidence envelope was produced.\n", encoding="utf-8")
+              raise SystemExit(0)
+          evidence = json.loads(evidence_files[-1].read_text(encoding="utf-8"))
+          lines = [
+              "## Governed benchmark",
+              "",
+              f"- status: `{evidence['status']}`",
+              f"- benchmark: `{evidence['benchmark_id']}`",
+              f"- driver: `{evidence['driver']}`",
+              f"- repository SHA: `{evidence['repository_sha']}`",
+              f"- manifest: `{evidence['manifest_fingerprint']}`",
+              f"- execution: `{evidence['execution_identity']}`",
+              f"- validation: `{evidence['validation_status']}`",
+              f"- failure category: `{evidence['failure_category']}`",
+              "",
+          ]
+          summary.write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ steps.plan.outputs.benchmark_id }}-${{ github.run_id }}
+          path: .artifacts/benchmark-executor/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Stop isolated benchmark services
+        if: always() && steps.compose.outcome == 'success'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+        run: |
+          set +e
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            --profile opensearch \
+            --profile qdrant \
+            down --volumes --remove-orphans || true
+          exit 0

@@ -1,14 +1,16 @@
 # Solr Knowledge Search
 
-The Solr backend is an optional, persistent lexical projection of the canonical
-repository corpus. It does not replace the repository as source of truth and it
-does not own authority, requirement satisfaction, coverage, or final context
-selection.
+The Solr backend is an optional, persistent projection of the canonical
+repository corpus. Its compatibility mode remains lexical/structured BM25; the
+same Projection v3 records can additionally carry opt-in dense vectors and be
+queried through dense-only or lexical+dense hybrid retrieval. It does not
+replace the repository as source of truth and it does not own authority,
+requirement satisfaction, coverage, or final context selection.
 
 ```text
 RepositoryIndexer
     -> KnowledgeDocument[]
-        -> SolrDocumentMapper
+        -> ProjectionV3Compiler
             -> SolrIndexStore
                 -> SolrBackend
                     -> SearchResult[]
@@ -105,20 +107,41 @@ context_providers:
     enabled: true
     settings:
       backend: solr
+      retrieval:
+        dense:
+          enabled: false
+          embedding:
+            provider: ollama
+            model: embeddinggemma
+        hybrid:
+          enabled: false
+          strategy: rrf
+        reranking:
+          enabled: false
+        ltr:
+          enabled: false
       backend_settings:
         url: http://localhost:8983/solr
         collection: agentsorch-knowledge
         timeout_seconds: 10
-        projection_version: "2"
+        projection_version: "3"
         batch_size: 200
         field_boosts:
-          identifiers_exact: 12
-          content_identifiers_exact: 14
-          symbols: 10
-          filename_exact: 8
+          identifiers_exact: 10
+          content_identifiers_exact: 16
+          symbols: 16
+          filename_exact: 6
           path_text: 3
           technical_role: 2
           content: 1
+          path_segments: 3
+          route_methods: 4
+          route_paths: 8
+          route_mechanisms: 4
+          import_targets: 8
+          dependency_targets: 8
+          relation_targets: 12
+          documentation_text: 0.75
         signal_type_boosts:
           exact: 1
           reference: 1
@@ -127,8 +150,18 @@ context_providers:
 ```
 
 Repository configuration only needs to override the builtin provider when a
-different endpoint, collection, timeout or weighting is required. There is no
-automatic LocalSemantic fallback: Solr failures remain visible as Solr failures.
+different endpoint, collection, timeout, weighting, or opt-in retrieval mode is
+required. `settings.retrieval` is backend-neutral and is consumed by both
+search and vector-aware indexing; no `solr.enable_vectors`-style switch exists.
+Dense and hybrid remain disabled by default. There is no automatic
+LocalSemantic fallback: Solr failures remain visible as Solr failures.
+
+For operational indexing/search, `agentsorch-solr` reads the same provider
+retrieval policy from the repository config or from an explicit
+`--config-dir`/`--context-provider` pair. Dense/hybrid indexing and
+querying must therefore agree on provider/model/serializer identity. A mismatch
+fails closed and requires rebuild instead of silently using a stale vector
+snapshot.
 
 ## Projection and schema
 
@@ -138,12 +171,34 @@ adds only index fields:
 
 - `identifiers_exact`: generic whole identifiers from content, symbols,
   filename and path, normalized case-insensitively with a keyword analyzer;
-- `content_identifiers_exact`: backend-only identifiers derived from chunk
-  content, kept separate so implementation evidence has structural provenance;
+- `content_identifiers_exact`: a projected search field compiled from canonical
+  `KnowledgeEvidence.lexical.exact_identifiers` for supported source languages,
+  kept separate so implementation evidence has structural provenance;
+- `symbol_tokens`: paired generic `kind:name` tokens compiled from canonical
+  symbol names and kinds;
 - `filename_exact`: case-insensitive whole filename;
 - `path_text`: analyzed path text;
+- `path_segments`: case-insensitive repository-relative path segments;
+- `route_methods`, `route_paths`, `route_mechanisms`: separate generic views of
+  typed canonical route evidence;
+- `import_targets` and `dependency_targets`: flat canonical import-source and
+  manifest-dependency channels that remain parallel views rather than relation
+  authority;
+- `relation_types`, `relation_targets` and `relation_tokens`: generic views of
+  canonical calls, references, imports and dependencies; the paired
+  `relation_type:target` token preserves each edge even when multiple relation
+  types share one target;
+- `documentation_text`: typed documentation summaries, parameters, returns,
+  throws and deprecation terms, separate from exact identifiers;
+- `structural_tokens`: generic source/knowledge/language, symbol-kind, section,
+  configuration, manifest and documentation-kind descriptors;
 - `canonical_payload`: stored-only lossless canonical document used as the
   previous state for incremental indexing;
+- `embedding_vector`: optional 768-dimensional `DenseVectorField` value
+  derived from the same deterministic Projection v3 embedding serializer used
+  by the neutral embedding contract;
+- vector snapshot identity fields: embedding provider/model, vector dimensions,
+  serializer mode/version/fingerprint;
 - `projection_version`: compatibility guard.
 
 The extractor recognizes ordinary programming identifiers, including
@@ -160,10 +215,43 @@ Python function, Go function, or Rust function declaration. Match telemetry dist
 `identifier_exact_content`, `identifier_exact_filename`,
 `identifier_exact_path`, and `symbol`.
 
-The structural provenance field changes persisted retrieval semantics, so
-`SOLR_PROJECTION_VERSION` is explicitly `2`. A v1 snapshot is incompatible and
-triggers a full rebuild instead of leaving unchanged documents without the new
-field. Schema validation also makes the field mandatory.
+`PROJECTION_VERSION` is v3 and canonical compilation is owned explicitly by the
+backend-neutral `ProjectionV3Compiler`; canonical hydration remains the separate
+responsibility of `ProjectionV3CanonicalDocumentReader`. The historical
+`SolrProjectionCompiler` and `SolrCanonicalDocumentReader` names are
+identity-preserving compatibility aliases over those neutral classes.
+`SOLR_PROJECTION_VERSION` and `ProjectedKnowledgeRecord.to_solr()` remain
+compatibility APIs. New backend code uses `ProjectedKnowledgeRecord.to_mapping()`.
+The compiler's only semantic input is the canonical
+`KnowledgeDocument` (plus immutable projection configuration owned by the
+compiler). It never consumes indexing observations, consults the workspace or
+re-lexes a non-initial chunk as an isolated source. Full-source lexical analysis
+is persisted first as typed canonical evidence by indexing contract v22, then
+compiled into the established P1 projected fields. The canonical indexing
+contract version and Projection v3 version are intentionally independent.
+
+Pre-v22 canonical payloads without lexical evidence remain readable as empty
+evidence and are never augmented with guessed facts. Their stale indexing
+fingerprint selects the existing full-rebuild path before corpus hydration. A
+snapshot written with another projection version is likewise incompatible,
+reports expected/actual versions, and triggers the full-rebuild path instead of
+mixing records. Projection v3 also persists a deterministic projection-contract
+fingerprint on each knowledge record and snapshot, so an intermediate snapshot
+already stamped `3` but missing part of the current v3 contract is rebuildable,
+not ready. Full rebuild validates the complete `commit=false` replacement via
+Solr realtime-get while the prior committed snapshot remains active, then uses
+one commit as the activation boundary. Failed staging rolls back the update log;
+status/inspect exposes expected/actual version and fingerprint plus the rebuild
+requirement. Schema validation continues to make every current field mandatory.
+The matching/alignment, query-channel, shared boost, capability classification,
+observation, relationship, score-normalization and diagnostic contracts are
+also backend-neutral. Solr retains its schema, query-string compiler, snapshot
+and incremental-store lifecycle, transport, raw-score provenance and telemetry.
+Phase 2 adds the non-relation lexical and structural channels
+listed above, Phase 3 adds deterministic relation pairing, and Phase 4 makes the
+compatible projected channels queryable through the existing typed Solr query
+compiler. Phase 5 assigns the generic structural ranking hierarchy and emits
+bounded matched-channel diagnostics from the projected fields returned by Solr.
 
 The schema uses BM25 (`k1=1.2`, `b=0.75`) over lexical fields. Exact identifiers
 and symbols have the strongest configurable boosts, followed by exact filename,
@@ -171,9 +259,12 @@ path, technical role and normal content. Exact signals are boosted but never
 turned into mandatory filters. Repository and requested knowledge types are
 structural filters; `language` and `source_type` may also be configured as
 backend filters. `code` and `tests` remain distinct types in the same core.
-Bootstrap validates every required knowledge/snapshot field plus the critical
-field types used by retrieval. It also verifies that `canonical_payload` remains
-stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
+Bootstrap validates the lexical/structured schema needed by the compatibility
+path. Vector fields are additionally required before any vector write. This
+keeps pre-vector Solr collections usable for lexical-only retrieval while dense
+indexing fails closed until the vector schema is present. Validation also
+verifies that `canonical_payload` remains stored but non-indexed; an
+incompatible projection fails with `schema_mismatch`.
 
 ## Typed Solr query mapping
 
@@ -181,18 +272,31 @@ stored but non-indexed; an incompatible projection fails with `schema_mismatch`.
 query remains OR-based—an exact term is strongly boosted, not made mandatory—
 but each type reaches only its intended fields:
 
-- `exact`: content identifiers and symbols strongest, then broad identifiers,
-  filename and a content fallback;
-- `reference`: filename/path strongest, then symbols, broad identifiers,
-  technical role and a small content fallback;
-- `semantic`: content normally, with moderate path and technical-role signals;
-- `hint`: weak content, path and technical-role signals only.
+- `exact`: the established content identifiers, symbols, broad identifiers,
+  filename and content fallback;
+- `reference`: the established filename/path, symbols, broad identifiers,
+  technical-role and content opportunities, plus generic path segments,
+  routes, imports, dependencies and flat relation targets;
+- `semantic`: established content/path/technical-role recall plus typed
+  `documentation_text`;
+- `hint`: established weak content/path/technical-role opportunities plus
+  generic route method/mechanism fields.
 
 There is no global high-boost `qf` across every term. In particular, semantic
 and hint values never inherit `identifiers_exact` or `symbols` boosts merely
 because their vocabulary appears in those fields. Field boosts and per-signal
 type multipliers are configurable with explicit zero-config defaults. The
-mapping has no product, repository or benchmark vocabulary.
+mapping has no product, repository or benchmark vocabulary. Phase 5 applies a
+generic hierarchy: exact canonical identifiers and symbols are strongest;
+relation targets follow; route/import/dependency structure is stronger than
+path/role refinement; content and documentation retain weaker recall roles.
+The field weights and signal factors are reported in typed query telemetry and
+are configurable only through the existing validated provider settings.
+Prefixed fields such as `symbol_tokens`, `relation_tokens` and
+`structural_tokens` are not
+queried from raw signals: `identifier_ci` preserves each complete value as one
+keyword, and the current query contract does not provide enough type/prefix
+information to construct those complete tokens without inference.
 
 ## Architectural technical roles
 
@@ -227,13 +331,17 @@ Each repository has one deterministic `record_kind=snapshot` control document:
 ```text
 repository + branch + revision + corpus checksum
            + document count + projection version + indexed_at + status
+           + optional embedding provider/model/dimensions
+           + optional serializer mode/version/fingerprint
 ```
 
 Normal searches always filter `record_kind=knowledge`, so control documents
 cannot become candidates. `SearchScope.revision` is compared with the active
 snapshot revision. A mismatch raises `snapshot_revision_mismatch`; it is never a
-per-document revision filter. Consequently unchanged documents do not need to
-be rewritten when only Git HEAD changes.
+per-document revision filter. Dense KNN follows the same rule: repository scope
+is a Solr filter, while revision is proven by the active snapshot rather than
+`document_revision`. Consequently unchanged documents remain eligible and
+do not need to be rewritten when only Git HEAD changes.
 
 `SearchResult.revision` is the validated snapshot revision. The revision from
 the canonical document remains visible as `metadata.document_revision`.
@@ -261,14 +369,41 @@ publishes the new matching pair; a failed operation preserves the previous pair.
 If removal detection or repository traversal is incomplete, synchronization
 fails with `unsafe_snapshot` before any update request. The active documents and
 snapshot remain unchanged. Full rebuild uses the same staging, validation and
-compensating rollback contract as incremental synchronization. The standalone
-standalone lifecycle assumes one index writer per repository; it does not claim
-distributed transactions or SolrCloud coordination.
+compensating rollback contract as incremental synchronization.
+
+Vector identity is also part of the safe incremental boundary. Enabling or
+disabling vectors, or changing provider/model/dimensions/serializer identity,
+forces a full rebuild before a Git-aware no-op or incremental write can be
+accepted. Direct and targeted incremental APIs fail closed on the same mismatch,
+so unchanged chunks can never inherit a newly stamped vector snapshot without
+being embedded consistently.
+
+The standalone lifecycle assumes one index writer per repository; it does not
+claim distributed transactions or SolrCloud coordination.
 
 ## Relevance and telemetry
 
+The lexical/structured path retains the existing BM25 semantics. Dense-only
+retrieval serializes the structured `SearchIntent` with
+`ProjectionV3EmbeddingSerializer`, obtains one query vector through the
+neutral `EmbeddingProvider`, and sends the 768-dimensional native KNN query
+through Solr's JSON Request API via POST. Repository, knowledge-type, path and
+other configured corpus filters remain bounded Solr filters; snapshot revision
+is validated before query execution.
+
+Dense similarity is retrieval evidence only. Dense-only results never fabricate
+`matched_terms`, `matched_signals` or `QueryMatchEvidence`. Canonical
+Projection v3 structural observations/relationships and query-independent
+provider classification remain available.
+
+Hybrid mode executes lexical/structured and dense retrieval independently and
+fuses their bounded ranks with RRF (`k=60`). Telemetry preserves
+`lexical_rank`, `dense_rank`, `fused_rank` and each channel's RRF
+contribution. Dense-only candidates entering the fused list still carry no
+lexical query evidence.
+
 Raw BM25 is retained only as `metadata.raw_solr_score` and telemetry. Core
-relevance is bounded to `[0, 1]`:
+lexical relevance is bounded to `[0, 1]`:
 
 ```text
 relative_bm25 = raw_score / max_observed_raw_score
@@ -282,8 +417,12 @@ score = monotonic_rank_envelope(0.7 * relative_bm25 + 0.3 * query_alignment_scor
 
 The rank envelope prevents a lower BM25 rank from receiving a higher normalized
 score. Matched signals and observable channels—content/filename/path identifier
-provenance, symbol, filename, path, content and technical role—are reported
-without Solr `explain` overhead.
+provenance, symbol, path/source, route, import/dependency, relation target,
+documentation, content and technical role—are reported without Solr `explain`
+overhead. Channel values are read only from fields included in the Solr response.
+When a flat relation target matches, canonical projected `relation_tokens` are
+filtered by that exact target and reported as complete paired edges; relation
+type is never inferred from the raw signal.
 Exact content identifiers and symbols remain the strongest alignment evidence.
 Filename/path-only structural matches are deliberately weak. When the Query
 Plan exposes protected identifier-derived concepts, semantic reuse requires
@@ -309,12 +448,16 @@ Requirement allocation is explicitly `disabled_v1`.
 
 `diagnostic_candidate_window` is disabled by default. An offline harness may set
 it to a value larger than `SearchScope.max_results` to record passive
-`candidate_order_before_cutoff` entries (rank, source, raw/normalized diagnostic
-score, alignment, knowledge type, technical role, matched channels and returned
-flag). The backend still returns at most
+`candidate_order_before_cutoff` entries (rank, source, raw score, normalized
+provider relevance, alignment, matched channel values/weights, traced query
+signals, paired relation edges and returned flag). Per-candidate detail is
+bounded to 32 matched signals, eight values per channel, 16 relation edges and
+256 characters per value. Candidate-window and match-detail truncation are
+reported explicitly. The backend still returns at most
 `SearchScope.max_results` to the core, and diagnostic candidates never affect
 ranking, allocation, selection or satisfaction. No ground truth is accepted or
-recorded by the runtime.
+recorded by the runtime, and raw Solr explain payloads are never requested or
+exposed.
 
 ## Error taxonomy
 
@@ -353,6 +496,12 @@ custom-configset `solr-precreate` flow. The pinned image is the official Apache
 Solr image, not `latest`.
 
 ## Validation record (2026-08-14)
+
+The record below is historical lexical validation and predates the #112
+dense/hybrid slice. It is retained as baseline evidence, not rewritten as a new
+vector measurement. #112 adds dedicated real-Solr dense/hybrid integration
+coverage and isolated Benchmark 006 runners; no new NeuroTrack result is claimed
+until those controlled runners are executed.
 
 The versioned configset was exercised both through the pinned Docker Compose
 service and against the SHA-512-verified official Solr 9.10.1 slim distribution

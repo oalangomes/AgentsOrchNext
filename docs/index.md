@@ -24,9 +24,10 @@ Read in this order:
 10. [new-project-v1](lifecycles/new-project-v1.md)
 11. [Demand persistent aggregate decision](adr/0024-demand-persistent-lifecycle-aggregate.md)
 12. [Governed context access and retrieval cache decision](adr/0025-governed-context-access-and-retrieval-cache.md)
+13. [Governed Internal Inference via the existing Execution runtime](adr/0028-governed-internal-inference-existing-execution-runtime.md)
 
-The implementation contracts are frozen by the
-[v1 meta-schemas](schemas/v1/README.md) and the
+The implementation contracts are frozen by the versioned schema indexes,
+including [v1](schemas/v1/README.md) and [v3](schemas/v3/README.md), and the
 [new-project-v1 reference organization pack](reference-packs/new-project-v1/README.md).
 
 The five lifecycle slice documents under `docs/lifecycles/` are implementation
@@ -38,9 +39,12 @@ parallel normative definitions.
 [Current status](current-status.md) is the authoritative capability inventory.
 The implemented context-first vertical currently provides Demand,
 ExecutionPlan, CanonicalContextState, evidence resolution, bounded ContextView,
-executor adapters, events, reducer/replay and receipts. Lifecycle execution,
-Artifact stores and GateEvaluation are not implemented merely because their v1
-contracts are documented.
+executor adapters, events, reducer/replay and receipts. The configured
+lifecycle runtime implements Slices 0-2 and now consumes persisted ContextNeed
+v3 through the native Context Resolution V2 path while preserving v2
+compatibility. This does not imply that richer Slice 03/#43 Need derivation or
+later lifecycle slices are complete merely because their target contracts are
+documented.
 
 Implementation detail and extension references:
 
@@ -55,7 +59,7 @@ Implementation detail and extension references:
 
 ## ADRs
 
-Current lifecycle decisions:
+Current architecture decisions:
 
 - [ADR 0008: Governed state and context](adr/0008-governed-state-and-context.md)
 - [ADR 0009: Governed lifecycle product thesis](adr/0009-governed-engineering-lifecycle-product-thesis.md)
@@ -71,6 +75,9 @@ Current lifecycle decisions:
 - [ADRs 0019–0023: reference lifecycle slices](adr/0019-new-project-slice-01-solution-definition.md)
 - [ADR 0024: Demand persistent aggregate](adr/0024-demand-persistent-lifecycle-aggregate.md)
 - [ADR 0025: Governed context access and retrieval cache](adr/0025-governed-context-access-and-retrieval-cache.md)
+- [ADR 0028: Governed Internal Inference via the existing Execution runtime](adr/0028-governed-internal-inference-existing-execution-runtime.md)
+- [ADR 0031: Local durable runtime persistence and SQLite backend](adr/0031-local-durable-runtime-persistence-sqlite.md)
+- [ADR 0033: Intent-conditioned retrieval semantics and backend translation](adr/0033-intent-conditioned-retrieval.md)
 
 Executor-specific decisions are normative for their executor integration but do
 not belong to the mandatory core-architecture reading chain:

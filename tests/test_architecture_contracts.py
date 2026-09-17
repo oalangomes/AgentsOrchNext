@@ -37,7 +37,7 @@ def validate(instance: Any, schema_name: str) -> None:
 
 def test_all_frozen_schemas_are_valid_draft_2020_12() -> None:
     schema_paths = sorted(SCHEMAS.glob("*.schema.json"))
-    assert len(schema_paths) == 12
+    assert len(schema_paths) == 18
     for path in schema_paths:
         schema = load_json(path)
         assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"

@@ -38,16 +38,7 @@ from agentsorch.knowledge.repository.index_policy import (
     RepositoryIndexPolicy,
     load_repository_index_policy,
 )
-from agentsorch.knowledge.repository.indexing import (
-    ClassificationRule,
-    RepositoryIndexConfig,
-    RepositoryIndexResult,
-    RepositoryIndexer,
-)
-from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
-from agentsorch.knowledge.repository.sap_commerce_linked_indexing import (
-    LinkedSapCommerceRepositoryIndexer,
-)
+from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
 from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
 from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
@@ -56,12 +47,6 @@ from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 _REBUILDABLE_SNAPSHOT_ERRORS = frozenset(
     {"snapshot_missing", "schema_mismatch", "response_parsing_failure"}
 )
-_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS = ("*.impex", "*.zul")
-_SAP_COMMERCE_DEFAULT_CLASSIFICATION_RULES = (
-    ClassificationRule("*.zul", "configuration"),
-)
-_SAP_COMMERCE_DEFAULT_MAX_FILES = 10_000
-_SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES = 128_000_000
 
 
 @dataclass(frozen=True)
@@ -96,25 +81,6 @@ class RepositoryIndexRuntime:
         }
 
 
-def _sap_commerce_default_config(config: RepositoryIndexConfig) -> RepositoryIndexConfig:
-    """Apply bounded SAP defaults when no repository-local policy overrides them."""
-
-    include_patterns = tuple(
-        dict.fromkeys((*config.include_patterns, *_SAP_COMMERCE_DEFAULT_INCLUDE_PATTERNS))
-    )
-    classification_rules = (
-        *_SAP_COMMERCE_DEFAULT_CLASSIFICATION_RULES,
-        *config.classification_rules,
-    )
-    return replace(
-        config,
-        include_patterns=include_patterns,
-        classification_rules=classification_rules,
-        max_files=max(config.max_files, _SAP_COMMERCE_DEFAULT_MAX_FILES),
-        max_total_bytes=max(config.max_total_bytes, _SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES),
-    )
-
-
 def prepare_repository_index_runtime(
     workspace: Path,
     *,
@@ -131,19 +97,12 @@ def prepare_repository_index_runtime(
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    sap_commerce = is_sap_commerce_workspace(root)
-    indexer_type = (
-        LinkedSapCommerceRepositoryIndexer if sap_commerce else DocumentRepositoryIndexer
-    )
-    config = policy.config_for(
-        repository=repository,
-        branch=branch,
-        revision=revision,
-    )
-    if sap_commerce and policy.source is None:
-        config = _sap_commerce_default_config(config)
-    indexer = indexer_type(
-        config,
+    indexer = DocumentRepositoryIndexer(
+        policy.config_for(
+            repository=repository,
+            branch=branch,
+            revision=revision,
+        ),
         symbol_extractors=extractors,
         document_policy=document_policy,
     )
@@ -175,6 +134,18 @@ def repository_index_status(
     bound = bind_indexing_contract_store(store, runtime.indexer)
     snapshot, snapshot_error = _load_snapshot_optional(bound, runtime.repository)
     payload = runtime.to_mapping()
+    payload["projection"] = (
+        bound.inspect_projection(runtime.repository)
+        if snapshot is None
+        else {
+            "expected_projection_version": bound.settings.projection_version,
+            "actual_projection_version": snapshot.projection_version,
+            "expected_projection_fingerprint": bound.projection_fingerprint,
+            "actual_projection_fingerprint": snapshot.projection_fingerprint,
+            "snapshot_status": snapshot.status,
+            "rebuild_required": False,
+        }
+    )
 
     if snapshot is None:
         reason = f"snapshot_{snapshot_error}"

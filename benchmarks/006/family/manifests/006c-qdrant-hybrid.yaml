@@ -1,0 +1,10 @@
+schema_version: 1
+benchmark_id: 006c-qdrant-hybrid
+driver: 006-family-qdrant
+corpus:
+  id: "006C"
+  repository: oalangomes/agentsorch
+  revision: "63c9288bff7409c31ad19fda63e49f00894d4b4e"
+parameters:
+  retrieval_mode: hybrid
+  candidate_budget: 80

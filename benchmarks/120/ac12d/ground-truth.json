@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "protocol": "reranking-r0-r1-v1",
+  "scenarios": {
+    "006": {
+      "benchmark006-native-implementation": [
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+        "src/modules/medicationUsage/controllers/medicationUsageController.js"
+      ],
+      "benchmark006-native-tests": [
+        "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+      ]
+    },
+    "006A": {
+      "benchmark006a-rerank-implementation": [
+        "src/lib/store/subjectContextStore.ts",
+        "src/components/neuro/neuro-page-header.tsx",
+        "src/app/dashboard/page.tsx",
+        "src/components/medications/MedicationRoutineManager.tsx"
+      ],
+      "benchmark006a-rerank-tests": [
+        "tests/subject-context-contract.test.mjs"
+      ]
+    },
+    "006B": {
+      "benchmark006b-rerank-implementation": [
+        "lib/src/services/medication_service.dart",
+        "lib/src/models/medication_model.dart",
+        "lib/src/screens/medications_screen.dart"
+      ],
+      "benchmark006b-rerank-tests": [
+        "test/services/medication_service_test.dart"
+      ]
+    },
+    "006C": {
+      "benchmark006c-rerank-implementation": [
+        "src/runtime/context_resolver.py",
+        "src/runtime/service.py"
+      ],
+      "benchmark006c-rerank-tests": [
+        "tests/unit/test_runtime/test_context_resolver.py"
+      ]
+    }
+  }
+}

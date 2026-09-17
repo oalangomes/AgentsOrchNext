@@ -1,0 +1,35 @@
+{
+  "head": "10bb1ec7c565b1b11110f776de493680e9f082bc",
+  "phase_status": "BLOCKED",
+  "gates": {
+    "git diff --check": {"exit_code": 0},
+    "ruff check src tests": {"exit_code": 0},
+    "mypy src/agentsorch": {"exit_code": 0, "source_files": 74},
+    "pytest -q": {"exit_code": 0, "passed": 874, "skipped": 2, "duration_seconds": 34.96},
+    "pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q": {
+      "exit_code": 0,
+      "passed": 874,
+      "skipped": 2,
+      "coverage_percent": 85.62,
+      "duration_seconds": 140.56
+    },
+    "python -m build": {"exit_code": 0},
+    "python scripts/verify_repository_guidance.py": {"exit_code": 0},
+    "CI core contract tests": {"exit_code": 0, "passed": 88},
+    "CI packaged defaults": {"exit_code": 0}
+  },
+  "live_suite": {
+    "evidence_scope": "prior corrected-source run, before interruption",
+    "passed": 2,
+    "duration_seconds": 132.55,
+    "rerun_after_new_blocker": false
+  },
+  "tier_a_determinism": "BLOCKED",
+  "configured_35_repository_corpus": "NOT_RUN",
+  "new_rebuilds_in_resumption": 0,
+  "new_invalid_ready_activations_observed": 0,
+  "full_corpus_regression_free_claimed": false,
+  "architecture_guardian_review": "BLOCK",
+  "production_code_changed_in_resumption": false,
+  "benchmark_006_executed": false
+}

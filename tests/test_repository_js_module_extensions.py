@@ -57,7 +57,7 @@ def test_mjs_uses_existing_javascript_structure_and_lexical_pipeline(tmp_path: P
         item.metadata["symbol_extractor"] == "JavaScriptTypeScriptStructuralExtractor"
         for item in documents
     )
-    assert result.lexical_identifier_observations
+    assert any(item.evidence.lexical.exact_identifiers for item in documents)
 
 
 def test_cjs_is_indexed_as_javascript_without_inventing_commonjs_exports(
@@ -83,8 +83,8 @@ def test_cjs_is_indexed_as_javascript_without_inventing_commonjs_exports(
 
     identifiers = {
         identifier
-        for values in result.lexical_identifier_observations.values()
-        for identifier in values
+        for document in result.documents
+        for identifier in document.evidence.lexical.exact_identifiers
     }
     assert {"module", "exports", "reporters", "coverageAnalysis"} <= identifiers
     assert identifiers.isdisjoint({"Muta", "apenas", "código", "produção", "Evite", "testes"})
@@ -120,7 +120,7 @@ def test_mts_and_cts_use_existing_typescript_structure_and_lexical_pipeline(
         identifiers = {
             identifier
             for item in documents
-            for identifier in result.lexical_identifier_observations.get(item.id, ())
+            for identifier in item.evidence.lexical.exact_identifiers
         }
         assert symbol in identifiers
 

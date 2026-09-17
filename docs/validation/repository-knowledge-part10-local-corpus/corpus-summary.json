@@ -4,95 +4,101 @@
     "corpus_role": "mixed-source",
     "validation_state": "CURRENT_RUN_VALIDATED",
     "rebuild_exit_code": 0,
-    "documents": 415,
+    "documents": 439,
     "stale_snapshot_documents": 0,
     "stale_snapshot_fingerprint": null,
-    "unique_paths": 21,
+    "unique_paths": 25,
     "documents_per_source_path": {
-      "source_paths": 21,
-      "documents": 415,
-      "average_documents_per_source_path": 19.76,
+      "source_paths": 25,
+      "documents": 439,
+      "average_documents_per_source_path": 17.56,
       "p95_documents_per_source_path": 55,
       "max_documents_per_source_path": 91
     },
     "documents_per_source_path_by_knowledge_type": {
       "code": {
-        "source_paths": 8,
-        "documents": 310,
-        "average_documents_per_source_path": 38.75,
+        "source_paths": 9,
+        "documents": 330,
+        "average_documents_per_source_path": 36.67,
         "p95_documents_per_source_path": 91,
         "max_documents_per_source_path": 91
       },
       "configuration": {
-        "source_paths": 7,
-        "documents": 29,
-        "average_documents_per_source_path": 4.14,
+        "source_paths": 10,
+        "documents": 32,
+        "average_documents_per_source_path": 3.2,
         "p95_documents_per_source_path": 6,
         "max_documents_per_source_path": 6
       },
       "documentation": {
         "source_paths": 6,
-        "documents": 76,
-        "average_documents_per_source_path": 12.67,
+        "documents": 77,
+        "average_documents_per_source_path": 12.83,
         "p95_documents_per_source_path": 22,
         "max_documents_per_source_path": 22
       }
     },
     "languages": {
-      "shell": 275,
-      "markdown": 76,
+      "shell": 295,
+      "markdown": 77,
       "python": 35,
-      "yaml": 21,
+      "yaml": 22,
       "json": 7,
-      "<none>": 1
+      "<none>": 2,
+      "dockerfile": 1
     },
     "knowledge_types": {
-      "code": 310,
-      "documentation": 76,
-      "configuration": 29
+      "code": 330,
+      "documentation": 77,
+      "configuration": 32
     },
     "technical_roles": {
-      "<none>": 383,
-      "configuration": 31,
+      "<none>": 404,
+      "configuration": 34,
       "handler": 1
     },
     "symbol_types": {
-      "variable": 131,
-      "function": 121,
+      "variable": 143,
+      "function": 123,
       "class": 1
     },
-    "symbol_documents": 253,
-    "symbols": 253,
-    "imports": 560,
-    "exports": 2273,
-    "references": 49,
-    "calls": 729,
+    "symbol_documents": 267,
+    "symbols": 267,
+    "imports": 700,
+    "exports": 2297,
+    "references": 56,
+    "calls": 778,
     "routes": 0,
     "events_produced": 0,
     "events_consumed": 0,
     "metadata_keys": {
-      "chunk_discriminator": 415,
-      "chunk_strategy": 415,
-      "source_checksum": 415,
-      "source_size_bytes": 415,
-      "symbol_extractor": 415
+      "chunk_discriminator": 439,
+      "chunk_strategy": 439,
+      "source_checksum": 439,
+      "source_size_bytes": 439,
+      "symbol_extractor": 439
     },
     "source_extensions": {
-      ".sh": 7,
+      ".sh": 8,
       ".md": 6,
-      ".yml": 4,
+      ".yml": 5,
       ".json": 2,
       ".conf": 1,
+      ".ps1": 1,
       ".py": 1,
-      "<.gitignore>": 1
+      "<.dockerignore>": 1,
+      "<.gitignore>": 1,
+      "<Dockerfile>": 1
     },
     "indexed_path_extensions": {
       ".json": 2,
       ".md": 6,
       ".py": 1,
-      ".sh": 7,
-      ".yml": 4,
-      "<.gitignore>": 1
+      ".sh": 8,
+      ".yml": 5,
+      "<.dockerignore>": 1,
+      "<.gitignore>": 1,
+      "<Dockerfile>": 1
     },
     "violations": {},
     "materialization_state": "TEMP_CLONE"
@@ -246,68 +252,68 @@
     "corpus_role": "mixed-source",
     "validation_state": "CURRENT_RUN_VALIDATED",
     "rebuild_exit_code": 0,
-    "documents": 4421,
+    "documents": 4664,
     "stale_snapshot_documents": 0,
     "stale_snapshot_fingerprint": null,
-    "unique_paths": 429,
+    "unique_paths": 436,
     "documents_per_source_path": {
-      "source_paths": 429,
-      "documents": 4421,
-      "average_documents_per_source_path": 10.31,
-      "p95_documents_per_source_path": 34,
-      "max_documents_per_source_path": 93
+      "source_paths": 436,
+      "documents": 4664,
+      "average_documents_per_source_path": 10.7,
+      "p95_documents_per_source_path": 35,
+      "max_documents_per_source_path": 121
     },
     "documents_per_source_path_by_knowledge_type": {
       "code": {
-        "source_paths": 95,
-        "documents": 1566,
-        "average_documents_per_source_path": 16.48,
+        "source_paths": 96,
+        "documents": 1590,
+        "average_documents_per_source_path": 16.56,
         "p95_documents_per_source_path": 45,
         "max_documents_per_source_path": 93
       },
       "configuration": {
         "source_paths": 45,
-        "documents": 250,
-        "average_documents_per_source_path": 5.56,
+        "documents": 263,
+        "average_documents_per_source_path": 5.84,
         "p95_documents_per_source_path": 17,
-        "max_documents_per_source_path": 41
+        "max_documents_per_source_path": 54
       },
       "documentation": {
-        "source_paths": 188,
-        "documents": 1600,
-        "average_documents_per_source_path": 8.51,
+        "source_paths": 190,
+        "documents": 1744,
+        "average_documents_per_source_path": 9.18,
         "p95_documents_per_source_path": 29,
-        "max_documents_per_source_path": 51
+        "max_documents_per_source_path": 121
       },
       "tests": {
-        "source_paths": 101,
-        "documents": 1005,
-        "average_documents_per_source_path": 9.95,
+        "source_paths": 105,
+        "documents": 1067,
+        "average_documents_per_source_path": 10.16,
         "p95_documents_per_source_path": 29,
-        "max_documents_per_source_path": 49
+        "max_documents_per_source_path": 53
       }
     },
     "languages": {
-      "python": 2458,
-      "markdown": 1527,
+      "python": 2544,
+      "markdown": 1671,
       "json": 166,
       "shell": 108,
       "yaml": 97,
-      "xml": 58,
+      "xml": 71,
       "<none>": 4,
       "toml": 3
     },
     "knowledge_types": {
-      "documentation": 1600,
-      "code": 1566,
-      "tests": 1005,
-      "configuration": 250
+      "documentation": 1744,
+      "code": 1590,
+      "tests": 1067,
+      "configuration": 263
     },
     "technical_roles": {
-      "<none>": 2883,
-      "test": 1005,
-      "configuration": 267,
-      "script": 121,
+      "<none>": 3049,
+      "test": 1067,
+      "configuration": 280,
+      "script": 123,
       "provider": 67,
       "adapter": 32,
       "command": 13,
@@ -322,30 +328,30 @@
       "factory": 1
     },
     "symbol_types": {
-      "function": 1801,
-      "class": 428,
+      "function": 1874,
+      "class": 434,
       "variable": 70
     },
-    "symbol_documents": 2299,
-    "symbols": 2299,
-    "imports": 45779,
+    "symbol_documents": 2378,
+    "symbols": 2378,
+    "imports": 48454,
     "exports": 696,
-    "references": 7025,
-    "calls": 9743,
+    "references": 7386,
+    "calls": 10143,
     "routes": 0,
     "events_produced": 0,
     "events_consumed": 0,
     "metadata_keys": {
-      "chunk_discriminator": 4421,
-      "chunk_strategy": 4421,
-      "source_checksum": 4421,
-      "source_size_bytes": 4421,
-      "symbol_extractor": 4421
+      "chunk_discriminator": 4664,
+      "chunk_strategy": 4664,
+      "source_checksum": 4664,
+      "source_size_bytes": 4664,
+      "symbol_extractor": 4664
     },
     "source_extensions": {
-      ".py": 189,
-      ".md": 124,
-      ".json": 61,
+      ".py": 194,
+      ".md": 129,
+      ".json": 85,
       ".yaml": 43,
       ".puml": 7,
       ".yml": 5,
@@ -359,8 +365,8 @@
     },
     "indexed_path_extensions": {
       ".json": 61,
-      ".md": 123,
-      ".py": 189,
+      ".md": 125,
+      ".py": 194,
       ".sh": 2,
       ".toml": 3,
       ".txt": 1,
@@ -2061,51 +2067,51 @@
     "corpus_role": "mixed-source",
     "validation_state": "CURRENT_RUN_VALIDATED",
     "rebuild_exit_code": 0,
-    "documents": 9620,
+    "documents": 9749,
     "stale_snapshot_documents": 0,
     "stale_snapshot_fingerprint": null,
-    "unique_paths": 894,
+    "unique_paths": 909,
     "documents_per_source_path": {
-      "source_paths": 894,
-      "documents": 9620,
-      "average_documents_per_source_path": 10.76,
+      "source_paths": 909,
+      "documents": 9749,
+      "average_documents_per_source_path": 10.72,
       "p95_documents_per_source_path": 34,
       "max_documents_per_source_path": 315
     },
     "documents_per_source_path_by_knowledge_type": {
       "code": {
-        "source_paths": 381,
-        "documents": 4141,
-        "average_documents_per_source_path": 10.87,
+        "source_paths": 383,
+        "documents": 4187,
+        "average_documents_per_source_path": 10.93,
         "p95_documents_per_source_path": 36,
         "max_documents_per_source_path": 168
       },
       "configuration": {
-        "source_paths": 51,
-        "documents": 422,
-        "average_documents_per_source_path": 8.27,
+        "source_paths": 56,
+        "documents": 441,
+        "average_documents_per_source_path": 7.88,
         "p95_documents_per_source_path": 18,
         "max_documents_per_source_path": 112
       },
       "documentation": {
         "source_paths": 163,
-        "documents": 3269,
+        "documents": 3270,
         "average_documents_per_source_path": 20.06,
         "p95_documents_per_source_path": 84,
         "max_documents_per_source_path": 315
       },
       "tests": {
-        "source_paths": 299,
-        "documents": 1788,
-        "average_documents_per_source_path": 5.98,
-        "p95_documents_per_source_path": 17,
+        "source_paths": 307,
+        "documents": 1851,
+        "average_documents_per_source_path": 6.03,
+        "p95_documents_per_source_path": 16,
         "max_documents_per_source_path": 43
       }
     },
     "languages": {
-      "javascript": 5848,
-      "markdown": 2629,
-      "json": 920,
+      "javascript": 5957,
+      "markdown": 2630,
+      "json": 939,
       "yaml": 135,
       "shell": 71,
       "html": 10,
@@ -2114,17 +2120,17 @@
       "dockerfile": 1
     },
     "knowledge_types": {
-      "code": 4141,
-      "documentation": 3269,
-      "tests": 1788,
-      "configuration": 422
+      "code": 4187,
+      "documentation": 3270,
+      "tests": 1851,
+      "configuration": 441
     },
     "technical_roles": {
-      "<none>": 4601,
-      "test": 1788,
+      "<none>": 4605,
+      "test": 1851,
       "service": 978,
-      "script": 882,
-      "configuration": 478,
+      "script": 925,
+      "configuration": 497,
       "controller": 380,
       "model": 195,
       "process": 184,
@@ -2140,37 +2146,37 @@
       "validator": 2
     },
     "symbol_types": {
-      "function": 1856,
-      "constant": 1535,
+      "function": 1880,
+      "constant": 1558,
       "variable": 401,
       "class": 17,
       "html-form": 1,
       "html-custom-element": 1
     },
-    "symbol_documents": 3785,
-    "symbols": 3811,
-    "imports": 49381,
-    "exports": 17140,
-    "references": 5984,
-    "calls": 9820,
+    "symbol_documents": 3832,
+    "symbols": 3858,
+    "imports": 49796,
+    "exports": 17434,
+    "references": 6026,
+    "calls": 9936,
     "routes": 217,
     "events_produced": 0,
     "events_consumed": 0,
     "metadata_keys": {
-      "chunk_discriminator": 9620,
-      "chunk_strategy": 9620,
-      "source_checksum": 9620,
-      "source_size_bytes": 9620,
-      "symbol_extractor": 9620
+      "chunk_discriminator": 9749,
+      "chunk_strategy": 9749,
+      "source_checksum": 9749,
+      "source_size_bytes": 9749,
+      "symbol_extractor": 9749
     },
     "source_extensions": {
-      ".js": 665,
+      ".js": 675,
       ".md": 156,
       "<.gitkeep>": 113,
       ".puml": 86,
       ".svg": 82,
+      ".json": 29,
       ".yml": 27,
-      ".json": 24,
       ".sh": 7,
       ".cjs": 3,
       ".html": 3,
@@ -2198,8 +2204,8 @@
     "indexed_path_extensions": {
       ".cjs": 3,
       ".html": 3,
-      ".js": 665,
-      ".json": 24,
+      ".js": 675,
+      ".json": 29,
       ".md": 156,
       ".mjs": 2,
       ".properties": 2,
@@ -2211,7 +2217,7 @@
       "<Dockerfile>": 1
     },
     "violations": {},
-    "materialization_state": "LOCAL_REUSED"
+    "materialization_state": "TEMP_CLONE"
   },
   "oalangomes/NeuroTrack_Web": {
     "collection": "agentsorch-neurotrack",
@@ -7996,7 +8002,7 @@
       "<.gitignore>": 1
     },
     "violations": {},
-    "materialization_state": "TEMP_CLONE"
+    "materialization_state": "LOCAL_REUSED"
   },
   "oalangomes/springstudy": {
     "collection": "agentsorch-knowledge",

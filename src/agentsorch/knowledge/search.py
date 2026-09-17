@@ -13,12 +13,28 @@ from agentsorch.context.resolution import (
     ContextProviderResult,
     ContextResolutionRequest,
     EvidenceCandidate,
+    EvidenceObservation,
     EvidenceRelationship,
+    QueryMatchEvidence,
 )
 from agentsorch.context.query.planning import QuerySignal
+from agentsorch.knowledge.reranking import RerankingConfigurationError
+from agentsorch.knowledge.reranking_query import RerankQuerySerializer
+from agentsorch.knowledge.reranking_runtime import (
+    RerankScorerUnavailableError,
+    RerankingApplicationError,
+    apply_reranking,
+    get_rerank_scorer,
+)
+from agentsorch.knowledge.retrieval import (
+    RetrievalBackendCapabilities,
+    RetrievalConfig,
+    RetrievalConfigurationError,
+    validate_backend_retrieval,
+)
 
 
-SearchMode = Literal["discovery", "targeted"]
+SearchMode = Literal["repository_source", "discovery", "targeted"]
 SearchCapabilitySource = Literal[
     "provider_declared",
     "provider_classification",
@@ -37,6 +53,7 @@ class KnowledgeSearchError(ValueError):
         category: str = "failed",
         metadata: dict[str, object] | None = None,
     ) -> None:
+        """Initialize KnowledgeSearchError with its explicit dependencies."""
         super().__init__(message)
         self.category = category
         self.metadata = dict(metadata or {})
@@ -53,9 +70,11 @@ class SearchIntent:
 
     @property
     def terms(self) -> tuple[str, ...]:
+        """Return deduplicated query terms in stable order."""
         return tuple(dict.fromkeys((*self.exact_terms, *self.semantic_terms)))
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "exact_terms": list(self.exact_terms),
             "semantic_terms": list(self.semantic_terms),
@@ -77,6 +96,7 @@ class SearchRequirement:
     priority: int = 0
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
         return data
@@ -96,10 +116,13 @@ class SearchScope:
     knowledge_types: tuple[str, ...]
     max_results: int
     mode: SearchMode = "discovery"
+    repository_paths: tuple[str, ...] = ()
     result_namespace: str = "knowledge-search"
     settings: dict[str, object] = field(default_factory=dict)
+    retrieval: RetrievalConfig | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "workspace": str(self.workspace),
             "revision": self.revision,
@@ -107,12 +130,20 @@ class SearchScope:
             "knowledge_types": list(self.knowledge_types),
             "max_results": self.max_results,
             "mode": self.mode,
+            "repository_paths": list(self.repository_paths),
             "result_namespace": self.result_namespace,
+            **(
+                {"retrieval": self.retrieval.to_mapping()}
+                if self.retrieval is not None
+                else {}
+            ),
         }
 
 
 @dataclass(frozen=True)
 class SearchRelationship:
+    """Normalized relationship evidence attached to a search result."""
+
     type: str
     target: str
     confidence: float = 1.0
@@ -142,7 +173,9 @@ class SearchResult:
     trust_level: str = "reviewed"
     source_type: str = "repository_file"
     authority_hints: tuple[str, ...] = ()
+    observations: tuple[EvidenceObservation, ...] = ()
     relationships: tuple[SearchRelationship, ...] = ()
+    query_matches: tuple[QueryMatchEvidence, ...] = ()
     metadata: dict[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -153,19 +186,25 @@ class SearchResult:
 
     @property
     def source_identity(self) -> str:
+        """Return the canonical source identity for this result."""
         return self.source_ref or self.source
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
         data["matched_terms"] = list(self.matched_terms)
         data["matched_signals"] = [item.to_mapping() for item in self.matched_signals]
+        data["observations"] = [item.to_mapping() for item in self.observations]
+        data["query_matches"] = [item.to_mapping() for item in self.query_matches]
         data["reasons"] = list(self.reasons)
         return {key: value for key, value in data.items() if value not in (None, (), {}, [])}
 
 
 @dataclass(frozen=True)
 class KnowledgeSearchResponse:
+    """Backend-neutral response returned by knowledge-search backends."""
+
     backend: str
     status: str
     results: tuple[SearchResult, ...] = ()
@@ -173,6 +212,7 @@ class KnowledgeSearchResponse:
     duration_ms: int = 0
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of this value."""
         return {
             "backend": self.backend,
             "status": self.status,
@@ -183,14 +223,19 @@ class KnowledgeSearchResponse:
 
 
 class KnowledgeSearchBackend(Protocol):
+    """Protocol implemented by backend-neutral knowledge-search adapters."""
+
     backend_id: str
+    retrieval_capabilities: RetrievalBackendCapabilities
 
     def search(
         self,
         intent: SearchIntent,
         scope: SearchScope,
         requirements: tuple[SearchRequirement, ...],
-    ) -> KnowledgeSearchResponse: ...
+    ) -> KnowledgeSearchResponse:
+        """Execute retrieval for the supplied intent, scope, and requirements."""
+        ...
 
 
 _SEARCH_BACKENDS: dict[str, KnowledgeSearchBackend] = {}
@@ -201,12 +246,14 @@ def register_knowledge_search_backend(
     *,
     replace: bool = False,
 ) -> None:
+    """Register a knowledge-search backend under its stable backend identifier."""
     if not replace and backend.backend_id in _SEARCH_BACKENDS:
         raise ValueError(f"knowledge search backend {backend.backend_id!r} already registered")
     _SEARCH_BACKENDS[backend.backend_id] = backend
 
 
 def get_knowledge_search_backend(backend_id: str) -> KnowledgeSearchBackend:
+    """Return the registered knowledge-search backend for an identifier."""
     _ensure_builtin_backends()
     try:
         return _SEARCH_BACKENDS[backend_id]
@@ -229,6 +276,7 @@ class KnowledgeSearchProvider:
         definition: ContextProviderDefinition,
         request: ContextResolutionRequest,
     ) -> ContextProviderResult:
+        """Resolve a provider request through acquisition and optional post-acquisition reranking."""
         if request.mode == "reference":
             return ContextProviderResult(
                 provider=definition.id,
@@ -236,6 +284,16 @@ class KnowledgeSearchProvider:
                 metadata={
                     "adapter": self.adapter_id,
                     "reason": "reference_search_not_supported",
+                    "external_call_performed": False,
+                },
+            )
+        if request.mode == "repository_source" and not request.repository_sources:
+            return ContextProviderResult(
+                provider=definition.id,
+                status="not_found",
+                metadata={
+                    "adapter": self.adapter_id,
+                    "reason": "repository_source_required",
                     "external_call_performed": False,
                 },
             )
@@ -248,6 +306,52 @@ class KnowledgeSearchProvider:
             raise ContextProviderError(
                 str(exc), category=exc.category, metadata=exc.metadata
             ) from exc
+
+        rerank_scorer = None
+        try:
+            retrieval = _configured_retrieval(definition.settings)
+            declared_capabilities = _declared_retrieval_capabilities(backend)
+            if retrieval is not None:
+                if declared_capabilities is None:
+                    requested = (
+                        "hybrid"
+                        if retrieval.hybrid.enabled
+                        else "dense"
+                        if retrieval.dense.enabled
+                        else "lexical"
+                    )
+                    raise RetrievalConfigurationError(
+                        f"backend {backend_id!r} does not declare retrieval capabilities",
+                        category="unsupported_capability",
+                        metadata={"backend": backend_id, "capability": requested},
+                    )
+                validate_backend_retrieval(
+                    retrieval,
+                    backend_id=backend_id,
+                    capabilities=declared_capabilities,
+                )
+                if retrieval.reranking.enabled:
+                    scorer_id = retrieval.reranking.scorer_id
+                    scorer_version = retrieval.reranking.scorer_version
+                    if scorer_id is None or scorer_version is None:
+                        raise RetrievalConfigurationError(
+                            "enabled reranking requires an explicit scorer identity",
+                            category="unsupported_capability",
+                            metadata={
+                                "capability": "reranking",
+                                "owner": "post_acquisition",
+                            },
+                        )
+                    rerank_scorer = get_rerank_scorer(scorer_id, scorer_version)
+        except RetrievalConfigurationError as exc:
+            raise ContextProviderError(
+                str(exc), category=exc.category, metadata=exc.metadata
+            ) from exc
+        except RerankScorerUnavailableError as exc:
+            raise ContextProviderError(
+                str(exc), category=exc.category, metadata=exc.metadata
+            ) from exc
+
         intent = SearchIntent(
             exact_terms=request.query.exact_terms,
             semantic_terms=request.query.semantic_terms,
@@ -273,13 +377,29 @@ class KnowledgeSearchProvider:
         )
         scope = SearchScope(
             workspace=request.workspace,
-            revision=request.revision,
-            repository=request.demand.repository,
+            revision=(
+                request.repository_sources[0].revision
+                if request.repository_sources
+                else request.revision
+            ),
+            repository=(
+                request.repository_sources[0].repository
+                if request.repository_sources
+                else request.demand.repository
+            ),
             knowledge_types=knowledge_types,
             max_results=request.max_candidates,
-            mode="targeted" if request.mode == "targeted" else "discovery",
+            mode=(
+                "repository_source"
+                if request.mode == "repository_source"
+                else "targeted" if request.mode == "targeted" else "discovery"
+            ),
+            repository_paths=tuple(
+                item.source_ref for item in request.repository_sources
+            ),
             result_namespace=definition.id,
             settings=backend_settings,
+            retrieval=retrieval,
         )
         started = time.monotonic()
         try:
@@ -300,13 +420,53 @@ class KnowledgeSearchProvider:
                     "reported_backend": response.backend,
                 },
             )
-        candidates = tuple(
+
+        normalized_candidates = tuple(
             _normalize_search_result(definition.id, backend_id, item)
-            for item in response.results[: request.max_candidates]
+            for item in response.results
         )
+        exact_candidates = _repository_source_candidates(
+            normalized_candidates,
+            scope.repository_paths,
+        )
+        candidate_pool = exact_candidates[: request.max_candidates]
+        candidates = candidate_pool
+        reranking_metadata: dict[str, object] | None = None
+        if retrieval is not None and retrieval.reranking.enabled and rerank_scorer is not None:
+            try:
+                query_serialization = RerankQuerySerializer().serialize(
+                    exact_terms=intent.exact_terms,
+                    semantic_terms=intent.semantic_terms,
+                    hints=intent.hints,
+                    signals=intent.signals,
+                )
+                application = apply_reranking(
+                    candidate_pool,
+                    scoring_query=query_serialization.text,
+                    backend_id=backend_id,
+                    config=retrieval.reranking,
+                    scorer=rerank_scorer,
+                )
+            except RerankingConfigurationError as exc:
+                raise ContextProviderError(
+                    str(exc), category=exc.category, metadata=exc.metadata
+                ) from exc
+            except RerankingApplicationError as exc:
+                raise ContextProviderError(
+                    str(exc), category=exc.category, metadata=exc.metadata
+                ) from exc
+            candidates = application.candidates
+            reranking_metadata = {
+                **application.metadata,
+                "scoring_query": query_serialization.to_mapping(),
+            }
+
+        status = response.status
+        if request.mode == "repository_source" and not candidates:
+            status = "not_found"
         return ContextProviderResult(
             provider=definition.id,
-            status=response.status,
+            status=status,
             candidates=candidates,
             duration_ms=max(response.duration_ms, measured_duration_ms),
             metadata={
@@ -315,12 +475,28 @@ class KnowledgeSearchProvider:
                 "search_backend": backend_id,
                 "backend_status": response.status,
                 "backend_candidates": len(response.results),
+                "repository_source_mismatch_count": (
+                    len(normalized_candidates) - len(exact_candidates)
+                ),
                 "backend_duration_ms": max(response.duration_ms, measured_duration_ms),
                 "output_truncated": bool(response.metadata.get("output_truncated", False))
                 or len(response.results) > request.max_candidates,
                 "search_intent": intent.to_mapping(),
                 "search_scope": scope.to_mapping(),
                 "search_requirements": [item.to_mapping() for item in requirements],
+                "retrieval": (
+                    retrieval.to_mapping()
+                    if retrieval is not None
+                    else {"configuration": "legacy_compatible"}
+                ),
+                **({"reranking": reranking_metadata} if reranking_metadata is not None else {}),
+                **(
+                    {
+                        "backend_retrieval_capabilities": declared_capabilities.to_mapping()
+                    }
+                    if declared_capabilities is not None
+                    else {}
+                ),
             },
         )
 
@@ -361,6 +537,7 @@ def _normalize_search_result(
         trust_level=result.trust_level,
         source_type=result.source_type,
         authority_hints=result.authority_hints,
+        observations=result.observations,
         relationships=tuple(
             EvidenceRelationship(
                 type=item.type,
@@ -371,7 +548,33 @@ def _normalize_search_result(
             )
             for item in result.relationships
         ),
+        query_matches=result.query_matches,
         metadata=metadata,
+    )
+
+
+def _repository_source_candidates(
+    candidates: tuple[EvidenceCandidate, ...],
+    requested_paths: tuple[str, ...],
+) -> tuple[EvidenceCandidate, ...]:
+    if not requested_paths:
+        return candidates
+    normalized = tuple(item.source.replace("\\", "/") for item in candidates)
+    selected_indexes: set[int] = set()
+    for requested in requested_paths:
+        canonical = requested.replace("\\", "/")
+        exact = tuple(index for index, path in enumerate(normalized) if path == canonical)
+        folded = tuple(
+            index
+            for index, path in enumerate(normalized)
+            if path.casefold() == canonical.casefold()
+        )
+        eligible = exact or folded
+        if not exact and len({normalized[index] for index in eligible}) > 1:
+            continue
+        selected_indexes.update(eligible)
+    return tuple(
+        item for index, item in enumerate(candidates) if index in selected_indexes
     )
 
 
@@ -386,11 +589,32 @@ def _configured_backend(settings: dict[str, object], default: str | None) -> str
     return backend_id
 
 
+def _declared_retrieval_capabilities(
+    backend: KnowledgeSearchBackend,
+) -> RetrievalBackendCapabilities | None:
+    value = getattr(backend, "retrieval_capabilities", None)
+    return value if isinstance(value, RetrievalBackendCapabilities) else None
+
+
+def _configured_retrieval(settings: dict[str, object]) -> RetrievalConfig | None:
+    if "retrieval" not in settings:
+        # Compatibility boundary: pre-#115 configurations retain their existing
+        # backend behavior. New configurations should always express retrieval
+        # intent through the neutral retrieval section.
+        return None
+    raw = settings.get("retrieval")
+    if raw is None:
+        return RetrievalConfig()
+    if not isinstance(raw, dict):
+        raise RetrievalConfigurationError("retrieval must be an object")
+    return RetrievalConfig.from_mapping(raw)
+
+
 def _backend_settings(settings: dict[str, object]) -> dict[str, object]:
     compatibility = {
         str(key): value
         for key, value in settings.items()
-        if key not in {"backend", "backend_settings"}
+        if key not in {"backend", "backend_settings", "retrieval"}
     }
     nested = settings.get("backend_settings", {})
     if nested is None:
@@ -412,3 +636,11 @@ def _ensure_builtin_backends() -> None:
         from agentsorch.knowledge.backends.solr import SolrBackend
 
         register_knowledge_search_backend(SolrBackend())
+    if "opensearch" not in _SEARCH_BACKENDS:
+        from agentsorch.knowledge.backends.opensearch import OpenSearchBackend
+
+        register_knowledge_search_backend(OpenSearchBackend())
+    if "qdrant-vector" not in _SEARCH_BACKENDS:
+        from agentsorch.knowledge.backends.qdrant_vector import QdrantVectorBackend
+
+        register_knowledge_search_backend(QdrantVectorBackend())

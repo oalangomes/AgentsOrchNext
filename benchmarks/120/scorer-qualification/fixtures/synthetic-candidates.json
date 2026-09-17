@@ -1,0 +1,47 @@
+{
+  "fixture_id": "reranking-scorer-qualification-v1",
+  "description": "Synthetic qualification-only candidate set. It contains no benchmark ground truth, expected ranks, or promotion labels.",
+  "query": "Locate the implementation that validates an access token before an authenticated request proceeds.",
+  "candidates": [
+    {
+      "id": "token-validator",
+      "source": "src/security/token_validator.py",
+      "content": "class TokenValidator:\n    def validate_access_token(self, token: str) -> Claims:\n        claims = self.decoder.decode(token)\n        self.policy.require_active(claims)\n        return claims"
+    },
+    {
+      "id": "auth-middleware",
+      "source": "src/http/auth_middleware.py",
+      "content": "def authenticate_request(request):\n    token = bearer_token(request.headers)\n    claims = token_validator.validate_access_token(token)\n    request.identity = claims.subject"
+    },
+    {
+      "id": "token-refresh",
+      "source": "src/security/token_refresh.py",
+      "content": "def refresh_access_token(refresh_token: str) -> str:\n    grant = refresh_store.consume(refresh_token)\n    return issuer.issue_access_token(grant.subject)"
+    },
+    {
+      "id": "catalog-service",
+      "source": "src/catalog/product_catalog.py",
+      "content": "class ProductCatalog:\n    def list_products(self, category: str):\n        return self.repository.find_by_category(category)"
+    },
+    {
+      "id": "request-routing",
+      "source": "src/http/router.py",
+      "content": "def dispatch(request):\n    route = routes.match(request.method, request.path)\n    return route.handler(request)"
+    },
+    {
+      "id": "security-doc",
+      "source": "docs/security.md",
+      "content": "Authenticated requests carry bearer access tokens. Validation is performed before protected handlers execute. Refresh tokens are handled by a separate flow."
+    },
+    {
+      "id": "session-store",
+      "source": "src/security/session_store.py",
+      "content": "class SessionStore:\n    def load(self, session_id: str):\n        return self.cache.get(session_id)"
+    },
+    {
+      "id": "metrics",
+      "source": "src/observability/metrics.py",
+      "content": "def record_request_latency(route: str, duration_ms: float):\n    request_latency.labels(route=route).observe(duration_ms)"
+    }
+  ]
+}

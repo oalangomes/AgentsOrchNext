@@ -7,7 +7,7 @@
         "distrib": "false",
         "echoParams": "all",
         "q": "*:*",
-        "rid": "null-8089",
+        "rid": "null-70",
         "rows": "10",
         "wt": "json"
       },
@@ -16,6 +16,6 @@
     },
     "status": "OK"
   },
-  "projection_version": "2",
+  "projection_version": "3",
   "status": "ready"
 }

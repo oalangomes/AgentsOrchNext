@@ -7,6 +7,7 @@ from agentsorch.knowledge.repository.calls import CallEvidence
 from agentsorch.knowledge.repository.evidence import (
     BehaviorEvidence,
     KnowledgeEvidence,
+    LexicalEvidence,
     RelationEvidence,
     SectionEvidence,
     StructureEvidence,
@@ -48,12 +49,8 @@ def _indexer(
 
 def _projected_content_identifiers(
     document: KnowledgeDocument,
-    observations: dict[str, tuple[str, ...]],
 ) -> set[str]:
-    projected = SolrDocumentMapper().to_solr(
-        document,
-        lexical_identifiers=observations.get(document.id),
-    )
+    projected = SolrDocumentMapper().to_solr(document)
     values = projected["content_identifiers_exact"]
     assert isinstance(values, list)
     return {str(value) for value in values}
@@ -147,10 +144,28 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
                 ),
             ),
         ),
+        lexical=LexicalEvidence(
+            exact_identifiers=("OrderService", "findHistory", "userId"),
+        ),
     )
 
     restored = KnowledgeEvidence.from_mapping(evidence.to_mapping())
 
+    assert restored == evidence
+
+
+def test_lexical_evidence_round_trip_is_deterministic_and_deduplicated() -> None:
+    evidence = LexicalEvidence(
+        exact_identifiers=("UserService", "findById", "UserService", "userService"),
+    )
+
+    restored = LexicalEvidence.from_mapping(evidence.to_mapping())
+
+    assert evidence.exact_identifiers == (
+        "UserService",
+        "findById",
+        "userService",
+    )
     assert restored == evidence
 
 
@@ -182,6 +197,7 @@ def test_legacy_string_evidence_remains_hydratable_without_guessing() -> None:
             line=None,
         ),
     )
+    assert evidence.lexical == LexicalEvidence()
     assert evidence.structure.import_sources == ("./OrderRepository.js",)
     assert evidence.behavior.routes == (RouteEvidence.legacy("GET /orders"),)
     assert evidence.behavior.events_produced == (
@@ -389,10 +405,7 @@ def test_malformed_python_triple_string_has_no_false_exact_or_evidence(
 
     assert unsafe_documents
     for document in unsafe_documents:
-        identifiers = _projected_content_identifiers(
-            document,
-            result.lexical_identifier_observations,
-        )
+        identifiers = _projected_content_identifiers(document)
         assert {"findbyid", "id", "get", "fake", "producer", "send", "topic"}.isdisjoint(
             identifiers
         )
@@ -435,16 +448,10 @@ def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Pa
 
     template = by_range[(7, 8)]
     assert {"user", "findbyid", "id", "importedfn"} <= (
-        _projected_content_identifiers(
-            template,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(template)
     )
     assert {"template", "prose", "findfake", "router", "get"}.isdisjoint(
-        _projected_content_identifiers(
-            template,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(template)
     )
     assert {item.name for item in template.evidence.relations.references} == {
         "User",
@@ -458,10 +465,7 @@ def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Pa
 
     multiline_string = by_range[(13, 14)]
     assert (
-        _projected_content_identifiers(
-            multiline_string,
-            result.lexical_identifier_observations,
-        )
+            _projected_content_identifiers(multiline_string)
         == set()
     )
     assert multiline_string.evidence.relations.references == ()
@@ -470,16 +474,10 @@ def test_js_chunk_boundaries_keep_template_string_and_comment_state(tmp_path: Pa
 
     block_comment = by_range[(17, 18)]
     assert {"actual", "user", "findbyid", "id"} <= (
-        _projected_content_identifiers(
-            block_comment,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(block_comment)
     )
     assert {"findcommentfake", "router", "get", "tail"}.isdisjoint(
-        _projected_content_identifiers(
-            block_comment,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(block_comment)
     )
     assert {item.name for item in block_comment.evidence.relations.references} == {
         "User"
@@ -517,10 +515,7 @@ def test_python_triple_string_boundary_has_no_false_exact_or_evidence(
     )
 
     assert (
-        _projected_content_identifiers(
-            boundary,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(boundary)
         == set()
     )
     assert boundary.evidence.relations.references == ()
@@ -555,10 +550,7 @@ def test_java_text_block_boundary_has_no_false_exact_or_evidence(tmp_path: Path)
     )
 
     assert (
-        _projected_content_identifiers(
-            boundary,
-            result.lexical_identifier_observations,
-        )
+        _projected_content_identifiers(boundary)
         == set()
     )
     assert boundary.evidence.relations.references == ()
@@ -785,7 +777,9 @@ def test_configuration_chunk_promotes_observed_top_level_key(tmp_path: Path) -> 
     )
 
 
-def test_solr_projection_v2_round_trip_preserves_rich_evidence(tmp_path: Path) -> None:
+def test_solr_projection_round_trip_preserves_rich_canonical_evidence(
+    tmp_path: Path,
+) -> None:
     target = tmp_path / "src/PaymentService.py"
     target.parent.mkdir(parents=True)
     target.write_text(

@@ -12,6 +12,8 @@ from typing import Any, cast
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from agentsorch.knowledge.backends import solr_projection
+
 
 PAGE_SIZE = 300
 
@@ -49,6 +51,7 @@ FIELDS = ",".join(  # noqa: FLY002 - mirrors the explicit Solr review field list
         "content_identifiers_exact",
         "canonical_payload",
         "projection_version",
+        "projection_fingerprint",
     )
 )
 
@@ -183,6 +186,7 @@ def bounded_sample(doc: dict[str, Any], canonical: dict[str, Any]) -> dict[str, 
         "line_start": doc.get("line_start"),
         "line_end": doc.get("line_end"),
         "projection_version": doc.get("projection_version"),
+        "projection_fingerprint": doc.get("projection_fingerprint"),
         "checksum": doc.get("checksum"),
         "source_checksum": doc.get("source_checksum"),
         "identifiers_exact": list_value(doc.get("identifiers_exact"))[:500],
@@ -238,6 +242,15 @@ def snapshot_fingerprint(snapshot: dict[str, Any] | None) -> str | None:
     return str(value) if value is not None else None
 
 
+def projection_mismatches(record: dict[str, Any]) -> list[str]:
+    version = solr_projection.SOLR_PROJECTION_VERSION
+    expected = {
+        "projection_version": version,
+        "projection_fingerprint": solr_projection.projection_contract_fingerprint(version),
+    }
+    return [name for name, value in expected.items() if record.get(name) != value]
+
+
 def validation_state(
     *,
     rebuild_exit_code: int,
@@ -258,8 +271,9 @@ def validation_state(
     else:
         if str(snapshot.get("snapshot_status") or "") != "ready":
             reasons.append("snapshot_not_ready")
-        if str(snapshot.get("projection_version") or "") != "2":
-            reasons.append("snapshot_projection_version_not_2")
+        reasons.extend(
+            f"snapshot_{name}_mismatch" for name in projection_mismatches(snapshot)
+        )
         if expected_revision and str(snapshot.get("snapshot_revision") or "") != expected_revision:
             reasons.append("snapshot_revision_mismatch")
 
@@ -516,8 +530,19 @@ def main() -> None:
             if len(source_checksum) != 71 or not source_checksum.startswith("sha256:"):
                 violations["invalid_source_checksum_shape"] += 1
 
-            if str(doc.get("projection_version")) != "2":
-                violations["unexpected_projection_version"] += 1
+            mismatches = projection_mismatches(doc)
+            for name in mismatches:
+                violations[f"unexpected_{name}"] += 1
+            if mismatches:
+                objective_findings.append(
+                    {
+                        "repository": repository,
+                        "document_id": doc.get("id"),
+                        "path": path,
+                        "finding": "incompatible_knowledge_projection",
+                        "fields": mismatches,
+                    }
+                )
 
             add_best_candidate(
                 candidates,
@@ -682,7 +707,8 @@ def main() -> None:
             "## Interpretation",
             "",
             "Only repositories whose forced rebuild succeeded and whose resulting snapshot",
-            "is `ready`, revision-matched and projection v2 contribute documents or samples",
+            "is `ready`, revision-matched and compatible with the runtime projection version",
+            "and fingerprint contribute documents or samples",
             "to the current-run validation totals. Persisted snapshots left behind after a",
             "failed rebuild are reported as stale historical state and are never counted as",
             "evidence for the current branch.",

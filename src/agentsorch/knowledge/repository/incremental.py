@@ -45,9 +45,11 @@ class GitDeltaPlan:
 
     @property
     def targeted_paths(self) -> int:
+        """Return the number of unique repository paths targeted by this delta."""
         return len(set(self.changed_paths) | set(self.removed_paths))
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of the Git delta plan."""
         return {
             "mode": self.mode,
             "reason": self.reason,
@@ -69,6 +71,7 @@ class RepositorySyncOutcome:
     noop: bool = False
 
     def to_mapping(self) -> dict[str, object]:
+        """Return the combined discovery and persistence synchronization evidence."""
         payload = self.storage.to_mapping()
         payload["discovery"] = self.discovery.to_mapping()
         payload["indexing_duration_ms"] = self.indexing_duration_ms
@@ -86,6 +89,7 @@ class GitRepositoryChangeDetector:
         previous_revision: str | None,
         current_revision: str | None,
     ) -> GitDeltaPlan:
+        """Plan a safe repository delta from Git history and working-tree state."""
         root = workspace.resolve(strict=True)
         if not root.is_dir():
             return _full_scan(previous_revision, current_revision, "workspace_not_directory")
@@ -170,6 +174,7 @@ class GitAwareSolrSynchronizer:
         detector: GitRepositoryChangeDetector | None = None,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize the Git-aware Solr synchronizer with explicit collaborators."""
         self.indexer = indexer
         self.indexing_fingerprint = indexing_contract_fingerprint(indexer)
         self.store = bind_indexing_contract_store(store, indexer)
@@ -177,6 +182,7 @@ class GitAwareSolrSynchronizer:
         self.timer = timer
 
     def sync(self, workspace: Path) -> RepositorySyncOutcome:
+        """Synchronize repository state using the safest provable Git delta."""
         repository = self.indexer.resolve_repository_identity(workspace)
         try:
             snapshot = self.store.load_snapshot(repository)
@@ -198,6 +204,12 @@ class GitAwareSolrSynchronizer:
                 workspace,
                 previous_revision=snapshot.revision,
                 reason="indexing_contract_changed",
+            )
+        if not self.store.embedding_snapshot_matches(snapshot):
+            return self._full_rebuild_outcome(
+                workspace,
+                previous_revision=snapshot.revision,
+                reason="embedding_identity_changed",
             )
 
         try:
@@ -297,7 +309,6 @@ class GitAwareSolrSynchronizer:
 
         delta_documents: tuple[KnowledgeDocument, ...] = ()
         delta_telemetry: RepositoryIndexTelemetry | None = None
-        lexical_identifier_observations: dict[str, tuple[str, ...]] = {}
         if eligible_changed:
             delta_config = replace(
                 self.indexer.config,
@@ -317,7 +328,6 @@ class GitAwareSolrSynchronizer:
                 return None
             delta_documents = delta.documents
             delta_telemetry = delta.telemetry
-            lexical_identifier_observations = delta.lexical_identifier_observations
 
         retained = tuple(item for item in previous if item.path not in affected_paths)
         documents = tuple(
@@ -341,7 +351,6 @@ class GitAwareSolrSynchronizer:
             documents=documents,
             changes=changes,
             telemetry=telemetry,
-            lexical_identifier_observations=lexical_identifier_observations,
         )
 
 

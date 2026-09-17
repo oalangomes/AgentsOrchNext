@@ -10,17 +10,21 @@ from typing import Self, BinaryIO
 class ProcessFileLock:
     """Exclusive advisory lock without importing a platform module eagerly."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, shared: bool = False) -> None:
+        """Initialize the ProcessFileLock."""
         self.path = path
+        self.shared = shared
         self._handle: BinaryIO | None = None
 
     def __enter__(self) -> Self:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.touch(exist_ok=True)
-        handle = self.path.open("r+b")
+        handle = self.path.open("a+b")
         try:
             if os.name == "nt":
                 import msvcrt
+
+                if self.shared:
+                    raise OSError("shared process locks require a supporting adapter platform")
 
                 handle.seek(0)
                 if self.path.stat().st_size == 0:
@@ -31,7 +35,7 @@ class ProcessFileLock:
             else:
                 import fcntl
 
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)  # type: ignore[attr-defined,unused-ignore]
+                fcntl.flock(handle.fileno(), fcntl.LOCK_SH if self.shared else fcntl.LOCK_EX)  # type: ignore[attr-defined,unused-ignore]
             self._handle = handle
             return self
         except Exception:

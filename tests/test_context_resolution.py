@@ -239,6 +239,36 @@ def test_bootstrap_adapter_and_neutral_input_select_identical_evidence(
     ]
 
 
+def test_bootstrap_adapter_preserves_explicit_profile_provider_selection(
+    tmp_path: Path,
+) -> None:
+    config, planner, _ = _app(tmp_path)
+    request = UserRequest(text="Preserve bootstrap provider compatibility")
+    demand = Demand.from_request(request)
+    plan = planner.plan(request)
+    step = plan.steps[0]
+    state = CanonicalContextState.initial(
+        run_id="run-bootstrap-provider-selection",
+        demand=demand,
+        plan=plan,
+    )
+    profile = replace(
+        config.context_profiles[step.profile],
+        providers=("explicit-profile-provider",),
+    )
+
+    resolution_input = BootstrapContextResolutionAdapter.to_input(
+        demand=demand,
+        step=step,
+        state=state,
+        profile=profile,
+        workspace=tmp_path,
+        revision="fixture-revision",
+    )
+
+    assert resolution_input.provider_ids == ("explicit-profile-provider",)
+
+
 def test_bootstrap_provider_request_preserves_legacy_step_and_state(
     tmp_path: Path,
 ) -> None:
@@ -390,6 +420,7 @@ def test_provider_request_contract_is_neutral_with_explicit_legacy_fields() -> N
         "max_candidates",
         "mode",
         "references",
+        "repository_sources",
         "resolution_depth",
         "required_knowledge_types",
         "evidence_requirements",

@@ -114,7 +114,6 @@ class GitRepositorySourceProvider:
                 revision=revision,
                 provider=self.provider_id,
                 source_ref=f"git:{repository}@{revision}",
-                revision_scheme="git",
             )
         finally:
             if workspace.exists():

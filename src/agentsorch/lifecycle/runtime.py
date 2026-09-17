@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from types import TracebackType
+from typing import Protocol, Self
 
-from agentsorch.contracts import Demand, ExecutionResult, content_checksum, stable_id
+from agentsorch.configuration import LocalPersistenceConfig
+from agentsorch.contracts import Demand, ExecutionResult, content_checksum
+from agentsorch.execution.governed import GovernedExecutionRuntime, allocate_execution
 from agentsorch.lifecycle import (
     ArtifactCandidate,
     CapabilityBinding,
@@ -21,6 +24,7 @@ from agentsorch.lifecycle import (
     TransitionResolver,
     ValidationReport,
 )
+from agentsorch.lifecycle.persistence_selection import LocalDemandRepositoryProvider
 from agentsorch.lifecycle.state import CanonicalDemandState, DemandRepository
 
 
@@ -56,6 +60,8 @@ class DefaultGateEvaluator:
         artifact: ArtifactCandidate,
         validation: ValidationReport,
     ) -> GateEvaluation:
+        """Evaluate one validated artifact against its configured gate."""
+
         return GateEvaluation.create(
             gate=gate,
             stage_instance_id=stage_instance.id,
@@ -74,6 +80,8 @@ class DeterministicFakeExecutor:
     calls: int = 0
 
     def execute(self, envelope: ExecutionContextEnvelope) -> ExecutionResult:
+        """Return the configured deterministic result and record one invocation."""
+
         del envelope
         self.calls += 1
         return self.result
@@ -88,8 +96,21 @@ class GovernedLifecycleRuntime:
         *,
         gate_evaluator: GateEvaluator | None = None,
         resolution_registry: StageResolutionRegistry | None = None,
+        persistence: LocalPersistenceConfig | None = None,
     ) -> None:
+        """Initialize lifecycle execution with an explicit local persistence selection."""
+
         self.workspace = workspace.resolve()
+        effective_persistence = persistence or LocalPersistenceConfig(
+            backend="file",
+            sqlite_path=self.workspace / ".agentsorch" / "runtime.db",
+        )
+        self._repositories = LocalDemandRepositoryProvider(
+            self.workspace,
+            effective_persistence,
+            repository_type=DemandRepository,
+        )
+        self.execution_runtime = GovernedExecutionRuntime(self.workspace)
         self.transition_resolver = TransitionResolver()
         self.gate_evaluator = gate_evaluator or DefaultGateEvaluator()
         self.resolution_registry = resolution_registry
@@ -104,7 +125,9 @@ class GovernedLifecycleRuntime:
         binding: CapabilityBinding,
         executor: LifecycleExecutor,
     ) -> CanonicalDemandState:
-        repository = DemandRepository(self.workspace, demand.id)
+        """Advance one ready governed stage using the configured repository backend."""
+
+        repository = self._repositories.repository(demand.id)
         state = repository.ensure(demand=demand, lifecycle=lifecycle, run_id=run_id)
         lifecycle = repository.pinned_lifecycle()
         state = repository.record_source(source_artifact, run_id=run_id)
@@ -159,7 +182,11 @@ class GovernedLifecycleRuntime:
             envelope=envelope.to_mapping(),
             execution=execution,
         )
-        result = executor.execute(envelope)
+        result = self.execution_runtime.execute_lifecycle(
+            execution=execution,
+            envelope=envelope,
+            executor=executor,
+        )
         execution = self._record_execution_result(execution, result)
         repository.write_execution_result_audit(
             run_id=run_id,
@@ -317,6 +344,27 @@ class GovernedLifecycleRuntime:
             expected_event_sequence=state.event_sequence,
         )
 
+    def close(self) -> None:
+        """Close resources owned by the selected persistence backend."""
+
+        self._repositories.close()
+
+    def __enter__(self) -> Self:
+        """Return this runtime for context-manager use."""
+
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close persistence resources when leaving a context-manager scope."""
+
+        del exc_type, exc, traceback
+        self.close()
+
     @staticmethod
     def _claim_stage(
         repository: DemandRepository,
@@ -367,18 +415,17 @@ class GovernedLifecycleRuntime:
         base_state_checksum: str,
         binding: CapabilityBinding,
     ) -> dict[str, object]:
-        canonical = {
-            "demand_id": demand_id,
-            "run_id": run_id,
-            "lifecycle_instance_id": lifecycle_instance_id,
-            "stage_instance_id": stage_instance_id,
-            "base_state_version": base_state_version,
-            "base_state_checksum": base_state_checksum,
-            "binding_id": binding.id,
-            "binding_capabilities": list(binding.capabilities),
-            "binding_implementation_kind": binding.implementation_kind,
-        }
-        return {"id": stable_id("execution", canonical), **canonical}
+        return allocate_execution(
+            scope={
+                "demand_id": demand_id,
+                "run_id": run_id,
+                "lifecycle_instance_id": lifecycle_instance_id,
+                "stage_instance_id": stage_instance_id,
+                "base_state_version": base_state_version,
+                "base_state_checksum": base_state_checksum,
+            },
+            binding=binding,
+        )
 
     @staticmethod
     def _record_execution_result(

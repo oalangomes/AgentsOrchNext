@@ -20,6 +20,12 @@ CanonicalDemandState version from LifecycleDefinition version.
 
 ## Related per-contract versions
 
+`execution-context-envelope.schema.json` v5 adds the explicit mutable source,
+workspace, revision, scope and isolation fields required by Slice 04A. It also
+defines the new semantic checksum projection documented in
+`../../execution-context-envelope.md`. Envelope v1-v4 meanings and readers are
+unchanged. This per-contract evolution does not advance CanonicalDemandState.
+
 Slice 02 also introduces independent versions for the contracts whose semantics
 changed:
 
@@ -47,3 +53,11 @@ human-action side effects.
 Slice 02 may execute/revisit Solution Definition and Functional Design. It stops
 when a successful Functional Design transition releases Technical Discovery as
 `READY`; Technical Discovery execution belongs to the next slice.
+
+## LifecycleDefinition v5
+
+`lifecycle-definition.schema.json` v5 retains all v4 reference configuration
+fields and accepts TransitionDefinition v4 `affected_scopes` routes alongside
+legacy transition versions. This is independent of CanonicalDemandState v7,
+which already represents Gap scopes, transition use counters, stage lineage,
+configured validation results and artifact revisions without new state fields.

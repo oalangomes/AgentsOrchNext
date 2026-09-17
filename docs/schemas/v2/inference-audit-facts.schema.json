@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v2/inference-audit-facts.schema.json",
+  "title": "InferenceAuditFacts v2",
+  "type": "object",
+  "required": [
+    "schema_version", "request_id", "execution_id", "receipt_ref",
+    "request_digest", "effective_config_digest", "result_digest",
+    "validation", "accepted_proposal_ref", "attempt", "fallback",
+    "binding_ref", "executor_ref", "model", "causation_ref", "correlation_ref",
+    "execution_digest", "acceptance_policy_ref", "acceptance_policy_version",
+    "acceptance_policy_fingerprint", "fallback_plan_ref"
+  ],
+  "properties": {
+    "schema_version": {"const": 2},
+    "request_id": {"type": "string", "minLength": 1},
+    "execution_id": {"type": "string", "minLength": 1},
+    "receipt_ref": {"type": "string", "minLength": 1},
+    "request_digest": {"type": "string", "minLength": 1},
+    "effective_config_digest": {"type": "string", "minLength": 1},
+    "result_digest": {"type": "string", "minLength": 1},
+    "validation": {"$ref": "#/$defs/validation"},
+    "accepted_proposal_ref": {"type": "string"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "fallback": {"enum": ["not_used", "deterministic", "failed", "skipped"]},
+    "binding_ref": {"type": "string", "minLength": 1},
+    "executor_ref": {"type": "string", "minLength": 1},
+    "model": {"type": "string", "minLength": 1},
+    "causation_ref": {"type": "string", "minLength": 1},
+    "correlation_ref": {"type": "string", "minLength": 1},
+    "execution_digest": {"type": "string", "minLength": 1},
+    "acceptance_policy_ref": {"type": "string", "minLength": 1},
+    "acceptance_policy_version": {"type": "integer", "minimum": 1},
+    "acceptance_policy_fingerprint": {"type": "string", "minLength": 1},
+    "fallback_plan_ref": {"type": "string"}
+  },
+  "$defs": {
+    "status": {"enum": ["passed", "failed", "not_run"]},
+    "validation": {
+      "type": "object",
+      "required": [
+        "schema_version", "request_id", "execution_id", "result_digest",
+        "bounded_output", "declaration", "parse", "schema", "policy",
+        "provenance", "accepted", "rejection_reasons"
+      ],
+      "properties": {
+        "schema_version": {"const": 2},
+        "request_id": {"type": "string", "minLength": 1},
+        "execution_id": {"type": "string", "minLength": 1},
+        "result_digest": {"type": "string", "minLength": 1},
+        "bounded_output": {"$ref": "#/$defs/status"},
+        "declaration": {"$ref": "#/$defs/status"},
+        "parse": {"$ref": "#/$defs/status"},
+        "schema": {"$ref": "#/$defs/status"},
+        "policy": {"$ref": "#/$defs/status"},
+        "provenance": {"$ref": "#/$defs/status"},
+        "accepted": {"type": "boolean"},
+        "rejection_reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"fallback": {"const": "deterministic"}},
+        "required": ["fallback"]
+      },
+      "then": {
+        "properties": {
+          "fallback_plan_ref": {"minLength": 1},
+          "accepted_proposal_ref": {"maxLength": 0},
+          "validation": {
+            "properties": {"accepted": {"const": false}}
+          }
+        }
+      },
+      "else": {
+        "properties": {"fallback_plan_ref": {"maxLength": 0}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "validation": {
+            "properties": {"accepted": {"const": true}},
+            "required": ["accepted"]
+          }
+        }
+      },
+      "then": {
+        "properties": {"accepted_proposal_ref": {"minLength": 1}}
+      },
+      "else": {
+        "properties": {"accepted_proposal_ref": {"maxLength": 0}}
+      }
+    }
+  ],
+  "additionalProperties": false
+}

@@ -20,6 +20,7 @@ This is a development tool for Codex/OpenAI workflows. It is **not** an AgentsOr
 - Cite concrete repository paths, symbols, contracts, or tests for every material finding.
 - If repository documents disagree, surface the conflict instead of silently choosing one source.
 - Never add benchmark-specific hardcode just to improve a score.
+- Require new or materially reworked tests to describe the protected behavior in their module, test, fixture, and helper names. Issue/slice identifiers are traceability metadata, not semantic test names.
 
 ## Modes
 
@@ -56,7 +57,7 @@ Compare tradeoffs against existing contracts and invariants. Do not choose an op
 3. Read `references/architecture-invariants.md`.
 4. Trace the changed behavior through the canonical path where applicable:
    `sources -> providers -> resolver -> canonical state -> projector -> ContextView -> executor -> result -> reducer/replay`.
-5. Inspect implementation and regression tests together. Look for behavior that tests accidentally encode as policy.
+5. Inspect implementation and regression tests together. Look for behavior that tests accidentally encode as policy. Verify that test names communicate the protected behavior without requiring the reader to know an issue, PR, benchmark, phase, or slice number.
 6. Check scope boundaries: runtime core, development tooling, repository-owned knowledge, executor-specific behavior, and offline benchmark tooling must not leak into one another without an explicit contract.
 7. Produce the review contract below.
 
@@ -114,6 +115,7 @@ Ask these when relevant:
 - Is coverage being satisfied by low-relevance evidence merely to fill a quota?
 - Are Demand, Plan, State, ContextView, Invocation, Result, Events, Evidence, Receipt, and Memory being collapsed into one lifecycle?
 - Is a benchmark fixture teaching the runtime the benchmark answer instead of testing a general retrieval/governance property?
+- Would each new or materially reworked test/module/fixture still explain what behavior it protects if issue, PR, benchmark, phase, and slice identifiers were removed?
 
 ## Non-goals
 

@@ -13,53 +13,173 @@ purposes:
       collection: agentsorch-neurotrack
 
 repositories:
-  - name: "omestree"
+  - name: "oalangomes__actions-runners"
     purpose: local-code
     source:
       provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/omestree"
-  - name: "agentsorch-next-part10"
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__actions-runners"
+  - name: "oalangomes__agentsorch"
     purpose: local-code
     source:
       provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/agentsorch-next-part10"
-  - name: "docsNeurotrackAPP"
-    purpose: neurotrack
-    source:
-      provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/docsNeurotrackAPP"
-  - name: "ea-fc-sheffield-hub"
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__agentsorch"
+  - name: "agentsorch-next"
     purpose: local-code
     source:
       provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/ea-fc-sheffield-hub"
-  - name: "neurotrack-app"
-    purpose: neurotrack
-    source:
-      provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/neurotrack-app"
-  - name: "NeuroTrack_Integrations"
-    purpose: neurotrack
-    source:
-      provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/NeuroTrack_Integrations"
-  - name: "NeuroTrack_MS"
-    purpose: neurotrack
-    source:
-      provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/NeuroTrack_MS"
-  - name: "NeuroTrack_Web"
-    purpose: neurotrack
-    source:
-      provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/NeuroTrack_Web"
-  - name: "open-notebook"
+      path: "/home/alangomes/projetos/GitHub/agentsorch-next"
+  - name: "oalangomes__alan-portfolio"
     purpose: local-code
     source:
       provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/open-notebook"
-  - name: "roboapostas"
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alan-portfolio"
+  - name: "oalangomes__alangomessilva.github.io"
     purpose: local-code
     source:
       provider: local-workspace
-      path: "/home/alangomes/projetos/GitHub/roboapostas"
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__alangomessilva.github.io"
+  - name: "oalangomes__bjj-treino-app"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__bjj-treino-app"
+  - name: "oalangomes__c4Gen"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__c4Gen"
+  - name: "oalangomes__caverna-cortes"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__caverna-cortes"
+  - name: "oalangomes__cavernaBJJ"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cavernaBJJ"
+  - name: "oalangomes__cotacao-frete-internacional"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao-frete-internacional"
+  - name: "oalangomes__cotacao.frete.api"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__cotacao.frete.api"
+  - name: "oalangomes__default_node_repo"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__default_node_repo"
+  - name: "oalangomes__docsNeurotrackAPP"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__docsNeurotrackAPP"
+  - name: "oalangomes__ea-fc-sheffield-hub"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ea-fc-sheffield-hub"
+  - name: "oalangomes__flowgrammers-skills"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__flowgrammers-skills"
+  - name: "oalangomes__frontroboapostas"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__frontroboapostas"
+  - name: "oalangomes__me_passa_a_cola"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__me_passa_a_cola"
+  - name: "oalangomes__mockerGeneral"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__mockerGeneral"
+  - name: "oalangomes__neurotrack-app"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__neurotrack-app"
+  - name: "oalangomes__NeuroTrack_Integrations"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Integrations"
+  - name: "oalangomes__NeuroTrack_MS"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_MS"
+  - name: "oalangomes__NeuroTrack_Web"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__NeuroTrack_Web"
+  - name: "oalangomes__Neurotrackmobile"
+    purpose: neurotrack
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Neurotrackmobile"
+  - name: "oalangomes__O-Sangue-Prospero"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__O-Sangue-Prospero"
+  - name: "oalangomes__oalangomes"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__oalangomes"
+  - name: "oalangomes__open-notebook"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__open-notebook"
+  - name: "oalangomes__outfit-store"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__outfit-store"
+  - name: "oalangomes__poc-api-ecomm"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__poc-api-ecomm"
+  - name: "oalangomes__ponto-inteligente-api"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__ponto-inteligente-api"
+  - name: "oalangomes__raiz-ou-nutella-api"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__raiz-ou-nutella-api"
+  - name: "oalangomes__roboapostas"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__roboapostas"
+  - name: "oalangomes__Scripts-Sinistros"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Scripts-Sinistros"
+  - name: "oalangomes__springstudy"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__springstudy"
+  - name: "oalangomes__Teste-Amaro-"
+    purpose: local-code
+    source:
+      provider: local-workspace
+      path: "/tmp/agentsorch-part10-runtime.Ne1Lus/repositories/oalangomes__Teste-Amaro-"

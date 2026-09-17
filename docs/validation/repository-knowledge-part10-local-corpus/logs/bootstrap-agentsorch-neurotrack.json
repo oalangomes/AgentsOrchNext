@@ -2,12 +2,12 @@
   "collection": "agentsorch-neurotrack",
   "health": {
     "responseHeader": {
-      "QTime": 0,
+      "QTime": 1,
       "params": {
         "distrib": "false",
         "echoParams": "all",
         "q": "*:*",
-        "rid": "null-8091",
+        "rid": "null-73",
         "rows": "10",
         "wt": "json"
       },
@@ -16,6 +16,6 @@
     },
     "status": "OK"
   },
-  "projection_version": "2",
+  "projection_version": "3",
   "status": "ready"
 }

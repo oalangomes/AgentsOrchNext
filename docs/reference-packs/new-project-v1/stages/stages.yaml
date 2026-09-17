@@ -26,41 +26,69 @@
   allowed_outcomes: [completed, architecture_gap]
   max_correction_attempts: 2
   context_need_kinds: [domain-rules]
-- schema_version: 1
+- schema_version: 5
   id: technical-discovery
-  role_profile_ref: technical-lead
+  role_profile_ref: technical-lead@2
   execution_policy_ref: technical-lead-default
   required_inputs: [functional-specification@1, bdd-specification@1]
   outputs: [technical-discovery@1]
+  output_contracts:
+    - {contract_ref: technical-discovery@1, cardinality: singleton}
   completion_gate_refs: [technical-discovery-ready]
+  outcome_gate_refs:
+    functional_gap: [functional-gap-valid]
+    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, functional_gap, architecture_gap]
-- schema_version: 1
+  max_correction_attempts: 2
+  context_need_kinds: [architecture, source, dependencies]
+- schema_version: 5
   id: implementation-design
-  role_profile_ref: technical-lead
+  role_profile_ref: technical-lead@2
   execution_policy_ref: technical-lead-default
   required_inputs: [technical-discovery@1]
   outputs: [implementation-unit-context@1]
+  output_contracts:
+    - {contract_ref: implementation-unit-context@1, cardinality: singleton}
   completion_gate_refs: [implementation-unit-ready]
+  outcome_gate_refs:
+    functional_gap: [functional-gap-valid]
+    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, functional_gap, architecture_gap]
+  max_correction_attempts: 2
+  context_need_kinds: [source, dependencies, contracts, tests]
   fan_out_by: implementation_units
   join: all
-- schema_version: 1
+- schema_version: 5
   id: implementation
-  role_profile_ref: developer
+  role_profile_ref: developer@2
   execution_policy_ref: developer-default
   required_inputs: [implementation-unit-context@1, bdd-specification@1]
   outputs: [implementation-result@1]
+  output_contracts:
+    - {contract_ref: implementation-result@1, cardinality: singleton}
+  max_correction_attempts: 2
+  context_need_kinds: []
   completion_gate_refs: [implementation-ready]
+  outcome_gate_refs:
+    context_gap: [implementation-context-gap-valid]
   allowed_outcomes: [completed, context_gap]
   fan_out_by: implementation_units
   join: all
-- schema_version: 1
+- schema_version: 5
   id: quality-assurance
-  role_profile_ref: qa
+  role_profile_ref: qa@2
   execution_policy_ref: qa-default
-  required_inputs: [implementation-result@1, bdd-specification@1]
+  required_inputs: [requirement-gathering@1, product-breakdown@1, high-level-solution@1, functional-specification@1, bdd-specification@1, technical-discovery@1, implementation-unit-context@1, implementation-result@1]
   outputs: [qa-assessment@1]
+  output_contracts:
+    - {contract_ref: qa-assessment@1, cardinality: singleton}
+  max_correction_attempts: 2
+  context_need_kinds: [governed-inputs]
   completion_gate_refs: [qa-ready]
+  outcome_gate_refs:
+    implementation_gap: [implementation-gap-valid]
+    functional_gap: [functional-gap-valid]
+    architecture_gap: [architecture-gap-valid]
   allowed_outcomes: [completed, implementation_gap, functional_gap, architecture_gap]
 - schema_version: 1
   id: delivery-readiness

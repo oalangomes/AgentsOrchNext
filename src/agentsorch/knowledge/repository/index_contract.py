@@ -24,7 +24,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "28"
+INDEXING_CONTRACT_VERSION = "22"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
@@ -69,6 +69,7 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
     indexing_fingerprint: str | None = None
 
     def to_solr(self) -> dict[str, object]:
+        """Serialize the snapshot with persisted indexing contract metadata."""
         payload = super().to_solr()
         payload["canonical_payload"] = json.dumps(
             {"indexing_fingerprint": self.indexing_fingerprint},
@@ -78,12 +79,14 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
         return payload
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a stable mapping representation of the index-contract snapshot."""
         payload = super().to_solr()
         payload["indexing_fingerprint"] = self.indexing_fingerprint
         return payload
 
     @classmethod
     def from_solr(cls, value: Mapping[str, object]) -> IndexContractSolrSnapshot:
+        """Rebuild an index-contract snapshot from persisted Solr state."""
         base = SolrIndexSnapshot.from_solr(value)
         fingerprint: str | None = None
         raw_payload = value.get("canonical_payload")
@@ -117,6 +120,13 @@ class IndexContractSolrSnapshot(SolrIndexSnapshot):
             projection_version=base.projection_version,
             indexed_at=base.indexed_at,
             status=base.status,
+            embedding_provider=base.embedding_provider,
+            embedding_model=base.embedding_model,
+            vector_dimensions=base.vector_dimensions,
+            embedding_serializer_mode=base.embedding_serializer_mode,
+            embedding_serializer_version=base.embedding_serializer_version,
+            embedding_serializer_fingerprint=base.embedding_serializer_fingerprint,
+            projection_fingerprint=base.projection_fingerprint,
             indexing_fingerprint=fingerprint,
         )
 
@@ -127,6 +137,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
     indexing_fingerprint: str | None = None
 
     def load_snapshot(self, repository: str) -> IndexContractSolrSnapshot:
+        """Load and validate the active repository snapshot and indexing contract."""
         if not repository.strip():
             raise KnowledgeSearchError(
                 "Solr snapshot lookup requires a repository identity",
@@ -150,15 +161,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
                 metadata={"repository": repository, "snapshot_count": len(docs)},
             )
         snapshot = IndexContractSolrSnapshot.from_solr(docs[0])
-        if snapshot.projection_version != self.settings.projection_version:
-            raise KnowledgeSearchError(
-                "Solr snapshot projection version is incompatible",
-                category="schema_mismatch",
-                metadata={
-                    "expected_projection_version": self.settings.projection_version,
-                    "actual_projection_version": snapshot.projection_version,
-                },
-            )
+        self._ensure_snapshot_compatible(snapshot)
         if snapshot.status != "ready":
             raise KnowledgeSearchError(
                 "Solr snapshot is not ready",
@@ -168,6 +171,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
         return snapshot
 
     def _snapshot(self, result: RepositoryIndexResult) -> IndexContractSolrSnapshot:
+        identity = self._embedding_snapshot_identity()
         return IndexContractSolrSnapshot(
             repository=result.repository,
             branch=result.branch,
@@ -176,6 +180,17 @@ class IndexContractSolrIndexStore(SolrIndexStore):
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            embedding_provider=None if identity is None else identity.provider,
+            embedding_model=None if identity is None else identity.model,
+            vector_dimensions=None if identity is None else identity.dimensions,
+            embedding_serializer_mode=None if identity is None else identity.serializer_mode,
+            embedding_serializer_version=(
+                None if identity is None else identity.serializer_version
+            ),
+            embedding_serializer_fingerprint=(
+                None if identity is None else identity.serializer_fingerprint
+            ),
+            projection_fingerprint=self.projection_fingerprint,
             indexing_fingerprint=self.indexing_fingerprint,
         )
 
@@ -195,6 +210,7 @@ def bind_indexing_contract_store(
     bound = IndexContractSolrIndexStore(
         store.transport,
         store.settings,
+        embedding_provider=store.embedding_provider,
         clock=store.clock,
         timer=store.timer,
     )
@@ -203,10 +219,12 @@ def bind_indexing_contract_store(
 
 
 def snapshot_indexing_fingerprint(snapshot: SolrIndexSnapshot) -> str | None:
+    """Return the persisted indexing fingerprint when the snapshot provides one."""
     return cast(str | None, getattr(snapshot, "indexing_fingerprint", None))
 
 
 def snapshot_mapping(snapshot: SolrIndexSnapshot) -> dict[str, object]:
+    """Return a stable mapping for any supported Solr snapshot contract."""
     if isinstance(snapshot, IndexContractSolrSnapshot):
         return snapshot.to_mapping()
     return snapshot.to_solr()

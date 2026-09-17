@@ -2,7 +2,31 @@
 
 ## Definition
 
-`ExecutionContextEnvelope` is the immutable, executor-independent and auditable contract for one concrete `Execution`. It describes the authorized work, governed inputs, effective context, effective permissions, allowed capabilities, expected outputs, completion criteria, gap protocol and provenance required for that execution.
+`ExecutionContextEnvelope` is the immutable, executor-independent and auditable
+contract for one concrete lifecycle-native `Execution`. It describes the
+authorized work, governed inputs, effective context, effective permissions,
+allowed capabilities, expected outputs, completion criteria, gap protocol and
+provenance required for that execution.
+
+ADR 0028 partially refines this boundary only for non-lifecycle Internal
+Inference:
+
+```text
+Lifecycle-native:
+ExecutionContextEnvelope
+  -> Execution
+  -> ExecutionResult
+
+Internal inference:
+InferenceRequest
+  -> Execution
+  -> InferenceResult
+```
+
+Both paths reuse the same Execution identity, runtime and Receipt mechanics.
+`InferenceRequest` never replaces `ExecutionContextEnvelope` for
+lifecycle-native work. `InferenceResult` never replaces `ExecutionResult` for
+lifecycle-native work.
 
 `ContextView` and `ExecutionContextEnvelope` are intentionally distinct:
 
@@ -32,7 +56,9 @@ StageInstance
   -> Execution C -> Envelope C
 ```
 
-`StageDefinition` describes what a governed phase must achieve. `ExecutionContextEnvelope` describes the concrete work authorized for one execution that contributes to that phase.
+`StageDefinition` describes what a governed phase must achieve.
+`ExecutionContextEnvelope` describes the concrete work authorized for one
+lifecycle-native execution that contributes to that phase.
 
 ## Composition
 
@@ -106,10 +132,12 @@ An executable envelope is created only after context requirements are governed:
 
 ```text
 ContextNeed[]
+  -> durable query plans
   -> resolution
+  -> durable report + read-back verification
   -> required needs satisfied or explicitly waived
   -> projection
-  -> required coverage preserved
+  -> post-projection satisfaction and required coverage preserved
   -> valid ContextView
   -> ExecutionContextEnvelope
 ```
@@ -379,6 +407,53 @@ version. The append-only event stream has an independent `event_sequence`; a
 does not make an unchanged Envelope stale. Stale detection compares the
 current semantic checksum with `base_state_checksum`.
 
+### Mutable execution: Envelope v5
+
+The v4 schema does not represent mutable source coordinates losslessly. Native
+mutable executions use the next per-contract version, v5, adding required
+`scope_ref`, `source_ref`, `workspace_ref`, `base_revision`, `read_scope` and
+`write_scope`, plus nullable `isolation_ref`. They are canonical fields, not
+an unversioned extension in provenance. No universal ExecutionWorkspace is
+introduced. ImplementationUnit and organization Artifact payloads are unchanged.
+
+The runtime resolves source/workspace identity and revision before composing the
+envelope, under an adapter-owned resource lock. A string supplied by an executor
+does not establish resource identity or isolation. Read/write scope is enforced
+by the mutable capability boundary, in addition to effective permissions and
+capability grants. The local deterministic adapter supports exact relative paths
+and explicit recursive `directory/**` scopes; `**` explicitly denotes the whole
+read scope. Empty scopes grant nothing. It refuses symlinks, hardlinked files,
+special files and traversal; descriptor-relative no-follow IO pins the actual
+resource through each write. Other source adapters must provide equivalent proofs.
+
+v5 hashes StageInstance/scope, exact governed input refs, ContextView checksum,
+source/workspace/base/isolation, effective permissions, read/write scopes,
+grants, objective, role/version, expected contracts, constraints, completion
+criteria and effective policy provenance. Set-valued grants/scopes are sorted
+for hashing without changing their lossless serialized representation.
+
+Run/Execution/Envelope IDs, generated timestamps, attempt refs and other arbitrary
+correlation metadata do not participate. The base aggregate state version/checksum
+and ContextView locator remain audit bindings; the governed execution inputs and
+ContextView content checksum determine v5 semantic identity. Relevant current
+stage/input/context checks fence source operations and result recording. This
+does not introduce 04B acceptance classifications or validation policy.
+
+Only governed `role_profile_ref`, `policy_ref`, `decision_refs` and
+`effective_policy_checksum` provenance fields participate in the v5 hash.
+Concrete binding selection and model/CLI options remain outside the envelope.
+The v5 canonical reader verifies the semantic checksum. Its permission/provenance
+objects are deeply immutable, and transport serialization produces detached JSON.
+v1 compatibility projection and native v2/v3/v4 readers retain their historical
+payloads and checksums; they are never assigned invented mutable coordinates.
+
+The first mutable runtime boundary (Slice 04A) persists operational result facts
+and a schema-valid Artifact **proposal**, then stops. Schema admission does not
+emit an Artifact validation/approval lifecycle event. Execution metadata records
+the envelope version so recovery observes the same proposal-only boundary using
+the accepted result, without opening source or invoking an executor. Pure replay
+only reconstructs persisted facts.
+
 ## Migration from current ContextView
 
 The bootstrap `ContextView` currently carries execution-oriented fields such as objective, repository, instructions, constraints and expected outputs in addition to projected knowledge.
@@ -418,10 +493,12 @@ Compatibility duplication may exist temporarily during migration, but the new se
 
 ## Invariants
 
-1. ExecutionContextEnvelope belongs to one Execution.
-2. A StageInstance may create multiple envelopes through multiple Executions.
+1. ExecutionContextEnvelope belongs to one lifecycle-native Execution.
+2. A StageInstance may create multiple envelopes through multiple
+   lifecycle-native Executions.
 3. Envelope is immutable once execution starts.
-4. Semantic changes create a new Execution/envelope; pure infrastructure retry may reuse the same envelope.
+4. Semantic changes create a new lifecycle-native Execution/envelope; pure
+   infrastructure retry may reuse the same envelope.
 5. ContextView and Envelope are distinct contracts.
 6. Required ContextNeeds must be satisfied or explicitly waived before runnable execution.
 7. Envelope binds to exact CanonicalDemandState version/checksum.
@@ -444,7 +521,12 @@ Compatibility duplication may exist temporarily during migration, but the new se
 24. Complete envelopes need not be embedded in CanonicalDemandState snapshots.
 25. Canonical envelope payload should be reproducible from the same governed inputs.
 26. Current ContextView execution-oriented fields migrate incrementally to the envelope instead of through a big-bang rewrite.
+27. Non-lifecycle Internal Inference uses
+    `InferenceRequest -> Execution -> InferenceResult` under ADR 0028 while
+    reusing the same Execution identity/runtime/Receipt mechanics.
+28. `InferenceRequest` and `InferenceResult` never replace
+    `ExecutionContextEnvelope` and `ExecutionResult` for lifecycle-native work.
 
 ## Short definition
 
-> `ExecutionContextEnvelope` is the immutable, executor-independent snapshot of one Execution contract, combining objective, scope, governed inputs, ContextView, effective permissions, authorized capabilities, expected outputs, completion criteria, gap protocol and provenance without transferring lifecycle or canonical-state authority to the executor.
+> `ExecutionContextEnvelope` is the immutable, executor-independent snapshot of one lifecycle-native Execution contract, combining objective, scope, governed inputs, ContextView, effective permissions, authorized capabilities, expected outputs, completion criteria, gap protocol and provenance without transferring lifecycle or canonical-state authority to the executor.

@@ -1,0 +1,577 @@
+{
+  "repository": "oalangomes/AgentsOrchNext",
+  "collection": "agentsorch-p7-tier-a",
+  "revision": "0768be9f66bdd718343c13816032e89e8abdefa8",
+  "documents": 4664,
+  "snapshot_documents": 4664,
+  "projection_version": "3",
+  "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+  "snapshot_status": "ready",
+  "corpus_checksum": "dc789c69165984911fac6d680ec2f1f230c06456f036a7a1f47f1629d682060b",
+  "snapshot_checksum": "dc789c69165984911fac6d680ec2f1f230c06456f036a7a1f47f1629d682060b",
+  "canonical_payload_digest": "666e3bc2108a20b905ec0b388b17834c6c64916653f769dc3c96218979abb34e",
+  "projection_digest": "d6a61284cd05f8767ef5264d5bde48147a11d52902cad1ab3bf9ef882c3a99ee",
+  "channel_document_counts": {
+    "content_identifiers_exact": 4628,
+    "identifiers_exact": 4664,
+    "path_segments": 4664,
+    "structural_tokens": 4664,
+    "symbols": 2378,
+    "symbol_tokens": 2378,
+    "import_targets": 2535,
+    "documentation_text": 456,
+    "relation_types": 2560,
+    "relation_targets": 2560,
+    "relation_tokens": 2560,
+    "technical_role": 1615
+  },
+  "languages": {
+    "markdown": 1671,
+    "python": 2544,
+    "json": 166,
+    "shell": 108,
+    "xml": 71,
+    "yaml": 97,
+    "<none>": 4,
+    "toml": 3
+  },
+  "projection_mismatch_count": 0,
+  "projection_mismatch_examples": [],
+  "fresh_observation_difference_fields": {
+    "indexed_at": 4664
+  },
+  "fresh_observation_clock": "2026-08-26T01:56:53.741554+00:00",
+  "fresh_canonical_documents": 4664,
+  "fresh_canonical_equal": true,
+  "document_policy": {
+    "enabled": false,
+    "include_patterns": [
+      "*.pdf",
+      "*.xlsx"
+    ],
+    "formats": [
+      "pdf",
+      "xlsx"
+    ],
+    "max_files": 200,
+    "max_file_bytes": 20000000,
+    "max_total_bytes": 64000000,
+    "source": null,
+    "version": 1
+  },
+  "diagnostic_probes": [
+    {
+      "field": "content_identifiers_exact",
+      "intent": {
+        "exact_terms": [
+          "$agentsorch"
+        ],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": []
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 405,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 4,
+        "identifier_exact_content": 4
+      },
+      "sample": [
+        {
+          "id": "kdoc_65fcdf75b7ca99a4e92851c764dd27a495a471fae16e74845d4b69cbb97b0d4d",
+          "source": "skills/agentsorch-architecture-guardian/agents/openai.yaml",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/skills/agentsorch-architecture-guardian/agents/openai.yaml",
+          "pre_cutoff_rank": 1,
+          "raw_score": 69.02781,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "configuration",
+          "technical_role": "configuration",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "interface:\n  display_name: \"agentsorch architecture guardian\"\n  short_description: \"review changes against context-first architecture\"\n  default_prompt: \"use $agentsorch-architecture-guardian in review mode to inspect the current task, branch, diff, or ..."
+            ],
+            "identifier_exact_content": [
+              "$agentsorch"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$agentsorch"
+              },
+              "channels": {
+                "content": [
+                  "interface:\n  display_name: \"agentsorch architecture guardian\"\n  short_description: \"review changes against context-first architecture\"\n  default_prompt: \"use $agentsorch-architecture-guardian in review mode to inspect the current task, branch, diff, or ..."
+                ],
+                "identifier_exact_content": [
+                  "$agentsorch"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        },
+        {
+          "id": "kdoc_1c1c965fdc7a2cee33a089cb8ed253aa727043c1a39853817f416927f32708cf",
+          "source": "CODEX_RULES.md",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/CODEX_RULES.md",
+          "pre_cutoff_rank": 2,
+          "raw_score": 65.171295,
+          "normalized_diagnostic_score": 0.9441309958986095,
+          "provider_relevance_score": 0.9608916971290267,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "documentation",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "### precheck\n\nbefore material architecture/runtime work:\n\n1. read the issue and exact acs;\n2. identify affected canonical contracts/adrs;\n3. read the active exec plan when present;\n4. run/use `$agentsorch-architecture-guardian` precheck for architecture..."
+            ],
+            "identifier_exact_content": [
+              "$agentsorch"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.5,
+            "identifier_exact_content": 16.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "exact",
+                "value": "$agentsorch"
+              },
+              "channels": {
+                "content": [
+                  "### precheck\n\nbefore material architecture/runtime work:\n\n1. read the issue and exact acs;\n2. identify affected canonical contracts/adrs;\n3. read the active exec plan when present;\n4. run/use `$agentsorch-architecture-guardian` precheck for architecture..."
+                ],
+                "identifier_exact_content": [
+                  "$agentsorch"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.5,
+                "identifier_exact_content": 16.0
+              },
+              "relation_edges": []
+            }
+          ],
+          "matched_relation_edges": [],
+          "diagnostics_truncated": true,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "relation_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "__future__",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 2528,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 80,
+        "identifier_exact_content": 80,
+        "import_target": 80,
+        "relation_target": 80
+      },
+      "sample": [
+        {
+          "id": "kdoc_7094b1ab483aec4ba9b23281c0b911b5a1a3ba8f1d7f1b870398d6ed6c573eac",
+          "source": "src/agentsorch/knowledge/repository/dart_lexical.py",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/src/agentsorch/knowledge/repository/dart_lexical.py",
+          "pre_cutoff_rank": 1,
+          "raw_score": 11.358817,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "\"\"\"geometry-preserving lexical hygiene for dart source.\"\"\"\n\nfrom __future__ import annotations\n\n\n"
+            ],
+            "identifier_exact_content": [
+              "__future__"
+            ],
+            "import_target": [
+              "__future__"
+            ],
+            "relation_target": [
+              "__future__"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "identifier_exact_content": 5.0,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "__future__",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "\"\"\"geometry-preserving lexical hygiene for dart source.\"\"\"\n\nfrom __future__ import annotations\n\n\n"
+                ],
+                "identifier_exact_content": [
+                  "__future__"
+                ],
+                "import_target": [
+                  "__future__"
+                ],
+                "relation_target": [
+                  "__future__"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "identifier_exact_content": 5.0,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:__future__",
+                "depends_on:__future__"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:__future__",
+            "depends_on:__future__"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_8ff9eb6af3459114cbacad988de50fae0d53569eaadd1df7dead509b04d9fee9",
+          "source": "tests/test_repository_maven_profiles.py",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/tests/test_repository_maven_profiles.py",
+          "pre_cutoff_rank": 2,
+          "raw_score": 11.063326,
+          "normalized_diagnostic_score": 0.9739857592564437,
+          "provider_relevance_score": 0.9817900314795105,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "tests",
+          "technical_role": "test",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "from __future__ import annotations\n\nfrom agentsorch.knowledge.repository.manifest import extract_manifest_evidence\n\n\n"
+            ],
+            "identifier_exact_content": [
+              "__future__"
+            ],
+            "import_target": [
+              "__future__"
+            ],
+            "relation_target": [
+              "__future__"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "identifier_exact_content": 5.0,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "__future__",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "from __future__ import annotations\n\nfrom agentsorch.knowledge.repository.manifest import extract_manifest_evidence\n\n\n"
+                ],
+                "identifier_exact_content": [
+                  "__future__"
+                ],
+                "import_target": [
+                  "__future__"
+                ],
+                "relation_target": [
+                  "__future__"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "identifier_exact_content": 5.0,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:__future__",
+                "depends_on:__future__"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:__future__",
+            "depends_on:__future__"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    },
+    {
+      "field": "import_targets",
+      "intent": {
+        "exact_terms": [],
+        "semantic_terms": [],
+        "hints": [],
+        "signals": [
+          {
+            "value": "__future__",
+            "type": "reference",
+            "classification": "direct_reference",
+            "priority": 0,
+            "weight": 1.0,
+            "origin": "user",
+            "source": "demand",
+            "section": "objective",
+            "signals": [],
+            "derived_from": null,
+            "protected": false,
+            "required": false
+          }
+        ]
+      },
+      "status": "found",
+      "returned": 80,
+      "found": 2528,
+      "diagnostics_bounded": true,
+      "channels": {
+        "content": 80,
+        "identifier_exact_content": 80,
+        "import_target": 80,
+        "relation_target": 80
+      },
+      "sample": [
+        {
+          "id": "kdoc_7094b1ab483aec4ba9b23281c0b911b5a1a3ba8f1d7f1b870398d6ed6c573eac",
+          "source": "src/agentsorch/knowledge/repository/dart_lexical.py",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/src/agentsorch/knowledge/repository/dart_lexical.py",
+          "pre_cutoff_rank": 1,
+          "raw_score": 11.358817,
+          "normalized_diagnostic_score": 1.0,
+          "provider_relevance_score": 1.0,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "code",
+          "technical_role": "unknown",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "\"\"\"geometry-preserving lexical hygiene for dart source.\"\"\"\n\nfrom __future__ import annotations\n\n\n"
+            ],
+            "identifier_exact_content": [
+              "__future__"
+            ],
+            "import_target": [
+              "__future__"
+            ],
+            "relation_target": [
+              "__future__"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "identifier_exact_content": 5.0,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "__future__",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "\"\"\"geometry-preserving lexical hygiene for dart source.\"\"\"\n\nfrom __future__ import annotations\n\n\n"
+                ],
+                "identifier_exact_content": [
+                  "__future__"
+                ],
+                "import_target": [
+                  "__future__"
+                ],
+                "relation_target": [
+                  "__future__"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "identifier_exact_content": 5.0,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:__future__",
+                "depends_on:__future__"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:__future__",
+            "depends_on:__future__"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        },
+        {
+          "id": "kdoc_8ff9eb6af3459114cbacad988de50fae0d53569eaadd1df7dead509b04d9fee9",
+          "source": "tests/test_repository_maven_profiles.py",
+          "source_ref": "repository://oalangomes/AgentsOrchNext/tests/test_repository_maven_profiles.py",
+          "pre_cutoff_rank": 2,
+          "raw_score": 11.063326,
+          "normalized_diagnostic_score": 0.9739857592564437,
+          "provider_relevance_score": 0.9817900314795105,
+          "query_alignment_score": 1.0,
+          "knowledge_type": "tests",
+          "technical_role": "test",
+          "matched_channels": [
+            "content",
+            "identifier_exact_content",
+            "import_target",
+            "relation_target"
+          ],
+          "matched_channel_values": {
+            "content": [
+              "from __future__ import annotations\n\nfrom agentsorch.knowledge.repository.manifest import extract_manifest_evidence\n\n\n"
+            ],
+            "identifier_exact_content": [
+              "__future__"
+            ],
+            "import_target": [
+              "__future__"
+            ],
+            "relation_target": [
+              "__future__"
+            ]
+          },
+          "matched_channel_boosts": {
+            "content": 0.25,
+            "identifier_exact_content": 5.0,
+            "import_target": 8.0,
+            "relation_target": 12.0
+          },
+          "matched_query_signal_channels": [
+            {
+              "query_signal": {
+                "type": "reference",
+                "value": "__future__",
+                "classification": "direct_reference",
+                "protected": false,
+                "required": false
+              },
+              "channels": {
+                "content": [
+                  "from __future__ import annotations\n\nfrom agentsorch.knowledge.repository.manifest import extract_manifest_evidence\n\n\n"
+                ],
+                "identifier_exact_content": [
+                  "__future__"
+                ],
+                "import_target": [
+                  "__future__"
+                ],
+                "relation_target": [
+                  "__future__"
+                ]
+              },
+              "channel_boosts": {
+                "content": 0.25,
+                "identifier_exact_content": 5.0,
+                "import_target": 8.0,
+                "relation_target": 12.0
+              },
+              "relation_edges": [
+                "imports:__future__",
+                "depends_on:__future__"
+              ]
+            }
+          ],
+          "matched_relation_edges": [
+            "imports:__future__",
+            "depends_on:__future__"
+          ],
+          "diagnostics_truncated": false,
+          "returned": true
+        }
+      ]
+    }
+  ]
+}

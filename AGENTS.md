@@ -73,7 +73,16 @@ Use `docs/exec-plans/TEMPLATE.md` for material multi-step/architectural work.
 
 ## Required validation
 
-At minimum before declaring work complete:
+Validation is impact-aware in pull requests.
+
+Documentation-only changes must at minimum pass:
+
+```bash
+git diff --check
+python scripts/verify_repository_guidance.py
+```
+
+Python/runtime changes must at minimum pass:
 
 ```bash
 git diff --check
@@ -84,6 +93,23 @@ pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
 python -m build
 python scripts/verify_repository_guidance.py
 ```
+
+Real Solr integration is required when the changed paths affect repository
+knowledge, the Solr backend/configuration, Solr infrastructure or the CI path
+that executes the integration. Main-branch pushes and manual dispatch remain
+conservative and run the full validation path.
+
+### Python API documentation
+
+Changed production Python files under `src/agentsorch/` must document public
+modules, packages, classes, methods, functions, nested classes and constructors
+with Python docstrings. CI enforces the presence-focused Ruff pydocstyle rules
+`D100,D101,D102,D103,D104,D106,D107` only against production Python files
+touched by the pull request. Tests and scripts are not part of this public API
+docstring requirement.
+
+This is intentionally not a repository-wide legacy docstring migration and does
+not require a documentation generator in the runtime.
 
 Also respect required GitHub Actions checks.
 
@@ -130,3 +156,16 @@ For commands of the product itself, `.agentsorch/config.yaml` remains the curren
 `skills/agentsorch-architecture-guardian/` is the existing architecture reviewer for development of this repository. Use it to challenge plans/diffs against repository invariants.
 
 It must never be imported into `src/agentsorch`, runtime defaults or any product agent/executor registry merely to make the development skill callable by AgentsOrch.
+
+## Repository exploration and context narrowing
+
+Before broad repository reads, prefer targeted tooling when available:
+
+1. Use Graphify for architecture, communities, dependency paths, and blast radius.
+2. Use Serena for exact symbols, definitions, references, and semantic navigation.
+3. Use ast-grep for structural code patterns and `ast-grep outline` for large files.
+4. Use ripgrep for literal or textual lookup.
+5. Treat source files as the final evidence.
+6. Avoid broad file reads when targeted tooling can identify the relevant symbols first.
+
+These tools are development aids, not runtime dependencies. If any tool is unavailable, fall back to standard repository inspection without blocking the task.
