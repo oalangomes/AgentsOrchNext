@@ -15,6 +15,10 @@ from agentsorch.knowledge.repository.sap_commerce import (
     sap_commerce_declared_dependencies,
 )
 from agentsorch.knowledge.repository.sap_commerce_detection import is_sap_commerce_workspace
+from agentsorch.knowledge.repository.sap_commerce_impex_pack import (
+    SapCommerceImpexEnricher,
+    SapCommerceImpexSourceInterpreter,
+)
 from agentsorch.knowledge.repository.sap_commerce_items import (
     SapCommerceTypeSystemEvidence,
     SapCommerceTypeSystemUnit,
@@ -29,7 +33,10 @@ from agentsorch.knowledge.repository.semantic import (
     decode_semantic_evidence,
     encode_semantic_evidence,
 )
-from agentsorch.knowledge.repository.semantic_indexing import KnowledgeDocumentEnricher
+from agentsorch.knowledge.repository.semantic_indexing import (
+    KnowledgeDocumentEnricher,
+    KnowledgeSourceInterpreter,
+)
 
 
 SAP_COMMERCE_SENSITIVE_EXCLUDE_PATTERNS = (
@@ -48,6 +55,8 @@ SAP_COMMERCE_UNSUPPORTED_BINARY_EXCLUDE_PATTERNS = (
     "*.class",
     "*.zip",
 )
+SAP_COMMERCE_DEFAULT_MAX_FILES = 10_000
+SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES = 128_000_000
 
 
 class SapCommerceTopologyCodec:
@@ -236,15 +245,20 @@ class SapCommerceKnowledgePack:
     """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "3"
+    version = "4"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
 
         return is_sap_commerce_workspace(workspace)
 
-    def configure(self, config: RepositoryIndexConfig) -> RepositoryIndexConfig:
-        """Add mandatory sensitive/binary exclusions without overriding local policy."""
+    def configure(
+        self,
+        config: RepositoryIndexConfig,
+        *,
+        apply_defaults: bool,
+    ) -> RepositoryIndexConfig:
+        """Apply mandatory safety and optional bounded SAP corpus defaults."""
 
         safe_excludes = tuple(
             dict.fromkeys(
@@ -255,7 +269,24 @@ class SapCommerceKnowledgePack:
                 )
             )
         )
-        return replace(config, exclude_patterns=safe_excludes)
+        if not apply_defaults:
+            return replace(config, exclude_patterns=safe_excludes)
+        includes = tuple(dict.fromkeys((*config.include_patterns, "*.impex")))
+        return replace(
+            config,
+            include_patterns=includes,
+            exclude_patterns=safe_excludes,
+            max_files=max(config.max_files, SAP_COMMERCE_DEFAULT_MAX_FILES),
+            max_total_bytes=max(
+                config.max_total_bytes,
+                SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES,
+            ),
+        )
+
+    def source_interpreters(self) -> tuple[KnowledgeSourceInterpreter, ...]:
+        """Return source interpreters that must run before ordinary raw chunking."""
+
+        return (SapCommerceImpexSourceInterpreter(),)
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
         """Return ordered canonical capabilities contributed by this pack."""
@@ -264,6 +295,7 @@ class SapCommerceKnowledgePack:
             SapCommerceTopologyEnricher(),
             SapCommerceTypeSystemEnricher(),
             SapCommerceSpringEnricher(),
+            SapCommerceImpexEnricher(),
         )
 
 
