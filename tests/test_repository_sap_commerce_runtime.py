@@ -136,9 +136,9 @@ def test_items_type_system_flows_through_canonical_evidence_and_projection(
     assert "source_type" in projection["relation_types"]
     assert "target_type" in projection["relation_types"]
     assert "element_type" in projection["relation_types"]
-    assert "Product" in projection["relation_targets"]
-    assert "ChannelType" in projection["relation_targets"]
-    assert "Tag" in projection["relation_targets"]
+    assert "product" in projection["relation_targets"]
+    assert "channeltype" in projection["relation_targets"]
+    assert "tag" in projection["relation_targets"]
     assert "extends:product" in projection["relation_tokens"]
     assert "typed_as:channeltype" in projection["relation_tokens"]
 
