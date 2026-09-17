@@ -30,10 +30,15 @@ def _schema() -> dict[str, Any]:
 def validate_context_evaluation(payload: Mapping[str, Any]) -> None:
     """Validate a completed ContextEvaluationEvidence artifact."""
     validator = Draft202012Validator(_schema())
-    errors = sorted(validator.iter_errors(dict(payload)), key=lambda error: list(error.absolute_path))
+    errors = sorted(
+        validator.iter_errors(dict(payload)),
+        key=lambda error: list(error.absolute_path),
+    )
     if errors:
         detail = "; ".join(error.message for error in errors[:5])
-        raise ContextEvaluationError(f"context evaluation schema validation failed: {detail}")
+        raise ContextEvaluationError(
+            f"context evaluation schema validation failed: {detail}"
+        )
 
 
 def _canonical_bytes(payload: Mapping[str, Any]) -> bytes:
@@ -46,7 +51,8 @@ def _canonical_bytes(payload: Mapping[str, Any]) -> bytes:
 
 
 def _evaluation_identity(payload_without_identity: Mapping[str, Any]) -> str:
-    return f"sha256:{hashlib.sha256(_canonical_bytes(payload_without_identity)).hexdigest()}"
+    digest = hashlib.sha256(_canonical_bytes(payload_without_identity)).hexdigest()
+    return f"sha256:{digest}"
 
 
 def _mean(values: Sequence[float | None]) -> float | None:
@@ -66,33 +72,186 @@ def _item_weight(item: Mapping[str, Any], measurement_mode: str) -> float:
     if measurement_mode == "item_weighted_approximation":
         return 1.0
     token_count = item.get("token_count")
-    if not isinstance(token_count, int) or isinstance(token_count, bool) or token_count < 0:
+    if (
+        not isinstance(token_count, int)
+        or isinstance(token_count, bool)
+        or token_count < 0
+    ):
         raise ContextEvaluationError(
-            "token_weighted evaluation requires non-negative integer token_count for every context item"
+            "token_weighted evaluation requires non-negative integer token_count "
+            "for every context item"
         )
     return float(token_count)
 
 
-def _matched_evidence_ids(
-    required_group: Mapping[str, Any], context_evidence_ids: set[str]
-) -> list[str]:
+def _declared_evidence_ids(required_group: Mapping[str, Any]) -> set[str]:
     alternatives = required_group.get("alternatives")
     if not isinstance(alternatives, list) or not alternatives:
-        raise ContextEvaluationError("required evidence group must contain at least one alternative")
+        raise ContextEvaluationError(
+            "required evidence group must contain at least one alternative"
+        )
 
-    declared: list[str] = []
+    declared: set[str] = set()
     for alternative in alternatives:
         if not isinstance(alternative, Mapping):
-            raise ContextEvaluationError("required evidence alternative must be an object")
+            raise ContextEvaluationError(
+                "required evidence alternative must be an object"
+            )
         evidence_id = alternative.get("evidence_id")
         if not isinstance(evidence_id, str) or not evidence_id:
-            raise ContextEvaluationError("required evidence alternative must define evidence_id")
-        declared.append(evidence_id)
+            raise ContextEvaluationError(
+                "required evidence alternative must define evidence_id"
+            )
+        declared.add(evidence_id)
+    return declared
 
-    return sorted(set(declared).intersection(context_evidence_ids))
+
+def _matched_evidence_ids(
+    required_group: Mapping[str, Any], evidence_ids: set[str]
+) -> list[str]:
+    return sorted(_declared_evidence_ids(required_group).intersection(evidence_ids))
 
 
-def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[str, Any]:
+def _normalize_optional_id_set(
+    raw: object,
+    *,
+    field_name: str,
+    need_id: str,
+) -> list[str] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ContextEvaluationError(
+            f"need {need_id!r} stage observation {field_name} must be a list or null"
+        )
+    normalized: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item:
+            raise ContextEvaluationError(
+                f"need {need_id!r} stage observation {field_name} contains invalid id"
+            )
+        normalized.append(item)
+    if len(normalized) != len(set(normalized)):
+        raise ContextEvaluationError(
+            f"need {need_id!r} stage observation {field_name} contains duplicates"
+        )
+    return sorted(normalized)
+
+
+def _normalize_stage_observation(
+    raw_need: Mapping[str, Any], need_id: str
+) -> dict[str, Any]:
+    raw = raw_need.get("stage_observation")
+    if raw is None:
+        return {
+            "acquired_evidence_ids": None,
+            "ranked_evidence_ids": None,
+            "resolver_accepted_evidence_ids": None,
+            "executor_status": "not_evaluated",
+        }
+    if not isinstance(raw, Mapping):
+        raise ContextEvaluationError(
+            f"need {need_id!r} stage_observation must be an object"
+        )
+
+    observation = {
+        "acquired_evidence_ids": _normalize_optional_id_set(
+            raw.get("acquired_evidence_ids"),
+            field_name="acquired_evidence_ids",
+            need_id=need_id,
+        ),
+        "ranked_evidence_ids": _normalize_optional_id_set(
+            raw.get("ranked_evidence_ids"),
+            field_name="ranked_evidence_ids",
+            need_id=need_id,
+        ),
+        "resolver_accepted_evidence_ids": _normalize_optional_id_set(
+            raw.get("resolver_accepted_evidence_ids"),
+            field_name="resolver_accepted_evidence_ids",
+            need_id=need_id,
+        ),
+        "executor_status": raw.get("executor_status", "not_evaluated"),
+    }
+    if observation["executor_status"] not in {
+        "success",
+        "failed",
+        "not_evaluated",
+        "unknown",
+    }:
+        raise ContextEvaluationError(
+            f"need {need_id!r} stage observation has invalid executor_status"
+        )
+
+    acquired = observation["acquired_evidence_ids"]
+    ranked = observation["ranked_evidence_ids"]
+    accepted = observation["resolver_accepted_evidence_ids"]
+    if acquired is not None and ranked is not None:
+        if not set(ranked).issubset(acquired):
+            raise ContextEvaluationError(
+                f"need {need_id!r} ranked evidence must be a subset of acquired evidence"
+            )
+    if ranked is not None and accepted is not None:
+        if not set(accepted).issubset(ranked):
+            raise ContextEvaluationError(
+                f"need {need_id!r} Resolver-accepted evidence must be a subset of ranked evidence"
+            )
+    return observation
+
+
+def _failure_attribution_for_group(
+    group: Mapping[str, Any],
+    *,
+    context_ids: set[str],
+    observation: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    group_id = str(group["group_id"])
+    alternatives = _declared_evidence_ids(group)
+    if alternatives.intersection(context_ids):
+        return None
+
+    acquired_raw = observation["acquired_evidence_ids"]
+    ranked_raw = observation["ranked_evidence_ids"]
+    accepted_raw = observation["resolver_accepted_evidence_ids"]
+    acquired = set(acquired_raw) if acquired_raw is not None else None
+    ranked = set(ranked_raw) if ranked_raw is not None else None
+    accepted = set(accepted_raw) if accepted_raw is not None else None
+
+    if acquired is not None and not alternatives.intersection(acquired):
+        return {
+            "group_id": group_id,
+            "stage": "acquisition",
+            "reason": "no acceptable evidence entered the observed acquired candidate set",
+        }
+    if acquired is not None and alternatives.intersection(acquired):
+        if ranked is not None and not alternatives.intersection(ranked):
+            return {
+                "group_id": group_id,
+                "stage": "ranking_fusion",
+                "reason": "acceptable evidence was acquired but did not survive the observed ranked set",
+            }
+    if ranked is not None and alternatives.intersection(ranked):
+        if accepted is not None and not alternatives.intersection(accepted):
+            return {
+                "group_id": group_id,
+                "stage": "resolver",
+                "reason": "acceptable ranked evidence was not present in the Resolver-accepted set",
+            }
+    if accepted is not None and alternatives.intersection(accepted):
+        return {
+            "group_id": group_id,
+            "stage": "context_projector",
+            "reason": "acceptable Resolver-accepted evidence was absent from the bounded ContextView",
+        }
+    return {
+        "group_id": group_id,
+        "stage": "unknown",
+        "reason": "available stage observations are insufficient to isolate the loss boundary",
+    }
+
+
+def _evaluate_need(
+    raw_need: Mapping[str, Any], measurement_mode: str
+) -> tuple[dict[str, Any], list[str]]:
     need_id = raw_need.get("need_id")
     if not isinstance(need_id, str) or not need_id:
         raise ContextEvaluationError("need evaluation requires non-empty need_id")
@@ -107,6 +266,8 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
 
     context_items: list[dict[str, Any]] = []
     context_evidence_ids: set[str] = set()
+    seen_evidence_ids: set[str] = set()
+    seen_equivalence_groups: set[str] = set()
     total_weight = 0.0
     useful_weight = 0.0
     irrelevant_weight = 0.0
@@ -114,23 +275,41 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
 
     for raw_item in raw_items:
         if not isinstance(raw_item, Mapping):
-            raise ContextEvaluationError(f"need {need_id!r} contains a non-object context item")
+            raise ContextEvaluationError(
+                f"need {need_id!r} contains a non-object context item"
+            )
         item = dict(raw_item)
         evidence_id = item.get("evidence_id")
         if not isinstance(evidence_id, str) or not evidence_id:
-            raise ContextEvaluationError(f"need {need_id!r} context item lacks evidence_id")
+            raise ContextEvaluationError(
+                f"need {need_id!r} context item lacks evidence_id"
+            )
         classification = item.get("classification")
-        if classification not in {"required", "supporting", "irrelevant", "unclassified"}:
+        if classification not in {
+            "required",
+            "supporting",
+            "irrelevant",
+            "unclassified",
+        }:
             raise ContextEvaluationError(
-                f"need {need_id!r} context item {evidence_id!r} has invalid classification"
+                f"need {need_id!r} context item {evidence_id!r} "
+                "has invalid classification"
             )
-        duplicate = item.get("duplicate", False)
-        if not isinstance(duplicate, bool):
+
+        equivalence_group = item.get("equivalence_group")
+        if equivalence_group is not None and (
+            not isinstance(equivalence_group, str) or not equivalence_group
+        ):
             raise ContextEvaluationError(
-                f"need {need_id!r} context item {evidence_id!r} duplicate must be boolean"
+                f"need {need_id!r} context item {evidence_id!r} "
+                "has invalid equivalence_group"
             )
+        duplicate = evidence_id in seen_evidence_ids
+        if equivalence_group is not None:
+            duplicate = duplicate or equivalence_group in seen_equivalence_groups
+
         item["duplicate"] = duplicate
-        item.setdefault("equivalence_group", None)
+        item["equivalence_group"] = equivalence_group
         item.setdefault("token_count", None)
 
         weight = _item_weight(item, measurement_mode)
@@ -142,6 +321,9 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
         if duplicate:
             duplicate_weight += weight
 
+        seen_evidence_ids.add(evidence_id)
+        if equivalence_group is not None:
+            seen_equivalence_groups.add(equivalence_group)
         context_evidence_ids.add(evidence_id)
         context_items.append(item)
 
@@ -155,11 +337,15 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
     covered_groups = 0
     for raw_group in raw_groups:
         if not isinstance(raw_group, Mapping):
-            raise ContextEvaluationError(f"need {need_id!r} required evidence group must be an object")
+            raise ContextEvaluationError(
+                f"need {need_id!r} required evidence group must be an object"
+            )
         group = dict(raw_group)
         group_id = group.get("group_id")
         if not isinstance(group_id, str) or not group_id:
-            raise ContextEvaluationError(f"need {need_id!r} required evidence group lacks group_id")
+            raise ContextEvaluationError(
+                f"need {need_id!r} required evidence group lacks group_id"
+            )
         matched = _matched_evidence_ids(group, context_evidence_ids)
         covered = bool(matched)
         if covered:
@@ -171,13 +357,33 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
     required_coverage = covered_groups / len(required_groups)
     false_coverage = system_status == "covered" and required_coverage < 1.0
     unresolved = system_status == "unresolved"
+    observation = _normalize_stage_observation(raw_need, need_id)
 
-    stage_attribution = raw_need.get("stage_attribution")
-    if not isinstance(stage_attribution, Mapping):
-        stage_attribution = {"stage": "unknown", "reason": None}
-    else:
-        stage_attribution = dict(stage_attribution)
-        stage_attribution.setdefault("reason", None)
+    failure_attributions: list[dict[str, Any]] = []
+    instrumentation_gaps: list[str] = []
+    for group in required_groups:
+        attribution = _failure_attribution_for_group(
+            group,
+            context_ids=context_evidence_ids,
+            observation=observation,
+        )
+        if attribution is None:
+            continue
+        failure_attributions.append(attribution)
+        if attribution["stage"] == "unknown":
+            instrumentation_gaps.append(
+                f"{need_id}: stage attribution unavailable for required group "
+                f"{group['group_id']}"
+            )
+
+    if required_coverage == 1.0 and observation["executor_status"] == "failed":
+        failure_attributions.append(
+            {
+                "group_id": None,
+                "stage": "executor",
+                "reason": "required ContextView evidence was complete but observed executor status failed",
+            }
+        )
 
     metrics = {
         "required_evidence_coverage": required_coverage,
@@ -188,17 +394,23 @@ def _evaluate_need(raw_need: Mapping[str, Any], measurement_mode: str) -> dict[s
         "unresolved": unresolved,
     }
 
-    return {
-        "need_id": need_id,
-        "system_status": system_status,
-        "required_evidence_groups": required_groups,
-        "context_items": context_items,
-        "metrics": metrics,
-        "stage_attribution": stage_attribution,
-    }
+    return (
+        {
+            "need_id": need_id,
+            "system_status": system_status,
+            "required_evidence_groups": required_groups,
+            "context_items": context_items,
+            "metrics": metrics,
+            "stage_observation": observation,
+            "failure_attributions": failure_attributions,
+        },
+        instrumentation_gaps,
+    )
 
 
-def _aggregate(needs: Sequence[Mapping[str, Any]], measurement_mode: str) -> dict[str, Any]:
+def _aggregate(
+    needs: Sequence[Mapping[str, Any]], measurement_mode: str
+) -> dict[str, Any]:
     if not needs:
         raise ContextEvaluationError("context evaluation requires at least one need")
 
@@ -219,7 +431,9 @@ def _aggregate(needs: Sequence[Mapping[str, Any]], measurement_mode: str) -> dic
             sum(1 for need in needs if need["metrics"]["false_coverage"]),
             sum(1 for need in needs if need["system_status"] == "covered"),
         ),
-        "unresolved_need_rate": sum(1 for need in needs if need["metrics"]["unresolved"])
+        "unresolved_need_rate": sum(
+            1 for need in needs if need["metrics"]["unresolved"]
+        )
         / len(needs),
     }
 
@@ -255,7 +469,9 @@ def _aggregate(needs: Sequence[Mapping[str, Any]], measurement_mode: str) -> dic
             sum(1 for need in needs if need["metrics"]["false_coverage"]),
             sum(1 for need in needs if need["system_status"] == "covered"),
         ),
-        "unresolved_need_rate": sum(1 for need in needs if need["metrics"]["unresolved"])
+        "unresolved_need_rate": sum(
+            1 for need in needs if need["metrics"]["unresolved"]
+        )
         / len(needs),
     }
 
@@ -263,24 +479,48 @@ def _aggregate(needs: Sequence[Mapping[str, Any]], measurement_mode: str) -> dic
 
 
 def build_context_evaluation(raw: Mapping[str, Any]) -> dict[str, Any]:
-    """Build and validate deterministic evaluator-only context-quality evidence.
+    """Build deterministic evaluator-only context-quality evidence.
 
-    Input is expected to contain frozen evaluator annotations and observed ContextView
-    items. This function does not call product runtime components and must never be
-    used to influence retrieval, resolution or projection behavior.
+    Input contains frozen evaluator annotations, observed ContextView items and,
+    when available, observed evidence identities at acquisition/ranking/Resolver
+    boundaries. This function does not call product runtime components and must
+    never influence retrieval, resolution or projection behavior.
     """
     source = deepcopy(dict(raw))
     evaluator = source.get("evaluator")
     if not isinstance(evaluator, Mapping):
-        raise ContextEvaluationError("context evaluation requires evaluator metadata")
+        raise ContextEvaluationError(
+            "context evaluation requires evaluator metadata"
+        )
     measurement_mode = evaluator.get("measurement_mode")
     if measurement_mode not in {"token_weighted", "item_weighted_approximation"}:
-        raise ContextEvaluationError("unsupported context evaluation measurement_mode")
+        raise ContextEvaluationError(
+            "unsupported context evaluation measurement_mode"
+        )
 
     raw_needs = source.get("needs")
     if not isinstance(raw_needs, list) or not raw_needs:
-        raise ContextEvaluationError("context evaluation requires at least one need")
-    needs = [_evaluate_need(need, str(measurement_mode)) for need in raw_needs]
+        raise ContextEvaluationError(
+            "context evaluation requires at least one need"
+        )
+
+    needs: list[dict[str, Any]] = []
+    derived_gaps: list[str] = []
+    for raw_need in raw_needs:
+        if not isinstance(raw_need, Mapping):
+            raise ContextEvaluationError("need evaluation must be an object")
+        need, gaps = _evaluate_need(raw_need, str(measurement_mode))
+        needs.append(need)
+        derived_gaps.extend(gaps)
+
+    raw_gaps = source.get("instrumentation_gaps", [])
+    if not isinstance(raw_gaps, list) or any(
+        not isinstance(gap, str) or not gap for gap in raw_gaps
+    ):
+        raise ContextEvaluationError(
+            "instrumentation_gaps must contain non-empty strings"
+        )
+    instrumentation_gaps = sorted(set(raw_gaps).union(derived_gaps))
 
     artifact: dict[str, Any] = {
         "schema_version": 1,
@@ -293,13 +533,13 @@ def build_context_evaluation(raw: Mapping[str, Any]) -> dict[str, Any]:
         "needs": needs,
         "aggregate": _aggregate(needs, str(measurement_mode)),
         "comparability": source.get(
-            "comparability", {"status": "insufficient_evidence", "reasons": []}
+            "comparability",
+            {"status": "insufficient_evidence", "reasons": []},
         ),
+        "instrumentation_gaps": instrumentation_gaps,
     }
     if "operational" in source:
         artifact["operational"] = source["operational"]
-    if "instrumentation_gaps" in source:
-        artifact["instrumentation_gaps"] = source["instrumentation_gaps"]
 
     identity_material = dict(artifact)
     artifact["evaluation_identity"] = _evaluation_identity(identity_material)
