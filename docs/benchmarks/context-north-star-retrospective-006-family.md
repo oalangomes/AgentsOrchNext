@@ -2,9 +2,9 @@
 
 Status: retrospective descriptive audit for #204  
 Source study: #123 hybrid acquisition + frozen BGE composition  
-Purpose: determine which North-Star metrics can be computed from already-frozen evidence and identify instrumentation gaps without changing or rerunning the historical treatment.
+Purpose: determine which North-Star metrics and stage observations can be reconstructed from already-frozen evidence without changing or rerunning the historical treatment.
 
-This document is **not new promotion evidence** for #123. The North-Star evaluator contract and acceptable-evidence grouping were defined after the historical run, so these results are descriptive/readiness evidence only.
+This document is **not new promotion evidence** for #123. The North-Star evaluator contract and acceptable-evidence grouping were formalized after the historical run, so these results are descriptive/readiness evidence only.
 
 ## Source provenance
 
@@ -17,7 +17,7 @@ Authoritative historical study record:
 - artifact digest: `sha256:6f063da0835e1dbd00fcf8e00567b795375abce2b5f644e216f6fc116364ecdd`
 - artifact name: `benchmark-123-hybrid-rerank-evidence`
 
-The audit inspected the preserved per-scenario `evaluation.json` plus the original `source/execution.json` runtime evidence for 006/006A/006B/006C.
+The audit inspected the preserved per-scenario `evaluation.json` and original `source/execution.json` runtime evidence for 006/006A/006B/006C.
 
 ## Frozen corpus identities
 
@@ -30,34 +30,25 @@ The audit inspected the preserved per-scenario `evaluation.json` plus the origin
 
 ## Retrospective evaluator mapping
 
-The frozen 006-family Ground Truth has two semantic satisfaction buckets per scenario:
+The frozen 006-family Ground Truth contains two semantic satisfaction buckets per scenario:
 
 ```text
 implementation
 tests
 ```
 
-The benchmark `ContextNeed` contracts also contain two required Needs with those roles and `minimum_relevant = 1`.
-
-For this retrospective audit only, each required Need is therefore represented as one required-evidence group whose acceptable alternatives are the already-frozen `satisfying_sources` for that role:
+The benchmark `ContextNeed` contracts contain the same two required roles with `minimum_relevant = 1`. For this retrospective audit, each required Need is represented as one required-evidence group whose alternatives are the already-frozen `satisfying_sources` for that role:
 
 ```text
-implementation Need
-  -> any one frozen implementation satisfying source
-
-tests Need
-  -> any one frozen tests satisfying source
+implementation Need -> any one frozen implementation satisfying source
+tests Need          -> any one frozen tests satisfying source
 ```
 
-This preserves the original minimum-relevant semantics better than treating every one of the 15 retrieval GT paths as independently mandatory final-context evidence.
+This preserves the original minimum-relevant semantics better than treating all 15 retrieval GT paths as independently mandatory final-context evidence. The 15 individual GT paths remain acquisition/ranking diagnostics.
 
-The 15 individual GT paths remain acquisition/ranking diagnostics.
-
-Because this mapping is being formalized after the historical run, it MUST NOT be presented as independent holdout promotion evidence. Future controlled studies freeze evaluator annotations before evaluation.
+Because the required-evidence grouping is being formalized after the historical run, it MUST NOT be presented as independent holdout promotion evidence. Future controlled studies freeze evaluator annotations before target evaluation.
 
 ## Observed historical outcome
-
-The #123 R0 hybrid candidate pools recovered:
 
 | Scenario | GT in hybrid candidate pool | Required Needs | Need outcome | Final ContextView |
 |---|---:|---:|---|---|
@@ -67,27 +58,25 @@ The #123 R0 hybrid candidate pools recovered:
 | 006C | 3/3 | 2 | 2 unresolved | absent |
 | **Total** | **14/15** | **8** | **8 unresolved** | **0/4 produced** |
 
-The runtime `context_resolution` reports also contain selected candidate evidence, while every required Need remains unresolved and every final `context_view` is `null`.
-
-This is an important boundary observation:
+The frozen runtime evidence therefore proves:
 
 ```text
 high candidate opportunity
 !=
-Need satisfaction
+Resolver selection
+!=
+RequirementSatisfaction
 !=
 ContextView production
 ```
 
-It does not establish that retrieval was bad. It establishes that retrieval-local success alone was insufficient to describe the final governed context outcome in this frozen study.
+It does not establish that retrieval was bad. It establishes that retrieval-local success alone was insufficient to describe final governed context quality.
 
 ## Retrospective North-Star metrics
 
-Given the mapping above and the actual final runtime state:
-
 ### Required Evidence Coverage at ContextView
 
-No scenario produced a `ContextView`, so no required-evidence group reached that boundary.
+No scenario produced a `ContextView`:
 
 ```text
 006  = 0/2
@@ -97,13 +86,11 @@ No scenario produced a `ContextView`, so no required-evidence group reached that
 suite = 0/8 = 0.0
 ```
 
-This is a final-context metric. It does not replace the historical 14/15 candidate-pool retrieval result.
+This final-context metric does not replace the historical 14/15 candidate-pool result.
 
 ### Useful Context Yield
 
-Not applicable for all four scenarios.
-
-There is no bounded final `ContextView` and therefore no final-context token/item denominator:
+Not applicable for all four scenarios because no bounded final `ContextView` exists and therefore no final-context denominator exists:
 
 ```text
 UsefulContextYield = N/A
@@ -113,70 +100,84 @@ Reporting `0.0` would incorrectly imply that a produced ContextView consisted en
 
 ### Unresolved Need Rate
 
-All eight required Needs remained explicitly unresolved:
-
 ```text
 UnresolvedNeedRate = 8/8 = 1.0
 ```
 
 ### False Coverage Rate
 
-No Need was reported as covered/satisfied, so the North-Star false-coverage denominator is zero:
+No Need was reported satisfied, so the denominator is zero:
 
 ```text
 FalseCoverageRate = N/A
 ```
 
-This MUST NOT be conflated with the historical benchmark validator's `false_coverage_total = 0`; the two metrics answer different questions.
+This MUST NOT be conflated with the historical validator's `false_coverage_total`; the metrics answer different questions.
 
-### Irrelevant Context Ratio / Duplicate Context Ratio
+### Irrelevant / Duplicate Context Ratios
 
-Not applicable at the final ContextView boundary because no ContextView was produced.
+Not applicable at the final ContextView boundary because no ContextView was produced. Candidate-pool duplication/noise remains a retrieval diagnostic, not the same metric.
 
-Candidate-pool duplication/noise can still be studied as a retrieval diagnostic, but it is not the same metric.
+## Stage-attribution readiness — corrected after artifact inspection
 
-## Stage-attribution readiness
+The preserved `execution.json` contains more exact stage evidence than the first audit assumed.
 
-The frozen artifacts contain meaningful evidence at several boundaries, but not every attribution can be reconstructed losslessly per Need.
-
-| Boundary | Historical evidence | Readiness for #204 |
+| Boundary | Persisted evidence | Readiness for #204 |
 |---|---|---|
-| acquisition | per-Need captured hybrid candidate pools and GT ranks | **EXACT** for candidate presence/rank diagnostics |
-| ranking/fusion | R0 hybrid ordering and R1 reranked ordering | **EXACT** for frozen study ordering diagnostics |
-| Resolver selection | global selected evidence plus coverage audit | **PARTIAL** for per-Need loss attribution |
-| satisfaction | Need status/evidence refs and coverage `satisfied_by` | **EXACT** for the observed unresolved/satisfied outcome |
-| ContextProjector | final `context_view` plus runtime stop state | **EXACT** for whether a ContextView existed; insufficient to attribute every missing item when satisfaction already failed |
-| executor | Tripwire/context-only study; executor not called | **NOT APPLICABLE** for executor-quality evaluation |
+| acquisition | provider candidates plus `candidate_order_before_cutoff` | **EXACT** for observed global candidate opportunity |
+| ranking/fusion | provider returned/admitted candidate sets and historical R0/R1 ordering evidence | **EXACT** for the frozen candidate boundary |
+| Resolver selection | `report.selected` + `need_resolution.candidate_need_associations` | **EXACT** for per-Need selected identities when both are emitted |
+| satisfaction | `need_resolution.candidate_need_evaluations` with `requirement_id`, `source`, `satisfied`, rejection/grounding fields + final Need status | **EXACT** for candidate × Need RequirementSatisfaction evidence |
+| ContextProjector | persisted `LifecycleContextView v2` supports evidence refs, projection actions, `coverage_lost`, budgets and limits | **AVAILABLE** in current contract; historical #123 never reached this boundary |
+| executor | Tripwire/context-only study; executor not called | **NOT APPLICABLE** for #123 |
 
-The evaluator MUST therefore avoid automatically classifying every missing final-context item as a ContextProjector loss. Selection and satisfaction are distinct stages.
+### Global acquisition/ranking boundary
 
-Where the artifacts prove that a required Need was unresolved before projection, the final missing ContextView is downstream consequence rather than evidence of a projection defect.
+The 006 artifact proves that Resolver selection can reuse candidates across Needs. Some candidates selected for the `tests` Need were discovered through other provider/query work and were not returned by the provider call labeled specifically for that Need.
 
-## Instrumentation gaps exposed by the retrospective
+Therefore the North-Star adapter treats Acquisition/Ranking as the **governed global candidate pool** and treats Selection/Satisfaction as **per-Need** observations:
 
-The historical evidence is strong enough to demonstrate the boundary problem but not enough to reconstruct all future North-Star metrics without ambiguity.
+```text
+global acquired/ranked candidate pool
+  -> per-Need Resolver selection
+  -> per-Need RequirementSatisfaction
+  -> bounded ContextView
+```
 
-Current gaps relevant to future controlled runs:
+This avoids falsely classifying legitimate cross-Need cooperation as evidence invented after ranking.
 
-1. durable per-Need identity mapping for evidence after Resolver selection;
-2. explicit satisfying-evidence identities at the satisfaction boundary, separate from generic selected candidates;
-3. final ContextView item identities and token accounting in a directly evaluator-consumable form;
-4. explicit projection loss/truncation reasons per Need/evidence when satisfying evidence does not reach ContextView;
-5. end-to-end latency/cost fields aligned to the exact evaluated context path where promotion decisions need operational guardrails.
+## What is no longer an instrumentation gap
 
-These are **instrumentation gaps**, not proof of retrieval-quality regressions.
+The artifact audit closes two gaps from the initial retrospective hypothesis:
 
-Any product/runtime instrumentation opened from this audit should capture already-existing governed facts. It must not add benchmark GT, acceptable-evidence aliases or evaluator classifications to runtime behavior.
+1. **Per-Need Resolver selection identity already exists** through `candidate_need_associations` combined with global `selected` evidence.
+2. **Per-Need satisfying-evidence identity already exists** through `candidate_need_evaluations[satisfied=true]` plus final `ContextNeed` status.
+
+No runtime contract change is justified for those facts.
+
+`LifecycleContextView v2` and `ContextProjector` telemetry also already expose the primitives needed for produced-view evaluation: evidence identities, projection actions, item token counts where available, truncation/omission reasons, lost coverage, budget usage and limits. The #204 adapter consumes those persisted facts post-execution rather than introducing a parallel ContextView schema.
+
+## Remaining instrumentation/readiness gaps
+
+The remaining gaps are narrower:
+
+- a produced ContextView may lack exact per-item token counts for some items; in that case the evaluator MUST label the result `item_weighted_approximation` instead of fabricating tokens;
+- operational latency/cost must be aligned to the exact evaluated path before a treatment can use those values as promotion guardrails;
+- generic #184 execution identity binds the payload at the parent `GovernedBenchmarkEvidence` envelope; driver-local `ContextEvaluationEvidence` may have null parent execution/manifest IDs when the runner does not propagate them, but MUST preserve its own repository/corpus/treatment/evaluator identities;
+- future artifact versions that omit any stage observation must yield `unknown` plus an instrumentation gap, not a guessed diagnosis.
+
+These are instrumentation/readiness concerns, not retrieval-quality regressions.
 
 ## What this retrospective demonstrates
 
 ### Demonstrated
 
-- the hybrid #123 acquisition had strong GT opportunity: 14/15 GT present across heterogeneous candidate pools;
-- all eight required ContextNeeds nevertheless remained unresolved in the original runtime artifacts;
+- hybrid #123 exposed 14/15 GT items across heterogeneous candidate pools;
+- all eight required ContextNeeds nevertheless remained unresolved;
 - none of the four scenarios produced a final ContextView;
-- retrieval-local recall therefore did not describe final governed context quality;
-- selection, satisfaction and final projection must remain independently observable.
+- acquisition recall did not describe final governed context quality;
+- the existing runtime already persists exact per-Need Resolver selection and RequirementSatisfaction evidence needed by the #204 adapter;
+- global acquisition/ranking and per-Need selection/satisfaction are distinct boundaries.
 
 ### Not demonstrated
 
@@ -185,37 +186,29 @@ This retrospective does not prove:
 - that hybrid retrieval regressed;
 - that ContextProjector caused the unresolved Needs;
 - that BGE caused the lack of ContextView;
-- that the historical run should be reclassified for product promotion;
-- that all 15 GT paths should have been mandatory final ContextView items;
-- that runtime behavior should be modified to optimize these retrospective annotations.
+- that the historical #123 promotion decision should change;
+- that all 15 GT paths should be mandatory final ContextView items;
+- that runtime behavior should be modified to optimize retrospective annotations.
 
 ## Impact on #204
 
-The historical audit validates the need for a bounded ContextView North Star while also refining its diagnostic path to:
+The evidence supports the diagnostic path:
 
 ```text
 ContextNeed
-  -> Acquisition
-  -> Ranking / Fusion
-  -> Resolver Selection
-  -> Satisfaction
+  -> global Acquisition
+  -> global Ranking / Fusion
+  -> per-Need Resolver Selection
+  -> per-Need RequirementSatisfaction
   -> ContextProjector
   -> ContextView
   -> Executor
 ```
 
-The first evaluator implementation must preserve these boundaries and return `unknown`/instrumentation-gap when historical or future evidence cannot isolate the loss stage.
+The adapter must derive stage attribution from persisted evidence and return `unknown`/instrumentation-gap whenever a boundary cannot be proven.
 
 ## Next controlled proof
 
-After the evaluator contract is validated and the minimum required observations are available, run at least one study through the governed #184 benchmark executor with evaluator annotations frozen before target evaluation.
+The evaluator is now integrated post-execution into the governed 006-family wrappers. The next controlled run through #184 should freeze evaluator annotations before target evaluation and verify that the copied payload contains `context-evaluation.json` alongside the runtime/validation artifacts.
 
-The goal of that run is not to make a retrieval treatment win. It is to prove that the same evidence envelope can reproducibly answer:
-
-- what entered acquisition;
-- what survived ranking/fusion;
-- what was selected;
-- what satisfied the Need;
-- what reached the bounded ContextView;
-- what was lost and at which evidenced boundary;
-- what the final context quality was under the frozen budget.
+The goal is not to make a retrieval treatment win. It is to prove that one governed evidence envelope can reproducibly answer what entered acquisition, what survived ranking/fusion, what was selected, what satisfied each Need, what reached the bounded ContextView, and which evidenced boundary lost required context.
