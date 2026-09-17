@@ -51,6 +51,7 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
+        "sap.commerce.spring-wiring",
     ]
 
     manifest_document = next(item for item in result.documents if item.path == "manifest.json")
