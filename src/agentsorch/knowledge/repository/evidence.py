@@ -59,6 +59,8 @@ class SymbolEvidence:
     decorators: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize observed symbol evidence."""
+
         return {
             "name": self.name,
             "qualified_name": self.qualified_name,
@@ -76,6 +78,8 @@ class SymbolEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SymbolEvidence:
+        """Hydrate observed symbol evidence from a mapping."""
+
         return cls(
             name=str(value.get("name", "")),
             kind=str(value.get("kind", "unknown")),
@@ -109,6 +113,8 @@ class StructureEvidence:
         return tuple(dict.fromkeys(item.source for item in self.imports if item.source))
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize file-level structural evidence."""
+
         return {
             "module": self.module,
             "package": self.package,
@@ -119,6 +125,8 @@ class StructureEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> StructureEvidence:
+        """Hydrate file-level structural evidence from a mapping."""
+
         return cls(
             module=_optional_string(value.get("module")),
             package=_optional_string(value.get("package")),
@@ -137,10 +145,14 @@ class SectionEvidence:
     name: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize non-code section evidence."""
+
         return {"strategy": self.strategy, "kind": self.kind, "name": self.name}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SectionEvidence:
+        """Hydrate non-code section evidence from a mapping."""
+
         return cls(
             strategy=str(value.get("strategy", "unknown")),
             kind=str(value.get("kind", "unknown")),
@@ -159,6 +171,8 @@ class BehaviorEvidence:
     config_keys: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize behavioral evidence."""
+
         return {
             "methods": [item.to_mapping() for item in self.methods],
             "routes": [item.to_mapping() for item in self.routes],
@@ -169,6 +183,8 @@ class BehaviorEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> BehaviorEvidence:
+        """Hydrate behavioral evidence from a mapping."""
+
         methods: list[SymbolEvidence] = []
         raw_methods = value.get("methods", [])
         if isinstance(raw_methods, (list, tuple)):
@@ -200,6 +216,8 @@ class RelationEvidence:
     semantic: tuple[SemanticRelationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize canonical relation evidence."""
+
         return {
             "dependencies": list(self.dependencies),
             "references": [item.to_mapping() for item in self.references],
@@ -209,6 +227,8 @@ class RelationEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> RelationEvidence:
+        """Hydrate canonical relation evidence from a mapping."""
+
         return cls(
             dependencies=_strings(value.get("dependencies")),
             references=_reference_evidence(value.get("references")),
@@ -224,6 +244,8 @@ class LexicalEvidence:
     exact_identifiers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        """Normalize exact identifiers while preserving first-seen order."""
+
         normalized = tuple(
             dict.fromkeys(identifier for identifier in self.exact_identifiers if identifier)
         )
@@ -231,10 +253,14 @@ class LexicalEvidence:
             object.__setattr__(self, "exact_identifiers", normalized)
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize lexical evidence."""
+
         return {"exact_identifiers": list(self.exact_identifiers)}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> LexicalEvidence:
+        """Hydrate lexical evidence from an optional mapping."""
+
         data = value or {}
         return cls(exact_identifiers=_strings(data.get("exact_identifiers")))
 
@@ -254,6 +280,8 @@ class KnowledgeEvidence:
     semantic: tuple[SemanticEvidenceEnvelope, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the complete canonical evidence surface."""
+
         return {
             "symbol": None if self.symbol is None else self.symbol.to_mapping(),
             "structure": self.structure.to_mapping(),
@@ -268,6 +296,8 @@ class KnowledgeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> KnowledgeEvidence:
+        """Hydrate the complete canonical evidence surface from a mapping."""
+
         data = value or {}
         raw_symbol = data.get("symbol")
         raw_structure = data.get("structure")
