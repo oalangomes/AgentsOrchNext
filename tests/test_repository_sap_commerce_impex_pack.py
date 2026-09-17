@@ -74,6 +74,30 @@ def test_impex_codec_rejects_unknown_operation() -> None:
         codec.from_payload(payload)
 
 
+def test_impex_codec_rejects_unsafe_item_type_and_column_expression() -> None:
+    units = _units()
+    assert len(units) == 1
+    codec = SapCommerceImpexCodec()
+
+    unsafe_type = codec.to_payload(units[0])
+    type_evidence = unsafe_type["evidence"]
+    assert isinstance(type_evidence, dict)
+    type_evidence["item_type"] = "Product; unsafe"
+    with pytest.raises(ValueError, match="item type is not a safe structural identifier"):
+        codec.from_payload(unsafe_type)
+
+    unsafe_expression = codec.to_payload(units[0])
+    expression_evidence = unsafe_expression["evidence"]
+    assert isinstance(expression_evidence, dict)
+    columns = expression_evidence["columns"]
+    assert isinstance(columns, list)
+    first = columns[0]
+    assert isinstance(first, dict)
+    first["expression"] = "code\nSECRET_VALUE"
+    with pytest.raises(ValueError, match="column expression is not structurally safe"):
+        codec.from_payload(unsafe_expression)
+
+
 def test_impex_source_interpreter_claims_data_only_source_without_raw_fallback(
     tmp_path,
 ) -> None:
