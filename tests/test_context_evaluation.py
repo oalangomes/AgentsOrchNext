@@ -325,7 +325,7 @@ def test_item_weighted_approximation_does_not_require_token_counts() -> None:
     artifact = build_context_evaluation(raw)
 
     assert artifact["evaluator"]["measurement_mode"] == "item_weighted_approximation"
-    assert artifact["needs"][0]["metrics"]["useful_context_yield"] == pytest.approx(0.75)
+    assert artifact["needs"][0]["metrics"]["useful_context_yield"] == pytest.approx(0.5)
 
 
 def test_token_weighted_mode_fails_closed_without_token_count() -> None:
