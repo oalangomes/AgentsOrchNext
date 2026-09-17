@@ -188,7 +188,7 @@ class SapCommerceTypeSystemEnricher:
     """Project ``*-items.xml`` facts into typed evidence and generic relations."""
 
     indexing_contract_id = "sap.commerce.type-system"
-    indexing_contract_version = "1"
+    indexing_contract_version = "2"
 
     def __init__(self) -> None:
         self.codec = SapCommerceTypeSystemCodec()
@@ -198,11 +198,18 @@ class SapCommerceTypeSystemEnricher:
         source: SafeSource,
         document: KnowledgeDocument,
     ) -> KnowledgeDocument:
-        """Attach bounded typed type-system evidence without changing core indexing."""
+        """Attach only type-system units owned by the current canonical chunk."""
 
         if not source.relative.casefold().endswith("-items.xml"):
             return document
-        units = extract_sap_commerce_type_system_units(source.content)
+        parsed = extract_sap_commerce_type_system_units(source.content)
+        if not parsed:
+            return document
+        units = tuple(
+            unit
+            for unit in parsed
+            if document.line_start <= unit.line_start <= document.line_end
+        )
         if not units:
             return document
 
