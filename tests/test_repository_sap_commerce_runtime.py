@@ -48,10 +48,14 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
     result = runtime.indexer.index(tmp_path)
 
     assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
+    assert [item.indexing_contract_id for item in runtime.indexer.source_interpreters] == [
+        "sap.commerce.impex-source"
+    ]
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
         "sap.commerce.spring-wiring",
+        "sap.commerce.impex-header",
     ]
 
     manifest_document = next(item for item in result.documents if item.path == "manifest.json")
@@ -281,6 +285,7 @@ def test_unrelated_manifest_does_not_activate_sap_pack(tmp_path: Path) -> None:
     document = next(item for item in result.documents if item.path == "web/manifest.json")
 
     assert isinstance(runtime.indexer, SemanticDocumentRepositoryIndexer)
+    assert runtime.indexer.source_interpreters == ()
     assert runtime.indexer.semantic_enrichers == ()
     assert sap_commerce_topology_evidence_from_document(document) is None
     assert sap_commerce_type_system_evidence_from_document(document) is None
