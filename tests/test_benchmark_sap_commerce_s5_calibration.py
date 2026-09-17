@@ -54,6 +54,8 @@ def test_calibration_classifies_exact_ambiguous_and_absent_from_canonical_declar
         "ambiguous": 1,
         "absent": 1,
         "resolver_mismatches": 0,
+        "resolver_false_positives": 0,
+        "resolver_false_negatives": 0,
     }
 
 
@@ -81,3 +83,7 @@ def test_calibration_keeps_scope_as_the_only_authority_variable(tmp_path: Path) 
     assert full_summary["exact"] == 1
     assert full_summary["absent"] == 0
     assert full_summary["resolver_mismatches"] == 0
+    assert custom_summary["resolver_false_positives"] == 0
+    assert custom_summary["resolver_false_negatives"] == 0
+    assert full_summary["resolver_false_positives"] == 0
+    assert full_summary["resolver_false_negatives"] == 0
