@@ -24,6 +24,7 @@ from agentsorch.knowledge.repository.sap_commerce_items import (
     SapCommerceTypeSystemUnit,
     extract_sap_commerce_type_system_units,
 )
+from agentsorch.knowledge.repository.sap_commerce_resolution import SapCommerceCorpusResolver
 from agentsorch.knowledge.repository.sap_commerce_spring_pack import (
     SapCommerceSpringEnricher,
 )
@@ -34,6 +35,7 @@ from agentsorch.knowledge.repository.semantic import (
     encode_semantic_evidence,
 )
 from agentsorch.knowledge.repository.semantic_indexing import (
+    KnowledgeCorpusResolver,
     KnowledgeDocumentEnricher,
     KnowledgeSourceInterpreter,
 )
@@ -157,6 +159,8 @@ class SapCommerceTopologyEnricher:
     indexing_contract_version = "1"
 
     def __init__(self) -> None:
+        """Initialize the topology evidence codec."""
+
         self.codec = SapCommerceTopologyCodec()
 
     def enrich(
@@ -204,6 +208,8 @@ class SapCommerceTypeSystemEnricher:
     indexing_contract_version = "2"
 
     def __init__(self) -> None:
+        """Initialize the type-system evidence codec."""
+
         self.codec = SapCommerceTypeSystemCodec()
 
     def enrich(
@@ -245,7 +251,7 @@ class SapCommerceKnowledgePack:
     """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "4"
+    version = "5"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
@@ -289,7 +295,7 @@ class SapCommerceKnowledgePack:
         return (SapCommerceImpexSourceInterpreter(),)
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
-        """Return ordered canonical capabilities contributed by this pack."""
+        """Return ordered source-local canonical capabilities contributed by this pack."""
 
         return (
             SapCommerceTopologyEnricher(),
@@ -297,6 +303,11 @@ class SapCommerceKnowledgePack:
             SapCommerceSpringEnricher(),
             SapCommerceImpexEnricher(),
         )
+
+    def corpus_resolvers(self) -> tuple[KnowledgeCorpusResolver, ...]:
+        """Return exact corpus-wide resolvers contributed by this pack."""
+
+        return (SapCommerceCorpusResolver(),)
 
 
 def sap_commerce_topology_evidence_from_document(
