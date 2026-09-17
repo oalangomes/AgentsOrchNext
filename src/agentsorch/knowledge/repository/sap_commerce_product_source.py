@@ -55,6 +55,8 @@ class SapCommerceProductBaselineSourceProvider:
         self,
         request: RepositorySourceRequest,
     ) -> Iterator[MaterializedRepository]:
+        """Yield a proven read-only SAP Commerce product baseline workspace."""
+
         if request.branch is not None:
             raise SapCommerceProductBaselineSourceError(
                 "SAP Commerce product baselines do not have Git branches"
