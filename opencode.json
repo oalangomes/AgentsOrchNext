@@ -11,6 +11,20 @@
       ],
       "enabled": true,
       "timeout": 30000
+    },
+    "graphify": {
+      "type": "local",
+      "command": [
+        "graphify",
+        "serve"
+      ],
+      "enabled": true,
+      "timeout": 15000
+    },
+    "context7": {
+      "type": "remote",
+      "url": "https://mcp.context7.com/mcp",
+      "enabled": true
     }
   },
   "watcher": {
