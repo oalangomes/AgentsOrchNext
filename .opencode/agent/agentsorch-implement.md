@@ -43,6 +43,7 @@ permission:
     "agentsorch-architecture-guardian": allow
     "agentsorch-repository-navigation": allow
     "agentsorch-test-evidence": allow
+    "agentsorch-library-docs": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -102,9 +103,13 @@ inventing a replacement.
 
 Use `agentsorch-repository-navigation` when available, or read
 `.opencode/skills/agentsorch-repository-navigation/SKILL.md` directly. Prefer
-Serena for symbol/reference navigation and Graphify for current dependency/blast
-radius questions when a graph is available. Use broad file reads only after
-targeted tools narrow the change surface.
+Serena for symbol/reference navigation, Graphify MCP for current graph/dependency
+questions, and ast-grep for structural source queries. Use broad file reads only
+after targeted tools narrow the change surface.
+
+Use `agentsorch-library-docs` / Context7 when implementation depends on current
+third-party APIs or version-specific framework behavior. Repository-owned
+canonical docs/source remain authoritative for AgentsOrch semantics.
 
 1. read root `AGENTS.md` and `CODEX_RULES.md`;
 2. read `docs/document-authority.md`;
