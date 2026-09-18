@@ -499,6 +499,20 @@ def _git_revision(workspace: Path) -> str:
     return completed.stdout.strip()
 
 
+def _indexed_source_bytes(documents: Iterable[KnowledgeDocument]) -> int:
+    """Return indexed source bytes once per canonical source, never once per chunk."""
+
+    by_source: dict[str, int] = {}
+    for document in documents:
+        raw_size = document.metadata.get("source_size_bytes")
+        if isinstance(raw_size, bool) or not isinstance(raw_size, int) or raw_size < 0:
+            continue
+        previous = by_source.get(document.source_ref)
+        if previous is None or raw_size > previous:
+            by_source[document.source_ref] = raw_size
+    return sum(by_source.values())
+
+
 def run_scope(
     workspace: Path,
     *,
@@ -539,7 +553,7 @@ def run_scope(
             "files_evaluated": telemetry.files_evaluated,
             "files_eligible": telemetry.files_eligible,
             "files_read": telemetry.files_read,
-            "bytes_read": telemetry.bytes_read,
+            "bytes_read": _indexed_source_bytes(result.documents),
             "scan_truncated": telemetry.scan_truncated,
             "scan_traversal_complete": telemetry.scan_traversal_complete,
             "truncation_reasons": list(telemetry.truncation_reasons),
