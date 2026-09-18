@@ -10,9 +10,13 @@ REQUIRED_FILES = {
     "opencode.json": (
         "\"$schema\"",
         "\"serena\"",
+        "\"graphify\"",
+        "\"context7\"",
         "start-mcp-server",
         "--project-from-cwd",
         "--context=agent",
+        "scripts/opencode_graphify_mcp.py",
+        "https://mcp.context7.com/mcp",
     ),
     "AGENTS.md": (
         "docs/document-authority.md",
@@ -137,6 +141,8 @@ REQUIRED_FILES = {
         "opencode mcp list",
         "Serena",
         "Graphify",
+        "Context7",
+        "ast-grep",
     ),
     ".opencode/command/agentsorch-discover.md": (
         "agent: agentsorch-discover",
@@ -183,6 +189,19 @@ REQUIRED_FILES = {
         "no executor/provider call",
         "no replay side effect",
     ),
+    ".opencode/skills/agentsorch-library-docs/SKILL.md": (
+        "name: agentsorch-library-docs",
+        "Context7",
+        "third-party",
+        "not",
+        "AgentsOrch",
+    ),
+    "scripts/opencode_graphify_mcp.py": (
+        "shutil.which",
+        "graphify",
+        "graphify.serve",
+        "graphify-out/graph.json",
+    ),
 }
 
 OPENCODE_AGENT_PATHS = (
@@ -215,10 +234,14 @@ FORBIDDEN_RUNTIME_REFERENCES = (
     ".opencode/agent/agentsorch-",
     ".opencode/command/agentsorch-",
     ".opencode/skills/agentsorch-architecture-guardian",
+    ".opencode/skills/agentsorch-repository-navigation",
+    ".opencode/skills/agentsorch-test-evidence",
+    ".opencode/skills/agentsorch-library-docs",
     "agentsorch-discover",
     "agentsorch-precheck",
     "agentsorch-implement",
     "agentsorch-audit",
+    "agentsorch-library-docs",
 )
 
 CANONICAL_CLASS_OWNERS = {
@@ -262,7 +285,9 @@ def verify_opencode_project_config(failures: list[str]) -> None:
                 failures,
             )
 
-    serena = config.get("mcp", {}).get("serena", {})
+    mcp = config.get("mcp", {})
+
+    serena = mcp.get("serena", {})
     command = serena.get("command")
     if not isinstance(command, list):
         _fail("opencode.json: Serena MCP command must be an argv list", failures)
@@ -272,6 +297,26 @@ def verify_opencode_project_config(failures: list[str]) -> None:
     if not expected.issubset(set(command)):
         _fail(
             "opencode.json: Serena MCP must use project-from-cwd with generic agent context",
+            failures,
+        )
+
+    graphify = mcp.get("graphify", {})
+    graphify_command = graphify.get("command")
+    if graphify_command != ["python3", "scripts/opencode_graphify_mcp.py"]:
+        _fail(
+            "opencode.json: Graphify MCP must use the repository portable launcher",
+            failures,
+        )
+
+    context7 = mcp.get("context7", {})
+    if context7.get("type") != "remote" or context7.get("url") != "https://mcp.context7.com/mcp":
+        _fail(
+            "opencode.json: Context7 must use the official remote MCP endpoint",
+            failures,
+        )
+    if "headers" in context7 or "environment" in context7:
+        _fail(
+            "opencode.json: Context7 credentials must not be committed in repository config",
             failures,
         )
 
