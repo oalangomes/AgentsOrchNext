@@ -155,6 +155,8 @@ def _occ_controller_unit(document: KnowledgeDocument) -> SapCommerceJavaRoleUnit
     symbol = document.evidence.symbol
     if symbol is None or symbol.kind != "class":
         return None
+    if not document.line_start <= symbol.line_start <= document.line_end:
+        return None
 
     imports = document.evidence.structure.import_sources
     api_version_annotation = _matching_annotation(
