@@ -958,12 +958,13 @@ def _java_members(
     type_name: str,
     package: str | None,
 ) -> tuple[StructuralSymbolSpan, ...]:
+    """Extract class-level Java callables with balanced parameter parsing."""
+
     pattern = re.compile(
         rf"(?m)^[ \t]*(?P<prefix>(?:(?:public|protected|private|static|final|abstract|"
         rf"synchronized|native|default|strictfp)\s+)*)"
         rf"(?:(?P<return>[A-Za-z0-9_$<>\[\],.?@ ]+)\s+)?"
-        rf"(?P<name>{_JAVA_IDENTIFIER})\s*\((?P<params>[^)]*)\)\s*"
-        rf"(?:throws\s+[^{{;]+)?(?P<end>[{{;])"
+        rf"(?P<name>{_JAVA_IDENTIFIER})\s*\("
     )
     members: list[StructuralSymbolSpan] = []
     target_depth = depths[body_open] + 1
@@ -973,14 +974,28 @@ def _java_members(
         name = match.group("name")
         if name in _CONTROL_NAMES:
             continue
+
+        params_open = match.end() - 1
+        params_close = _matching_parenthesis(masked, params_open)
+        if params_close is None or params_close >= body_end:
+            continue
+        terminator = _java_member_terminator(masked, params_close + 1, body_end)
+        if terminator is None:
+            continue
+        terminator_index, terminator_char = terminator
+
         modifiers = tuple(match.group("prefix").split())
         is_constructor = name == type_name and not (match.group("return") or "").strip()
-        if match.group("end") == "{":
-            open_index = masked.find("{", match.start(), match.end())
-            matched_end = _matching_brace(masked, open_index) if open_index >= 0 else None
-            end_index = (matched_end + 1) if matched_end is not None else match.end()
+        if terminator_char == "{":
+            matched_end = _matching_brace(masked, terminator_index)
+            end_index = (
+                matched_end + 1
+                if matched_end is not None
+                else terminator_index + 1
+            )
         else:
-            end_index = match.end()
+            end_index = terminator_index + 1
+
         start_line = _line_number(content, match.start())
         annotations = _decorators_before(content, start_line)
         members.append(
@@ -993,12 +1008,58 @@ def _java_members(
                 visibility=_java_visibility(modifiers),
                 container=type_name,
                 signature=_line_signature(content, match.start(), end_index),
-                parameters=_java_parameter_names(match.group("params")),
+                parameters=_java_parameter_names(
+                    content[params_open + 1 : params_close]
+                ),
                 modifiers=modifiers,
                 annotations=annotations,
             )
         )
     return _ordered_symbols(members)
+
+
+def _matching_parenthesis(masked: str, open_index: int) -> int | None:
+    if (
+        open_index < 0
+        or open_index >= len(masked)
+        or masked[open_index] != "("
+    ):
+        return None
+    depth = 0
+    for index in range(open_index, len(masked)):
+        char = masked[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _java_member_terminator(
+    masked: str,
+    start: int,
+    body_end: int,
+) -> tuple[int, str] | None:
+    """Find the callable body/statement terminator after one balanced signature."""
+
+    index = start
+    while index < body_end:
+        char = masked[index]
+        if char in "{;":
+            return index, char
+        if not char.isspace() and not masked.startswith("throws", index):
+            return None
+        if masked.startswith("throws", index):
+            index += len("throws")
+            while index < body_end and masked[index] not in "{;":
+                index += 1
+            if index < body_end:
+                return index, masked[index]
+            return None
+        index += 1
+    return None
 
 
 def _module_from_path(path: str | None) -> str | None:
