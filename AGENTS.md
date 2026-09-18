@@ -123,17 +123,28 @@ Also respect required GitHub Actions checks.
 ## OpenCode development harness
 
 OpenCode reads this `AGENTS.md` natively. Repository-specific OpenCode tooling
-lives under `.opencode/` and maps the same shared PRECHECK/IMPLEMENT/AUDIT
-workflow onto OpenCode-native development helpers.
+lives under `.opencode/`, while root `opencode.json` configures the local
+development client (Serena MCP, local Graphify MCP, Context7 MCP and watcher
+hygiene). These files map the
+same shared PRECHECK/IMPLEMENT/AUDIT workflow onto OpenCode-native development
+helpers without becoming product/runtime semantics.
 
 The compatibility baseline uses the singular agent directory so it works with
 OpenCode 1.0.190 and current releases:
 
+- `.opencode/agent/agentsorch-discover.md`: read-only canonical discovery;
 - `.opencode/agent/agentsorch-precheck.md`: read-only PRECHECK;
 - `.opencode/agent/agentsorch-implement.md`: bounded implementation mode;
 - `.opencode/agent/agentsorch-audit.md`: read-only REVIEW/AUDIT;
-- `.opencode/skills/agentsorch-architecture-guardian/SKILL.md`: discovery bridge
-  for versions with project-skill discovery.
+- `.opencode/agent/agentsorch-doctor.md`: read-only environment diagnostics;
+- `.opencode/skills/agentsorch-architecture-guardian/SKILL.md`: architecture
+  reviewer bridge;
+- `.opencode/skills/agentsorch-repository-navigation/SKILL.md`: targeted
+  Serena/Graphify/structural navigation;
+- `.opencode/skills/agentsorch-test-evidence/SKILL.md`: behavioral test/evidence
+  workflow;
+- `.opencode/skills/agentsorch-library-docs/SKILL.md`: Context7-backed external
+  library documentation with no AgentsOrch architecture authority.
 
 When the installed OpenCode does not expose the project skill, the agents read
 `skills/agentsorch-architecture-guardian/SKILL.md` directly. The canonical skill
@@ -145,7 +156,8 @@ These files are development-only. They must never be imported into
 
 ADR 0026 governs the separate AgentsOrch **runtime** OpenCode integration. A
 governed OpenCode execution must isolate repository/user OpenCode configuration,
-including this `.opencode/` development harness, rather than inheriting it.
+including `opencode.json` and this `.opencode/` development harness, rather
+than inheriting them.
 
 ## AgentsOrch product bootstrap
 

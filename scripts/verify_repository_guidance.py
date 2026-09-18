@@ -1,11 +1,23 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = {
+    "opencode.json": (
+        "\"$schema\"",
+        "\"serena\"",
+        "\"graphify\"",
+        "\"context7\"",
+        "start-mcp-server",
+        "--project-from-cwd",
+        "--context=agent",
+        "scripts/opencode_graphify_mcp.py",
+        "https://mcp.context7.com/mcp",
+    ),
     "AGENTS.md": (
         "docs/document-authority.md",
         "agentsorch-architecture-guardian",
@@ -53,11 +65,21 @@ REQUIRED_FILES = {
     ".opencode/README.md": (
         "development tooling",
         "Compatibility baseline",
+        "Bounded implementation scope",
         "Contract Discovery Gate",
+        ".opencode/DEV_SCOPE.md",
         ".opencode/agent/",
         ".opencode/command/",
         "ADR 0026",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".opencode/DEV_SCOPE.md": (
+        "DIRECT",
+        "PRECHECKED",
+        "REVIEW_ONLY",
+        "Eligibility result",
+        "Required eligibility report",
+        "Model capability never changes a REVIEW_ONLY task",
     ),
     ".opencode/agent/agentsorch-discover.md": (
         "mode: subagent",
@@ -88,6 +110,9 @@ REQUIRED_FILES = {
         "websearch: false",
         "external_directory: deny",
         '"git push*": deny',
+        "Implementation eligibility gate",
+        ".opencode/DEV_SCOPE.md",
+        "REVIEW_ONLY",
         "Contract Discovery Gate",
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
@@ -100,9 +125,24 @@ REQUIRED_FILES = {
         "websearch: false",
         "edit: deny",
         "external_directory: deny",
+        "agentsorch-repository-navigation",
+        "agentsorch-test-evidence",
         "duplicate canonical class definitions",
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".opencode/agent/agentsorch-doctor.md": (
+        "mode: subagent",
+        "edit: false",
+        "task: false",
+        "websearch: false",
+        "edit: deny",
+        "external_directory: deny",
+        "opencode mcp list",
+        "Serena",
+        "Graphify",
+        "Context7",
+        "ast-grep",
     ),
     ".opencode/command/agentsorch-discover.md": (
         "agent: agentsorch-discover",
@@ -117,6 +157,8 @@ REQUIRED_FILES = {
     ".opencode/command/agentsorch-implement.md": (
         "agent: agentsorch-implement",
         "$ARGUMENTS",
+        ".opencode/DEV_SCOPE.md",
+        "REVIEW_ONLY",
         "Contract Discovery Gate",
     ),
     ".opencode/command/agentsorch-audit.md": (
@@ -124,10 +166,41 @@ REQUIRED_FILES = {
         "$ARGUMENTS",
         "Architecture Guardian",
     ),
+    ".opencode/command/agentsorch-doctor.md": (
+        "agent: agentsorch-doctor",
+        "OpenCode",
+        "Serena",
+    ),
     ".opencode/skills/agentsorch-architecture-guardian/SKILL.md": (
         "name: agentsorch-architecture-guardian",
         "../../../skills/agentsorch-architecture-guardian/SKILL.md",
         "thin bridge",
+    ),
+    ".opencode/skills/agentsorch-repository-navigation/SKILL.md": (
+        "name: agentsorch-repository-navigation",
+        "Serena",
+        "Graphify",
+        "ast-grep",
+        "ripgrep",
+    ),
+    ".opencode/skills/agentsorch-test-evidence/SKILL.md": (
+        "name: agentsorch-test-evidence",
+        "AC -> test(s) -> evidence/file",
+        "no executor/provider call",
+        "no replay side effect",
+    ),
+    ".opencode/skills/agentsorch-library-docs/SKILL.md": (
+        "name: agentsorch-library-docs",
+        "Context7",
+        "third-party",
+        "not",
+        "AgentsOrch",
+    ),
+    "scripts/opencode_graphify_mcp.py": (
+        "shutil.which",
+        "graphify",
+        "graphify.serve",
+        "graphify-out/graph.json",
     ),
 }
 
@@ -136,12 +209,14 @@ OPENCODE_AGENT_PATHS = (
     ".opencode/agent/agentsorch-precheck.md",
     ".opencode/agent/agentsorch-implement.md",
     ".opencode/agent/agentsorch-audit.md",
+    ".opencode/agent/agentsorch-doctor.md",
 )
 
 READ_ONLY_OPENCODE_AGENTS = (
     ".opencode/agent/agentsorch-discover.md",
     ".opencode/agent/agentsorch-precheck.md",
     ".opencode/agent/agentsorch-audit.md",
+    ".opencode/agent/agentsorch-doctor.md",
 )
 
 OPENCODE_COMMAND_PATHS = (
@@ -149,6 +224,7 @@ OPENCODE_COMMAND_PATHS = (
     ".opencode/command/agentsorch-precheck.md",
     ".opencode/command/agentsorch-implement.md",
     ".opencode/command/agentsorch-audit.md",
+    ".opencode/command/agentsorch-doctor.md",
 )
 
 FORBIDDEN_RUNTIME_REFERENCES = (
@@ -158,10 +234,14 @@ FORBIDDEN_RUNTIME_REFERENCES = (
     ".opencode/agent/agentsorch-",
     ".opencode/command/agentsorch-",
     ".opencode/skills/agentsorch-architecture-guardian",
+    ".opencode/skills/agentsorch-repository-navigation",
+    ".opencode/skills/agentsorch-test-evidence",
+    ".opencode/skills/agentsorch-library-docs",
     "agentsorch-discover",
     "agentsorch-precheck",
     "agentsorch-implement",
     "agentsorch-audit",
+    "agentsorch-library-docs",
 )
 
 CANONICAL_CLASS_OWNERS = {
@@ -186,6 +266,59 @@ def verify_required_files(failures: list[str]) -> None:
         for marker in markers:
             if marker not in content:
                 _fail(f"{relative_path}: missing marker {marker!r}", failures)
+
+
+def verify_opencode_project_config(failures: list[str]) -> None:
+    path = ROOT / "opencode.json"
+    if not path.is_file():
+        return
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        _fail(f"opencode.json: invalid JSON: {exc}", failures)
+        return
+
+    for forbidden in ("model", "small_model", "provider"):
+        if forbidden in config:
+            _fail(
+                f"opencode.json: repository development config must not pin {forbidden}",
+                failures,
+            )
+
+    mcp = config.get("mcp", {})
+
+    serena = mcp.get("serena", {})
+    command = serena.get("command")
+    if not isinstance(command, list):
+        _fail("opencode.json: Serena MCP command must be an argv list", failures)
+        return
+
+    expected = {"serena", "start-mcp-server", "--project-from-cwd", "--context=agent"}
+    if not expected.issubset(set(command)):
+        _fail(
+            "opencode.json: Serena MCP must use project-from-cwd with generic agent context",
+            failures,
+        )
+
+    graphify = mcp.get("graphify", {})
+    graphify_command = graphify.get("command")
+    if graphify_command != ["python3", "scripts/opencode_graphify_mcp.py"]:
+        _fail(
+            "opencode.json: Graphify MCP must use the repository portable launcher",
+            failures,
+        )
+
+    context7 = mcp.get("context7", {})
+    if context7.get("type") != "remote" or context7.get("url") != "https://mcp.context7.com/mcp":
+        _fail(
+            "opencode.json: Context7 must use the official remote MCP endpoint",
+            failures,
+        )
+    if "headers" in context7 or "environment" in context7:
+        _fail(
+            "opencode.json: Context7 credentials must not be committed in repository config",
+            failures,
+        )
 
 
 def verify_opencode_harness(failures: list[str]) -> None:
@@ -340,6 +473,7 @@ def verify_canonical_class_ownership(failures: list[str]) -> None:
 def main() -> int:
     failures: list[str] = []
     verify_required_files(failures)
+    verify_opencode_project_config(failures)
     verify_opencode_harness(failures)
     verify_runtime_boundary(failures)
     verify_python_namespace_collisions(failures)

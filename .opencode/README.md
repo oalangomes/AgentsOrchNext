@@ -33,6 +33,34 @@ PRECHECK/REVIEW contract.
 
 The canonical skill under `skills/` remains the source of truth either way.
 
+## Project developer configuration
+
+The repository now includes root `opencode.json` as **development-only**
+OpenCode configuration. It intentionally does not pin a model/provider.
+
+It currently:
+
+- starts the project-local Serena MCP integration with
+  `--project-from-cwd --context=agent`;
+- starts a local read-only Graphify MCP over the current
+  `graphify-out/graph.json` through `scripts/opencode_graphify_mcp.py`;
+- connects the official Context7 remote MCP endpoint for current third-party
+  library/framework documentation;
+- gives Serena/Graphify suitable startup timeouts;
+- ignores noisy build/cache/graph directories in OpenCode's file watcher.
+
+Graphify MCP requires the locally installed `graphifyy` tool to include its
+`mcp` extra. The launcher derives the Python interpreter from the installed
+`graphify` console script instead of hardcoding a developer-specific path.
+
+This configuration belongs to developing AgentsOrchNext. ADR 0026 governed
+runtime execution must isolate it rather than inherit it as runtime policy.
+
+Serena is the primary symbol/reference integration. Graphify provides repeated
+graph traversal/impact queries when a current local graph exists. ast-grep
+remains a CLI structural-search tool rather than an MCP server. Context7 is for
+external dependency docs only and never owns AgentsOrch architecture semantics.
+
 ## Development agents
 
 - `agent/agentsorch-discover.md` — read-only canonical contract discovery;
@@ -40,11 +68,30 @@ The canonical skill under `skills/` remains the source of truth either way.
 - `agent/agentsorch-implement.md` — primary implementation mode with edits
   enabled while shell/network are bounded or approval-gated;
 - `agent/agentsorch-audit.md` — read-only REVIEW/AUDIT with safe validation
-  commands.
+  commands;
+- `agent/agentsorch-doctor.md` — read-only local development-environment
+  diagnostics.
 
 The agents deliberately do not pin a model or provider. Model/provider selection
 belongs to the developer's OpenCode environment and must not become repository
 architecture.
+
+## Bounded implementation scope
+
+OpenCode is intentionally **not** the default implementation path for every
+AgentsOrchNext change.
+
+`.opencode/DEV_SCOPE.md` classifies implementation work as:
+
+- `DIRECT` — bounded work derived from existing contracts;
+- `PRECHECKED` — product/runtime work allowed only after a separate
+  discovery/PRECHECK handoff proves the slice can reuse existing canonical
+  semantics;
+- `REVIEW_ONLY` — authority-defining or cross-cutting work where OpenCode may
+  discover, precheck and audit, but must not edit.
+
+The classification is semantic, not path-based. Diff size and model strength do
+not lower the risk class.
 
 ## Slash commands
 
@@ -54,7 +101,9 @@ For repeatable workflows, compatibility-baseline project commands live under
 - `/agentsorch-discover <task>` — produce the Contract Discovery Report;
 - `/agentsorch-precheck <task>` — run canonical Architecture Guardian PRECHECK;
 - `/agentsorch-implement <task>` — implement one prechecked slice;
-- `/agentsorch-audit <scope>` — audit a diff/branch/task without editing.
+- `/agentsorch-audit <scope>` — audit a diff/branch/task without editing;
+- `/agentsorch-doctor` — verify OpenCode, Serena/MCP, optional Graphify,
+  GitHub CLI and Python quality-tool readiness.
 
 These commands intentionally do not pin a model. Select the desired model in the
 OpenCode environment (for example through `/models`) before running them.
@@ -110,7 +159,23 @@ Do not encode current vendor/model names into repository architecture. The model
 market changes faster than this repository's contracts; use OpenCode's current
 `/models` catalogue and developer-local configuration.
 
-## Development skill bridge
+## Development skills
+
+OpenCode can load focused project skills on demand:
+
+- `agentsorch-architecture-guardian` — bridge to the canonical repository
+  architecture reviewer;
+- `agentsorch-repository-navigation` — targeted Serena/Graphify/ast-grep/ripgrep
+  navigation before broad reads;
+- `agentsorch-test-evidence` — behavioral and negative-evidence test workflow;
+- `agentsorch-library-docs` — Context7-backed current documentation for
+  third-party libraries/frameworks with an explicit AgentsOrch authority
+  boundary.
+
+For compatibility with older OpenCode installations, the agents can read these
+project `SKILL.md` files directly when project-skill discovery is unavailable.
+
+### Architecture Guardian bridge
 
 `.opencode/skills/agentsorch-architecture-guardian/SKILL.md` is a thin discovery
 bridge for OpenCode versions that support project skills. It points to the
@@ -138,16 +203,57 @@ repository .opencode tooling
 AgentsOrch governed OpenCode execution configuration
 ```
 
+## Local readiness
+
+From OpenCode, run:
+
+```text
+/agentsorch-doctor
+```
+
+Outside OpenCode, the most useful manual checks are:
+
+```bash
+opencode --version
+opencode mcp list
+serena --help
+graphify --version
+ast-grep --version
+```
+
+If Serena is not available on `PATH`, install/configure it before relying on
+semantic navigation. The repository already owns `.serena/project.yml`.
+
+For local Graphify MCP support, the installed Graphify version must include its
+`mcp` extra. `/agentsorch-doctor` should preserve the detected local version
+when suggesting a reinstall so enabling MCP does not silently upgrade Graphify.
+
+Then rebuild/update `graphify-out/graph.json` as usual.
+
+Context7 uses its official remote MCP endpoint and keeps credentials out of the
+repository. If OpenCode reports that authentication is required, run:
+
+```bash
+opencode mcp auth context7
+```
+
+Graphify degrades to CLI/source navigation when its MCP cannot start. Context7
+is needed only when a task depends on current third-party documentation.
+
 ## Workflow
 
 For material architecture/runtime changes:
 
-1. run `/agentsorch-discover <task>`;
-2. run `/agentsorch-precheck <task>` and resolve every blocker;
-3. perform the scoped change with `/agentsorch-implement <task>`;
-4. run `/agentsorch-audit <scope>`;
-5. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
-6. keep the PR `AC -> test(s) -> evidence/file` matrix current.
+1. classify the task using `.opencode/DEV_SCOPE.md`;
+2. run `/agentsorch-discover <task>`;
+3. run `/agentsorch-precheck <task>` and resolve every blocker;
+4. invoke `/agentsorch-implement <task>` only for `DIRECT` or eligible
+   `PRECHECKED` work;
+5. for `REVIEW_ONLY`, hand implementation to the explicitly selected
+   implementation path and keep OpenCode read-only;
+6. run `/agentsorch-audit <scope>`;
+7. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+8. keep the PR `AC -> test(s) -> evidence/file` matrix current.
 
 For a truly small mechanical change, discovery/precheck can be proportionate,
 but canonical ownership and namespace-collision checks still apply before
