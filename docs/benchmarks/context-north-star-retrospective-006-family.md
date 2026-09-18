@@ -207,6 +207,83 @@ ContextNeed
 
 The adapter must derive stage attribution from persisted evidence and return `unknown`/instrumentation-gap whenever a boundary cannot be proven.
 
+## Additional governed evidence — #221 post-#242 portability campaign
+
+Issue #221 produced a second, stronger retrospective source after the #123 study: nine governed hybrid runs using the same frozen 006A/006B/006C BenchmarkSpecs across Solr, OpenSearch and Qdrant.
+
+These runs were executed after #242, under the governed executor, with candidate budget 80 and RRF k=60 frozen. They were portability/reproducibility smokes, not backend-promotion experiments.
+
+### Governed run identities
+
+| Scenario | Solr | OpenSearch | Qdrant |
+|---|---|---|---|
+| 006A | `35270262565` | `35270273225` | `35270285546` |
+| 006B | `35270289294` | `35270297032` | `35270302958` |
+| 006C | `35270311369` | `35270319438` | `35270326619` |
+
+All nine runs completed with governed evidence status `success` and validation status `valid`.
+
+### Stage observations reconstructed from the frozen artifacts
+
+| Scenario/backend | GT recovered | GT marked `selected_as_evidence` | Required Needs | Final Need status | Final ContextView |
+|---|---:|---:|---:|---|---|
+| 006A / Solr | 4/5 | 4/5 | 2 | 2 unresolved | absent |
+| 006A / OpenSearch | 4/5 | 4/5 | 2 | 2 unresolved | absent |
+| 006A / Qdrant | 5/5 | 5/5 | 2 | 2 unresolved | absent |
+| 006B / Solr | 4/4 | 3/4 | 2 | 2 unresolved | absent |
+| 006B / OpenSearch | 4/4 | 3/4 | 2 | 2 unresolved | absent |
+| 006B / Qdrant | 4/4 | 4/4 | 2 | 2 unresolved | absent |
+| 006C / Solr | 3/3 | 2/3 | 2 | 2 unresolved | absent |
+| 006C / OpenSearch | 3/3 | 2/3 | 2 | 2 unresolved | absent |
+| 006C / Qdrant | 3/3 | 3/3 | 2 | 2 unresolved | absent |
+
+Every run recorded `false_coverage_total = 0` in the historical 006-family validator. Initial and final GT recovery were identical in all nine runs, so bounded follow-up added no new GT recovery in this campaign.
+
+The 006A acquisition difference is concrete: Solr/OpenSearch did not recover `src/app/dashboard/page.tsx`, while Qdrant did. In 006B and 006C all backends recovered the full GT set, although the validator's `selected_as_evidence` count still differed by backend.
+
+### North-Star interpretation
+
+Across the nine governed runs:
+
+```text
+candidate acquisition can be complete
+  !=
+all GT marked selected_as_evidence
+  !=
+ContextNeed satisfaction
+  !=
+ContextView production
+```
+
+The strongest examples are 006B and 006C:
+
+- 006B: every backend recovered 4/4 GT, but all six required Needs across the three runs remained unresolved and no ContextView was produced;
+- 006C: every backend recovered 3/3 GT, but all six required Needs across the three runs remained unresolved and no ContextView was produced.
+
+This is direct evidence for #204's stage separation. It is not evidence that retrieval should be retuned.
+
+### Retrospective North-Star metrics for the #221 campaign
+
+Because no run produced a final ContextView:
+
+```text
+RequiredEvidenceCoverage@ContextView = 0/18 required Needs
+UsefulContextYield                  = N/A
+UnresolvedNeedRate                  = 18/18 = 1.0
+FalseCoverageRate                   = N/A
+```
+
+The North-Star false-coverage denominator is zero because no Need was reported covered/satisfied. This is distinct from the 006-family validator's `false_coverage_total = 0`.
+
+### Impact on attribution work
+
+The #221 evidence strengthens the boundary between #204 and #202:
+
+- #204 owns the metric/evaluation contract and the distinction between acquisition opportunity and bounded final-context quality;
+- #202 should own reusable diagnostic attribution of *why* selected/recovered evidence did not become satisfying evidence or a ContextView.
+
+The campaign does not justify changing Resolver or satisfaction semantics inside #204. It justifies preserving the stage boundary and carrying exact persisted observations into the evaluator.
+
 ## Next controlled proof
 
 The evaluator is now integrated post-execution into the governed 006-family wrappers. The next controlled run through #184 should freeze evaluator annotations before target evaluation and verify that the copied payload contains `context-evaluation.json` alongside the runtime/validation artifacts.
