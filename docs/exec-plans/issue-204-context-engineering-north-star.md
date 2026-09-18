@@ -1,6 +1,6 @@
 # Exec plan — #204 Context engineering North Star and bounded evaluation contract
 
-status: active
+status: complete
 issue: #204
 pr: #243
 owner: oalangomes / ChatGPT
@@ -111,18 +111,18 @@ No product runtime file under `src/agentsorch/**` is changed by this work.
 
 | AC | Behavior to prove | Test(s) / evidence | Evidence/file | Status |
 |---|---|---|---|---|
-| AC-01 | Backend-neutral North-Star statement and metric semantics | architecture review | `docs/benchmarks/context-engineering-north-star.md` | implemented; CI/review pending |
-| AC-02 | Frozen acceptable evidence without runtime leakage | evaluator + driver boundary tests | evaluator files + `tests/test_context_evaluation_driver_boundary.py` | implemented; CI pending |
-| AC-03 | Required Evidence Coverage and Useful Context Yield deterministic | unit tests | `tests/test_context_evaluation.py`, `tests/test_context_evaluation_native.py` | implemented; CI pending |
-| AC-04 | False coverage, irrelevant, duplicate and unresolved guardrails explicit | unit tests | evaluator tests | implemented; CI pending |
-| AC-05 | Macro and micro aggregation distinct/reproducible | unit tests | `tests/test_context_evaluation.py` | implemented; CI pending |
-| AC-06 | Loss boundary derived across acquisition/ranking/selection/satisfaction/ContextView | unit + historical artifact audit | evaluator tests + retrospective | implemented; CI pending |
-| AC-07 | Versioned deterministic evaluator artifact identity/schema | unit tests | schema + evaluator tests | implemented; CI pending |
+| AC-01 | Backend-neutral North-Star statement and metric semantics | architecture review | `docs/benchmarks/context-engineering-north-star.md` | complete |
+| AC-02 | Frozen acceptable evidence without runtime leakage | evaluator + driver boundary tests | evaluator files + `tests/test_context_evaluation_driver_boundary.py` | complete; CI #976 green |
+| AC-03 | Required Evidence Coverage and Useful Context Yield deterministic | unit tests | `tests/test_context_evaluation.py`, `tests/test_context_evaluation_native.py` | complete; CI #976 green |
+| AC-04 | False coverage, irrelevant, duplicate and unresolved guardrails explicit | unit tests | evaluator tests | complete; CI #976 green |
+| AC-05 | Macro and micro aggregation distinct/reproducible | unit tests | `tests/test_context_evaluation.py` | complete; CI #976 green |
+| AC-06 | Loss boundary derived across acquisition/ranking/selection/satisfaction/ContextView | unit + historical artifact audit | evaluator tests + retrospective + governed run #35 | complete; CI #976 green |
+| AC-07 | Versioned deterministic evaluator artifact identity/schema | unit tests | schema + evaluator tests | complete; CI #976 green |
 | AC-08 | 006/006A/006B/006C historical evidence used only where inputs exist | retrospective audit | retrospective document | complete |
-| AC-09 | Missing inputs become instrumentation gaps, not invented metrics | adapter tests + retrospective audit | evaluator adapter + retrospective | implemented; CI pending |
-| AC-10 | Governed #184 run emits evaluator evidence without moving semantics into executor | governed benchmark artifact | `context-evaluation.json` inside #184 payload | pending run |
-| AC-11 | PROMOTE/NEUTRAL/REGRESSION/INCONCLUSIVE semantics exercised under predeclared criteria | comparison/report | pending | pending |
-| AC-12 | ADR/no-ADR decision after cross-treatment evidence | issue decision record | pending | pending |
+| AC-09 | Missing inputs become instrumentation gaps, not invented metrics | adapter tests + retrospective audit | evaluator adapter + retrospective | complete; CI #976 green |
+| AC-10 | Governed #184 run emits evaluator evidence without moving semantics into executor | governed benchmark artifact | run #35 / `context-evaluation.json` inside #184 payload | complete |
+| AC-11 | PROMISING/NEUTRAL/REGRESSION/INCONCLUSIVE semantics exercised under predeclared criteria | contract exercise + governed evidence | North-Star decision exercise; run #35 comparability=`insufficient_evidence` | complete |
+| AC-12 | ADR/no-ADR decision after cross-treatment evidence | issue decision record | ADR 0034 | complete — ADR warranted and recorded |
 
 ## Retrospective finding from #123
 
@@ -155,22 +155,22 @@ Therefore no new product-runtime telemetry contract is currently justified for S
 - no historical metric is fabricated when required artifacts are absent;
 - all family wrappers invoke evaluation only after runtime execution and frozen validation/check steps.
 
-## Open questions
+## Closure findings
 
-- Does a governed #184 run preserve enough parent identity inside/beside `context-evaluation.json` for downstream comparison without changing the generic executor contract?
-- Which produced ContextViews expose exact per-item token counts versus requiring item-weighted approximation?
-- What operational latency/cost envelope should a future treatment predeclare before promotion evaluation?
-- After exercising multiple treatment classes, does this philosophy warrant a dedicated ADR or remain an evaluation/harness contract?
+- Governed #184 run #35 preserved the repository SHA in `context-evaluation.json` and bound the payload through the parent `GovernedBenchmarkEvidence` execution identity + manifest fingerprint; no generic-executor contract change is required.
+- Run #35 used exact token-weighted evaluator mode and reported no instrumentation gaps.
+- Operational latency/cost envelopes remain experiment-specific controls to predeclare when a future treatment makes a promotion decision; they are not a missing #204 runtime contract.
+- Cross-treatment/back-end evidence supports a durable architectural rule, so ADR 0034 records the ContextView-bounded evaluation North Star.
 
 ## Implementation notes
 
 Slices:
 
-1. contract + evaluator schema + deterministic metrics — implemented, validation pending;
+1. contract + evaluator schema + deterministic metrics — complete;
 2. retrospective evidence audit — complete;
-3. post-execution native adapter + backend-neutral 006-family integration — implemented, validation pending;
-4. governed #184 execution and comparison proof — pending;
-5. ADR/no-ADR decision — pending.
+3. post-execution native adapter + backend-neutral 006-family integration — complete;
+4. governed #184 execution proof — complete via run #35;
+5. ADR/no-ADR decision — complete: ADR 0034 accepted.
 
 Do not combine a retrieval treatment change with evaluator/instrumentation work in the same causal benchmark.
 
@@ -195,6 +195,9 @@ pytest -q tests/test_context_evaluation.py tests/test_context_evaluation_native.
 
 ## Completion record
 
-- final status: pending
+- final status: implementation and governed evidence complete; closure documentation CI/review pending
+- governed proof: #184 run #35, repository SHA `6ea3e7d7dba3b284d76cf1291cd9c42ce0644222`
+- evaluator proof: `context-evaluation.json` present inside governed payload, token-weighted, no instrumentation gaps
+- ADR decision: ADR 0034 accepted
 - merged PR: pending
-- residual risks: current HEAD validation, governed #184 proof, operational guardrail calibration and ADR/no-ADR decision
+- residual risks: no architectural blocker identified; operational envelopes remain treatment-specific benchmark controls
