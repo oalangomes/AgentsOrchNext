@@ -54,6 +54,7 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
+        "sap.commerce.java-role",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
     ]
