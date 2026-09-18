@@ -14,7 +14,6 @@ from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     RepositoryIndexConfig,
 )
-from agentsorch.knowledge.repository.safe_scan import SafeSource
 from agentsorch.knowledge.repository.sap_commerce_java_pack import (
     sap_commerce_java_role_evidence_from_document,
 )
