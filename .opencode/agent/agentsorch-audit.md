@@ -37,6 +37,7 @@ permission:
     "agentsorch-architecture-guardian": allow
     "agentsorch-repository-navigation": allow
     "agentsorch-test-evidence": allow
+    "agentsorch-library-docs": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -50,10 +51,11 @@ agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 Audit the change; do not implement fixes unless the user starts a separate
 implementation task.
 
-Use `agentsorch-repository-navigation` for targeted symbol/dependency inspection
-and `agentsorch-test-evidence` when judging behavioral proof. If project skill
-discovery is unavailable, read those `.opencode/skills/**/SKILL.md` files
-directly.
+Use `agentsorch-repository-navigation` for Serena/Graphify/ast-grep targeted
+inspection and `agentsorch-test-evidence` when judging behavioral proof. Use
+`agentsorch-library-docs` / Context7 only to verify external dependency/API
+claims. If project skill discovery is unavailable, read those
+`.opencode/skills/**/SKILL.md` files directly.
 
 1. read root `AGENTS.md`, `CODEX_RULES.md` and `docs/document-authority.md`;
 2. establish exact review scope: issue/task, branch/diff/PR and active exec plan;
