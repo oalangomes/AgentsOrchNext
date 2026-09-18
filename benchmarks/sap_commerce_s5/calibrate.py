@@ -102,12 +102,15 @@ class Observation:
 DeclarationIndex = dict[str, set[tuple[object, ...]]]
 
 
-def _scope_include_patterns(scope: str) -> tuple[str, ...]:
+def _scope_include_patterns(
+    scope: str,
+    source_patterns: tuple[str, ...] = _CALIBRATION_SOURCE_PATTERNS,
+) -> tuple[str, ...]:
     if scope == _SCOPE_FULL:
-        return _CALIBRATION_SOURCE_PATTERNS
+        return source_patterns
     if scope == _SCOPE_CUSTOM:
         return tuple(
-            f"hybris/bin/custom/**/{pattern}" for pattern in _CALIBRATION_SOURCE_PATTERNS
+            f"hybris/bin/custom/**/{pattern}" for pattern in source_patterns
         )
     raise ValueError(f"unsupported calibration scope: {scope!r}")
 
@@ -120,10 +123,11 @@ def _build_indexer(
     max_files: int,
     max_file_bytes: int,
     max_total_bytes: int,
+    source_patterns: tuple[str, ...] = _CALIBRATION_SOURCE_PATTERNS,
 ) -> SemanticDocumentRepositoryIndexer:
     pack = SapCommerceKnowledgePack()
     config = RepositoryIndexConfig(
-        include_patterns=_scope_include_patterns(scope),
+        include_patterns=_scope_include_patterns(scope, source_patterns),
         exclude_patterns=tuple(
             dict.fromkeys(
                 (
@@ -537,6 +541,7 @@ def run_scope(
     max_files: int,
     max_file_bytes: int,
     max_total_bytes: int,
+    source_patterns: tuple[str, ...] = _CALIBRATION_SOURCE_PATTERNS,
 ) -> dict[str, object]:
     """Run one controlled corpus scope and return aggregate evidence only."""
 
@@ -550,6 +555,7 @@ def run_scope(
         max_files=max_files,
         max_file_bytes=max_file_bytes,
         max_total_bytes=max_total_bytes,
+        source_patterns=source_patterns,
     )
     result = indexer.index(workspace)
     telemetry = result.telemetry
@@ -586,6 +592,8 @@ def run_calibration(
     max_files: int,
     max_file_bytes: int,
     max_total_bytes: int,
+    source_patterns: tuple[str, ...] = _CALIBRATION_SOURCE_PATTERNS,
+    diagnostic_only: bool = False,
 ) -> dict[str, object]:
     """Run reproducible S5 calibration for one or more controlled corpus scopes."""
 
@@ -605,6 +613,7 @@ def run_calibration(
             max_files=max_files,
             max_file_bytes=max_file_bytes,
             max_total_bytes=max_total_bytes,
+            source_patterns=source_patterns,
         )
         for scope in scopes
     ]
@@ -619,7 +628,7 @@ def run_calibration(
             "revision": revision,
         },
         "controlled_variables": {
-            "source_kinds": list(_CALIBRATION_SOURCE_PATTERNS),
+            "source_kinds": list(source_patterns),
             "scope_order": list(scopes),
             "max_files": max_files,
             "max_file_bytes": max_file_bytes,
@@ -627,7 +636,8 @@ def run_calibration(
         },
         "runs": runs,
         "resolver_mismatches": mismatch_total,
-        "publishable": mismatch_total == 0,
+        "diagnostic_only": diagnostic_only,
+        "publishable": mismatch_total == 0 and not diagnostic_only,
     }
 
 
@@ -651,6 +661,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-files", type=int, default=100_000)
     parser.add_argument("--max-file-bytes", type=int, default=16_000_000)
     parser.add_argument("--max-total-bytes", type=int, default=1_500_000_000)
+    parser.add_argument(
+        "--spring-only-diagnostic",
+        action="store_true",
+        help="admit only XML to diagnose Spring resolver mismatches; never publish this run",
+    )
     return parser
 
 
@@ -660,6 +675,7 @@ def main() -> int:
     args = _parser().parse_args()
     scopes = _SCOPES if args.scope == "both" else (args.scope,)
     expected_revision = args.expected_revision or None
+    source_patterns = ("*.xml",) if args.spring_only_diagnostic else _CALIBRATION_SOURCE_PATTERNS
     payload = run_calibration(
         args.workspace,
         scopes=scopes,
@@ -668,6 +684,8 @@ def main() -> int:
         max_files=args.max_files,
         max_file_bytes=args.max_file_bytes,
         max_total_bytes=args.max_total_bytes,
+        source_patterns=source_patterns,
+        diagnostic_only=args.spring_only_diagnostic,
     )
     rendered = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     if args.output is not None:
