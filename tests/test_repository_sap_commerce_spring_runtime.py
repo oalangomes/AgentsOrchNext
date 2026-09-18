@@ -47,6 +47,7 @@ def test_spring_wiring_flows_through_canonical_evidence_and_projection(
     assert [item.indexing_contract_id for item in runtime.indexer.semantic_enrichers] == [
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
+        "sap.commerce.java-role",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
     ]
