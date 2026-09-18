@@ -124,6 +124,14 @@ literal already preserved in canonical `SymbolEvidence.annotations`, introduce o
 extend a generic Java annotation-evidence contract first. Do not add a SAP-only raw
 source parser as a shortcut.
 
+Projection v3 currently exposes this pack through the existing generic
+`semantic_kind:sap.commerce:java-role` structural token, while the concrete
+`occ-controller` value remains inside canonical evidence. S6 must not add a
+SAP-specific projected field or misuse relation evidence merely to make that value
+searchable. Measure an OCC-specific retrieval scenario first; if direct role-value
+retrieval is materially missing, evolve a backend-neutral generic semantic facet/token
+contract in a separate slice.
+
 ## Validation
 
 ```bash
