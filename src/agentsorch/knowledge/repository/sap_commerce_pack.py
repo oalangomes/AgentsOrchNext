@@ -24,6 +24,9 @@ from agentsorch.knowledge.repository.sap_commerce_items import (
     SapCommerceTypeSystemUnit,
     extract_sap_commerce_type_system_units,
 )
+from agentsorch.knowledge.repository.sap_commerce_java_pack import (
+    SapCommerceJavaRoleEnricher,
+)
 from agentsorch.knowledge.repository.sap_commerce_resolution import SapCommerceCorpusResolver
 from agentsorch.knowledge.repository.sap_commerce_spring_pack import (
     SapCommerceSpringEnricher,
@@ -251,7 +254,7 @@ class SapCommerceKnowledgePack:
     """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "5"
+    version = "6"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
@@ -300,6 +303,7 @@ class SapCommerceKnowledgePack:
         return (
             SapCommerceTopologyEnricher(),
             SapCommerceTypeSystemEnricher(),
+            SapCommerceJavaRoleEnricher(),
             SapCommerceSpringEnricher(),
             SapCommerceImpexEnricher(),
         )
