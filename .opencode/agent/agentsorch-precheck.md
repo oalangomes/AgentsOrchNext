@@ -28,6 +28,7 @@ permission:
     "*": deny
     "agentsorch-architecture-guardian": allow
     "agentsorch-repository-navigation": allow
+    "agentsorch-library-docs": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -41,8 +42,10 @@ agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 Before any material implementation:
 
 Use `agentsorch-repository-navigation` when available, or read its project
-`SKILL.md` directly. Use Serena/Graphify/structural search to narrow the current
-symbols and dependencies before broad source reads.
+`SKILL.md` directly. Use Serena/Graphify/ast-grep to narrow current symbols and
+dependencies before broad source reads. Use `agentsorch-library-docs` /
+Context7 only for version-sensitive third-party dependency behavior; never use
+it as authority for AgentsOrch semantics.
 
 1. read the root `AGENTS.md` and `CODEX_RULES.md`;
 2. read `docs/document-authority.md`;
