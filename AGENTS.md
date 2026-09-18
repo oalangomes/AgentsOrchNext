@@ -124,7 +124,8 @@ Also respect required GitHub Actions checks.
 
 OpenCode reads this `AGENTS.md` natively. Repository-specific OpenCode tooling
 lives under `.opencode/`, while root `opencode.json` configures the local
-development client (currently Serena MCP + watcher hygiene). These files map the
+development client (Serena MCP, local Graphify MCP, Context7 MCP and watcher
+hygiene). These files map the
 same shared PRECHECK/IMPLEMENT/AUDIT workflow onto OpenCode-native development
 helpers without becoming product/runtime semantics.
 
@@ -141,7 +142,9 @@ OpenCode 1.0.190 and current releases:
 - `.opencode/skills/agentsorch-repository-navigation/SKILL.md`: targeted
   Serena/Graphify/structural navigation;
 - `.opencode/skills/agentsorch-test-evidence/SKILL.md`: behavioral test/evidence
-  workflow.
+  workflow;
+- `.opencode/skills/agentsorch-library-docs/SKILL.md`: Context7-backed external
+  library documentation with no AgentsOrch architecture authority.
 
 When the installed OpenCode does not expose the project skill, the agents read
 `skills/agentsorch-architecture-guardian/SKILL.md` directly. The canonical skill
