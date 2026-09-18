@@ -372,12 +372,13 @@ def _declaration_indexes(
             if name:
                 extension_index[name].add(("sap-extension", document.source_ref, name))
 
+    # Compute a monotonic alias closure independently from the product resolver.
+    # Every declaration reachable through an alias chain remains a candidate;
+    # uniqueness is decided only after the closure reaches a fixed point.
     for _ in range(len(explicit_aliases) + 1):
         changed = False
         for alias, target in sorted(explicit_aliases):
             candidates = bean_index.get(target, set())
-            if len(candidates) != 1:
-                continue
             before = len(bean_index[alias])
             bean_index[alias].update(candidates)
             changed = changed or len(bean_index[alias]) != before
