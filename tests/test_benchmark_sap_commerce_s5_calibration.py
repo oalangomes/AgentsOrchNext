@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from benchmarks.sap_commerce_s5.calibrate import _build_indexer, classify_resolution
+from benchmarks.sap_commerce_s5.calibrate import (
+    _build_indexer,
+    _indexed_source_bytes,
+    classify_resolution,
+)
 
 
 def _write_items(path: Path, declarations: str) -> None:
@@ -87,3 +91,23 @@ def test_calibration_keeps_scope_as_the_only_authority_variable(tmp_path: Path) 
     assert custom_summary["resolver_false_negatives"] == 0
     assert full_summary["resolver_false_positives"] == 0
     assert full_summary["resolver_false_negatives"] == 0
+
+
+def test_indexed_source_bytes_are_counted_once_per_source(tmp_path: Path) -> None:
+    custom = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    _write_items(
+        custom / "catalog-items.xml",
+        "\n".join(
+            f'<itemtype code="Type{index}"/>' for index in range(50)
+        ),
+    )
+
+    result = _run(tmp_path, "custom-only")
+    source_sizes = {
+        document.source_ref: document.metadata["source_size_bytes"]
+        for document in result.documents
+        if isinstance(document.metadata.get("source_size_bytes"), int)
+    }
+
+    assert len(result.documents) > len(source_sizes)
+    assert _indexed_source_bytes(result.documents) == sum(source_sizes.values())
