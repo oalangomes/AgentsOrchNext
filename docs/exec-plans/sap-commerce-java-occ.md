@@ -114,7 +114,7 @@ A generic filename/path role such as `*Controller.java` is not sufficient author
 - `*Controller` naming alone does not promote OCC;
 - generic Spring controller without SAP OCC evidence remains generic;
 - Projection v3 retains only generic role/route fields and canonical payload;
-- the new `sap.commerce.java-role@1` enricher participates in the existing indexing fingerprint; the pack version advances separately as capability versioning;
+- the new `sap.commerce.java-role@1` enricher participates in the existing indexing\n  fingerprint; the pack version advances separately as capability versioning;
 - existing S0-S5 tests remain green.
 
 ## Deferred follow-up
