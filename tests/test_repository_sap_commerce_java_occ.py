@@ -354,3 +354,39 @@ public class OverrideController {
     assert units[0].evidence.role == "occ-controller"
     assert units[0].evidence.signals == ("request-mapping-override",)
     assert units[0].evidence.api_version is None
+
+
+def test_dynamic_api_version_preserves_occ_signal_without_inventing_version(
+    tmp_path: Path,
+) -> None:
+    java_root = tmp_path / "hybris" / "bin" / "custom" / "acme" / "src"
+    _write_java(
+        java_root,
+        "com/acme/occ/DynamicVersionController.java",
+        """package com.acme.occ;
+
+import de.hybris.platform.commerceservices.request.mapping.annotation.ApiVersion;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@ApiVersion(ApiConstants.VERSION)
+public class DynamicVersionController {
+    public String value() {
+        return "dynamic";
+    }
+}
+""",
+    )
+
+    _, documents = _runtime_documents(tmp_path)
+    document = next(
+        item
+        for item in documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "DynamicVersionController"
+    )
+
+    units = sap_commerce_java_role_evidence_from_document(document)
+    assert units is not None
+    assert units[0].evidence.signals == ("api-version",)
+    assert units[0].evidence.api_version is None
