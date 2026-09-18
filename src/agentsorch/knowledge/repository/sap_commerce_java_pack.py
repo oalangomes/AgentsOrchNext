@@ -197,8 +197,6 @@ def _has_controller_basis(
     document: KnowledgeDocument,
     imports: tuple[str, ...],
 ) -> bool:
-    if document.technical_role == "controller":
-        return True
     if any(route.framework == "spring-mvc" for route in document.evidence.behavior.routes):
         return True
     symbol = document.evidence.symbol
