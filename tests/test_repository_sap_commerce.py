@@ -3,14 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
+from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
 from agentsorch.knowledge.repository.sap_commerce import (
     SapCommerceEvidence,
     extract_sap_commerce_evidence,
 )
-from agentsorch.knowledge.repository.sap_commerce_indexing import (
-    SapCommerceRepositoryIndexer,
-    sap_commerce_evidence_from_document,
+from agentsorch.knowledge.repository.sap_commerce_pack import (
+    sap_commerce_topology_evidence_from_document,
 )
 
 
@@ -202,20 +201,19 @@ def test_sap_commerce_indexer_enriches_canonical_document_without_resolving_orig
 </extensioninfo>""",
         encoding="utf-8",
     )
-    indexer = SapCommerceRepositoryIndexer(
-        RepositoryIndexConfig(
-            repository="acme/commerce",
-            branch="main",
-            revision="rev-a",
-        )
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-a",
     )
 
-    result = indexer.index(tmp_path)
+    result = runtime.indexer.index(tmp_path)
     documents = [item for item in result.documents if item.path.endswith("extensioninfo.xml")]
 
     assert documents
     for document in documents:
-        observed = sap_commerce_evidence_from_document(document)
+        observed = sap_commerce_topology_evidence_from_document(document)
         assert observed is not None
         assert observed.extension is not None
         assert observed.extension.name == "customcore"
@@ -231,12 +229,15 @@ def test_invalid_extensioninfo_remains_plain_repository_knowledge(tmp_path: Path
     source = tmp_path / "hybris" / "bin" / "custom" / "acme" / "customcore" / "extensioninfo.xml"
     source.parent.mkdir(parents=True)
     source.write_text("<extensioninfo>", encoding="utf-8")
-    indexer = SapCommerceRepositoryIndexer(
-        RepositoryIndexConfig(repository="acme/commerce", revision="rev-a")
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch=None,
+        revision="rev-a",
     )
 
-    result = indexer.index(tmp_path)
+    result = runtime.indexer.index(tmp_path)
     document = next(item for item in result.documents if item.path.endswith("extensioninfo.xml"))
 
-    assert sap_commerce_evidence_from_document(document) is None
+    assert sap_commerce_topology_evidence_from_document(document) is None
     assert document.evidence.relations.dependencies == ()
