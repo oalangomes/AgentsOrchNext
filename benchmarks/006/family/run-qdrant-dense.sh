@@ -12,4 +12,5 @@ trap 'rm -f "$log_file"' EXIT
 artifact_dir="$(tail -n 1 "$log_file")"
 "$PYTHON" "$FAMILY_ROOT/validate.py" "$artifact_dir/execution.json" "$FAMILY_ROOT/ground-truth.json" --scenario "$SCENARIO" --output "$artifact_dir/validation.json"
 "$PYTHON" "$FAMILY_ROOT/check_artifact.py" "$artifact_dir" --scenario "$SCENARIO" --retrieval-mode dense --backend qdrant
+bash "$FAMILY_ROOT/evaluate-context.sh" "$artifact_dir" "$SCENARIO" "$PYTHON"
 echo "$artifact_dir"

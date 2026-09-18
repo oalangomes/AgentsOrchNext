@@ -25,4 +25,5 @@ artifact_dir="$(tail -n 1 "$log_file")"
   "$FAMILY_ROOT/ground-truth.json" \
   --scenario "$SCENARIO" \
   --output "$artifact_dir/validation.json"
+bash "$FAMILY_ROOT/evaluate-context.sh" "$artifact_dir" "$SCENARIO" "$PYTHON"
 echo "$artifact_dir"
