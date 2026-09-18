@@ -14,6 +14,7 @@ from dataclasses import dataclass
 SAP_COMMERCE_OCC_CONTROLLER_ROLE = "occ-controller"
 SAP_COMMERCE_JAVA_ROLE_SIGNALS = (
     "api-version",
+    "request-mapping-override",
     "site-channel-restriction",
 )
 
