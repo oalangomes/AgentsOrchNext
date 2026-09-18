@@ -82,6 +82,6 @@ The portability campaign also produced evaluator-side Ground Truth recovery diag
 
 For these nine runs, final Ground Truth recovery was equal to initial recovery; bounded follow-up did not add recovered Ground Truth files.
 
-Ground Truth recovery is an evaluator metric and is not equivalent to runtime ContextNeed satisfaction. The recorded runtime requirement states remained governed by the normal Resolver/grounding rules and must not be reinterpreted from evaluator labels.
+In all nine runs, the frozen runtime implementation/test ContextNeeds remained `gap`/unresolved under the normal Resolver acceptance and grounding rules. Ground Truth recovery is an evaluator metric and is not equivalent to runtime ContextNeed satisfaction. This campaign therefore proves governed backend portability and retrieval acquisition behavior, not end-to-end ContextView satisfaction.
 
 The 9/9 PASS result proves portability/reproducibility of the governed execution contract. It is not a backend ranking, does not replace the historical research matrix, and does not promote a product default.
