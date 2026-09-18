@@ -31,7 +31,10 @@ discover -> precheck -> implement -> audit.
 A stronger local OpenCode development environment with:
 
 - project Serena MCP configuration;
-- targeted repository-navigation and test-evidence skills;
+- project-local Graphify MCP with CLI fallback;
+- Context7 remote MCP for current third-party documentation;
+- ast-grep structural search in the navigation workflow;
+- targeted repository-navigation, library-docs and test-evidence skills;
 - a read-only environment doctor;
 - safe read-only GitHub/Graphify/structural shell commands;
 - semantic implementation eligibility for selected development work;
@@ -59,6 +62,10 @@ A stronger local OpenCode development environment with:
 | AC-06 | OpenCode implementation remains selected/bounded | `.opencode/DEV_SCOPE.md` | implemented |
 | AC-07 | Repository config does not pin model/provider | verifier + `opencode.json` | implemented |
 | AC-08 | Runtime remains isolated from development harness | no `src/agentsorch/**` changes | implemented |
+| AC-09 | Graphify exposes local graph tools without hardcoded machine paths | `opencode.json` + `scripts/opencode_graphify_mcp.py` | implemented |
+| AC-10 | ast-grep is available as structural-navigation fallback | navigation skill + agent permissions + doctor | implemented |
+| AC-11 | Context7 provides current third-party docs without committed credentials | `opencode.json` + library-docs skill | implemented |
+| AC-12 | Context7 cannot become AgentsOrch semantic authority by guidance | `agentsorch-library-docs` + shared rules | implemented |
 
 ## Validation
 
