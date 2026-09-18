@@ -214,3 +214,36 @@ public class FakeController {
         sap_commerce_java_role_evidence_from_document(document) is None
         for document in controllers
     )
+
+
+def test_exact_api_version_on_controller_named_class_without_spring_controller_basis_is_not_occ(
+    tmp_path: Path,
+) -> None:
+    java_root = tmp_path / "hybris" / "bin" / "custom" / "acme" / "src"
+    _write_java(
+        java_root,
+        "com/acme/web/DetachedController.java",
+        """package com.acme.web;
+
+import de.hybris.platform.commerceservices.request.mapping.annotation.ApiVersion;
+
+@ApiVersion("v2")
+public class DetachedController {
+    public String value() {
+        return "detached";
+    }
+}
+""",
+    )
+
+    _, documents = _runtime_documents(tmp_path)
+    document = next(
+        item
+        for item in documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "DetachedController"
+    )
+
+    assert document.technical_role == "controller"
+    assert not document.evidence.behavior.routes
+    assert sap_commerce_java_role_evidence_from_document(document) is None
