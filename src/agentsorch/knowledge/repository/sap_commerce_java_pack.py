@@ -42,9 +42,21 @@ class SapCommerceJavaRoleCodec:
         self,
         value: tuple[SapCommerceJavaRoleUnit, ...],
     ) -> Mapping[str, object]:
-        """Serialize Java role units with declaration-line provenance."""
+        """Serialize only valid Java role units with declaration-line provenance."""
 
-        return {"units": [_unit_to_mapping(unit) for unit in value]}
+        units: list[dict[str, object]] = []
+        for index, unit in enumerate(value):
+            if not isinstance(unit, SapCommerceJavaRoleUnit):
+                raise TypeError(f"SAP Commerce Java role unit {index} has invalid type")
+            _validate_role_evidence(unit.evidence, index)
+            _positive_line(unit.line_start, index, "line_start")
+            _positive_line(unit.line_end, index, "line_end")
+            if unit.line_end < unit.line_start:
+                raise ValueError(
+                    f"SAP Commerce Java role unit {index} line_end precedes line_start"
+                )
+            units.append(_unit_to_mapping(unit))
+        return {"units": units}
 
     def from_payload(
         self,
