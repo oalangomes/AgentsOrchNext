@@ -15,8 +15,8 @@
     "graphify": {
       "type": "local",
       "command": [
-        "graphify",
-        "serve"
+        "python3",
+        "scripts/opencode_graphify_mcp.py"
       ],
       "enabled": true,
       "timeout": 15000
