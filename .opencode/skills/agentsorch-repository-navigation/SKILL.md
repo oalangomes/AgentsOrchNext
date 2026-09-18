@@ -32,7 +32,17 @@ If Serena is unavailable, do not block the task; fall back to repository tools.
 
 ## Graphify
 
-When `graphify-out/graph.json` exists and is current, prefer targeted queries such as:
+The project OpenCode config exposes Graphify as a local MCP server with
+`graphify serve`. When the MCP is connected and `graphify-out/graph.json` is
+current, prefer its structured graph tools for repeated exploration:
+
+- graph query;
+- node lookup;
+- neighbors;
+- communities;
+- shortest paths / dependency paths.
+
+For one-shot or fallback queries, the CLI remains valid:
 
 ```bash
 graphify query "What depends on <symbol>?"
@@ -40,6 +50,18 @@ graphify query "What is the path between <A> and <B>?"
 ```
 
 Do not treat a stale graph as stronger evidence than source.
+
+## ast-grep
+
+Use `ast-grep` for structural source questions where plain text is too noisy:
+
+```bash
+ast-grep run -p '<pattern>' -l python src tests
+ast-grep run --kind <kind> -l python src tests
+```
+
+Prefer search-only structural queries during DISCOVER/PRECHECK/AUDIT. Rewrites
+belong only to an eligible implementation task and still require diff review.
 
 ## Scope discipline
 
