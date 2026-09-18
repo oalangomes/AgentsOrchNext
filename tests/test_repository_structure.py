@@ -330,6 +330,42 @@ def test_java_structure_extracts_package_imports_annotations_type_and_methods() 
     assert audit.visibility == "private"
 
 
+def test_java_structure_preserves_method_with_nested_parameter_annotations() -> None:
+    content = (
+        "package com.acme.occ;\n\n"
+        "public class ProductController {\n"
+        "    @GetMapping(value = \"/{productCode}\")\n"
+        "    @RequestMappingOverride(priorityProperty = \"product.priority\")\n"
+        "    @ResponseStatus(HttpStatus.OK)\n"
+        "    @Operation(operationId = \"getProduct\", summary = \"Get product\")\n"
+        "    public ProductWsDTO getProductByCode(\n"
+        "            @Parameter(description = \"Product code\", required = true) "
+        "@PathVariable final String productCode,\n"
+        "            @RequestParam(required = false, defaultValue = DEFAULT_LEVEL) "
+        "final String fields)\n"
+        "    {\n"
+        "        return null;\n"
+        "    }\n"
+        "}\n"
+    )
+
+    structure = JavaStructuralExtractor().extract_structure(
+        content,
+        path="src/ProductController.java",
+    )
+    symbols = _by_name(structure.symbols)
+    method = symbols["com.acme.occ.ProductController.getProductByCode"]
+
+    assert method.symbol_type == "method"
+    assert method.parameters == ("productCode", "fields")
+    assert method.annotations == (
+        'GetMapping(value = "/{productCode}")',
+        'RequestMappingOverride(priorityProperty = "product.priority")',
+        "ResponseStatus(HttpStatus.OK)",
+        'Operation(operationId = "getProduct", summary = "Get product")',
+    )
+
+
 def test_priority_registry_drives_structural_chunking_without_overlapping_members(
     tmp_path: Path,
 ) -> None:
