@@ -693,6 +693,8 @@ def main() -> int:
         args.output.write_text(rendered, encoding="utf-8")
     else:
         print(rendered, end="")
+    if payload["diagnostic_only"]:
+        return 0
     return 0 if payload["publishable"] else 2
 
 
