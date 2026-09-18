@@ -226,22 +226,16 @@ def _spring_bean_index(
             elif evidence.alias is not None:
                 alias_targets[evidence.alias.alias].add(evidence.alias.name)
 
-    memo: dict[str, tuple[_Declaration, ...]] = {}
-
     def resolve_alias(name: str, trail: frozenset[str]) -> tuple[_Declaration, ...]:
-        cached = memo.get(name)
-        if cached is not None:
-            return cached
         values: list[_Declaration] = list(direct.get(name, ()))
-        if name not in trail:
-            next_trail = frozenset((*trail, name))
-            for target in sorted(alias_targets.get(name, ())):
-                if target in next_trail:
-                    continue
-                values.extend(resolve_alias(target, next_trail))
-        resolved = _dedupe_declarations(values)
-        memo[name] = resolved
-        return resolved
+        if name in trail:
+            return _dedupe_declarations(values)
+        next_trail = frozenset((*trail, name))
+        for target in sorted(alias_targets.get(name, ())):
+            if target in next_trail:
+                continue
+            values.extend(resolve_alias(target, next_trail))
+        return _dedupe_declarations(values)
 
     names = set(direct) | set(alias_targets)
     return {name: resolve_alias(name, frozenset()) for name in sorted(names)}
