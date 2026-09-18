@@ -204,8 +204,8 @@ def _type_declaration_index(
 def _spring_bean_index(
     documents: tuple[KnowledgeDocument, ...],
 ) -> dict[str, tuple[_Declaration, ...]]:
-    values: dict[str, list[_Declaration]] = defaultdict(list)
-    explicit_aliases: list[tuple[str, str]] = []
+    direct: dict[str, list[_Declaration]] = defaultdict(list)
+    alias_targets: dict[str, set[str]] = defaultdict(set)
     for document in documents:
         for evidence, line_start, line_end in _spring_units(document):
             if evidence.bean is not None and evidence.bean.identity_kind == "named":
@@ -220,26 +220,31 @@ def _spring_bean_index(
                     ),
                     document=document,
                 )
-                values[bean.name].append(bean_declaration)
+                direct[bean.name].append(bean_declaration)
                 for alias in bean.aliases:
-                    values[alias].append(bean_declaration)
+                    direct[alias].append(bean_declaration)
             elif evidence.alias is not None:
-                explicit_aliases.append((evidence.alias.alias, evidence.alias.name))
+                alias_targets[evidence.alias.alias].add(evidence.alias.name)
 
-    # Alias chains are resolved only when each target is already exact-unique.
-    for _ in range(len(explicit_aliases) + 1):
-        changed = False
-        for alias, target in explicit_aliases:
-            alias_declaration = _unique_declaration(tuple(values.get(target, ())))
-            if alias_declaration is None:
-                continue
-            before = len(values[alias])
-            values[alias].append(alias_declaration)
-            values[alias] = list(_dedupe_declarations(values[alias]))
-            changed = changed or len(values[alias]) != before
-        if not changed:
-            break
-    return _freeze_index(values)
+    memo: dict[str, tuple[_Declaration, ...]] = {}
+
+    def resolve_alias(name: str, trail: frozenset[str]) -> tuple[_Declaration, ...]:
+        cached = memo.get(name)
+        if cached is not None:
+            return cached
+        values: list[_Declaration] = list(direct.get(name, ()))
+        if name not in trail:
+            next_trail = frozenset((*trail, name))
+            for target in sorted(alias_targets.get(name, ())):
+                if target in next_trail:
+                    continue
+                values.extend(resolve_alias(target, next_trail))
+        resolved = _dedupe_declarations(values)
+        memo[name] = resolved
+        return resolved
+
+    names = set(direct) | set(alias_targets)
+    return {name: resolve_alias(name, frozenset()) for name in sorted(names)}
 
 
 def _java_declaration_index(
