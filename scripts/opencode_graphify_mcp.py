@@ -12,9 +12,10 @@ from pathlib import Path
 import shlex
 import shutil
 import sys
+from typing import NoReturn
 
 
-def _die(message: str) -> "NoReturn":
+def _die(message: str) -> NoReturn:
     print(f"OpenCode Graphify MCP launcher: {message}", file=sys.stderr)
     raise SystemExit(2)
 
