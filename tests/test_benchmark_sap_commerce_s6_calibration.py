@@ -88,6 +88,9 @@ public class FakeController {
     assert summary["unknown_structural_controllers"] == 2
     assert summary["false_positives"] == 0
     assert summary["false_negatives"] == 0
+    assert summary["signal_mismatches"] == 0
+    assert summary["api_version_mismatches"] == 0
+    assert summary["duplicate_units"] == 0
     assert summary["mismatches"] == 0
     assert classified["signals"] == {
         "api-version": 1,
