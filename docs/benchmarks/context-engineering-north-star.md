@@ -1,6 +1,6 @@
 # Context Engineering North Star and Bounded Evaluation Contract
 
-Status: working contract for issue #204. This document defines evaluation semantics; it does not change product runtime behavior.
+Status: validated contract for issue #204. The durable architectural principle is formalized by ADR 0034. This document defines evaluation semantics; it does not change product runtime behavior.
 
 ## North Star
 
@@ -230,7 +230,7 @@ Do not combine token-weighted and item-weighted approximations into one aggregat
 Experiments using this contract classify conclusions as one of:
 
 ```text
-PROMOTE
+PROMISING
 NEUTRAL
 REGRESSION
 INCONCLUSIVE
@@ -238,7 +238,7 @@ INCONCLUSIVE
 
 The experiment MUST declare decision thresholds/equivalence bands before holdout evaluation when numeric thresholds are needed.
 
-### PROMOTE
+### PROMISING
 
 Use only when the treatment satisfies all predeclared comparability controls and operational guardrails, does not violate required-evidence/false-coverage guardrails, and meets the predeclared improvement criterion on the target primary metric(s).
 
@@ -255,6 +255,24 @@ Use when a correctness/guardrail criterion is violated or the treatment crosses 
 Use when comparability, instrumentation, sample coverage or execution evidence is insufficient to support the other classifications.
 
 Do not choose thresholds after observing holdout outcomes and then present the same outcomes as independent promotion evidence.
+
+### Decision-semantics exercise
+
+The contract was exercised against explicit controlled cases so the classification
+vocabulary is reusable without inventing a universal score:
+
+| Controlled condition | Classification |
+|---|---|
+| comparable treatment; predeclared improvement criterion met; correctness and operational guardrails pass | `PROMISING` |
+| comparable treatment; deltas remain inside the predeclared equivalence band; no guardrail regression | `NEUTRAL` |
+| a predeclared correctness/guardrail or negative threshold is violated | `REGRESSION` |
+| peer evidence, comparability, instrumentation or sample coverage is insufficient | `INCONCLUSIVE` |
+
+Governed #184 run #35 is a real exercise of the last case at the comparison
+layer: the emitted `ContextEvaluationEvidence` is valid, but its comparability
+status is `insufficient_evidence` because no comparison peer was supplied. The
+run therefore supports diagnostics and contract validation, not treatment
+promotion.
 
 ## Comparability
 
@@ -331,8 +349,19 @@ This contract does not:
 - reduce context quality to executor success;
 - define one universal scalar score for all future experiments.
 
-## ADR gate
+## ADR decision
 
-This document is a working evaluation contract under #204, not an ADR.
+The ADR gate is satisfied.
 
-A dedicated ADR is warranted only after the metric definitions have been instrumented, exercised against reproducible evidence and shown to remain useful across materially different treatments/backends. The issue should record an explicit ADR/no-ADR decision after that validation.
+The contract was exercised against the #123 heterogeneous retrospective, the #221
+governed multi-backend evidence, and governed #184 run #35 on repository SHA
+`6ea3e7d7dba3b284d76cf1291cd9c42ce0644222`. Run #35 emitted
+`context-evaluation.json` inside the governed evidence payload with no
+instrumentation gaps and preserved stage-specific attribution.
+
+The durable architectural principle is therefore recorded in **ADR 0034:
+Bounded ContextView as the context-engineering evaluation North Star**.
+
+This document remains the operational metric/evaluator contract. ADR 0034 owns
+the durable architectural decision; neither document promotes a retrieval
+backend or treatment to the global default.
