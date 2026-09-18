@@ -224,12 +224,9 @@ ast-grep --version
 If Serena is not available on `PATH`, install/configure it before relying on
 semantic navigation. The repository already owns `.serena/project.yml`.
 
-For local Graphify MCP support with an existing uv-tool installation, ensure the
-MCP extra is installed:
-
-```bash
-uv tool install --force "graphifyy[mcp]"
-```
+For local Graphify MCP support, the installed Graphify version must include its
+`mcp` extra. `/agentsorch-doctor` should preserve the detected local version
+when suggesting a reinstall so enabling MCP does not silently upgrade Graphify.
 
 Then rebuild/update `graphify-out/graph.json` as usual.
 
