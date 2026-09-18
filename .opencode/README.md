@@ -42,14 +42,24 @@ It currently:
 
 - starts the project-local Serena MCP integration with
   `--project-from-cwd --context=agent`;
-- gives Serena a longer startup timeout suitable for the repository;
+- starts a local read-only Graphify MCP over the current
+  `graphify-out/graph.json` through `scripts/opencode_graphify_mcp.py`;
+- connects the official Context7 remote MCP endpoint for current third-party
+  library/framework documentation;
+- gives Serena/Graphify suitable startup timeouts;
 - ignores noisy build/cache/graph directories in OpenCode's file watcher.
+
+Graphify MCP requires the locally installed `graphifyy` tool to include its
+`mcp` extra. The launcher derives the Python interpreter from the installed
+`graphify` console script instead of hardcoding a developer-specific path.
 
 This configuration belongs to developing AgentsOrchNext. ADR 0026 governed
 runtime execution must isolate it rather than inherit it as runtime policy.
 
-Serena is the primary semantic-navigation integration for OpenCode in this repo.
-Graphify remains optional and is used when a current local graph exists.
+Serena is the primary symbol/reference integration. Graphify provides repeated
+graph traversal/impact queries when a current local graph exists. ast-grep
+remains a CLI structural-search tool rather than an MCP server. Context7 is for
+external dependency docs only and never owns AgentsOrch architecture semantics.
 
 ## Development agents
 
@@ -157,7 +167,10 @@ OpenCode can load focused project skills on demand:
   architecture reviewer;
 - `agentsorch-repository-navigation` — targeted Serena/Graphify/ast-grep/ripgrep
   navigation before broad reads;
-- `agentsorch-test-evidence` — behavioral and negative-evidence test workflow.
+- `agentsorch-test-evidence` — behavioral and negative-evidence test workflow;
+- `agentsorch-library-docs` — Context7-backed current documentation for
+  third-party libraries/frameworks with an explicit AgentsOrch authority
+  boundary.
 
 For compatibility with older OpenCode installations, the agents can read these
 project `SKILL.md` files directly when project-skill discovery is unavailable.
@@ -204,14 +217,31 @@ Outside OpenCode, the most useful manual checks are:
 opencode --version
 opencode mcp list
 serena --help
+graphify --version
+ast-grep --version
 ```
 
 If Serena is not available on `PATH`, install/configure it before relying on
 semantic navigation. The repository already owns `.serena/project.yml`.
 
-Graphify is optional. When a current `graphify-out/graph.json` exists, the
-navigation skill may use `graphify query`; otherwise it falls back without
-blocking development.
+For local Graphify MCP support with an existing uv-tool installation, ensure the
+MCP extra is installed:
+
+```bash
+uv tool install --force "graphifyy[mcp]"
+```
+
+Then rebuild/update `graphify-out/graph.json` as usual.
+
+Context7 uses its official remote MCP endpoint and keeps credentials out of the
+repository. If OpenCode reports that authentication is required, run:
+
+```bash
+opencode mcp auth context7
+```
+
+Graphify degrades to CLI/source navigation when its MCP cannot start. Context7
+is needed only when a task depends on current third-party documentation.
 
 ## Workflow
 
