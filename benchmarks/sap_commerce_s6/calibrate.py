@@ -194,7 +194,7 @@ def classify_conformance(
 
         if units:
             if len(units) != 1:
-                raise ValueError("S6 calibration expected at most one Java role unit per declaration")
+                raise ValueError(\n                    "S6 calibration expected at most one Java role unit per declaration"\n                )
             observed = units[0].evidence
             if observed.role != "occ-controller":
                 raise ValueError(f"unexpected S6 role during calibration: {observed.role!r}")
@@ -281,7 +281,7 @@ def run_scope(
     telemetry = result.telemetry
     if telemetry.scan_truncated or not telemetry.scan_traversal_complete:
         raise RuntimeError(
-            "calibration scan is incomplete; increase limits instead of accepting partial evidence: "
+            "calibration scan is incomplete; increase limits instead of accepting partial "\n            "evidence: "
             f"scope={scope}; reasons={telemetry.truncation_reasons!r}; "
             f"unvisited={telemetry.files_unvisited_due_to_truncation}"
         )
