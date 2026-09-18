@@ -45,6 +45,19 @@ public class OverrideController {
     )
     _write(
         tmp_path,
+        "DynamicController.java",
+        """package sample;
+import de.hybris.platform.commerceservices.request.mapping.annotation.ApiVersion;
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+@ApiVersion(ApiConstants.VERSION)
+public class DynamicController {
+  public String dynamic() { return "ok"; }
+}
+""",
+    )
+    _write(
+        tmp_path,
         "UnknownController.java",
         """package sample;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -81,10 +94,10 @@ public class FakeController {
     classified = classify_conformance(result.documents)
     summary = classified["summary"]
 
-    assert summary["java_class_declarations"] == 4
-    assert summary["structural_controller_candidates"] == 4
-    assert summary["expected_occ_roles"] == 2
-    assert summary["emitted_occ_roles"] == 2
+    assert summary["java_class_declarations"] == 5
+    assert summary["structural_controller_candidates"] == 5
+    assert summary["expected_occ_roles"] == 3
+    assert summary["emitted_occ_roles"] == 3
     assert summary["unknown_structural_controllers"] == 2
     assert summary["false_positives"] == 0
     assert summary["false_negatives"] == 0
@@ -92,8 +105,10 @@ public class FakeController {
     assert summary["api_version_mismatches"] == 0
     assert summary["duplicate_units"] == 0
     assert summary["mismatches"] == 0
+    assert summary["api_version_literal"] == 1
+    assert summary["api_version_unknown"] == 1
     assert classified["signals"] == {
-        "api-version": 1,
+        "api-version": 2,
         "request-mapping-override": 1,
         "site-channel-restriction": 0,
     }
