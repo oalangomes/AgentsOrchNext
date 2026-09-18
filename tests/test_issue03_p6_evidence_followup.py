@@ -3094,6 +3094,7 @@ def test_inference_and_hybrid_use_existing_runtime_and_persist_plan(
     assert outcome.inference_attempted is True
     plan = outcome.persisted_plan.plan
     assert plan.provenance.source == "internal_inference"
+    assert plan.schema_version == 3
     assert plan.strategy.selected == strategy
     facts = {
         signal.value: provenance
@@ -3130,12 +3131,14 @@ def test_invalid_inference_persists_linked_deterministic_fallback(
     assert outcome.fallback_status == "deterministic"
     plan = outcome.persisted_plan.plan
     assert plan.provenance.source == "deterministic_fallback"
+    assert plan.schema_version == 3
     replayed = replay_context_query_plan(
         audit_store=store,
         run_id="run-p6",
         plan_ref=outcome.persisted_plan.plan_ref,
     )
     assert replayed == outcome.persisted_plan
+    assert adapter.run_calls == 1
     inference_record = store.read_inference_execution_audit(
         run_id="run-p6",
         execution_id=plan.provenance.inference_result_ref,

@@ -621,6 +621,7 @@ QuerySignalKnowledgeKind = Literal[
     "governed_artifact",
     "observed_repository",
     "planner_inferred_alias",
+    "context_need_semantic",
 ]
 QuerySignalGrounding = Literal["grounded", "ungrounded"]
 
@@ -645,6 +646,7 @@ class ContextQuerySignalProvenance:
             "governed_artifact",
             "observed_repository",
             "planner_inferred_alias",
+            "context_need_semantic",
         }:
             raise ValueError("ContextQuery signal knowledge_kind is invalid")
         if self.grounding not in {"grounded", "ungrounded"}:
@@ -662,6 +664,8 @@ class ContextQuerySignalProvenance:
             raise ValueError("ungrounded signal cannot claim grounding evidence")
         if self.knowledge_kind in {"governed_artifact", "observed_repository"} and self.grounding != "grounded":
             raise ValueError("governed or observed signals must be grounded")
+        if self.knowledge_kind == "context_need_semantic" and self.grounding != "ungrounded":
+            raise ValueError("ContextNeed semantic signal must remain ungrounded")
         if self.knowledge_kind == "observed_repository" and self.pass_index is None:
             raise ValueError("observed repository signal requires pass_index")
 
@@ -770,7 +774,7 @@ class ContextQueryPlan:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version not in {1, 2}:
+        if self.schema_version not in {1, 2, 3}:
             raise ValueError("unsupported ContextQueryPlan schema_version")
         if any(
             not item.strip()
@@ -789,7 +793,7 @@ class ContextQueryPlan:
             )
         if self.schema_version == 1 and self.signal_groups:
             raise ValueError("ContextQueryPlan v1 cannot claim signal grouping semantics")
-        if self.schema_version == 2:
+        if self.schema_version >= 2:
             grouped_indices = tuple(
                 index for group in self.signal_groups for index in group.signal_indexes
             )
@@ -802,6 +806,26 @@ class ContextQueryPlan:
         for signal, signal_provenance in zip(
             self.query.signals, self.signal_provenance, strict=True
         ):
+            if (
+                signal_provenance.knowledge_kind == "context_need_semantic"
+                and self.schema_version < 3
+            ):
+                raise ValueError(
+                    "ContextNeed semantic provenance requires ContextQueryPlan v3"
+                )
+            if (
+                signal_provenance.knowledge_kind == "context_need_semantic"
+                and (
+                    signal.type != "semantic"
+                    or signal.origin != "context_need_subject"
+                    or signal_provenance.grounding != "ungrounded"
+                    or signal_provenance.grounding_evidence_ref is not None
+                )
+            ):
+                raise ValueError(
+                    "ContextNeed semantic provenance must be a subject signal "
+                    "and remain ungrounded"
+                )
             if (
                 signal_provenance.knowledge_kind == "requested_identifier"
                 and signal.type != "exact"
@@ -833,12 +857,24 @@ class ContextQueryPlan:
                 raise ValueError(
                     "grounded planner-inferred alias must be exact or semantic"
                 )
+        if self.schema_version >= 3:
+            for group in self.signal_groups:
+                kinds = {
+                    self.signal_provenance[index].knowledge_kind
+                    for index in group.signal_indexes
+                }
+                if "context_need_semantic" in kinds and kinds != {
+                    "context_need_semantic"
+                }:
+                    raise ValueError(
+                        "ContextNeed semantic signals must remain in isolated groups"
+                    )
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQueryPlan:
         if not isinstance(data, dict):
             raise ValueError("ContextQueryPlan must be an object")
-        if "schema_version" not in data or int(str(data["schema_version"])) not in {1, 2}:
+        if "schema_version" not in data or int(str(data["schema_version"])) not in {1, 2, 3}:
             raise ValueError("unsupported ContextQueryPlan schema_version")
         schema_version = int(str(data["schema_version"]))
         return cls(
@@ -7863,6 +7899,8 @@ def _candidate_observed_identifier_values(candidate: EvidenceCandidate) -> set[s
 def _query_signal_match_strength(
     candidate: EvidenceCandidate,
     signal: QuerySignal,
+    *,
+    require_match_evidence: bool = False,
 ) -> float:
     matches = tuple(
         item
@@ -7883,6 +7921,10 @@ def _query_signal_match_strength(
         )
         if normalized:
             return max(normalized)
+        if require_match_evidence:
+            return 0.0
+    elif require_match_evidence:
+        return 0.0
     if signal.value.casefold() not in _candidate_signal_support_values(
         candidate, signal
     ):
@@ -7906,12 +7948,14 @@ def _grouped_query_alignment(
     follow-up plan contains grounded observed-repository pivots they cannot be
     combined with those pivots to fabricate Need satisfaction.
 
-    Authority-bearing Need groups are limited to lifecycle-owned requested
-    identifiers (explicit references are handled before grouped alignment).
-    Relationship/governed evidence is also handled before this function. If a
-    follow-up has observed pivots but no authority-bearing Need group, grouped
-    alignment fails closed at 0.0 while the same signals remain available for
-    retrieval, diagnostics, and subsequent relationship-aware refinement.
+    Authority-bearing Need groups are lifecycle-owned requested identifiers and
+    v3 ContextNeed-subject semantics (explicit references are handled before
+    grouped alignment). The latter has stricter candidate-specific match
+    evidence requirements and never contributes grounding. Relationship/governed
+    evidence is also handled before this function. If a follow-up has observed
+    pivots but no authority-bearing Need group, grouped alignment fails closed
+    at 0.0 while the same signals remain available for retrieval, diagnostics,
+    and subsequent relationship-aware refinement.
     """
 
     if not plan.signal_groups:
@@ -7920,19 +7964,26 @@ def _grouped_query_alignment(
     planner_need_scores: list[float] = []
     observed_only_scores: list[float] = []
     for group in plan.signal_groups:
-        strengths = tuple(
-            _query_signal_match_strength(candidate, plan.query.signals[index])
-            for index in group.signal_indexes
-        )
-        score = min(strengths) if group.operator == "all" else max(strengths)
         provenance_kinds = {
             plan.signal_provenance[index].knowledge_kind
             for index in group.signal_indexes
         }
+        need_semantic_group = provenance_kinds == {"context_need_semantic"}
+        strengths = tuple(
+            _query_signal_match_strength(
+                candidate,
+                plan.query.signals[index],
+                require_match_evidence=need_semantic_group,
+            )
+            for index in group.signal_indexes
+        )
+        score = min(strengths) if group.operator == "all" else max(strengths)
         if provenance_kinds == {"observed_repository"}:
             observed_only_scores.append(score)
             continue
-        if provenance_kinds.intersection({"requested_identifier"}):
+        if provenance_kinds.intersection(
+            {"requested_identifier", "context_need_semantic"}
+        ):
             authority_need_scores.append(score)
         else:
             planner_need_scores.append(score)
