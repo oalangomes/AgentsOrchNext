@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -37,6 +37,7 @@ from agentsorch.knowledge.repository.sap_commerce_impex_pack import (
 from agentsorch.knowledge.repository.sap_commerce_spring_pack import (
     sap_commerce_spring_evidence_from_document,
 )
+from agentsorch.knowledge.repository import sap_commerce_resolution as _sap_resolution
 from agentsorch.knowledge.repository.semantic_indexing import (
     SemanticDocumentRepositoryIndexer,
 )
@@ -429,8 +430,10 @@ def classify_resolution(
 
     observations = collect_observations(documents)
     indexes = _declaration_indexes(documents)
+    resolver_bean_index = _sap_resolution._spring_bean_index(documents)
     total = _empty_bucket()
     families: dict[str, dict[str, object]] = {}
+    mismatch_breakdown: Counter[str] = Counter()
 
     for observation in observations:
         candidates = indexes[observation.family].get(observation.target, set())
@@ -445,6 +448,17 @@ def classify_resolution(
         mismatch = emitted_exact != (status == "exact")
         false_positive = mismatch and emitted_exact
         false_negative = mismatch and not emitted_exact
+        if mismatch and observation.family == "spring-bean":
+            resolver_candidates = resolver_bean_index.get(observation.target, ())
+            if len(resolver_candidates) == 1:
+                resolver_index_status = "exact"
+            elif len(resolver_candidates) > 1:
+                resolver_index_status = "ambiguous"
+            else:
+                resolver_index_status = "absent"
+            mismatch_breakdown[
+                f"oracle={status};resolver_index={resolver_index_status}"
+            ] += 1
 
         total["observations"] += 1
         total[status] += 1
@@ -482,6 +496,7 @@ def classify_resolution(
             }
             for family, payload in sorted(families.items())
         },
+        "mismatch_breakdown": dict(sorted(mismatch_breakdown.items())),
     }
 
 
