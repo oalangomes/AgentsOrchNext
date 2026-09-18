@@ -43,6 +43,30 @@ agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 Work from repository-owned contracts, not remembered architecture or convenient
 new abstractions.
 
+## Implementation eligibility gate — mandatory before the first edit
+
+Read `.opencode/DEV_SCOPE.md` and classify the task as exactly one of:
+
+- `DIRECT`;
+- `PRECHECKED`;
+- `REVIEW_ONLY`.
+
+State the required eligibility report before editing.
+
+- For `DIRECT`, proceed with proportional discovery and the normal repository
+  harness.
+- For `PRECHECKED`, do not edit unless a separate
+  `agentsorch-discover` / `agentsorch-precheck` handoff is available and
+  reports no blocker for the proposed slice.
+- For `REVIEW_ONLY`, stop before editing. Return a discovery/precheck handoff
+  and explain which governed semantics make implementation ineligible.
+
+Do not downgrade a task because the diff appears small or because the selected
+model is strong. If the task creates/evolves canonical authority, persisted
+semantics, lifecycle/gate/approval meaning, context-resolution authority,
+persistence/replay/concurrency, security/capability boundaries, or an unresolved
+cross-repository contract, it remains `REVIEW_ONLY`.
+
 ## Contract Discovery Gate — mandatory before the first edit
 
 For material architecture/runtime work, do not edit until you can state:
