@@ -89,13 +89,15 @@ discovery is unavailable, OpenCode agents read the canonical file directly and
 apply the same PRECHECK/REVIEW contract. Never fork the invariant set inside
 `.opencode/`.
 
-Root `opencode.json` may configure developer tooling such as Serena MCP and
-watcher behavior, but it must not pin a model/provider or become AgentsOrch
-runtime configuration.
+Root `opencode.json` may configure developer tooling such as Serena MCP,
+local Graphify MCP, Context7 MCP and watcher behavior, but it must not pin a
+model/provider or become AgentsOrch runtime configuration.
 
-Project skills may operationalize repository guidance for navigation and testing
-without becoming product skills. Current helpers include
-`agentsorch-repository-navigation` and `agentsorch-test-evidence`.
+Project skills may operationalize repository guidance for navigation, testing and
+third-party documentation without becoming product skills. Current helpers
+include `agentsorch-repository-navigation`, `agentsorch-test-evidence` and
+`agentsorch-library-docs`. Context7 can inform dependency/API usage but never
+defines AgentsOrch canonical semantics.
 
 OpenCode repository agents:
 
