@@ -119,10 +119,16 @@ def test_items_type_system_flows_through_canonical_evidence_and_projection(
         revision="rev-items",
     )
     result = runtime.indexer.index(tmp_path)
-    document = next(item for item in result.documents if item.path.endswith("catalog-items.xml"))
+    documents = [
+        item for item in result.documents if item.path.endswith("catalog-items.xml")
+    ]
 
-    units = sap_commerce_type_system_evidence_from_document(document)
-    assert units is not None
+    assert documents
+    units = tuple(
+        unit
+        for document in documents
+        for unit in (sap_commerce_type_system_evidence_from_document(document) or ())
+    )
     assert {unit.evidence.kind for unit in units} == {
         "attribute",
         "collection-type",
@@ -134,19 +140,33 @@ def test_items_type_system_flows_through_canonical_evidence_and_projection(
     assert item_type.evidence.item_type.code == "CustomProduct"
     assert item_type.evidence.item_type.extends == "Product"
     assert 1 <= item_type.line_start <= item_type.line_end
-    assert not any(key.startswith("sap_commerce") for key in document.metadata)
+    assert all(
+        not any(key.startswith("sap_commerce") for key in document.metadata)
+        for document in documents
+    )
 
-    projection = ProjectionV3Compiler().compile(document).to_mapping()
-    assert "extends" in projection["relation_types"]
-    assert "typed_as" in projection["relation_types"]
-    assert "source_type" in projection["relation_types"]
-    assert "target_type" in projection["relation_types"]
-    assert "element_type" in projection["relation_types"]
-    assert "product" in projection["relation_targets"]
-    assert "channeltype" in projection["relation_targets"]
-    assert "tag" in projection["relation_targets"]
-    assert "extends:product" in projection["relation_tokens"]
-    assert "typed_as:channeltype" in projection["relation_tokens"]
+    projections = [
+        ProjectionV3Compiler().compile(document).to_mapping()
+        for document in documents
+    ]
+    relation_types = {
+        value
+        for projection in projections
+        for value in projection["relation_types"]
+    }
+    relation_targets = {
+        value
+        for projection in projections
+        for value in projection["relation_targets"]
+    }
+    relation_tokens = {
+        value
+        for projection in projections
+        for value in projection["relation_tokens"]
+    }
+    assert {"extends", "typed_as", "source_type", "target_type", "element_type"} <= relation_types
+    assert {"product", "channeltype", "tag"} <= relation_targets
+    assert {"extends:product", "typed_as:channeltype"} <= relation_tokens
 
 
 def test_items_semantic_units_follow_canonical_chunk_windows(
