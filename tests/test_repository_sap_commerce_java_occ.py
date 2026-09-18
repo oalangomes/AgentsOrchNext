@@ -317,3 +317,40 @@ public class SegmentedController {{
         <= role_documents[0].evidence.symbol.line_start
         <= role_documents[0].line_end
     )
+
+
+def test_request_mapping_override_is_exact_occ_signal(tmp_path: Path) -> None:
+    java_root = tmp_path / "hybris" / "bin" / "custom" / "acme" / "src"
+    _write_java(
+        java_root,
+        "com/acme/occ/OverrideController.java",
+        """package com.acme.occ;
+
+import de.hybris.platform.commerceservices.request.mapping.annotation.RequestMappingOverride;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class OverrideController {
+    @GetMapping("/products/{code}")
+    @RequestMappingOverride
+    public String getProduct(String code) {
+        return code;
+    }
+}
+""",
+    )
+
+    _, documents = _runtime_documents(tmp_path)
+    document = next(
+        item
+        for item in documents
+        if item.evidence.symbol is not None
+        and item.evidence.symbol.name == "OverrideController"
+    )
+
+    units = sap_commerce_java_role_evidence_from_document(document)
+    assert units is not None
+    assert units[0].evidence.role == "occ-controller"
+    assert units[0].evidence.signals == ("request-mapping-override",)
+    assert units[0].evidence.api_version is None
