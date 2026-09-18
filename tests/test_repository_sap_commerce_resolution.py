@@ -293,3 +293,49 @@ chunking:
     assert all(relation.target_document_id for relation in exact)
     assert all(relation.target_source_ref for relation in exact)
     assert all(relation.target_path.endswith("overlap-items.xml") for relation in exact)
+
+
+def test_spring_alias_resolution_is_order_independent_and_fail_closed(
+    tmp_path: Path,
+) -> None:
+    resources = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    resources.mkdir(parents=True)
+    (resources / "catalog-spring.xml").write_text(
+        """<beans xmlns="http://www.springframework.org/schema/beans">
+  <bean id="targetA" class="com.acme.TargetA"/>
+  <bean id="targetB" class="com.acme.TargetB"/>
+  <alias name="targetA" alias="middle"/>
+  <alias name="middle" alias="downstream"/>
+  <alias name="targetB" alias="middle"/>
+  <bean id="consumer" class="com.acme.Consumer">
+    <property name="dependency" ref="downstream"/>
+  </bean>
+</beans>
+""",
+        encoding="utf-8",
+    )
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/commerce",
+        branch="main",
+        revision="rev-alias-order",
+    )
+    result = runtime.indexer.index(tmp_path)
+    spring_documents = [
+        item for item in result.documents if item.path.endswith("catalog-spring.xml")
+    ]
+
+    assert any(
+        relation.kind == "references"
+        and relation.target == "downstream"
+        and relation.resolution == "observed"
+        for document in spring_documents
+        for relation in document.evidence.relations.semantic
+    )
+    assert not any(
+        relation.kind == "references"
+        and relation.target == "downstream"
+        for document in spring_documents
+        for relation in _exact_relations(document)
+    )
