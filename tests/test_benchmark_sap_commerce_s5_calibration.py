@@ -109,8 +109,10 @@ def test_indexed_source_bytes_are_counted_once_per_source(tmp_path: Path) -> Non
         if isinstance(document.metadata.get("source_size_bytes"), int)
     }
 
-    assert len(result.documents) > len(source_sizes)
-    assert _indexed_source_bytes(result.documents) == sum(source_sizes.values())
+    assert source_sizes
+    expected = sum(source_sizes.values())
+    assert _indexed_source_bytes(result.documents) == expected
+    assert _indexed_source_bytes((*result.documents, *result.documents)) == expected
 
 
 def test_calibration_spring_alias_oracle_propagates_all_candidates_to_fixed_point(
