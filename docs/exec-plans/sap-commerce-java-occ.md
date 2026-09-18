@@ -64,6 +64,7 @@ sap.commerce/java-role@1
     role = occ-controller
     signals[]
       api-version
+      request-mapping-override
       site-channel-restriction
     api_version = literal-or-null
     line_start
@@ -77,6 +78,7 @@ An OCC role requires:
 1. a canonical Java class symbol;
 2. an exact SAP OCC signal:
    - imported/fully-qualified `ApiVersion`, or
+   - imported/fully-qualified `RequestMappingOverride` on an owned method, or
    - imported/fully-qualified `SiteChannelRestriction` on an owned method;
 3. structural controller evidence:
    - a canonical Spring MVC route, or
