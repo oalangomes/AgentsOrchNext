@@ -247,3 +247,59 @@ public class DetachedController {
     assert document.technical_role == "controller"
     assert not document.evidence.behavior.routes
     assert sap_commerce_java_role_evidence_from_document(document) is None
+
+
+def test_occ_role_is_emitted_once_for_segmented_java_class(tmp_path: Path) -> None:
+    policy = tmp_path / ".agentsorch"
+    policy.mkdir()
+    (policy / "indexing.yaml").write_text(
+        """version: 1
+chunking:
+  max_lines: 8
+  overlap_lines: 2
+""",
+        encoding="utf-8",
+    )
+    java_root = tmp_path / "hybris" / "bin" / "custom" / "acme" / "src"
+    methods = "\n".join(
+        f"""    @GetMapping("/m{index}")
+    public String method{index}() {{ return "{index}"; }}"""
+        for index in range(12)
+    )
+    _write_java(
+        java_root,
+        "com/acme/occ/SegmentedController.java",
+        f"""package com.acme.occ;
+
+import de.hybris.platform.commerceservices.request.mapping.annotation.ApiVersion;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@ApiVersion("v2")
+public class SegmentedController {{
+{methods}
+}}
+""",
+    )
+
+    _, documents = _runtime_documents(tmp_path)
+    class_documents = [
+        document
+        for document in documents
+        if document.evidence.symbol is not None
+        and document.evidence.symbol.name == "SegmentedController"
+    ]
+
+    assert len(class_documents) > 1
+    role_documents = [
+        document
+        for document in class_documents
+        if sap_commerce_java_role_evidence_from_document(document) is not None
+    ]
+    assert len(role_documents) == 1
+    assert (
+        role_documents[0].line_start
+        <= role_documents[0].evidence.symbol.line_start
+        <= role_documents[0].line_end
+    )
