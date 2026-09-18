@@ -23,6 +23,9 @@ from agentsorch.knowledge.repository.semantic import (
 
 
 _API_VERSION = "de.hybris.platform.commerceservices.request.mapping.annotation.ApiVersion"
+_REQUEST_MAPPING_OVERRIDE = (
+    "de.hybris.platform.commerceservices.request.mapping.annotation.RequestMappingOverride"
+)
 _SITE_CHANNEL_RESTRICTION = (
     "de.hybris.platform.commercewebservicescommons.annotation.SiteChannelRestriction"
 )
@@ -176,6 +179,11 @@ def _occ_controller_unit(document: KnowledgeDocument) -> SapCommerceJavaRoleUnit
         _API_VERSION,
         imports,
     )
+    request_mapping_override_applied = any(
+        _matching_annotation(method.annotations, _REQUEST_MAPPING_OVERRIDE, imports)
+        is not None
+        for method in document.evidence.behavior.methods
+    )
     site_channel_applied = any(
         _matching_annotation(method.annotations, _SITE_CHANNEL_RESTRICTION, imports)
         is not None
@@ -185,6 +193,8 @@ def _occ_controller_unit(document: KnowledgeDocument) -> SapCommerceJavaRoleUnit
     signals: list[str] = []
     if api_version_annotation is not None:
         signals.append("api-version")
+    if request_mapping_override_applied:
+        signals.append("request-mapping-override")
     if site_channel_applied:
         signals.append("site-channel-restriction")
     if not signals or not _has_controller_basis(document, imports):
