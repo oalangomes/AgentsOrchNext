@@ -53,11 +53,21 @@ REQUIRED_FILES = {
     ".opencode/README.md": (
         "development tooling",
         "Compatibility baseline",
+        "Bounded implementation scope",
         "Contract Discovery Gate",
+        ".opencode/DEV_SCOPE.md",
         ".opencode/agent/",
         ".opencode/command/",
         "ADR 0026",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".opencode/DEV_SCOPE.md": (
+        "DIRECT",
+        "PRECHECKED",
+        "REVIEW_ONLY",
+        "Eligibility result",
+        "Required eligibility report",
+        "Model capability never changes a REVIEW_ONLY task",
     ),
     ".opencode/agent/agentsorch-discover.md": (
         "mode: subagent",
@@ -88,6 +98,9 @@ REQUIRED_FILES = {
         "websearch: false",
         "external_directory: deny",
         '"git push*": deny',
+        "Implementation eligibility gate",
+        ".opencode/DEV_SCOPE.md",
+        "REVIEW_ONLY",
         "Contract Discovery Gate",
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
@@ -117,6 +130,8 @@ REQUIRED_FILES = {
     ".opencode/command/agentsorch-implement.md": (
         "agent: agentsorch-implement",
         "$ARGUMENTS",
+        ".opencode/DEV_SCOPE.md",
+        "REVIEW_ONLY",
         "Contract Discovery Gate",
     ),
     ".opencode/command/agentsorch-audit.md": (
