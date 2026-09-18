@@ -46,6 +46,23 @@ The agents deliberately do not pin a model or provider. Model/provider selection
 belongs to the developer's OpenCode environment and must not become repository
 architecture.
 
+## Bounded implementation scope
+
+OpenCode is intentionally **not** the default implementation path for every
+AgentsOrchNext change.
+
+`.opencode/DEV_SCOPE.md` classifies implementation work as:
+
+- `DIRECT` — bounded work derived from existing contracts;
+- `PRECHECKED` — product/runtime work allowed only after a separate
+  discovery/PRECHECK handoff proves the slice can reuse existing canonical
+  semantics;
+- `REVIEW_ONLY` — authority-defining or cross-cutting work where OpenCode may
+  discover, precheck and audit, but must not edit.
+
+The classification is semantic, not path-based. Diff size and model strength do
+not lower the risk class.
+
 ## Slash commands
 
 For repeatable workflows, compatibility-baseline project commands live under
@@ -142,12 +159,16 @@ AgentsOrch governed OpenCode execution configuration
 
 For material architecture/runtime changes:
 
-1. run `/agentsorch-discover <task>`;
-2. run `/agentsorch-precheck <task>` and resolve every blocker;
-3. perform the scoped change with `/agentsorch-implement <task>`;
-4. run `/agentsorch-audit <scope>`;
-5. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
-6. keep the PR `AC -> test(s) -> evidence/file` matrix current.
+1. classify the task using `.opencode/DEV_SCOPE.md`;
+2. run `/agentsorch-discover <task>`;
+3. run `/agentsorch-precheck <task>` and resolve every blocker;
+4. invoke `/agentsorch-implement <task>` only for `DIRECT` or eligible
+   `PRECHECKED` work;
+5. for `REVIEW_ONLY`, hand implementation to the explicitly selected
+   implementation path and keep OpenCode read-only;
+6. run `/agentsorch-audit <scope>`;
+7. run the repository quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+8. keep the PR `AC -> test(s) -> evidence/file` matrix current.
 
 For a truly small mechanical change, discovery/precheck can be proportionate,
 but canonical ownership and namespace-collision checks still apply before
