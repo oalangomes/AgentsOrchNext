@@ -18,6 +18,17 @@ permission:
     "git diff*": allow
     "git log*": allow
     "git show*": allow
+    "git branch*": allow
+    "git rev-parse*": allow
+    "git merge-base*": allow
+    "gh issue view*": allow
+    "gh pr view*": allow
+    "gh pr diff*": allow
+    "gh run view*": allow
+    "gh run list*": allow
+    "graphify query*": allow
+    "rg *": allow
+    "ast-grep *": allow
     "git push*": deny
     "git reset --hard*": deny
     "git clean*": deny
@@ -30,6 +41,8 @@ permission:
   skill:
     "*": deny
     "agentsorch-architecture-guardian": allow
+    "agentsorch-repository-navigation": allow
+    "agentsorch-test-evidence": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -87,6 +100,12 @@ inventing a replacement.
 
 ## Before editing
 
+Use `agentsorch-repository-navigation` when available, or read
+`.opencode/skills/agentsorch-repository-navigation/SKILL.md` directly. Prefer
+Serena for symbol/reference navigation and Graphify for current dependency/blast
+radius questions when a graph is available. Use broad file reads only after
+targeted tools narrow the change surface.
+
 1. read root `AGENTS.md` and `CODEX_RULES.md`;
 2. read `docs/document-authority.md`;
 3. read the exact issue/task and active exec plan when present;
@@ -119,6 +138,10 @@ inventing a replacement.
 - do not push directly from this agent.
 
 ## Test evidence rules
+
+Use `agentsorch-test-evidence` when available, or read
+`.opencode/skills/agentsorch-test-evidence/SKILL.md` directly before creating
+or materially changing behavioral tests.
 
 A behavior AC is not proven by any of the following:
 
