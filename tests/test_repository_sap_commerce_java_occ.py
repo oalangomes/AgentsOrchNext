@@ -67,6 +67,19 @@ def test_java_role_codec_round_trips_and_rejects_noncanonical_payloads() -> None
     with pytest.raises(ValueError, match="signals are not canonical"):
         codec.from_payload(invalid)
 
+    invalid_unit = SapCommerceJavaRoleUnit(
+        evidence=SapCommerceJavaRoleEvidence(
+            symbol="com.acme.occ.OrdersController",
+            role=SAP_COMMERCE_OCC_CONTROLLER_ROLE,
+            signals=("site-channel-restriction", "api-version"),
+            api_version="v2",
+        ),
+        line_start=7,
+        line_end=24,
+    )
+    with pytest.raises(ValueError, match="signals are not canonical"):
+        codec.to_payload((invalid_unit,))
+
 
 def test_sap_runtime_reuses_generic_java_roles_and_adds_only_occ_specialization(
     tmp_path: Path,
