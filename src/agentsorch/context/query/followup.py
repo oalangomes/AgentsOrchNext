@@ -602,7 +602,7 @@ def _inference_plan(
         ),
         input_digest=input_digest,
         signal_groups=signal_groups,
-        schema_version=2,
+        schema_version=deterministic.schema_version,
     )
 
 
@@ -638,7 +638,7 @@ def _bounded_plan(
         query=query,
         signal_provenance=provenance,
         signal_groups=signal_groups,
-        schema_version=2,
+        schema_version=plan.schema_version,
     )
 
 

@@ -23,6 +23,7 @@ from agentsorch.context.resolution import (
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
+    QuerySignalKnowledgeKind,
     QuerySignalGroup,
 )
 
@@ -166,7 +167,7 @@ class DeterministicQueryPlanningStrategy:
             ),
             input_digest=digest,
             signal_groups=signal_groups,
-            schema_version=2,
+            schema_version=3,
         )
 
     def _accepted_signals(
@@ -296,12 +297,16 @@ class DeterministicQueryPlanningStrategy:
                     required=False,
                 )
             )
+            provenance_kind = _need_semantic_provenance_kind(
+                semantic_signal,
+                subject=planning_input.need_semantics.subject,
+            )
             offer(
                 _AcceptedSignal(
                     signal=semantic_signal,
                     provenance=ContextQuerySignalProvenance(
                         signal_index=0,
-                        knowledge_kind="planner_inferred_alias",
+                        knowledge_kind=provenance_kind,
                         grounding="ungrounded",
                         source_ref=need_source_ref,
                         pass_index=planning_input.pass_index,
@@ -354,6 +359,31 @@ def _accepted_signal_identity(item: _AcceptedSignal) -> tuple[str, str]:
     return item.signal.value.casefold(), item.signal.type
 
 
+def _need_semantic_provenance_kind(
+    signal: QuerySignal,
+    *,
+    subject: str,
+) -> QuerySignalKnowledgeKind:
+    """Classify only deterministic direct subject semantics as Need-owned."""
+
+    normalized_subject = _normalized_subject(subject)
+    if signal.origin != "context_need_subject":
+        return "planner_inferred_alias"
+    if signal.source == "identifier_derived" and (
+        _normalized_subject(signal.derived_from or "") == normalized_subject
+    ):
+        return "context_need_semantic"
+    if _normalized_subject(signal.value) == normalized_subject:
+        return "context_need_semantic"
+    return "planner_inferred_alias"
+
+
+def _normalized_subject(value: str) -> str:
+    """Normalize only whitespace and case for deterministic subject lineage."""
+
+    return " ".join(value.split()).casefold()
+
+
 def _signal_groups(
     planning_input: QueryPlanningInput,
     *,
@@ -397,6 +427,34 @@ def _signal_groups(
                 source_refs=(observed.source_ref,),
                 pass_index=observed.pass_index,
                 derived_from=(observed.value,),
+            )
+        )
+
+    need_semantic_buckets: dict[str, list[int]] = {}
+    for index, (signal, item) in enumerate(zip(signals, provenance, strict=True)):
+        if index in claimed or item.knowledge_kind != "context_need_semantic":
+            continue
+        need_semantic_buckets.setdefault(
+            _normalized_subject(signal.derived_from or signal.value), []
+        ).append(index)
+    for bucket_index, (derived_key, indexes_list) in enumerate(
+        sorted(need_semantic_buckets.items(), key=lambda item: min(item[1]))
+    ):
+        indexes = tuple(indexes_list)
+        claimed.update(indexes)
+        groups.append(
+            QuerySignalGroup(
+                id=(
+                    f"context-need-semantic:{planning_input.pass_index}:"
+                    f"{bucket_index}:{indexes[0]}"
+                ),
+                operator="all" if len(indexes) > 1 else "any",
+                signal_indexes=indexes,
+                source_refs=tuple(
+                    dict.fromkeys(provenance[index].source_ref for index in indexes)
+                ),
+                pass_index=planning_input.pass_index,
+                derived_from=(derived_key,),
             )
         )
 
