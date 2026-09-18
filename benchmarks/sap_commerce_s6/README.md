@@ -59,6 +59,9 @@ A publishable conformance artifact requires:
 - complete, non-truncated scans;
 - zero false positives;
 - zero false negatives;
+- zero signal mismatches;
+- zero API-version payload mismatches;
+- zero duplicate role units;
 - zero total mismatches.
 
 A publishable result means S6 implements its **declared marker contract** on the
