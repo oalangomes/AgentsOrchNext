@@ -111,3 +111,36 @@ def test_indexed_source_bytes_are_counted_once_per_source(tmp_path: Path) -> Non
 
     assert len(result.documents) > len(source_sizes)
     assert _indexed_source_bytes(result.documents) == sum(source_sizes.values())
+
+
+def test_calibration_spring_alias_oracle_propagates_all_candidates_to_fixed_point(
+    tmp_path: Path,
+) -> None:
+    resources = tmp_path / "hybris" / "bin" / "custom" / "catalog" / "resources"
+    resources.mkdir(parents=True)
+    (resources / "catalog-spring.xml").write_text(
+        """<beans xmlns="http://www.springframework.org/schema/beans">
+  <bean id="targetA" class="com.acme.TargetA"/>
+  <bean id="targetB" class="com.acme.TargetB"/>
+  <alias name="targetA" alias="middle"/>
+  <alias name="middle" alias="downstream"/>
+  <alias name="targetB" alias="middle"/>
+  <bean id="consumer" class="com.acme.Consumer">
+    <property name="dependency" ref="downstream"/>
+  </bean>
+</beans>
+""",
+        encoding="utf-8",
+    )
+
+    result = _run(tmp_path, "custom-only")
+    classified = classify_resolution(result.documents)
+    references = classified["families"]["spring-bean"]["kinds"]["references"]
+
+    assert references["observations"] == 1
+    assert references["exact"] == 0
+    assert references["ambiguous"] == 1
+    assert references["absent"] == 0
+    assert references["resolver_mismatches"] == 0
+    assert references["resolver_false_positives"] == 0
+    assert references["resolver_false_negatives"] == 0
