@@ -165,7 +165,7 @@ public class OrdersController {
 
     projection = ProjectionV3Compiler().compile(controller).to_mapping()
     assert projection["technical_role"] == "controller"
-    assert projection["route_methods"] == ["GET"]
+    assert projection["route_methods"] == ["get"]
     assert projection["route_paths"] == ["/{baseSiteId}/orders/{code}"]
     assert "semantic_kind:sap.commerce:java-role" in projection["structural_tokens"]
     assert not any(key.startswith("sap_") for key in projection)
