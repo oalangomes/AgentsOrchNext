@@ -535,7 +535,12 @@ def _inference_plan(
         pairs = [
             pair
             for pair in pairs
-            if pair[1].knowledge_kind in {"requested_identifier", "explicit_reference"}
+            if pair[1].knowledge_kind
+            in {
+                "requested_identifier",
+                "explicit_reference",
+                "context_need_semantic",
+            }
             or (
                 pair[1].knowledge_kind == "observed_repository"
                 and pair[0].value.casefold() in observed_selected
@@ -713,6 +718,7 @@ def _deterministic_successor_pairs(
                 "explicit_reference",
                 "governed_artifact",
                 "observed_repository",
+                "context_need_semantic",
             }
         )
     }

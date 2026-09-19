@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from agentsorch.context.query.planning import QuerySignal
@@ -176,7 +178,12 @@ def _candidate(
     )
 
 
-def _evaluate(candidate: EvidenceCandidate, plan: ContextQueryPlan):
+def _evaluate(
+    candidate: EvidenceCandidate,
+    plan: ContextQueryPlan,
+    *,
+    requirement: EvidenceRequirement | None = None,
+):
     return evaluate_requirement_satisfaction(
         candidate,
         CandidateEvaluation(
@@ -190,7 +197,8 @@ def _evaluate(candidate: EvidenceCandidate, plan: ContextQueryPlan):
             relationship_priority=0,
             knowledge_type="code",
         ),
-        EvidenceRequirement(
+        requirement
+        or EvidenceRequirement(
             id="need-implementation",
             knowledge_type="code",
             minimum_relevant=1,
@@ -284,6 +292,47 @@ def test_subject_alignment_does_not_bypass_observed_repository_self_grounding() 
     assert service.grounding_reason == "observed_repository_self_grounding_rejected"
     assert service.satisfied is False
     assert service.rejection_reason == "insufficient_grounding"
+
+
+def test_subject_alignment_does_not_create_test_need_grounding_or_relationships(
+) -> None:
+    plan = _plan()
+    controller = _evaluate(
+        _candidate(source_ref="repository-source:controller"), plan
+    )
+    service = _evaluate(
+        _candidate(source_ref="repository-source:observer"), plan
+    )
+    test_candidate = replace(
+        _candidate(
+            source_ref="repository-source:tests",
+            include_observation=False,
+        ),
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+    )
+    tests = _evaluate(
+        test_candidate,
+        plan,
+        requirement=EvidenceRequirement(
+            id="need-tests",
+            knowledge_type="code",
+            minimum_relevant=1,
+            capabilities=("tests",),
+            min_alignment_score=0.45,
+        ),
+    )
+
+    assert controller.alignment_score == 0.8
+    assert controller.satisfied is True
+    assert service.grounded is False
+    assert service.grounding_reason == "observed_repository_self_grounding_rejected"
+    assert tests.alignment_score == 0.8
+    assert tests.grounded is False
+    assert tests.satisfied is False
+    assert tests.rejection_reason == "insufficient_grounding"
+    assert test_candidate.relationships == ()
+    assert test_candidate.resolved_via_relationships == ()
 
 
 def test_subject_alignment_requires_candidate_specific_query_match_evidence() -> None:
