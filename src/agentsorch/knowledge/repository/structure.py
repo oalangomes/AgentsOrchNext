@@ -48,6 +48,8 @@ class StructuralSymbolSpan(SymbolSpan):
     decorators: tuple[str, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed symbol span."""
+
         return asdict(self)
 
 
@@ -69,6 +71,8 @@ class SourceStructure:
     chunk_symbols: tuple[StructuralSymbolSpan, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this source-level structural observation."""
+
         return {
             "language": self.language,
             "module": self.module,
@@ -89,13 +93,18 @@ class StructuralExtractor(SymbolExtractor, Protocol):
         content: str,
         *,
         path: str | None = None,
-    ) -> SourceStructure: ...
+    ) -> SourceStructure:
+        """Extract reusable source structure from one source text."""
+
+        ...
 
 
 class PythonStructuralExtractor:
     """Extract Python declarations with the standard-library AST."""
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        """Extract non-overlapping Python symbols for repository chunking."""
+
         return tuple(self.extract_structure(content).chunk_symbols)
 
     def extract_structure(
@@ -104,6 +113,8 @@ class PythonStructuralExtractor:
         *,
         path: str | None = None,
     ) -> SourceStructure:
+        """Extract reusable Python structural evidence from one source file."""
+
         module = _module_from_path(path)
         try:
             tree = ast.parse(content)
@@ -166,11 +177,15 @@ class JavaScriptTypeScriptStructuralExtractor:
     """
 
     def __init__(self, language: str) -> None:
+        """Initialize extraction for JavaScript or TypeScript."""
+
         if language not in {"javascript", "typescript"}:
             raise ValueError("language must be javascript or typescript")
         self.language = language
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        """Extract non-overlapping JS/TS symbols for repository chunking."""
+
         return tuple(self.extract_structure(content).chunk_symbols)
 
     def extract_structure(
@@ -179,6 +194,8 @@ class JavaScriptTypeScriptStructuralExtractor:
         *,
         path: str | None = None,
     ) -> SourceStructure:
+        """Extract reusable JavaScript or TypeScript structural evidence."""
+
         module = _module_from_path(path)
         lexical = analyze_lexical_source(self.language, content)
         if lexical is None:  # pragma: no cover - constructor constrains language
@@ -296,6 +313,8 @@ class JavaStructuralExtractor:
     """Extract Java package/import/type/method declarations without inference."""
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        """Extract non-overlapping Java symbols for repository chunking."""
+
         return tuple(self.extract_structure(content).chunk_symbols)
 
     def extract_structure(
@@ -304,6 +323,8 @@ class JavaStructuralExtractor:
         *,
         path: str | None = None,
     ) -> SourceStructure:
+        """Extract reusable Java structural evidence from one source file."""
+
         del path
         masked = mask_c_like_non_code(content)
         depths = _brace_depths(masked)
