@@ -46,7 +46,6 @@ from agentsorch.knowledge.repository.knowledge import (
 
 class ContextResolutionError(ValueError):
     """Base error for context resolution failures."""
-    pass
 
 
 class ContextProviderError(ContextResolutionError):
