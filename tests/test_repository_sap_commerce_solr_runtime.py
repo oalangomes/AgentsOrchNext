@@ -105,7 +105,7 @@ INSERT_UPDATE SolrIndexedType; identifier[unique = true]; type(code); variant; d
 ; $solrIndexedType; Product; false; modelAttributesValueResolver; productIdentityProvider; default; products
 
 INSERT_UPDATE SolrIndexedProperty; $hIndexType; name[unique = true]; type(code); sortableType(code); fieldValueProvider; localized[default = false]; multiValue[default = false]; facet[default = true]; useForSpellchecking[default = false]; useForAutocomplete[default = false]; includeInResponse[default = false]
-; ; name; text; sortabletext; productNameResolver; true; ; ; true; true; true
+; ; productDisplayName; text; sortabletext; productNameResolver; true; ; ; true; true; true
 
 INSERT_UPDATE SolrFacetSearchConfig; name[unique = true]; solrIndexedTypes(identifier); indexNamePrefix; solrSearchConfig(description); solrIndexConfig(name); solrServerConfig(name); languages(isocode); currencies(isocode)
 ; ProductFacetSearch; $solrIndexedType; products; ProductSearch; ProductIndexConfig; Default; $indexLanguages; $indexCurrencies
@@ -170,7 +170,7 @@ INSERT_UPDATE SolrServerConfig; name[unique=true]; username; password; indexingU
     indexed_property = _solr_units(property_document)[0].evidence.indexed_property
     assert indexed_property is not None
     assert indexed_property.indexed_type == "ProductIndex"
-    assert indexed_property.name == "name"
+    assert indexed_property.name == "productDisplayName"
     assert indexed_property.value_type == "text"
     assert indexed_property.sortable_type == "sortabletext"
     assert indexed_property.field_value_provider == "productNameResolver"
@@ -214,7 +214,12 @@ INSERT_UPDATE SolrServerConfig; name[unique=true]; username; password; indexingU
         for relation in _exact_relations(config_document)
     )
 
+    assert "SAP Commerce Solr indexed property: productDisplayName" in property_document.content
+    assert "productdisplayname" not in property_document.metadata
+
     projection = ProjectionV3Compiler().compile(property_document).to_mapping()
+    assert "productdisplayname" in projection["content_identifiers_exact"]
+    assert "productdisplayname" in projection["identifiers_exact"]
     assert "belongs_to_indexed_type" in projection["relation_types"]
     assert "uses_value_provider" in projection["relation_types"]
     assert "productindex" in projection["relation_targets"]
