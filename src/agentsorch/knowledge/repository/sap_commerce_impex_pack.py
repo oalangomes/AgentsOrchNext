@@ -79,7 +79,12 @@ class SapCommerceImpexSourceInterpreter:
     """Claim ``*.impex`` and emit only sanitized governed source units."""
 
     indexing_contract_id = "sap.commerce.impex-source"
-    indexing_contract_version = "2"
+
+    def __init__(self, *, include_solr_facts: bool = False) -> None:
+        """Configure optional S7 safe-content projection explicitly."""
+
+        self.include_solr_facts = include_solr_facts
+        self.indexing_contract_version = "2" if include_solr_facts else "1"
 
     def interpret(self, source: SafeSource) -> tuple[KnowledgeSourceUnit, ...] | None:
         """Replace raw ImpEx rows with sanitized headers plus allowlisted S7 facts."""
@@ -89,13 +94,14 @@ class SapCommerceImpexSourceInterpreter:
 
         units = extract_sap_commerce_impex_units(source.content)
         solr_by_header: dict[int, list[tuple[int, str]]] = {}
-        for solr_unit in extract_sap_commerce_solr_units(source.content):
-            solr_by_header.setdefault(solr_unit.header_line, []).append(
-                (
-                    solr_unit.line_end,
-                    render_sap_commerce_solr_unit(solr_unit.evidence),
+        if self.include_solr_facts:
+            for solr_unit in extract_sap_commerce_solr_units(source.content):
+                solr_by_header.setdefault(solr_unit.header_line, []).append(
+                    (
+                        solr_unit.line_end,
+                        render_sap_commerce_solr_unit(solr_unit.evidence),
+                    )
                 )
-            )
 
         occurrences: Counter[tuple[str, str]] = Counter()
         result: list[KnowledgeSourceUnit] = []
