@@ -267,48 +267,48 @@ def _validate_unit(unit: SapCommerceSolrUnit, index: int) -> None:
 def _validate_evidence_atoms(evidence: SapCommerceSolrEvidence, index: int) -> None:
     values: list[str] = []
     if evidence.indexed_type is not None:
-        item = evidence.indexed_type
+        indexed_type = evidence.indexed_type
         values.extend(
             value
             for value in (
-                item.identifier,
-                item.item_type,
-                item.default_field_value_provider,
-                item.identity_provider,
-                item.config_set,
-                item.index_name,
+                indexed_type.identifier,
+                indexed_type.item_type,
+                indexed_type.default_field_value_provider,
+                indexed_type.identity_provider,
+                indexed_type.config_set,
+                indexed_type.index_name,
             )
             if value is not None
         )
     elif evidence.indexed_property is not None:
-        item = evidence.indexed_property
+        indexed_property = evidence.indexed_property
         values.extend(
             value
             for value in (
-                item.name,
-                item.indexed_type,
-                item.value_type,
-                item.sortable_type,
-                item.field_value_provider,
+                indexed_property.name,
+                indexed_property.indexed_type,
+                indexed_property.value_type,
+                indexed_property.sortable_type,
+                indexed_property.field_value_provider,
             )
             if value is not None
         )
     elif evidence.facet_search_config is not None:
-        item = evidence.facet_search_config
+        facet_search_config = evidence.facet_search_config
         values.extend(
             value
             for value in (
-                item.name,
-                item.index_name_prefix,
-                item.search_config,
-                item.index_config,
-                item.server_config,
+                facet_search_config.name,
+                facet_search_config.index_name_prefix,
+                facet_search_config.search_config,
+                facet_search_config.index_config,
+                facet_search_config.server_config,
             )
             if value is not None
         )
-        values.extend(item.indexed_types)
-        values.extend(item.languages)
-        values.extend(item.currencies)
+        values.extend(facet_search_config.indexed_types)
+        values.extend(facet_search_config.languages)
+        values.extend(facet_search_config.currencies)
 
     if not values or any(_SAFE_ATOM.fullmatch(value) is None for value in values):
         raise ValueError(
