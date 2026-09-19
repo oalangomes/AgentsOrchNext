@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "local",
+      "command": "serena",
+      "args": [
+        "start-mcp-server",
+        "--context=agent",
+        "--project-from-cwd"
+      ],
+      "tools": ["*"]
+    },
+    "graphify": {
+      "type": "local",
+      "command": "python3",
+      "args": ["scripts/graphify_mcp.py"],
+      "tools": ["*"]
+    },
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp",
+      "tools": ["*"]
+    }
+  }
+}

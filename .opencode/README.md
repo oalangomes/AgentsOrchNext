@@ -43,7 +43,7 @@ It currently:
 - starts the project-local Serena MCP integration with
   `--project-from-cwd --context=agent`;
 - starts a local read-only Graphify MCP over the current
-  `graphify-out/graph.json` through `scripts/opencode_graphify_mcp.py`;
+  `graphify-out/graph.json` through `scripts/graphify_mcp.py`;
 - connects the official Context7 remote MCP endpoint for current third-party
   library/framework documentation;
 - gives Serena/Graphify suitable startup timeouts;
