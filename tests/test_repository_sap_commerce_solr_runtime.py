@@ -10,6 +10,7 @@ from agentsorch.knowledge.repository.sap_commerce_solr import (
     SapCommerceSolrEvidence,
     SapCommerceSolrIndexedTypeEvidence,
     SapCommerceSolrUnit,
+    extract_sap_commerce_solr_units,
 )
 from agentsorch.knowledge.repository.sap_commerce_solr_pack import (
     SapCommerceSolrFacetSearchCodec,
@@ -69,6 +70,23 @@ def test_s7_codec_round_trips_and_rejects_noncanonical_payloads() -> None:
     }
     with pytest.raises(ValueError, match="requires exactly"):
         codec.from_payload(invalid)
+
+
+def test_s7_parser_expands_header_macro_defaults_before_row_alignment() -> None:
+    units = extract_sap_commerce_solr_units(
+        """$solrIndexedType = ProductIndex
+$hIndexType = solrIndexedType(identifier)[unique = true, default = ProductIndex]
+INSERT_UPDATE SolrIndexedProperty; $hIndexType; name[unique = true]; fieldValueProvider
+; ; productDisplayName; productNameResolver
+"""
+    )
+
+    assert len(units) == 1
+    evidence = units[0].evidence.indexed_property
+    assert evidence is not None
+    assert evidence.indexed_type == "ProductIndex"
+    assert evidence.name == "productDisplayName"
+    assert evidence.field_value_provider == "productNameResolver"
 
 
 def test_s7_runtime_extracts_safe_solr_semantics_and_resolves_exact_relations(
