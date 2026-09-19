@@ -28,9 +28,6 @@ _SUPPORTED_KINDS = {
     "facet-search-config": "facet_search_config",
 }
 _SUPPORTED_OPERATIONS = frozenset({"INSERT_UPDATE", "INSERT"})
-_SUPPORTED_IMPEX_TYPES = frozenset(
-    {"SolrIndexedType", "SolrIndexedProperty", "SolrFacetSearchConfig"}
-)
 
 
 class SapCommerceSolrFacetSearchCodec:
@@ -157,8 +154,9 @@ class SapCommerceSolrFacetSearchEnricher:
 
         key = (source.relative, source.checksum)
         if self._cached_source_key != key:
+            units = extract_sap_commerce_solr_units(source.content)
             self._cached_source_key = key
-            self._cached_units = extract_sap_commerce_solr_units(source.content)
+            self._cached_units = units
         return self._cached_units
 
 
