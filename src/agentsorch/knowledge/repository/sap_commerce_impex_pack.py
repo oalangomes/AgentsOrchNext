@@ -15,6 +15,10 @@ from agentsorch.knowledge.repository.sap_commerce_impex import (
     extract_sap_commerce_impex_units,
     render_sap_commerce_impex_unit,
 )
+from agentsorch.knowledge.repository.sap_commerce_solr import (
+    extract_sap_commerce_solr_units,
+    render_sap_commerce_solr_unit,
+)
 from agentsorch.knowledge.repository.semantic import (
     SemanticEvidenceEnvelope,
     SemanticRelationEvidence,
@@ -72,18 +76,24 @@ class SapCommerceImpexCodec:
 
 
 class SapCommerceImpexSourceInterpreter:
-    """Claim ``*.impex`` and emit only sanitized supported header units."""
+    """Claim ``*.impex`` and emit only sanitized governed source units."""
 
     indexing_contract_id = "sap.commerce.impex-source"
-    indexing_contract_version = "1"
+    indexing_contract_version = "2"
 
     def interpret(self, source: SafeSource) -> tuple[KnowledgeSourceUnit, ...] | None:
-        """Replace raw ImpEx chunking with sanitized header-only source units."""
+        """Replace raw ImpEx rows with sanitized headers plus allowlisted S7 facts."""
 
         if not source.relative.casefold().endswith(".impex"):
             return None
 
         units = extract_sap_commerce_impex_units(source.content)
+        solr_by_header: dict[int, list[str]] = {}
+        for solr_unit in extract_sap_commerce_solr_units(source.content):
+            solr_by_header.setdefault(solr_unit.header_line, []).append(
+                render_sap_commerce_solr_unit(solr_unit.evidence)
+            )
+
         occurrences: Counter[tuple[str, str]] = Counter()
         result: list[KnowledgeSourceUnit] = []
         for unit in units:
@@ -96,7 +106,10 @@ class SapCommerceImpexSourceInterpreter:
                         f"sap:impex:{unit.evidence.operation}:{unit.evidence.item_type}:"
                         f"occurrence:{occurrence}"
                     ),
-                    content=render_sap_commerce_impex_unit(unit.evidence),
+                    content=(
+                        render_sap_commerce_impex_unit(unit.evidence)
+                        + "".join(solr_by_header.get(unit.line_start, ()))
+                    ),
                     line_start=unit.line_start,
                     line_end=unit.line_end,
                     language="impex",
