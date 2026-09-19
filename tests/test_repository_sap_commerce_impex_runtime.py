@@ -5,6 +5,7 @@ from pathlib import Path
 from agentsorch.knowledge.projection import ProjectionV3Compiler
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
 from agentsorch.knowledge.repository.sap_commerce_impex_pack import (
+    SapCommerceImpexSourceInterpreter,
     sap_commerce_impex_evidence_from_document,
 )
 from agentsorch.knowledge.repository.sap_commerce_pack import (
@@ -42,6 +43,10 @@ def test_default_sap_runtime_admits_impex_with_bounded_pack_defaults(tmp_path: P
     assert [item.indexing_contract_id for item in runtime.indexer.source_interpreters] == [
         "sap.commerce.impex-source"
     ]
+    assert [
+        item.indexing_contract_version for item in runtime.indexer.source_interpreters
+    ] == ["2"]
+    assert SapCommerceImpexSourceInterpreter().indexing_contract_version == "1"
 
 
 def test_impex_runtime_indexes_only_sanitized_headers_and_projects_observed_relations(
