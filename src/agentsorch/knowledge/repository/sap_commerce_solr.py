@@ -16,10 +16,10 @@ from agentsorch.knowledge.repository.sap_commerce_impex import (
     extract_sap_commerce_impex_units,
 )
 
-_MACRO_DEFINITION = re.compile(r"^\\s*\\$([A-Za-z_][A-Za-z0-9_.-]*)\\s*=(.*)$")
-_MACRO_REFERENCE = re.compile(r"^\\$([A-Za-z_][A-Za-z0-9_.-]*)$")
+_MACRO_DEFINITION = re.compile(r"^\s*\$([A-Za-z_][A-Za-z0-9_.-]*)\s*=(.*)$")
+_MACRO_REFERENCE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_.-]*)$")
 _SAFE_ATOM = re.compile(r"^[A-Za-z0-9_.:-]+$")
-_DEFAULT_VALUE = re.compile(r"\\bdefault\\s*=\\s*([^,\\]]+)", re.IGNORECASE)
+_DEFAULT_VALUE = re.compile(r"\bdefault\s*=\s*([^,\]]+)", re.IGNORECASE)
 _MAX_MACRO_DEPTH = 8
 _SUPPORTED_OPERATIONS = frozenset({"INSERT_UPDATE", "INSERT"})
 _SUPPORTED_ITEM_TYPES = frozenset(
