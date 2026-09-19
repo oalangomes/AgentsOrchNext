@@ -15,7 +15,7 @@ REQUIRED_FILES = {
         "start-mcp-server",
         "--project-from-cwd",
         "--context=agent",
-        "scripts/opencode_graphify_mcp.py",
+        "scripts/graphify_mcp.py",
         "https://mcp.context7.com/mcp",
     ),
     "AGENTS.md": (
@@ -196,11 +196,83 @@ REQUIRED_FILES = {
         "not",
         "AgentsOrch",
     ),
-    "scripts/opencode_graphify_mcp.py": (
+    "scripts/graphify_mcp.py": (
         "shutil.which",
         "graphify",
         "graphify.serve",
         "graphify-out/graph.json",
+    ),
+    ".github/copilot-instructions.md": (
+        "AGENTS.md",
+        "CODEX_RULES.md",
+        "docs/document-authority.md",
+        ".github/COPILOT_DEV_SCOPE.md",
+        "agentsorch-architecture-guardian",
+        ".github/agents/",
+        ".github/mcp.json",
+    ),
+    ".github/COPILOT_DEV_SCOPE.md": (
+        "DIRECT",
+        "PRECHECKED",
+        "REVIEW_ONLY",
+        "Implementation eligibility",
+        "Model capability never changes a REVIEW_ONLY task",
+    ),
+    ".github/agents/agentsorch-discover.agent.md": (
+        "AgentsOrch Discover",
+        "Do not edit files",
+        "Contract Discovery Report",
+        "docs/document-authority.md",
+    ),
+    ".github/agents/agentsorch-precheck.agent.md": (
+        "AgentsOrch Precheck",
+        ".github/COPILOT_DEV_SCOPE.md",
+        "skills/agentsorch-architecture-guardian/SKILL.md",
+        "PRECHECK",
+    ),
+    ".github/agents/agentsorch-implement.agent.md": (
+        "AgentsOrch Implement",
+        ".github/COPILOT_DEV_SCOPE.md",
+        "Implementation eligibility",
+        "REVIEW_ONLY",
+        "AC -> test(s) -> evidence/file",
+        "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".github/agents/agentsorch-audit.agent.md": (
+        "AgentsOrch Audit",
+        "Do not edit files",
+        "Architecture Guardian",
+        "skills/agentsorch-architecture-guardian/SKILL.md",
+    ),
+    ".github/agents/agentsorch-doctor.agent.md": (
+        "AgentsOrch Doctor",
+        "copilot mcp list",
+        "Do not edit files",
+    ),
+    ".github/skills/agentsorch-architecture-guardian/SKILL.md": (
+        "name: agentsorch-architecture-guardian",
+        "skills/agentsorch-architecture-guardian/SKILL.md",
+        "thin GitHub Copilot discovery bridge",
+        "development tooling",
+    ),
+    ".github/mcp.json": (
+        "\"mcpServers\"",
+        "\"serena\"",
+        "\"graphify\"",
+        "\"context7\"",
+        "scripts/graphify_mcp.py",
+        "https://mcp.context7.com/mcp",
+    ),
+    ".github/hooks/copilot-cli-policy.json": (
+        "\"preToolUse\"",
+        "copilot_pre_tool_policy.py",
+    ),
+    ".github/hooks/scripts/copilot_pre_tool_policy.py": (
+        "permissionDecision",
+        "git\\s+push",
+        "gh\\s+pr\\s+merge",
+        "reset\\s+--hard",
+        "download-and-execute",
     ),
 }
 
@@ -227,6 +299,21 @@ OPENCODE_COMMAND_PATHS = (
     ".opencode/command/agentsorch-doctor.md",
 )
 
+COPILOT_AGENT_PATHS = (
+    ".github/agents/agentsorch-discover.agent.md",
+    ".github/agents/agentsorch-precheck.agent.md",
+    ".github/agents/agentsorch-implement.agent.md",
+    ".github/agents/agentsorch-audit.agent.md",
+    ".github/agents/agentsorch-doctor.agent.md",
+)
+
+READ_ONLY_COPILOT_AGENTS = (
+    ".github/agents/agentsorch-discover.agent.md",
+    ".github/agents/agentsorch-precheck.agent.md",
+    ".github/agents/agentsorch-audit.agent.md",
+    ".github/agents/agentsorch-doctor.agent.md",
+)
+
 FORBIDDEN_RUNTIME_REFERENCES = (
     "skills/agentsorch-architecture-guardian",
     "docs/exec-plans",
@@ -242,6 +329,11 @@ FORBIDDEN_RUNTIME_REFERENCES = (
     "agentsorch-implement",
     "agentsorch-audit",
     "agentsorch-library-docs",
+    ".github/copilot-instructions.md",
+    ".github/COPILOT_DEV_SCOPE.md",
+    ".github/agents/agentsorch-",
+    ".github/hooks/",
+    ".github/mcp.json",
 )
 
 CANONICAL_CLASS_OWNERS = {
@@ -302,9 +394,9 @@ def verify_opencode_project_config(failures: list[str]) -> None:
 
     graphify = mcp.get("graphify", {})
     graphify_command = graphify.get("command")
-    if graphify_command != ["python3", "scripts/opencode_graphify_mcp.py"]:
+    if graphify_command != ["python3", "scripts/graphify_mcp.py"]:
         _fail(
-            "opencode.json: Graphify MCP must use the repository portable launcher",
+            "opencode.json: Graphify MCP must use the shared repository portable launcher",
             failures,
         )
 
@@ -402,6 +494,178 @@ def verify_opencode_harness(failures: list[str]) -> None:
             )
 
 
+
+def verify_copilot_harness(failures: list[str]) -> None:
+    for relative_path in COPILOT_AGENT_PATHS:
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8")
+        for line in content.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("model:") or stripped.startswith("models:"):
+                _fail(
+                    f"{relative_path}: repository Copilot agent must not pin model/provider",
+                    failures,
+                )
+        if "disable-model-invocation: true" not in content:
+            _fail(
+                f"{relative_path}: Copilot project agent must require explicit invocation",
+                failures,
+            )
+
+        if "github/*" in content:
+            _fail(
+                f"{relative_path}: Copilot agent must not enable broad GitHub MCP writes",
+                failures,
+            )
+
+    for relative_path in READ_ONLY_COPILOT_AGENTS:
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8")
+        tools_line = next(
+            (line for line in content.splitlines() if line.strip().startswith("tools:")),
+            "",
+        )
+        if "\"edit\"" in tools_line:
+            _fail(f"{relative_path}: read-only Copilot agent exposes edit tool", failures)
+        if "Do not edit files" not in content:
+            _fail(f"{relative_path}: read-only Copilot agent lacks explicit no-edit rule", failures)
+
+        if relative_path != ".github/agents/agentsorch-doctor.agent.md":
+            for required_tool in (
+                "github/issue_read",
+                "github/pull_request_read",
+                "github/get_file_contents",
+                "github/search_code",
+            ):
+                if required_tool not in tools_line:
+                    _fail(
+                        f"{relative_path}: missing read-only GitHub tool {required_tool}",
+                        failures,
+                    )
+
+    for relative_path in (
+        ".github/agents/agentsorch-discover.agent.md",
+        ".github/agents/agentsorch-precheck.agent.md",
+    ):
+        path = ROOT / relative_path
+        if not path.is_file():
+            continue
+        tools_line = next(
+            (
+                line
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip().startswith("tools:")
+            ),
+            "",
+        )
+        if "\"execute\"" in tools_line:
+            _fail(
+                f"{relative_path}: discovery/precheck must remain shell-free",
+                failures,
+            )
+
+    implement_path = ROOT / ".github/agents/agentsorch-implement.agent.md"
+    if implement_path.is_file():
+        content = implement_path.read_text(encoding="utf-8")
+        if "\"edit\"" not in next(
+            (line for line in content.splitlines() if line.strip().startswith("tools:")),
+            "",
+        ):
+            _fail("Copilot IMPLEMENT agent must expose edit tool", failures)
+        for required_tool in (
+            "github/issue_read",
+            "github/pull_request_read",
+            "github/get_file_contents",
+            "github/search_code",
+        ):
+            if required_tool not in next(
+                (
+                    line
+                    for line in content.splitlines()
+                    if line.strip().startswith("tools:")
+                ),
+                "",
+            ):
+                _fail(
+                    f"Copilot IMPLEMENT agent missing read-only GitHub tool {required_tool}",
+                    failures,
+                )
+        for marker in (
+            ".github/COPILOT_DEV_SCOPE.md",
+            "REVIEW_ONLY",
+            "skills/agentsorch-architecture-guardian/SKILL.md",
+        ):
+            if marker not in content:
+                _fail(
+                    f"Copilot IMPLEMENT agent missing required boundary {marker!r}",
+                    failures,
+                )
+
+    mcp_path = ROOT / ".github/mcp.json"
+    if mcp_path.is_file():
+        try:
+            config = json.loads(mcp_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            _fail(f".github/mcp.json: invalid JSON: {exc}", failures)
+        else:
+            servers = config.get("mcpServers", {})
+            if set(servers) != {"serena", "graphify", "context7"}:
+                _fail(
+                    ".github/mcp.json: expected Serena, Graphify and Context7 only",
+                    failures,
+                )
+            serena = servers.get("serena", {})
+            if serena.get("command") != "serena" or serena.get("args") != [
+                "start-mcp-server",
+                "--context=agent",
+                "--project-from-cwd",
+            ]:
+                _fail(".github/mcp.json: invalid Serena configuration", failures)
+            graphify = servers.get("graphify", {})
+            if graphify.get("command") != "python3" or graphify.get("args") != [
+                "scripts/graphify_mcp.py"
+            ]:
+                _fail(".github/mcp.json: invalid Graphify configuration", failures)
+            context7 = servers.get("context7", {})
+            if (
+                context7.get("type") != "http"
+                or context7.get("url") != "https://mcp.context7.com/mcp"
+            ):
+                _fail(".github/mcp.json: invalid Context7 configuration", failures)
+            for name, server in servers.items():
+                if "env" in server or "headers" in server:
+                    _fail(
+                        f".github/mcp.json: {name} must not commit credentials/environment",
+                        failures,
+                    )
+
+    skill_path = ROOT / ".github/skills/agentsorch-architecture-guardian/SKILL.md"
+    if skill_path.is_file():
+        skill_content = skill_path.read_text(encoding="utf-8")
+        if "AG-01" in skill_content or "AG-20" in skill_content:
+            _fail(
+                "Copilot Architecture Guardian bridge must not duplicate invariant catalogue",
+                failures,
+            )
+
+    hook_config_path = ROOT / ".github/hooks/copilot-cli-policy.json"
+    if hook_config_path.is_file():
+        try:
+            hook_config = json.loads(hook_config_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            _fail(f"Copilot hook config invalid JSON: {exc}", failures)
+        else:
+            pre_tool = hook_config.get("hooks", {}).get("preToolUse", [])
+            if not pre_tool:
+                _fail("Copilot harness must configure preToolUse policy", failures)
+            elif "copilot_pre_tool_policy.py" not in json.dumps(pre_tool):
+                _fail("Copilot preToolUse must invoke repository policy script", failures)
+
+
 def verify_runtime_boundary(failures: list[str]) -> None:
     runtime_root = ROOT / "src" / "agentsorch"
     for path in runtime_root.rglob("*.py"):
@@ -475,6 +739,7 @@ def main() -> int:
     verify_required_files(failures)
     verify_opencode_project_config(failures)
     verify_opencode_harness(failures)
+    verify_copilot_harness(failures)
     verify_runtime_boundary(failures)
     verify_python_namespace_collisions(failures)
     verify_canonical_class_ownership(failures)
