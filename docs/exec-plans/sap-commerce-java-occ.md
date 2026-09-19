@@ -114,7 +114,8 @@ A generic filename/path role such as `*Controller.java` is not sufficient author
 - `*Controller` naming alone does not promote OCC;
 - generic Spring controller without SAP OCC evidence remains generic;
 - Projection v3 retains only generic role/route fields and canonical payload;
-- the new `sap.commerce.java-role@1` enricher participates in the existing indexing\n  fingerprint; the pack version advances separately as capability versioning;
+- the new `sap.commerce.java-role@1` enricher participates in the existing indexing
+  fingerprint; the pack version advances separately as capability versioning;
 - existing S0-S5 tests remain green.
 
 ## Deferred follow-up
@@ -144,7 +145,35 @@ python -m build
 python scripts/verify_repository_guidance.py
 ```
 
+## Calibration evidence
+
+Frozen corpus revision:
+`e16c79ad3179a7286b014d8dde8fe53a134caffa`.
+
+The initial corpus run produced zero conformance mismatches but exposed an
+upstream generic Java structural-extraction defect: methods with nested
+parameter annotations were not materialized, hiding method-level OCC markers.
+That defect is isolated in the generic Java-signature fix rather than worked
+around inside the SAP pack.
+
+After that generic fix:
+
+- custom-only: 1,709 Java class declarations, 157 structural controllers,
+  3 exact OCC roles, 154 unknown structural controllers, 0 mismatches;
+- full-checkout: 19,232 Java class declarations, 808 structural controllers,
+  76 exact OCC roles, 732 unknown structural controllers, 0 mismatches;
+- observed full-checkout signals: 52 `ApiVersion`,
+  22 `RequestMappingOverride`, 20 `SiteChannelRestriction`;
+- false positives, false negatives, signal mismatches, API-version mismatches,
+  duplicate units and total mismatches: all zero;
+- both scans completed without truncation.
+
+The unknown-controller population remains diagnostic only. It is not OCC ground
+truth and must not be converted into recall or false-negative claims.
+
 ## Completion record
 
-- current state: implementation in progress
-- merge: forbidden until independent CI/review
+- contract implementation: complete
+- frozen-corpus conformance: PASS after generic Java extraction fix
+- retrieval residual: direct `occ-controller` value faceting remains deferred
+- merge: forbidden until #256/#253/#254 CI and independent review are green
