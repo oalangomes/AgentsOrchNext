@@ -270,6 +270,71 @@ class _Header:
     columns: tuple[_ColumnSpec, ...]
 
 
+def render_sap_commerce_solr_unit(evidence: SapCommerceSolrEvidence) -> str:
+    """Render only allowlisted S7 facts as safe searchable canonical content."""
+
+    if evidence.indexed_type is not None:
+        item = evidence.indexed_type
+        lines = [f"SAP Commerce Solr indexed type: {item.identifier}"]
+        for label, value in (
+            ("item_type", item.item_type),
+            ("default_field_value_provider", item.default_field_value_provider),
+            ("identity_provider", item.identity_provider),
+            ("config_set", item.config_set),
+            ("index_name", item.index_name),
+        ):
+            if value is not None:
+                lines.append(f"{label}: {value}")
+        if item.variant is not None:
+            lines.append(f"variant: {str(item.variant).lower()}")
+        return "\n".join(lines) + "\n"
+
+    if evidence.indexed_property is not None:
+        item = evidence.indexed_property
+        lines = [f"SAP Commerce Solr indexed property: {item.name}"]
+        for label, value in (
+            ("indexed_type", item.indexed_type),
+            ("value_type", item.value_type),
+            ("sortable_type", item.sortable_type),
+            ("field_value_provider", item.field_value_provider),
+        ):
+            if value is not None:
+                lines.append(f"{label}: {value}")
+        for label, value in (
+            ("localized", item.localized),
+            ("currency", item.currency),
+            ("multi_value", item.multi_value),
+            ("facet", item.facet),
+            ("use_for_spellchecking", item.use_for_spellchecking),
+            ("use_for_autocomplete", item.use_for_autocomplete),
+            ("include_in_response", item.include_in_response),
+        ):
+            if value is not None:
+                lines.append(f"{label}: {str(value).lower()}")
+        return "\n".join(lines) + "\n"
+
+    if evidence.facet_search_config is not None:
+        item = evidence.facet_search_config
+        lines = [f"SAP Commerce Solr facet search config: {item.name}"]
+        if item.indexed_types:
+            lines.append("indexed_types: " + ", ".join(item.indexed_types))
+        for label, value in (
+            ("index_name_prefix", item.index_name_prefix),
+            ("search_config", item.search_config),
+            ("index_config", item.index_config),
+            ("server_config", item.server_config),
+        ):
+            if value is not None:
+                lines.append(f"{label}: {value}")
+        if item.languages:
+            lines.append("languages: " + ", ".join(item.languages))
+        if item.currencies:
+            lines.append("currencies: " + ", ".join(item.currencies))
+        return "\n".join(lines) + "\n"
+
+    raise ValueError("SAP Commerce Solr evidence has no renderable v1 payload")
+
+
 def extract_sap_commerce_solr_units(content: str) -> tuple[SapCommerceSolrUnit, ...]:
     """Extract allowlisted SAP Solr declarations without retaining arbitrary rows."""
 
@@ -575,4 +640,5 @@ __all__ = [
     "SapCommerceSolrIndexedTypeEvidence",
     "SapCommerceSolrUnit",
     "extract_sap_commerce_solr_units",
+    "render_sap_commerce_solr_unit",
 ]
