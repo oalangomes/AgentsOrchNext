@@ -50,6 +50,7 @@ def test_spring_wiring_flows_through_canonical_evidence_and_projection(
         "sap.commerce.java-role",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
+        "sap.commerce.solr-facet-search",
     ]
     assert [item.indexing_contract_id for item in runtime.indexer.corpus_resolvers] == [
         "sap.commerce.exact-cross-source"
