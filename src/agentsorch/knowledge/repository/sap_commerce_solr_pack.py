@@ -9,9 +9,6 @@ from typing import cast
 
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument
 from agentsorch.knowledge.repository.safe_scan import SafeSource
-from agentsorch.knowledge.repository.sap_commerce_impex_pack import (
-    sap_commerce_impex_evidence_from_document,
-)
 from agentsorch.knowledge.repository.sap_commerce_solr import (
     SapCommerceSolrEvidence,
     SapCommerceSolrUnit,
@@ -113,9 +110,11 @@ class SapCommerceSolrFacetSearchEnricher:
     indexing_contract_version = "1"
 
     def __init__(self) -> None:
-        """Initialize the S7 codec."""
+        """Initialize the S7 codec and one-source deterministic parse cache."""
 
         self.codec = SapCommerceSolrFacetSearchCodec()
+        self._cached_source_key: tuple[str, str] | None = None
+        self._cached_units: tuple[SapCommerceSolrUnit, ...] = ()
 
     def enrich(
         self,
@@ -126,12 +125,11 @@ class SapCommerceSolrFacetSearchEnricher:
 
         if not source.relative.casefold().endswith(".impex"):
             return document
-        header = sap_commerce_impex_evidence_from_document(document)
-        if header is None or header.evidence.item_type not in _SUPPORTED_IMPEX_TYPES:
+        if document.metadata.get("chunk_strategy") != "sap-commerce-impex-header":
             return document
         units = tuple(
             unit
-            for unit in extract_sap_commerce_solr_units(source.content)
+            for unit in self._units_for_source(source)
             if unit.header_line == document.line_start
         )
         if not units:
@@ -150,6 +148,18 @@ class SapCommerceSolrFacetSearchEnricher:
             ),
         )
         return replace(document, evidence=evidence)
+
+    def _units_for_source(
+        self,
+        source: SafeSource,
+    ) -> tuple[SapCommerceSolrUnit, ...]:
+        """Parse each source checksum once while preserving deterministic output."""
+
+        key = (source.relative, source.checksum)
+        if self._cached_source_key != key:
+            self._cached_source_key = key
+            self._cached_units = extract_sap_commerce_solr_units(source.content)
+        return self._cached_units
 
 
 def sap_commerce_solr_evidence_from_document(
