@@ -9,6 +9,9 @@ from typing import cast
 
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument
 from agentsorch.knowledge.repository.safe_scan import SafeSource
+from agentsorch.knowledge.repository.sap_commerce_impex_pack import (
+    sap_commerce_impex_evidence_from_document,
+)
 from agentsorch.knowledge.repository.sap_commerce_solr import (
     SapCommerceSolrEvidence,
     SapCommerceSolrUnit,
@@ -28,6 +31,9 @@ _SUPPORTED_KINDS = {
     "facet-search-config": "facet_search_config",
 }
 _SUPPORTED_OPERATIONS = frozenset({"INSERT_UPDATE", "INSERT"})
+_SUPPORTED_IMPEX_TYPES = frozenset(
+    {"SolrIndexedType", "SolrIndexedProperty", "SolrFacetSearchConfig"}
+)
 
 
 class SapCommerceSolrFacetSearchCodec:
@@ -119,6 +125,9 @@ class SapCommerceSolrFacetSearchEnricher:
         """Attach only allowlisted Solr rows owned by this document's ImpEx header."""
 
         if not source.relative.casefold().endswith(".impex"):
+            return document
+        header = sap_commerce_impex_evidence_from_document(document)
+        if header is None or header.evidence.item_type not in _SUPPORTED_IMPEX_TYPES:
             return document
         units = tuple(
             unit
