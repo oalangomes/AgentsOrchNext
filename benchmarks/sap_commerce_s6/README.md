@@ -95,3 +95,32 @@ negatives or OCC recall. It contains structural Spring controllers for which the
 declared S6 v1 contract has no exact SAP OCC marker. Any expansion, such as
 inheritance-based classification, requires its own exact canonical evidence and
 calibration rather than package/path/name heuristics.
+
+## Second calibration snapshot
+
+A second real SAP Commerce corpus snapshot was executed after the generic Java
+signature fix:
+
+- repository: `oalangomes/sapcomm`
+- revision: `aad956c65bb9d1a3c2b6766f0bc47f870be68a9a`
+- source kind: Java only
+- result: publishable
+- total mismatches: 0
+
+| Scope | Java classes | Structural controllers | OCC roles | Unknown controllers | ApiVersion | RequestMappingOverride | SiteChannelRestriction | Mismatches |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| custom-only | 2,017 | 65 | 29 | 36 | 21 | 13 | 2 | 0 |
+| full-checkout | 2,017 | 65 | 29 | 36 | 21 | 13 | 2 | 0 |
+
+Both scans were complete and non-truncated. Each scope discovered 5,560 files,
+admitted/read 2,439 Java files, produced 5,311 canonical documents, and read
+9,655,500 source bytes.
+
+For this snapshot, `custom-only` and `full-checkout` resolve to the same
+eligible Java source set. It therefore strengthens S6 structural/marker
+conformance across a different corpus snapshot, but it is **not** an additional
+authority-scope differential experiment.
+
+As in the first calibration, `unknown_structural_controllers` is diagnostic
+only and is not interpreted as OCC false negatives or recall.
+
