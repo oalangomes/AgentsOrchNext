@@ -136,6 +136,7 @@ public class OrdersController {
         "sap.commerce.java-role",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
+        "sap.commerce.solr-facet-search",
     ]
     assert by_name["DefaultOrderService"].technical_role == "service"
     assert by_name["DefaultOrderFacade"].technical_role == "facade"
