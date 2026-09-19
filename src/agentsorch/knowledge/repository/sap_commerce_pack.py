@@ -298,7 +298,7 @@ class SapCommerceKnowledgePack:
     def source_interpreters(self) -> tuple[KnowledgeSourceInterpreter, ...]:
         """Return source interpreters that must run before ordinary raw chunking."""
 
-        return (SapCommerceImpexSourceInterpreter(),)
+        return (SapCommerceImpexSourceInterpreter(include_solr_facts=True),)
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
         """Return ordered source-local canonical capabilities contributed by this pack."""
