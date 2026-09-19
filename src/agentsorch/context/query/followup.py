@@ -131,6 +131,7 @@ class GovernedQueryPlanningCoordinator:
         max_new_signals: int,
         inference_allowed: bool,
     ) -> ContextFollowUpPlanningOutcome:
+        """Build a bounded follow-up query plan."""
         if planning_input.context_need_ref != prior_plan.context_need_ref:
             raise ValueError("follow-up planning must retain the same ContextNeed")
         if planning_input.pass_index < 1:

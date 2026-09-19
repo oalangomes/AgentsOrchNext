@@ -45,10 +45,12 @@ from agentsorch.knowledge.repository.knowledge import (
 )
 
 class ContextResolutionError(ValueError):
+    """Base error for context resolution failures."""
     pass
 
 
 class ContextProviderError(ContextResolutionError):
+    """Error raised by a context provider."""
     def __init__(
         self,
         message: str,
@@ -56,6 +58,7 @@ class ContextProviderError(ContextResolutionError):
         category: str = "failed",
         metadata: dict[str, object] | None = None,
     ) -> None:
+        """Initialize the instance."""
         super().__init__(message)
         self.category = category
         self.metadata = dict(metadata or {})
@@ -86,6 +89,7 @@ class ContextReference:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextReference:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextReference must be an object")
         return cls(
@@ -107,6 +111,7 @@ class ContextReference:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             key: value for key, value in asdict(self).items() if value not in (None, "", (), {}, [])
         }
@@ -137,6 +142,7 @@ class RepositorySourceReference:
 
     @classmethod
     def from_mapping(cls, data: object) -> RepositorySourceReference:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("RepositorySourceReference must be an object")
         return cls(
@@ -150,6 +156,7 @@ class RepositorySourceReference:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             key: value
             for key, value in asdict(self).items()
@@ -169,6 +176,7 @@ class EvidenceRelationship:
 
     @classmethod
     def from_mapping(cls, data: object) -> EvidenceRelationship:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("EvidenceRelationship must be an object")
         return cls(
@@ -186,6 +194,7 @@ class EvidenceRelationship:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             key: value for key, value in asdict(self).items() if value not in (None, "", (), {}, [])
         }
@@ -278,6 +287,7 @@ class EvidenceObservation:
 
     @classmethod
     def from_mapping(cls, data: object) -> EvidenceObservation:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("EvidenceObservation must be an object")
         raw_attributes = data.get("attributes", {})
@@ -312,6 +322,7 @@ class EvidenceObservation:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         return {
             key: value
@@ -364,6 +375,7 @@ class QueryMatchEvidence:
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryMatchEvidence:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("QueryMatchEvidence must be an object")
         return cls(
@@ -387,6 +399,7 @@ class QueryMatchEvidence:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "signal": self.signal.to_mapping(),
             "match_type": self.match_type,
@@ -413,10 +426,12 @@ class ContextQuery:
 
     @property
     def terms(self) -> tuple[str, ...]:
+        """Return the query terms in stable order."""
         return tuple(_unique([*self.exact_terms, *self.semantic_terms]))
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQuery:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextQuery must be an object")
         raw_references = data.get("references", [])
@@ -434,6 +449,7 @@ class ContextQuery:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "exact_terms": list(self.exact_terms),
             "semantic_terms": list(self.semantic_terms),
@@ -535,6 +551,7 @@ class QueryPlanningStrategySelection:
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryPlanningStrategySelection:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("query planning strategy selection must be an object")
         return cls(
@@ -555,6 +572,7 @@ class QueryPlanningStrategySelection:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         data["inference_fallback_on"] = list(self.inference_fallback_on)
         return data
@@ -595,6 +613,7 @@ class ContextQueryPlanProvenance:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQueryPlanProvenance:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextQueryPlan provenance must be an object")
         return cls(
@@ -606,6 +625,7 @@ class ContextQueryPlanProvenance:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "source": self.source,
             "input_refs": list(self.input_refs),
@@ -671,6 +691,7 @@ class ContextQuerySignalProvenance:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQuerySignalProvenance:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextQuery signal provenance must be an object")
         raw_pass_index = data.get("pass_index")
@@ -690,6 +711,7 @@ class ContextQuerySignalProvenance:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "signal_index": self.signal_index,
             "knowledge_kind": self.knowledge_kind,
@@ -730,6 +752,7 @@ class QuerySignalGroup:
 
     @classmethod
     def from_mapping(cls, data: object) -> QuerySignalGroup:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, Mapping):
             raise ValueError("QuerySignalGroup must be an object")
         raw_indexes = data.get("signal_indexes", [])
@@ -749,6 +772,7 @@ class QuerySignalGroup:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "id": self.id,
             "operator": self.operator,
@@ -872,6 +896,7 @@ class ContextQueryPlan:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextQueryPlan:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextQueryPlan must be an object")
         if "schema_version" not in data or int(str(data["schema_version"])) not in {1, 2, 3}:
@@ -898,6 +923,7 @@ class ContextQueryPlan:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "schema_version": self.schema_version,
             "id": self.id,
@@ -940,6 +966,7 @@ class ContextNeedScope:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextNeedScope:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextNeed planning scope must be an object")
         return cls(
@@ -949,6 +976,7 @@ class ContextNeedScope:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "scope_ref": self.scope_ref,
             "repository_refs": list(self.repository_refs),
@@ -980,6 +1008,7 @@ class ContextNeedSatisfactionRequirements:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextNeedSatisfactionRequirements:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextNeed satisfaction requirements must be an object")
         return cls(
@@ -993,6 +1022,7 @@ class ContextNeedSatisfactionRequirements:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "minimum_relevant": self.minimum_relevant,
             "target": self.target,
@@ -1004,6 +1034,7 @@ class ContextNeedSatisfactionRequirements:
     def evidence_requirement(
         self, *, requirement_id: str, knowledge_type: str, required: bool
     ) -> EvidenceRequirement:
+        """Build the effective evidence requirement."""
         return EvidenceRequirement(
             id=requirement_id,
             knowledge_type=knowledge_type,
@@ -1034,6 +1065,7 @@ class ContextNeedSemantics:
 
     @classmethod
     def from_mapping(cls, data: object) -> ContextNeedSemantics:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("ContextNeed semantics must be an object")
         return cls(
@@ -1047,6 +1079,7 @@ class ContextNeedSemantics:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "subject": self.subject,
             "question": self.question,
@@ -1081,6 +1114,7 @@ class QueryPlanningObservedSignal:
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryPlanningObservedSignal:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("observed planning signal must be an object")
         return cls(
@@ -1091,6 +1125,7 @@ class QueryPlanningObservedSignal:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return asdict(self)
 
 
@@ -1132,6 +1167,7 @@ class QueryPlanningInput:
 
     @classmethod
     def from_mapping(cls, data: object) -> QueryPlanningInput:
+        """Create an instance from a serialized mapping."""
         if not isinstance(data, dict):
             raise ValueError("QueryPlanningInput must be an object")
         if "schema_version" not in data or int(str(data["schema_version"])) != 1:
@@ -1162,6 +1198,7 @@ class QueryPlanningInput:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "schema_version": self.schema_version,
             "context_need_ref": self.context_need_ref,
@@ -1207,6 +1244,7 @@ class ContextRequirementDefaults:
     def evidence_requirement(
         self, requirement: ContextResolutionRequirement
     ) -> EvidenceRequirement:
+        """Build the effective evidence requirement."""
         if requirement.resolution_requirement is not None:
             return requirement.resolution_requirement
         return EvidenceRequirement(
@@ -1224,6 +1262,7 @@ class ContextRequirementDefaults:
 
 @dataclass(frozen=True)
 class ContextProviderDefinition:
+    """Describe one configured context provider."""
     id: str
     adapter: str
     enabled: bool = True
@@ -1232,6 +1271,7 @@ class ContextProviderDefinition:
     settings: dict[str, object] = field(default_factory=dict)
 
     def supports(self, mode: ResolutionMode) -> bool:
+        """Return whether the provider supports the resolution mode."""
         declared_modes = {
             item
             for item in self.capabilities
@@ -1243,6 +1283,7 @@ class ContextProviderDefinition:
 
     @classmethod
     def from_mapping(cls, provider_id: str, data: dict[str, object]) -> ContextProviderDefinition:
+        """Create an instance from a serialized mapping."""
         adapter = data.get("adapter")
         if not isinstance(adapter, str) or not adapter.strip():
             raise ValueError(f"context provider {provider_id!r} requires adapter")
@@ -1273,6 +1314,7 @@ class CrossRepositoryPolicy:
 
     @classmethod
     def from_mapping(cls, data: object) -> CrossRepositoryPolicy:
+        """Create an instance from a serialized mapping."""
         if data is None:
             return cls()
         if not isinstance(data, dict):
@@ -1293,6 +1335,7 @@ class CrossRepositoryPolicy:
 
 @dataclass(frozen=True)
 class ContextResolutionPolicy:
+    """Define bounded context resolution policy."""
     enabled: bool
     allow_network: bool
     providers: tuple[str, ...]
@@ -1319,6 +1362,7 @@ class ContextResolutionPolicy:
 
     @classmethod
     def from_mapping(cls, data: dict[str, object]) -> ContextResolutionPolicy:
+        """Create an instance from a serialized mapping."""
         raw_providers = data.get("providers", [])
         if not isinstance(raw_providers, list):
             raise ValueError("context_resolution.providers must be a list")
@@ -1398,6 +1442,7 @@ class ContextResolutionPolicy:
 
 @dataclass(frozen=True)
 class ContextResolutionRequest:
+    """Describe one context resolution request."""
     demand: Demand
     workspace: Path
     revision: str | None
@@ -1416,6 +1461,7 @@ class ContextResolutionRequest:
 
     @property
     def query_terms(self) -> tuple[str, ...]:
+        """Return the request query terms."""
         return self.query.terms
 
 
@@ -1511,7 +1557,9 @@ class ContextFollowUpPlanner(Protocol):
         selection: QueryPlanningStrategySelection,
         max_new_signals: int,
         inference_allowed: bool,
-    ) -> ContextFollowUpPlanningOutcome: ...
+    ) -> ContextFollowUpPlanningOutcome:
+        """Build a bounded follow-up query plan."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -1575,6 +1623,7 @@ class BootstrapContextResolutionAdapter:
         workspace: Path,
         revision: str | None,
     ) -> ContextResolutionInput:
+        """Convert bootstrap inputs to the resolver input contract."""
         return ContextResolutionInput(
             demand=demand,
             request_ref=step.id,
@@ -2444,6 +2493,7 @@ def _provider_request(
 
 @dataclass(frozen=True)
 class EvidenceCandidate:
+    """Represent one evidence candidate."""
     id: str
     provider: str
     source: str
@@ -2568,6 +2618,7 @@ class EvidenceCandidate:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         data["capabilities"] = list(self.capabilities)
         data["observations"] = [item.to_mapping() for item in self.observations]
@@ -2580,6 +2631,7 @@ class EvidenceCandidate:
 
     @property
     def identity(self) -> str:
+        """Return the stable candidate identity."""
         slice_ref = self.metadata.get("slice_ref")
         return str(slice_ref) if slice_ref else self.source_ref or self.source
 
@@ -2900,6 +2952,7 @@ def _new_query_signal_count(
 
 @dataclass(frozen=True)
 class ContextProviderResult:
+    """Represent one context provider result."""
     provider: str
     status: str
     candidates: tuple[EvidenceCandidate, ...] = ()
@@ -2909,6 +2962,7 @@ class ContextProviderResult:
     mode: ResolutionMode | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "provider": self.provider,
             "status": self.status,
@@ -2939,6 +2993,7 @@ class QueryIntentSupport:
     reason: str = "not_applicable"
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         data["matched_signals"] = list(self.matched_signals)
         data["missing_signals"] = list(self.missing_signals)
@@ -2975,6 +3030,7 @@ class RequirementSatisfaction:
     query_support: QueryIntentSupport | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         data["matched_capabilities"] = list(self.matched_capabilities)
         data["grounding_sources"] = list(self.grounding_sources)
@@ -2994,6 +3050,7 @@ RequirementSatisfactionMatrix = dict[tuple[str, str], RequirementSatisfaction]
 
 @dataclass(frozen=True)
 class EvidenceCoverage:
+    """Represent coverage for one evidence requirement."""
     requirement_id: str
     knowledge_type: str
     required: bool
@@ -3012,6 +3069,7 @@ class EvidenceCoverage:
     rejected_by_reason: dict[str, int] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = asdict(self)
         data["satisfied_by"] = [item.to_mapping() for item in self.satisfied_by]
         return {
@@ -3023,14 +3081,17 @@ class EvidenceCoverage:
 
 @dataclass(frozen=True)
 class CoverageReport:
+    """Summarize evidence coverage across requirements."""
     requirements: tuple[EvidenceCoverage, ...] = ()
     targeted_passes: tuple[dict[str, object], ...] = ()
 
     @property
     def gaps(self) -> tuple[EvidenceCoverage, ...]:
+        """Return requirements with remaining evidence gaps."""
         return tuple(item for item in self.requirements if item.missing > 0)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {
             "requirements": [item.to_mapping() for item in self.requirements],
             "gaps": [item.requirement_id for item in self.gaps],
@@ -3041,6 +3102,7 @@ class CoverageReport:
 
 @dataclass(frozen=True)
 class ContextResolutionReport:
+    """Summarize one context resolution run."""
     step_id: str
     queries: tuple[str, ...]
     provider_results: tuple[ContextProviderResult, ...]
@@ -3061,6 +3123,7 @@ class ContextResolutionReport:
     need_resolution: dict[str, object] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         data = {
             "schema_version": 2,
             "step_id": self.step_id,
@@ -3088,6 +3151,7 @@ class ContextResolutionReport:
         return data
 
     def state_event_data(self) -> dict[str, object]:
+        """Return canonical state-event data for the resolution."""
         evaluations = {item.candidate_id: item for item in self.evaluations}
         satisfied_requirements: dict[str, list[str]] = {}
         for coverage in self.coverage.requirements:
@@ -3182,6 +3246,7 @@ class ContextQualityMetrics:
     executor_escaped: int
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return asdict(self)
 
 
@@ -3215,25 +3280,30 @@ def evaluate_context_quality(
 
 
 class ContextProvider(Protocol):
+    """Protocol implemented by context provider adapters."""
     adapter_id: str
 
     def resolve(
         self,
         definition: ContextProviderDefinition,
         request: ContextResolutionRequest,
-    ) -> ContextProviderResult: ...
+    ) -> ContextProviderResult:
+        """Resolve context for the request."""
+        ...
 
 
 _PROVIDER_ADAPTERS: dict[str, ContextProvider] = {}
 
 
 def register_context_provider_adapter(adapter: ContextProvider, *, replace: bool = False) -> None:
+    """Register a context provider adapter."""
     if not replace and adapter.adapter_id in _PROVIDER_ADAPTERS:
         raise ValueError(f"context provider adapter {adapter.adapter_id!r} already registered")
     _PROVIDER_ADAPTERS[adapter.adapter_id] = adapter
 
 
 def get_context_provider_adapter(adapter_id: str) -> ContextProvider:
+    """Return a registered context provider adapter."""
     _ensure_builtin_adapters()
     try:
         return _PROVIDER_ADAPTERS[adapter_id]
@@ -3242,6 +3312,7 @@ def get_context_provider_adapter(adapter_id: str) -> ContextProvider:
 
 
 class ContextResolver:
+    """Resolve governed context from configured providers."""
     def __init__(
         self,
         *,
@@ -3251,6 +3322,7 @@ class ContextResolver:
         query_planning: QueryPlanningPolicy | None = None,
         query_translator: QueryTranslator | None = None,
     ) -> None:
+        """Initialize the instance."""
         self.providers = providers
         self.policy = policy
         self.knowledge_manifest = knowledge_manifest

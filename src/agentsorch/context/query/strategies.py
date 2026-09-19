@@ -34,11 +34,15 @@ class QueryPlanningStrategyProtocol(Protocol):
 
     name: str
 
-    def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan: ...
+    def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan:
+        """Build one deterministic context query plan."""
+        ...
 
     def plan_many(
         self, planning_inputs: tuple[QueryPlanningInput, ...]
-    ) -> tuple[ContextQueryPlan, ...]: ...
+    ) -> tuple[ContextQueryPlan, ...]:
+        """Build deterministic context query plans for multiple inputs."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,7 @@ class DeterministicQueryPlanningConfig:
             raise ValueError("max_query_signals must be between 1 and 64")
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {"max_query_signals": self.max_query_signals}
 
 
@@ -81,11 +86,13 @@ class DeterministicQueryPlanningStrategy:
             )
 
     def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan:
+        """Build one deterministic context query plan."""
         return self.plan_many((planning_input,))[0]
 
     def plan_many(
         self, planning_inputs: tuple[QueryPlanningInput, ...]
     ) -> tuple[ContextQueryPlan, ...]:
+        """Build deterministic context query plans for multiple inputs."""
         if not planning_inputs:
             return ()
         need_refs = tuple(item.context_need_ref for item in planning_inputs)
