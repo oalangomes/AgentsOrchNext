@@ -88,10 +88,13 @@ class SapCommerceImpexSourceInterpreter:
             return None
 
         units = extract_sap_commerce_impex_units(source.content)
-        solr_by_header: dict[int, list[str]] = {}
+        solr_by_header: dict[int, list[tuple[int, str]]] = {}
         for solr_unit in extract_sap_commerce_solr_units(source.content):
             solr_by_header.setdefault(solr_unit.header_line, []).append(
-                render_sap_commerce_solr_unit(solr_unit.evidence)
+                (
+                    solr_unit.line_end,
+                    render_sap_commerce_solr_unit(solr_unit.evidence),
+                )
             )
 
         occurrences: Counter[tuple[str, str]] = Counter()
@@ -100,6 +103,7 @@ class SapCommerceImpexSourceInterpreter:
             key = (unit.evidence.operation, unit.evidence.item_type)
             occurrence = occurrences[key]
             occurrences[key] += 1
+            solr_rows = solr_by_header.get(unit.line_start, ())
             result.append(
                 KnowledgeSourceUnit(
                     discriminator=(
@@ -108,10 +112,13 @@ class SapCommerceImpexSourceInterpreter:
                     ),
                     content=(
                         render_sap_commerce_impex_unit(unit.evidence)
-                        + "".join(solr_by_header.get(unit.line_start, ()))
+                        + "".join(rendered for _, rendered in solr_rows)
                     ),
                     line_start=unit.line_start,
-                    line_end=unit.line_end,
+                    line_end=max(
+                        (line_end for line_end, _ in solr_rows),
+                        default=unit.line_end,
+                    ),
                     language="impex",
                     knowledge_type="configuration",
                     strategy="sap-commerce-impex-header",
@@ -140,10 +147,12 @@ class SapCommerceImpexEnricher:
 
         if not source.relative.casefold().endswith(".impex"):
             return document
+        if document.metadata.get("chunk_strategy") != "sap-commerce-impex-header":
+            return document
         matches = tuple(
             unit
             for unit in extract_sap_commerce_impex_units(source.content)
-            if unit.line_start == document.line_start and unit.line_end == document.line_end
+            if unit.line_start == document.line_start
         )
         if not matches:
             return document
