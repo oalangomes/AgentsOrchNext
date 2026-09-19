@@ -57,6 +57,7 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
         "sap.commerce.java-role",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
+        "sap.commerce.solr-facet-search",
     ]
 
     manifest_document = next(item for item in result.documents if item.path == "manifest.json")
