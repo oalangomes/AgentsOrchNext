@@ -391,30 +391,60 @@ def _build_header(
     if unit.evidence.operation not in _SUPPORTED_OPERATIONS:
         return None
     columns = unit.evidence.columns
-    raw_fields = list(_split_top_level(raw_line, ";"))[1:]
+    raw_fields = _expand_header_fields(
+        tuple(_split_top_level(raw_line, ";"))[1:],
+        macros,
+        stack=(),
+    )
     while raw_fields and not raw_fields[-1].strip():
-        raw_fields.pop()
-    aligned = len(raw_fields) == len(columns)
+        raw_fields = raw_fields[:-1]
+    if len(raw_fields) != len(columns):
+        return None
 
-    specs: list[_ColumnSpec] = []
-    for index, column in enumerate(columns):
-        raw = raw_fields[index].strip() if aligned else ""
-        if column.source_macro:
-            macro_raw = macros.get(column.source_macro, "")
-            macro_fields = tuple(
-                field
-                for field in _split_top_level(macro_raw.rstrip(";"), ";")
-                if field.strip()
-            )
-            if len(macro_fields) == 1:
-                raw = macro_fields[0]
-        specs.append(
-            _ColumnSpec(
-                name=column.name.casefold(),
-                default=_default_literal(raw, macros),
+    specs = tuple(
+        _ColumnSpec(
+            name=column.name.casefold(),
+            default=_default_literal(raw.strip(), macros),
+        )
+        for column, raw in zip(columns, raw_fields, strict=True)
+    )
+    return _Header(unit=unit, columns=specs)
+
+
+def _expand_header_fields(
+    fields: tuple[str, ...],
+    macros: Mapping[str, str],
+    *,
+    stack: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Expand whole-field header macros while preserving raw modifier defaults."""
+
+    expanded: list[str] = []
+    for raw_field in fields:
+        field = raw_field.strip()
+        macro = _MACRO_REFERENCE.fullmatch(field)
+        if macro is None:
+            expanded.append(raw_field)
+            continue
+
+        name = macro.group(1)
+        if name in stack or len(stack) >= _MAX_MACRO_DEPTH:
+            expanded.append(raw_field)
+            continue
+        raw_value = macros.get(name)
+        if raw_value is None:
+            expanded.append(raw_field)
+            continue
+
+        nested = tuple(_split_top_level(raw_value.rstrip(";"), ";"))
+        expanded.extend(
+            _expand_header_fields(
+                nested,
+                macros,
+                stack=(*stack, name),
             )
         )
-    return _Header(unit=unit, columns=tuple(specs))
+    return tuple(expanded)
 
 
 def _row_values(line: str) -> tuple[str, ...]:
