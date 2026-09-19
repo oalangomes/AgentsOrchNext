@@ -292,15 +292,15 @@ def render_sap_commerce_solr_unit(evidence: SapCommerceSolrEvidence) -> str:
     if evidence.indexed_property is not None:
         indexed_property = evidence.indexed_property
         lines = [f"SAP Commerce Solr indexed property: {indexed_property.name}"]
-        for label, value in (
+        for label, text_value in (
             ("indexed_type", indexed_property.indexed_type),
             ("value_type", indexed_property.value_type),
             ("sortable_type", indexed_property.sortable_type),
             ("field_value_provider", indexed_property.field_value_provider),
         ):
-            if value is not None:
-                lines.append(f"{label}: {value}")
-        for label, value in (
+            if text_value is not None:
+                lines.append(f"{label}: {text_value}")
+        for label, flag_value in (
             ("localized", indexed_property.localized),
             ("currency", indexed_property.currency),
             ("multi_value", indexed_property.multi_value),
@@ -309,8 +309,8 @@ def render_sap_commerce_solr_unit(evidence: SapCommerceSolrEvidence) -> str:
             ("use_for_autocomplete", indexed_property.use_for_autocomplete),
             ("include_in_response", indexed_property.include_in_response),
         ):
-            if value is not None:
-                lines.append(f"{label}: {str(value).lower()}")
+            if flag_value is not None:
+                lines.append(f"{label}: {str(flag_value).lower()}")
         return "\n".join(lines) + "\n"
 
     if evidence.facet_search_config is not None:
