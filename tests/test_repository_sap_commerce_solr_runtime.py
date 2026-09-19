@@ -167,8 +167,11 @@ INSERT_UPDATE SolrServerConfig; name[unique=true]; username; password; indexingU
         for document in solr_documents
         if any(unit.evidence.kind == "indexed-property" for unit in _solr_units(document))
     )
-    indexed_property = _solr_units(property_document)[0].evidence.indexed_property
+    property_unit = _solr_units(property_document)[0]
+    indexed_property = property_unit.evidence.indexed_property
     assert indexed_property is not None
+    assert property_document.line_start < property_unit.line_start
+    assert property_document.line_end == property_unit.line_end
     assert indexed_property.indexed_type == "ProductIndex"
     assert indexed_property.name == "productDisplayName"
     assert indexed_property.value_type == "text"
