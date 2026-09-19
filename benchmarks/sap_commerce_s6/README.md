@@ -66,3 +66,32 @@ A publishable conformance artifact requires:
 
 A publishable result means S6 implements its **declared marker contract** on the
 frozen corpus. It does not claim complete discovery of every OCC controller.
+
+
+## Final calibration result
+
+Frozen corpus revision:
+`e16c79ad3179a7286b014d8dde8fe53a134caffa`.
+
+The first calibration run was conformance-green but exposed an upstream Java
+structural extraction gap: method signatures containing nested parameter
+annotations were not materialized, so method-level OCC markers were absent from
+canonical evidence. That diagnostic led to the generic balanced-Java-signature
+fix tracked separately from S6.
+
+After the generic Java fix, the calibration remained publishable with zero
+conformance mismatches:
+
+| Scope | Java classes | Structural controllers | OCC roles | Unknown controllers | ApiVersion | RequestMappingOverride | SiteChannelRestriction | Mismatches |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| custom-only | 1,709 | 157 | 3 | 154 | 0 | 0 | 3 | 0 |
+| full-checkout | 19,232 | 808 | 76 | 732 | 52 | 22 | 20 | 0 |
+
+Both scans completed without truncation. The full-checkout scan admitted 21,587
+Java files and read 87,765,661 source bytes.
+
+The unknown-controller count is deliberately **not** interpreted as false
+negatives or OCC recall. It contains structural Spring controllers for which the
+declared S6 v1 contract has no exact SAP OCC marker. Any expansion, such as
+inheritance-based classification, requires its own exact canonical evidence and
+calibration rather than package/path/name heuristics.
