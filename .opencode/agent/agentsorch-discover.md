@@ -44,6 +44,15 @@ memory, guesses or newly invented contracts.
 Do not edit files. Do not implement. Do not launch subagents. Do not search the
 web. Repository-owned authority is the only source for AgentsOrch semantics.
 
+## Task reference resolution gate
+
+Before contract discovery, resolve every explicit GitHub task reference. For an
+issue reference, run `gh issue view <number> --json number,title,body,url,state`;
+for an explicit pull-request reference, use `gh pr view`. Do not substitute
+repository-local `issue-<n>.*` files, branch names or remembered task content.
+If resolution fails, return `TASK_RESOLUTION_BLOCKED` and stop before
+discovery rather than inventing scope, acceptance criteria or contracts.
+
 ## Discovery procedure
 
 Use `agentsorch-repository-navigation` when project skill discovery is available;

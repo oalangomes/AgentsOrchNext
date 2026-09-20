@@ -7516,6 +7516,7 @@ def _build_satisfaction_matrix(
                 if candidate_grounding_refs is not None
                 else ()
             ),
+            corroborating_candidates=candidates,
             native_need_evaluation=native_need_evaluation,
         )
         for candidate in candidates
@@ -7545,12 +7546,20 @@ def evaluate_requirement_satisfaction(
     causally_associated: bool | None = None,
     associated_with_other_needs: bool = False,
     governed_grounding_refs: tuple[str, ...] = (),
+    corroborating_candidates: tuple[EvidenceCandidate, ...] = (),
     native_need_evaluation: bool = False,
 ) -> RequirementSatisfaction:
     """Evaluate one information need without conflating type, alignment and role."""
 
     knowledge_type = evaluation.knowledge_type
-    capabilities, capability_sources = _effective_candidate_capabilities(candidate)
+    (
+        capabilities,
+        capability_sources,
+        capability_corroboration,
+    ) = _effective_requirement_capabilities(
+        candidate,
+        corroborating_candidates=corroborating_candidates,
+    )
     matched_capabilities = tuple(sorted(set(requirement.capabilities).intersection(capabilities)))
     matched_sources = {
         capability: capability_sources[capability] for capability in matched_capabilities
@@ -7651,6 +7660,11 @@ def evaluate_requirement_satisfaction(
     )
     if query_support.applicable and _requires_structural_query_support(candidate, requirement):
         match_basis = (*match_basis, "query_support")
+    reasons.extend(
+        f"capability_corroborated_same_source:{capability}:{','.join(candidate_ids)}"
+        for capability, candidate_ids in sorted(capability_corroboration.items())
+        if capability in matched_capabilities
+    )
     return RequirementSatisfaction(
         satisfied=rejection_reason is None,
         candidate_id=candidate.id,
@@ -7827,6 +7841,78 @@ def _requires_structural_query_support(
         requirement.required
         and requirement.knowledge_type in {"code", "tests"}
         and candidate.source_type in {"repository_file", "code", "test", "configuration"}
+    )
+
+
+def _candidate_source_snapshot_key(
+    candidate: EvidenceCandidate,
+) -> tuple[str, str, str, str, str] | None:
+    """Identify one immutable provider view of a canonical repository source."""
+
+    revision = (candidate.revision or str(candidate.metadata.get("document_revision", ""))).strip()
+    source_checksum = str(candidate.metadata.get("source_checksum", "")).strip()
+    if not revision or not source_checksum:
+        return None
+    return (
+        candidate.provider,
+        candidate.source_identity,
+        revision,
+        source_checksum,
+        candidate.knowledge_type,
+    )
+
+
+def _effective_requirement_capabilities(
+    candidate: EvidenceCandidate,
+    *,
+    corroborating_candidates: tuple[EvidenceCandidate, ...],
+) -> tuple[
+    tuple[str, ...],
+    dict[str, CapabilitySource],
+    dict[str, tuple[str, ...]],
+]:
+    """Add only strong sibling-chunk capability proof from the same source snapshot."""
+
+    local_capabilities, local_sources = _effective_candidate_capabilities(candidate)
+    capabilities = set(local_capabilities)
+    sources = dict(local_sources)
+    corroboration: dict[str, list[str]] = {}
+    source_key = _candidate_source_snapshot_key(candidate)
+    if source_key is None:
+        return tuple(sorted(capabilities)), sources, {}
+
+    strong_sources = {"provider_declared", "provider_classification"}
+    source_precedence = {
+        "provider_declared": 0,
+        "provider_classification": 1,
+    }
+    for sibling in corroborating_candidates:
+        if _candidate_composition_key(sibling) == _candidate_composition_key(candidate):
+            continue
+        if _candidate_source_snapshot_key(sibling) != source_key:
+            continue
+        sibling_capabilities, sibling_sources = _effective_candidate_capabilities(sibling)
+        for capability in sibling_capabilities:
+            source = sibling_sources.get(capability)
+            if source not in strong_sources:
+                continue
+            capabilities.add(capability)
+            current = sources.get(capability)
+            if current is None or (
+                current in source_precedence
+                and source_precedence[source] < source_precedence[current]
+            ):
+                sources[capability] = source
+            corroboration.setdefault(capability, []).append(sibling.id)
+
+    return (
+        tuple(sorted(capabilities)),
+        sources,
+        {
+            capability: tuple(sorted(set(candidate_ids)))
+            for capability, candidate_ids in sorted(corroboration.items())
+            if capability not in local_capabilities
+        },
     )
 
 

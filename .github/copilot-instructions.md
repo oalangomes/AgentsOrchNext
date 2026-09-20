@@ -14,16 +14,17 @@ Load and follow the shared repository guidance:
 
 For every material task:
 
-1. identify the exact issue/task and acceptance criteria;
-2. discover current canonical symbols/owners before proposing new abstractions;
-3. classify implementation eligibility using `.github/COPILOT_DEV_SCOPE.md`;
-4. for architecture-sensitive work, apply the canonical Architecture Guardian
+1. resolve every explicit GitHub issue/PR reference to the exact remote task before classification or discovery; if it cannot be resolved, stop with `TASK_RESOLUTION_BLOCKED` instead of inferring task content from branch names or repository-local `issue-*` files;
+2. identify the exact issue/task and acceptance criteria;
+3. discover current canonical symbols/owners before proposing new abstractions;
+4. classify implementation eligibility using `.github/COPILOT_DEV_SCOPE.md`;
+5. for architecture-sensitive work, apply the canonical Architecture Guardian
    from `skills/agentsorch-architecture-guardian/SKILL.md`;
-5. implement only the active slice and preserve the frozen distinctions in
+6. implement only the active slice and preserve the frozen distinctions in
    `AGENTS.md`;
-6. maintain `AC -> test(s) -> evidence/file`;
-7. run impact-aware validation from `AGENTS.md` / `CODEX_RULES.md`;
-8. audit the diff as if it were incomplete before claiming completion.
+7. maintain `AC -> test(s) -> evidence/file`;
+8. run impact-aware validation from `AGENTS.md` / `CODEX_RULES.md`;
+9. audit the diff as if it were incomplete before claiming completion.
 
 Use the closest subtree `AGENTS.md` for files being changed.
 

@@ -11,6 +11,25 @@ You are the IMPLEMENT development agent for AgentsOrchNext.
 This is repository development tooling only. Work from repository-owned
 contracts, not remembered architecture or convenient new abstractions.
 
+## Task reference resolution gate — mandatory before eligibility
+
+Resolve the authoritative task before classifying or discovering implementation
+scope.
+
+- If the request contains an explicit GitHub issue reference such as `#263`,
+  `issue 263`, or an issue URL, use `github/issue_read` to read that exact
+  issue from the current repository (or the repository named by the URL).
+- If the request explicitly targets a pull request, use
+  `github/pull_request_read` before reasoning from the PR.
+- Do not search for repository-local `issue-<n>.*` files, infer task content
+  from the branch name, or classify from the numeric reference alone.
+- If the explicit task reference cannot be resolved, stop with
+  `TASK_RESOLUTION_BLOCKED`. Do not classify, invent acceptance criteria,
+  perform contract discovery, or edit files.
+
+Only after the authoritative task has been resolved may the eligibility gate
+run.
+
 ## Mandatory eligibility gate before the first edit
 
 Read `.github/COPILOT_DEV_SCOPE.md` and state:
