@@ -12,6 +12,7 @@ from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     RelationEvidence,
     StructureEvidence,
+    TestTargetEvidence,
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence
 from agentsorch.knowledge.repository.indexing import (
@@ -203,6 +204,32 @@ def test_import_relations_do_not_depend_on_language_or_framework(
     assert projected["relation_types"] == ["imports"]
     assert projected["relation_targets"] == ["pkg/neutral"]
     assert projected["relation_tokens"] == ["imports:pkg/neutral"]
+
+
+def test_canonical_test_target_projects_through_neutral_relation_fields() -> None:
+    evidence = KnowledgeEvidence(
+        relations=RelationEvidence(
+            test_targets=(
+                TestTargetEvidence(
+                    target_source="../services/historyService.js",
+                    binding="service",
+                    source_symbol="tests/history.test.js",
+                    target_symbol="listHistory",
+                    import_line=4,
+                    call_line=18,
+                    resolution="dynamic_import_binding",
+                ),
+            )
+        )
+    )
+
+    projected = SolrProjectionCompiler().compile(_document(evidence)).to_solr()
+
+    assert projected["relation_types"] == ["tests"]
+    assert projected["relation_targets"] == ["../services/historyservice.js"]
+    assert projected["relation_tokens"] == [
+        "tests:../services/historyservice.js"
+    ]
 
 
 def test_missing_relation_evidence_keeps_p3_channels_empty() -> None:
