@@ -375,6 +375,35 @@ def test_protected_identifier_concepts_form_conjunctive_need_branch() -> None:
     assert not broad_indexes.intersection(protected_indexes)
 
 
+def test_partial_identifier_decomposition_stays_fail_closed_under_tight_budget() -> None:
+    plan = _validated_plan(
+        DeterministicQueryPlanningStrategy(
+            config=DeterministicQueryPlanningConfig(max_query_signals=2)
+        ),
+        _input(
+            need_id="need-order-history-tight-budget",
+            subject="get_order_history",
+            question="Find existing services that implement the requested behavior",
+        ),
+    )
+
+    raw_index = next(
+        index
+        for index, signal in enumerate(plan.query.signals)
+        if signal.value == "get_order_history"
+    )
+    assert (
+        plan.signal_provenance[raw_index].knowledge_kind
+        == "context_need_semantic"
+    )
+    assert any(
+        provenance.knowledge_kind == "context_need_semantic"
+        and plan.query.signals[index].source == "identifier_derived"
+        for index, provenance in enumerate(plan.signal_provenance)
+        if index != raw_index
+    )
+
+
 def test_natural_language_subject_remains_need_semantic_authority() -> None:
     plan = _validated_plan(
         DeterministicQueryPlanningStrategy(),
