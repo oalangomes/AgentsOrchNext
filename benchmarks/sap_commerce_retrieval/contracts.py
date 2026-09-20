@@ -30,7 +30,8 @@ class SapBenchmarkArmControls:
     arm: str
     corpus_repository: str
     corpus_revision: str
-    corpus_checksum: str
+    source_corpus_checksum: str
+    canonical_corpus_checksum: str
     backend: str
     retrieval_mode: str
     lexical_enabled: bool
@@ -59,7 +60,8 @@ class SapBenchmarkArmControls:
             "arm": self.arm,
             "corpus_repository": self.corpus_repository,
             "corpus_revision": self.corpus_revision,
-            "corpus_checksum": self.corpus_checksum,
+            "source_corpus_checksum": self.source_corpus_checksum,
+            "canonical_corpus_checksum": self.canonical_corpus_checksum,
             "backend": self.backend,
             "retrieval_mode": self.retrieval_mode,
             "lexical_enabled": self.lexical_enabled,
@@ -93,7 +95,8 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         "arm",
         "corpus_repository",
         "corpus_revision",
-        "corpus_checksum",
+        "source_corpus_checksum",
+        "canonical_corpus_checksum",
         "backend",
         "retrieval_mode",
         "lexical_enabled",
@@ -127,8 +130,13 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         arm=_text(value["arm"], "arm"),
         corpus_repository=_text(value["corpus_repository"], "corpus_repository"),
         corpus_revision=_sha(value["corpus_revision"], "corpus_revision"),
-        corpus_checksum=_fingerprint_value(
-            value["corpus_checksum"], "corpus_checksum", allow_bare=True
+        source_corpus_checksum=_fingerprint_value(
+            value["source_corpus_checksum"], "source_corpus_checksum", allow_bare=True
+        ),
+        canonical_corpus_checksum=_fingerprint_value(
+            value["canonical_corpus_checksum"],
+            "canonical_corpus_checksum",
+            allow_bare=True,
         ),
         backend=_text(value["backend"], "backend"),
         retrieval_mode=_text(value["retrieval_mode"], "retrieval_mode"),
@@ -214,7 +222,12 @@ def compare_arm_controls(
     if generic.arm != GENERIC_ARM or sap.arm != SAP_ARM:
         raise SapBenchmarkContractError("comparison requires G0 generic then G1 SAP")
 
-    ignored = {"arm", "active_knowledge_packs", "indexing_fingerprint"}
+    ignored = {
+        "arm",
+        "active_knowledge_packs",
+        "indexing_fingerprint",
+        "canonical_corpus_checksum",
+    }
     left = generic.to_mapping()
     right = sap.to_mapping()
     reasons: list[str] = []
@@ -234,6 +247,7 @@ def compare_arm_controls(
             "arm",
             "active_knowledge_packs",
             "indexing_fingerprint",
+            "canonical_corpus_checksum",
         ],
     }
 
