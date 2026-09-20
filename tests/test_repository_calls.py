@@ -372,3 +372,49 @@ def test_javascript_postfix_division_calls_survive_and_control_regex_calls_do_no
         ("importedFn", 40),
         ("User.findById", 41),
     ]
+
+
+def test_dynamic_import_binding_resolves_member_call_without_wholesale_dynamic_support() -> None:
+    imports = (
+        ImportEvidence(
+            name="service",
+            source="../services/medicationUsageHistoryService.js",
+            kind="dynamic",
+            line=1,
+        ),
+        ImportEvidence(
+            name="./unbound.js",
+            source="./unbound.js",
+            kind="dynamic",
+            line=2,
+        ),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "service.listMedicationUsages();\nunbound.run();\n",
+        imports,
+        source_symbol="test-file",
+        line_start=20,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.listMedicationUsages",
+            target="../services/medicationUsageHistoryService.js.listMedicationUsages",
+            source="../services/medicationUsageHistoryService.js",
+            kind="member_call",
+            line=20,
+            resolution="dynamic_import_binding",
+        ),
+        CallEvidence(
+            source_symbol="test-file",
+            callee="unbound.run",
+            target="unbound.run",
+            source=None,
+            kind="member_call",
+            line=21,
+            resolution="syntax",
+        ),
+    )
