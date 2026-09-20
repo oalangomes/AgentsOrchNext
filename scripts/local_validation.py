@@ -370,6 +370,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.changed_file and not args.plan:
+        parser.error("--changed-file is test/planning-only and requires --plan")
+
     changed_files = (
         tuple(sorted(set(args.changed_file)))
         if args.changed_file
