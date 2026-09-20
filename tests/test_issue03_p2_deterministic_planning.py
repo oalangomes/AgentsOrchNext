@@ -141,11 +141,38 @@ def test_generic_semantic_need_does_not_invent_exact_identifiers_and_is_determin
     semantic = " ".join(first.query.semantic_terms).casefold()
     assert "authorization" in semantic
     assert "checkout" in semantic
+    subject_owned = tuple(
+        (first.query.signals[item.signal_index], item)
+        for item in first.signal_provenance
+        if item.knowledge_kind == "context_need_semantic"
+    )
+    assert subject_owned
+    assert all(item.grounding == "ungrounded" for _, item in subject_owned)
+    assert all(
+        signal.origin == "context_need_subject"
+        and (
+            signal.derived_from == planning_input.need_semantics.subject
+            or signal.value.casefold()
+            == planning_input.need_semantics.subject.casefold()
+        )
+        for signal, _ in subject_owned
+    )
+    subject_indexes = {
+        provenance.signal_index
+        for _, provenance in subject_owned
+    }
+    subject_groups = tuple(
+        group
+        for group in first.signal_groups
+        if subject_indexes.intersection(group.signal_indexes)
+    )
+    assert len(subject_groups) == 1
+    assert set(subject_groups[0].signal_indexes) == subject_indexes
     assert all(
         item.knowledge_kind == "planner_inferred_alias"
-        and item.grounding == "ungrounded"
         for item in first.signal_provenance
-        if first.query.signals[item.signal_index].type == "semantic"
+        if first.query.signals[item.signal_index].origin
+        in {"context_need_question", "context_need_objective"}
     )
 
 
@@ -310,8 +337,8 @@ def test_protected_identifier_concepts_form_conjunctive_need_branch() -> None:
 
     protected_indexes = tuple(
         index
-        for index, signal in enumerate(plan.query.signals)
-        if signal.protected and signal.derived_from == "get_order_history"
+        for index, provenance in enumerate(plan.signal_provenance)
+        if provenance.knowledge_kind == "context_need_semantic"
     )
     assert len(protected_indexes) >= 2
 

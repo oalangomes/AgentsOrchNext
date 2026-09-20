@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.dev/schemas/v3/context-query-plan.schema.json",
+  "title": "ContextQueryPlan v3",
+  "type": "object",
+  "required": ["schema_version", "id", "context_need_ref", "strategy", "query", "signal_provenance", "signal_groups", "provenance", "input_digest"],
+  "properties": {
+    "schema_version": {"const": 3},
+    "id": {"type": "string", "minLength": 1},
+    "context_need_ref": {"type": "string", "minLength": 1},
+    "strategy": {"$ref": "#/$defs/strategy_selection"},
+    "query": {"$ref": "#/$defs/query"},
+    "signal_provenance": {"type": "array", "items": {"$ref": "#/$defs/signal_provenance"}, "uniqueItems": true},
+    "signal_groups": {"type": "array", "items": {"$ref": "#/$defs/signal_group"}, "uniqueItems": true},
+    "provenance": {"$ref": "#/$defs/plan_provenance"},
+    "input_digest": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "strategy_selection": {
+      "type": "object",
+      "required": ["requested", "selected", "reason", "deterministic_fallback_allowed", "inference_fallback_on", "fallback_cause"],
+      "properties": {
+        "requested": {"enum": ["deterministic", "internal_inference", "hybrid"]},
+        "selected": {"enum": ["deterministic", "internal_inference", "hybrid"]},
+        "reason": {"type": "string", "minLength": 1},
+        "deterministic_fallback_allowed": {"type": "boolean"},
+        "inference_fallback_on": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "fallback_cause": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"inference_fallback_on": {"minItems": 1}}, "required": ["inference_fallback_on"]}, "then": {"properties": {"deterministic_fallback_allowed": {"const": true}}}},
+        {"if": {"properties": {"fallback_cause": {"not": {"type": "null"}}}, "required": ["fallback_cause"]}, "then": {"properties": {"selected": {"const": "deterministic"}, "deterministic_fallback_allowed": {"const": true}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "inference_disabled"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "inference_disabled"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "inference_unavailable"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "inference_unavailable"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "inference_attempt_budget_exhausted"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "inference_attempt_budget_exhausted"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "incompatible_adapter"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "incompatible_adapter"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "timed_out"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "timed_out"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "cancelled"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "cancelled"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "execution_failed"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "execution_failed"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "bounded_output_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "bounded_output_invalid"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "declaration_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "declaration_invalid"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "parse_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "parse_invalid"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "schema_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "schema_invalid"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "policy_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "policy_invalid"}}}}},
+        {"if": {"properties": {"fallback_cause": {"const": "provenance_invalid"}}}, "then": {"properties": {"inference_fallback_on": {"contains": {"const": "provenance_invalid"}}}}}
+      ],
+      "additionalProperties": false
+    },
+    "signal": {
+      "type": "object",
+      "required": ["value", "type", "classification", "priority", "weight", "origin", "source", "section", "signals", "derived_from", "protected", "required"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "type": {"enum": ["exact", "semantic", "reference", "hint"]},
+        "classification": {"type": "string", "minLength": 1},
+        "priority": {"type": "integer"},
+        "weight": {"type": "number"},
+        "origin": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "section": {"type": "string"},
+        "signals": {"$ref": "#/$defs/strings"},
+        "derived_from": {"type": ["string", "null"]},
+        "protected": {"type": "boolean"},
+        "required": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "required": ["exact_terms", "semantic_terms", "references", "hints", "signals"],
+      "properties": {
+        "exact_terms": {"$ref": "#/$defs/strings"},
+        "semantic_terms": {"$ref": "#/$defs/strings"},
+        "references": {"type": "array", "items": {"type": "object"}},
+        "hints": {"$ref": "#/$defs/strings"},
+        "signals": {"type": "array", "items": {"$ref": "#/$defs/signal"}}
+      },
+      "additionalProperties": false
+    },
+    "signal_provenance": {
+      "type": "object",
+      "required": ["signal_index", "knowledge_kind", "grounding", "source_ref", "grounding_evidence_ref", "pass_index"],
+      "properties": {
+        "signal_index": {"type": "integer", "minimum": 0},
+        "knowledge_kind": {"enum": ["requested_identifier", "explicit_reference", "governed_artifact", "observed_repository", "planner_inferred_alias", "context_need_semantic"]},
+        "grounding": {"enum": ["grounded", "ungrounded"]},
+        "source_ref": {"type": "string", "minLength": 1},
+        "grounding_evidence_ref": {"type": ["string", "null"]},
+        "pass_index": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "allOf": [
+        {"if": {"properties": {"grounding": {"const": "grounded"}}, "required": ["grounding"]}, "then": {"properties": {"grounding_evidence_ref": {"type": "string", "minLength": 1}}}},
+        {"if": {"properties": {"grounding": {"const": "ungrounded"}}, "required": ["grounding"]}, "then": {"properties": {"grounding_evidence_ref": {"type": "null"}}}},
+        {"if": {"properties": {"knowledge_kind": {"const": "observed_repository"}}, "required": ["knowledge_kind"]}, "then": {"properties": {"grounding": {"const": "grounded"}, "pass_index": {"type": "integer"}}}},
+        {"if": {"properties": {"knowledge_kind": {"const": "context_need_semantic"}}, "required": ["knowledge_kind"]}, "then": {"properties": {"grounding": {"const": "ungrounded"}, "grounding_evidence_ref": {"type": "null"}}}}
+      ],
+      "additionalProperties": false
+    },
+    "signal_group": {
+      "type": "object",
+      "required": ["id", "operator", "signal_indexes", "source_refs", "pass_index", "derived_from"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "operator": {"enum": ["all", "any"]},
+        "signal_indexes": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 0}, "uniqueItems": true},
+        "source_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "pass_index": {"type": ["integer", "null"], "minimum": 0},
+        "derived_from": {"$ref": "#/$defs/strings"}
+      },
+      "additionalProperties": false
+    },
+    "plan_provenance": {
+      "type": "object",
+      "required": ["source", "input_refs", "inference_request_ref", "inference_result_ref", "validation_ref"],
+      "properties": {
+        "source": {"enum": ["deterministic", "internal_inference", "deterministic_fallback"]},
+        "input_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "inference_request_ref": {"type": "string"},
+        "inference_result_ref": {"type": "string"},
+        "validation_ref": {"type": "string"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

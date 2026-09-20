@@ -24,6 +24,12 @@ planner-inferred signals. Those dynamic inputs belong to `QueryPlanningInput`
 v1. ContextNeed v2 remains readable losslessly and is never upcast by inferring
 v3 semantics from opaque metadata.
 
+`context-query-plan.schema.json` v3 preserves a narrow, lifecycle-owned
+`context_need_semantic` signal provenance for deterministic
+`ContextNeed.semantics.subject` anchors. It remains ungrounded and can only
+participate in candidate-specific alignment; v1 and v2 plans remain readable
+with their historical provenance semantics.
+
 `execution-policy.schema.json` v3 adds a required `mutable_execution` declaration
 to the complete v2 attempt/selection contract. It identifies the organization
 handoff contract, its scope/change-target fields, the result change-ref field,
