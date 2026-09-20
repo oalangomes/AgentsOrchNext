@@ -185,18 +185,53 @@ class BehaviorEvidence:
 
 
 @dataclass(frozen=True)
+class TestTargetEvidence:
+    """One structurally proven test-source exercise of a repository-local target."""
+
+    target_source: str
+    target_symbol: str | None
+    binding: str
+    import_line: int | None
+    call_line: int | None
+    resolution: str
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "target_source": self.target_source,
+            "target_symbol": self.target_symbol,
+            "binding": self.binding,
+            "import_line": self.import_line,
+            "call_line": self.call_line,
+            "resolution": self.resolution,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> TestTargetEvidence:
+        return cls(
+            target_source=str(value.get("target_source", "")),
+            target_symbol=_optional_string(value.get("target_symbol")),
+            binding=str(value.get("binding", "")),
+            import_line=_optional_int(value.get("import_line")),
+            call_line=_optional_int(value.get("call_line")),
+            resolution=str(value.get("resolution", "unknown")),
+        )
+
+
+@dataclass(frozen=True)
 class RelationEvidence:
     """Relations directly observable from source syntax or declared manifests."""
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
+    test_targets: tuple[TestTargetEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
             "dependencies": list(self.dependencies),
             "references": [item.to_mapping() for item in self.references],
             "calls": [item.to_mapping() for item in self.calls],
+            "test_targets": [item.to_mapping() for item in self.test_targets],
         }
 
     @classmethod
@@ -205,6 +240,7 @@ class RelationEvidence:
             dependencies=_strings(value.get("dependencies")),
             references=_reference_evidence(value.get("references")),
             calls=_call_evidence(value.get("calls")),
+            test_targets=_test_target_evidence(value.get("test_targets")),
         )
 
 
@@ -465,6 +501,7 @@ def build_knowledge_evidence(
     chunk_line_start: int = 1,
     lexical_content: str | None = None,
     lexical_identifiers: tuple[str, ...] = (),
+    knowledge_type: str = "code",
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
@@ -473,6 +510,7 @@ def build_knowledge_evidence(
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
+    test_targets: tuple[TestTargetEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
     documentation: tuple[DocumentationEvidence, ...] = ()
     manifest: ManifestEvidence | None = None
@@ -557,16 +595,23 @@ def build_knowledge_evidence(
                 lexical_content=lexical_content,
             )
 
+            relation_symbol = (
+                symbol.qualified_name or symbol.name
+                if symbol is not None
+                else structure.path
+                if knowledge_type == "tests"
+                else None
+            )
             if symbol is not None:
-                relation_symbol = symbol.qualified_name or symbol.name
                 references = extract_reference_evidence(
                     structure.language,
                     chunk_content,
                     structure.typed_imports,
-                    source_symbol=relation_symbol,
+                    source_symbol=relation_symbol or structure.path,
                     line_start=chunk_line_start,
                     lexical_content=lexical_content,
                 )
+            if relation_symbol is not None:
                 call_scopes = tuple(
                     CallScope(
                         source_symbol=item.source_symbol,
@@ -584,6 +629,11 @@ def build_knowledge_evidence(
                     scopes=call_scopes,
                     lexical_content=lexical_content,
                 )
+                if knowledge_type == "tests":
+                    test_targets = _derive_test_targets(
+                        calls,
+                        structure.typed_imports,
+                    )
 
     section = _section_evidence(strategy, discriminator)
     config_keys = (
@@ -606,6 +656,7 @@ def build_knowledge_evidence(
             dependencies=dependencies,
             references=references,
             calls=calls,
+            test_targets=test_targets,
         ),
         manifest=manifest,
         documentation=documentation,
@@ -763,6 +814,10 @@ def _call_evidence(value: object) -> tuple[CallEvidence, ...]:
         elif isinstance(item, str):
             calls.append(CallEvidence.legacy(item))
     return tuple(calls)
+
+
+def _optional_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _attribute_string(value: object, name: str) -> str | None:
