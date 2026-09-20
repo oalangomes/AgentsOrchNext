@@ -23,6 +23,7 @@ REQUIRED_FILES = {
         "agentsorch-architecture-guardian",
         "AC ->",
         ".opencode/agent/",
+        "Resolve any explicit GitHub task reference",
     ),
     "CODEX_RULES.md": (
         "PRECHECK",
@@ -90,6 +91,9 @@ REQUIRED_FILES = {
         "edit: deny",
         "external_directory: deny",
         "Contract Discovery Report",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "gh issue view",
     ),
     ".opencode/agent/agentsorch-precheck.md": (
         "mode: subagent",
@@ -101,6 +105,9 @@ REQUIRED_FILES = {
         "external_directory: deny",
         "Contract Discovery Report",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "gh issue view",
     ),
     ".opencode/agent/agentsorch-implement.md": (
         "mode: primary",
@@ -116,6 +123,9 @@ REQUIRED_FILES = {
         "Contract Discovery Gate",
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "gh issue view",
     ),
     ".opencode/agent/agentsorch-audit.md": (
         "mode: subagent",
@@ -160,6 +170,7 @@ REQUIRED_FILES = {
         ".opencode/DEV_SCOPE.md",
         "REVIEW_ONLY",
         "Contract Discovery Gate",
+        "TASK_RESOLUTION_BLOCKED",
     ),
     ".opencode/command/agentsorch-audit.md": (
         "agent: agentsorch-audit",
@@ -210,6 +221,7 @@ REQUIRED_FILES = {
         "agentsorch-architecture-guardian",
         ".github/agents/",
         ".github/mcp.json",
+        "TASK_RESOLUTION_BLOCKED",
     ),
     ".github/COPILOT_DEV_SCOPE.md": (
         "DIRECT",
@@ -223,12 +235,18 @@ REQUIRED_FILES = {
         "Do not edit files",
         "Contract Discovery Report",
         "docs/document-authority.md",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "github/issue_read",
     ),
     ".github/agents/agentsorch-precheck.agent.md": (
         "AgentsOrch Precheck",
         ".github/COPILOT_DEV_SCOPE.md",
         "skills/agentsorch-architecture-guardian/SKILL.md",
         "PRECHECK",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "github/issue_read",
     ),
     ".github/agents/agentsorch-implement.agent.md": (
         "AgentsOrch Implement",
@@ -237,6 +255,9 @@ REQUIRED_FILES = {
         "REVIEW_ONLY",
         "AC -> test(s) -> evidence/file",
         "skills/agentsorch-architecture-guardian/SKILL.md",
+        "Task reference resolution gate",
+        "TASK_RESOLUTION_BLOCKED",
+        "github/issue_read",
     ),
     ".github/agents/agentsorch-audit.agent.md": (
         "AgentsOrch Audit",
