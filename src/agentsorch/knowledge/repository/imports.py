@@ -42,6 +42,8 @@ class ImportEvidence:
     alias: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed import binding."""
+
         return {
             "name": self.name,
             "source": self.source,
@@ -52,6 +54,8 @@ class ImportEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> ImportEvidence:
+        """Hydrate import evidence from its canonical mapping."""
+
         raw_line = value.get("line")
         line = (
             raw_line
