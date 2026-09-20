@@ -924,3 +924,55 @@ def test_unproven_dynamic_import_binding_does_not_create_test_target(
         call.resolution == "syntax" and call.source is None
         for call in resolved_calls
     )
+
+
+@pytest.mark.parametrize(
+    ("filename", "parameter"),
+    [
+        pytest.param("service.test.js", "{ service }", id="object-shorthand"),
+        pytest.param("service.test.js", "{ value: service }", id="object-alias"),
+        pytest.param("service.test.js", "[service]", id="array-destructuring"),
+        pytest.param(
+            "service.test.ts",
+            "{ service }: { service: unknown }",
+            id="typescript-object-destructuring",
+        ),
+    ],
+)
+def test_complex_parameter_binding_fails_closed_for_dynamic_import_resolution(
+    tmp_path: Path,
+    filename: str,
+    parameter: str,
+) -> None:
+    test_path = tmp_path / "src/example/tests" / filename
+    test_path.parent.mkdir(parents=True)
+    test_path.write_text(
+        "const service = await import('./service.js');\n"
+        f"function execute({parameter}) {{\n"
+        "  service.run();\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    result = indexer.index(tmp_path)
+
+    test_documents = [
+        item for item in result.documents if item.path == test_path.relative_to(tmp_path).as_posix()
+    ]
+    assert test_documents
+    resolved_calls = [
+        call
+        for document in test_documents
+        for call in document.evidence.relations.calls
+        if call.callee == "service.run"
+    ]
+    assert resolved_calls
+    assert all(
+        call.resolution == "syntax" and call.source is None
+        for call in resolved_calls
+    )
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in test_documents
+    )
