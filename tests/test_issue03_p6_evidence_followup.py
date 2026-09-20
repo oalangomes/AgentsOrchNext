@@ -15,9 +15,14 @@ from agentsorch.context.query.followup import (
     GovernedInferencePlanningConfiguration,
     GovernedQueryPlanningCoordinator,
 )
+from agentsorch.context.query.planning import QuerySignal
 from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
 from agentsorch.context.resolution import (
     ContextFollowUpPolicy,
+    ContextQuery,
+    ContextQueryPlan,
+    ContextQueryPlanProvenance,
+    ContextQuerySignalProvenance,
     ContextNeedSatisfactionRequirements,
     ContextNeedScope,
     ContextNeedSemantics,
@@ -33,6 +38,7 @@ from agentsorch.context.resolution import (
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
+    QuerySignalGroup,
     ReusableEvidenceNeedAssociation,
     register_context_provider_adapter,
 )
@@ -3094,6 +3100,7 @@ def test_inference_and_hybrid_use_existing_runtime_and_persist_plan(
     assert outcome.inference_attempted is True
     plan = outcome.persisted_plan.plan
     assert plan.provenance.source == "internal_inference"
+    assert plan.schema_version == 3
     assert plan.strategy.selected == strategy
     facts = {
         signal.value: provenance
@@ -3108,6 +3115,199 @@ def test_inference_and_hybrid_use_existing_runtime_and_persist_plan(
         "planner_inferred_alias"
     )
     assert facts["checkout command authorization"].grounding == "ungrounded"
+
+
+def test_internal_inference_retains_need_semantic_provenance_and_replays_exactly(
+    tmp_path: Path,
+) -> None:
+    outcome, adapter, _, store = _standalone_follow_up(
+        tmp_path,
+        payload=json.dumps(
+            {
+                "observed_terms": ["authorizeCheckoutCommand"],
+                "semantic_aliases": ["checkout command authorization"],
+            }
+        ),
+        strategy="internal_inference",
+        fallback=False,
+    )
+
+    assert outcome.persisted_plan is not None
+    prior_plan = DeterministicQueryPlanningStrategy().plan(
+        _planning_input("need-inference")
+    )
+    plan = outcome.persisted_plan.plan
+    prior_semantic = tuple(
+        (signal, provenance)
+        for signal, provenance in zip(
+            prior_plan.query.signals, prior_plan.signal_provenance, strict=True
+        )
+        if provenance.knowledge_kind == "context_need_semantic"
+    )
+    retained_semantic = tuple(
+        (signal, provenance)
+        for signal, provenance in zip(
+            plan.query.signals, plan.signal_provenance, strict=True
+        )
+        if provenance.knowledge_kind == "context_need_semantic"
+    )
+
+    assert prior_semantic
+    assert tuple(signal for signal, _ in retained_semantic) == tuple(
+        signal for signal, _ in prior_semantic
+    )
+    assert tuple(
+        replace(provenance, signal_index=0)
+        for _, provenance in retained_semantic
+    ) == tuple(
+        replace(provenance, signal_index=0)
+        for _, provenance in prior_semantic
+    )
+    assert all(
+        provenance.grounding == "ungrounded"
+        and provenance.grounding_evidence_ref is None
+        for _, provenance in retained_semantic
+    )
+    assert tuple(
+        (group.operator, group.source_refs, group.pass_index, group.derived_from)
+        for group in plan.signal_groups
+        if all(
+            plan.signal_provenance[index].knowledge_kind == "context_need_semantic"
+            for index in group.signal_indexes
+        )
+    ) == tuple(
+        (group.operator, group.source_refs, group.pass_index, group.derived_from)
+        for group in prior_plan.signal_groups
+        if all(
+            prior_plan.signal_provenance[index].knowledge_kind
+            == "context_need_semantic"
+            for index in group.signal_indexes
+        )
+    )
+
+    replayed = replay_context_query_plan(
+        audit_store=store,
+        run_id="run-p6",
+        plan_ref=outcome.persisted_plan.plan_ref,
+    )
+    assert replayed == outcome.persisted_plan
+    assert replayed.plan == plan
+    assert adapter.run_calls == 1
+
+
+def test_deterministic_follow_up_preserves_singleton_need_anchor_before_observed_refinement(
+    tmp_path: Path,
+) -> None:
+    need_ref = "need-singleton-semantic-anchor"
+    need_source = f"context-need:{need_ref}"
+    subject = "checkout authorization"
+    semantic_signal = QuerySignal(
+        value=subject,
+        type="semantic",
+        classification="semantic_phrase",
+        priority=80,
+        weight=0.8,
+        origin="context_need_subject",
+        source=need_source,
+        section="functional_objective",
+        derived_from=subject,
+    )
+    optional_signal = QuerySignal(
+        value="find existing implementation",
+        type="semantic",
+        classification="semantic_phrase",
+        priority=70,
+        weight=0.7,
+        origin="context_need_question",
+        source=need_source,
+        section="functional_objective",
+    )
+    semantic_provenance = ContextQuerySignalProvenance(
+        signal_index=0,
+        knowledge_kind="context_need_semantic",
+        grounding="ungrounded",
+        source_ref=need_source,
+        pass_index=0,
+    )
+    prior_plan = ContextQueryPlan(
+        id="singleton-need-anchor-prior",
+        context_need_ref=need_ref,
+        strategy=_selection(),
+        query=ContextQuery(
+            semantic_terms=(semantic_signal.value, optional_signal.value),
+            signals=(semantic_signal, optional_signal),
+        ),
+        signal_provenance=(
+            semantic_provenance,
+            ContextQuerySignalProvenance(
+                signal_index=1,
+                knowledge_kind="planner_inferred_alias",
+                grounding="ungrounded",
+                source_ref=need_source,
+                pass_index=0,
+            ),
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="deterministic", input_refs=(need_source,)
+        ),
+        input_digest="sha256:singleton-need-anchor-prior",
+        signal_groups=(
+            QuerySignalGroup(
+                id="need-semantic-singleton",
+                operator="any",
+                signal_indexes=(0,),
+                source_refs=(need_source,),
+                pass_index=0,
+                derived_from=(subject,),
+            ),
+            QuerySignalGroup(
+                id="optional-broad-support",
+                operator="any",
+                signal_indexes=(1,),
+                source_refs=(need_source,),
+                pass_index=0,
+            ),
+        ),
+        schema_version=3,
+    )
+    observed = QueryPlanningObservedSignal(
+        value="authorizeCheckoutCommand",
+        kind="observed_repository",
+        source_ref="repository-source:checkout-observer",
+        pass_index=0,
+    )
+    planning_input = replace(
+        _planning_input(need_ref),
+        observed_signals=(observed,),
+        prior_pass_evidence_refs=(observed.source_ref,),
+        pass_index=1,
+    )
+    store = DemandRepository(tmp_path, "demand-p6")
+    outcome = GovernedQueryPlanningCoordinator(
+        workspace=tmp_path,
+        audit_store=store,
+        run_id="run-p6",
+        demand_ref="demand-p6",
+        max_query_signals=2,
+    ).plan_follow_up(
+        planning_input=planning_input,
+        prior_plan=prior_plan,
+        selection=_selection(),
+        max_new_signals=1,
+        inference_allowed=False,
+    )
+
+    assert outcome.persisted_plan is not None
+    successor = outcome.persisted_plan.plan
+    assert tuple(signal.value for signal in successor.query.signals) == (
+        subject,
+        observed.value,
+    )
+    assert successor.signal_provenance[0] == semantic_provenance
+    assert successor.signal_provenance[0].grounding == "ungrounded"
+    assert successor.signal_groups[0] == prior_plan.signal_groups[0]
+    assert successor.signal_provenance[1].knowledge_kind == "observed_repository"
+    assert successor.signal_provenance[1].source_ref == observed.source_ref
 
 
 def test_invalid_inference_persists_linked_deterministic_fallback(
@@ -3130,12 +3330,14 @@ def test_invalid_inference_persists_linked_deterministic_fallback(
     assert outcome.fallback_status == "deterministic"
     plan = outcome.persisted_plan.plan
     assert plan.provenance.source == "deterministic_fallback"
+    assert plan.schema_version == 3
     replayed = replay_context_query_plan(
         audit_store=store,
         run_id="run-p6",
         plan_ref=outcome.persisted_plan.plan_ref,
     )
     assert replayed == outcome.persisted_plan
+    assert adapter.run_calls == 1
     inference_record = store.read_inference_execution_audit(
         run_id="run-p6",
         execution_id=plan.provenance.inference_result_ref,

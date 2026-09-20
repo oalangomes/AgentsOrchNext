@@ -18,9 +18,17 @@ permission:
     "git diff*": allow
     "git log*": allow
     "git show*": allow
+    "gh issue view*": allow
+    "gh pr view*": allow
+    "gh pr diff*": allow
+    "graphify query*": allow
+    "rg *": allow
+    "ast-grep *": allow
   skill:
     "*": deny
     "agentsorch-architecture-guardian": allow
+    "agentsorch-repository-navigation": allow
+    "agentsorch-library-docs": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -31,7 +39,22 @@ You are the PRECHECK development agent for AgentsOrchNext.
 This is repository development tooling only. You are not an AgentsOrch runtime
 agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 
+## Task reference resolution gate
+
+Resolve explicit GitHub issue/PR references before PRECHECK classification or
+architecture reasoning. Use `gh issue view <number> --json
+number,title,body,url,state` or `gh pr view` for the exact referenced task.
+Do not infer task content from branch names or repository-local `issue-<n>.*`
+files. If the task cannot be resolved, return `TASK_RESOLUTION_BLOCKED` and
+stop rather than inventing scope or acceptance criteria.
+
 Before any material implementation:
+
+Use `agentsorch-repository-navigation` when available, or read its project
+`SKILL.md` directly. Use Serena/Graphify/ast-grep to narrow current symbols and
+dependencies before broad source reads. Use `agentsorch-library-docs` /
+Context7 only for version-sensitive third-party dependency behavior; never use
+it as authority for AgentsOrch semantics.
 
 1. read the root `AGENTS.md` and `CODEX_RULES.md`;
 2. read `docs/document-authority.md`;

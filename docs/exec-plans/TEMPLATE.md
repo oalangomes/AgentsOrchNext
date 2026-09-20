@@ -62,15 +62,17 @@ none
 
 ## Validation
 
+Use focused AC tests during implementation, then the repository local validation
+levels:
+
 ```bash
-git diff --check
-ruff check src tests
-mypy src/agentsorch
-pytest -q
-pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-python -m build
-python scripts/verify_repository_guidance.py
+python scripts/local_validation.py fast
+python scripts/local_validation.py pre-push
 ```
+
+Run `python scripts/local_validation.py full` only when the issue explicitly
+requires local full evidence, when reproducing CI, or when GitHub Actions is
+unavailable. Pull-request CI remains the authoritative full-suite/coverage gate.
 
 ## Completion record
 

@@ -174,6 +174,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   limitada por relationships sem contaminar outras Needs; reuse mantem a
   provenance original e consome somente o budget global, enquanto quotas por
   provider se aplicam apenas a retrieval;
+- `ContextQueryPlan v3` preserva `context_need_semantic` apenas para anchors
+  deterministicos diretamente derivados de `ContextNeed.semantics.subject`;
+  esses anchors exigem evidência de match candidate × signal e podem contribuir
+  somente para alignment. Eles nunca grounding, não promovem question/objective
+  ou aliases do planner/repositório, e não alteram a rejeição de self-grounding
+  por observação de repositório;
 - o P6 conecta follow-up Need-specific ao mesmo path, somente para Needs ainda
   unmet: vocabulario repository-native e admitido apenas de observations
   estruturais tipadas em EvidenceCandidates reais e causalmente associados,

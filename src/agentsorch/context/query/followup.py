@@ -131,6 +131,7 @@ class GovernedQueryPlanningCoordinator:
         max_new_signals: int,
         inference_allowed: bool,
     ) -> ContextFollowUpPlanningOutcome:
+        """Build a bounded follow-up query plan."""
         if planning_input.context_need_ref != prior_plan.context_need_ref:
             raise ValueError("follow-up planning must retain the same ContextNeed")
         if planning_input.pass_index < 1:
@@ -535,7 +536,12 @@ def _inference_plan(
         pairs = [
             pair
             for pair in pairs
-            if pair[1].knowledge_kind in {"requested_identifier", "explicit_reference"}
+            if pair[1].knowledge_kind
+            in {
+                "requested_identifier",
+                "explicit_reference",
+                "context_need_semantic",
+            }
             or (
                 pair[1].knowledge_kind == "observed_repository"
                 and pair[0].value.casefold() in observed_selected
@@ -602,7 +608,7 @@ def _inference_plan(
         ),
         input_digest=input_digest,
         signal_groups=signal_groups,
-        schema_version=2,
+        schema_version=deterministic.schema_version,
     )
 
 
@@ -638,7 +644,7 @@ def _bounded_plan(
         query=query,
         signal_provenance=provenance,
         signal_groups=signal_groups,
-        schema_version=2,
+        schema_version=plan.schema_version,
     )
 
 
@@ -713,6 +719,7 @@ def _deterministic_successor_pairs(
                 "explicit_reference",
                 "governed_artifact",
                 "observed_repository",
+                "context_need_semantic",
             }
         )
     }

@@ -29,11 +29,14 @@ def _candidate(
     metadata: dict[str, object] | None = None,
     query_terms: tuple[str, ...] = (),
     query_matches: tuple[QueryMatchEvidence, ...] = (),
+    source: str | None = None,
+    source_ref: str | None = None,
+    revision: str | None = None,
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
         id=candidate_id,
         provider="fixture",
-        source=f"src/{candidate_id}.py",
+        source=source or f"src/{candidate_id}.py",
         knowledge_type=knowledge_type,
         content=candidate_id,
         score=score,
@@ -46,6 +49,8 @@ def _candidate(
         relationship_depth=1 if relationships else 0,
         resolved_via_relationships=relationships,
         metadata=metadata or {},
+        source_ref=source_ref,
+        revision=revision,
     )
 
 
@@ -224,6 +229,121 @@ def test_capability_provenance_is_deterministic_and_legacy_metadata_is_a_fallbac
             capabilities=("implementation", "tests"),
             capability_sources={"implementation": "provider_classification"},
         )
+
+
+def test_strong_capability_can_be_corroborated_from_same_source_snapshot() -> None:
+    source_ref = "repository://acme/repo/src/controller.py"
+    source_checksum = "sha256:source"
+    target = _candidate(
+        "aligned-chunk",
+        capabilities=(),
+        source="src/controller.py",
+        source_ref=source_ref,
+        revision="rev-1",
+        metadata={"source_checksum": source_checksum},
+    )
+    sibling = _candidate(
+        "executable-chunk",
+        source="src/controller.py",
+        source_ref=source_ref,
+        revision="rev-1",
+        metadata={"source_checksum": source_checksum},
+    )
+
+    decision = evaluate_requirement_satisfaction(
+        target,
+        _evaluation(target),
+        _implementation_requirement(),
+        corroborating_candidates=(target, sibling),
+    )
+
+    assert decision.satisfied is True
+    assert decision.matched_capabilities == ("implementation",)
+    assert decision.matched_capability_sources == {
+        "implementation": "provider_classification"
+    }
+    assert (
+        "capability_corroborated_same_source:implementation:executable-chunk"
+        in decision.reasons
+    )
+    assert target.capabilities == ()
+
+
+@pytest.mark.parametrize(
+    ("sibling_kwargs", "capability_source"),
+    [
+        ({"source_ref": "repository://acme/repo/src/other.py"}, "provider_classification"),
+        ({"revision": "rev-2"}, "provider_classification"),
+        ({"metadata": {"source_checksum": "sha256:other"}}, "provider_classification"),
+        ({"knowledge_type": "tests"}, "provider_classification"),
+        ({}, "legacy_metadata"),
+        ({}, "inferred_compatibility"),
+    ],
+)
+def test_sibling_capability_corroboration_fails_closed_outside_same_strong_snapshot(
+    sibling_kwargs: dict[str, object],
+    capability_source: CapabilitySource,
+) -> None:
+    source_ref = "repository://acme/repo/src/controller.py"
+    source_checksum = "sha256:source"
+    target = _candidate(
+        "aligned-chunk",
+        capabilities=(),
+        source="src/controller.py",
+        source_ref=source_ref,
+        revision="rev-1",
+        metadata={"source_checksum": source_checksum},
+    )
+    defaults: dict[str, object] = {
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "revision": "rev-1",
+        "metadata": {"source_checksum": source_checksum},
+        "capability_source": capability_source,
+    }
+    defaults.update(sibling_kwargs)
+    sibling = _candidate("sibling", **defaults)  # type: ignore[arg-type]
+
+    decision = evaluate_requirement_satisfaction(
+        target,
+        _evaluation(target),
+        _implementation_requirement(),
+        corroborating_candidates=(target, sibling),
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "capability_not_proven"
+    assert decision.matched_capabilities == ()
+    assert not any(
+        reason.startswith("capability_corroborated_same_source:")
+        for reason in decision.reasons
+    )
+
+
+def test_sibling_capability_requires_explicit_source_snapshot_identity() -> None:
+    target = _candidate(
+        "aligned-chunk",
+        capabilities=(),
+        source="src/controller.py",
+        source_ref="repository://acme/repo/src/controller.py",
+        revision="rev-1",
+    )
+    sibling = _candidate(
+        "executable-chunk",
+        source="src/controller.py",
+        source_ref="repository://acme/repo/src/controller.py",
+        revision="rev-1",
+    )
+
+    decision = evaluate_requirement_satisfaction(
+        target,
+        _evaluation(target),
+        _implementation_requirement(),
+        corroborating_candidates=(target, sibling),
+    )
+
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "capability_not_proven"
 
 
 def test_requirement_alignment_threshold_is_configurable() -> None:

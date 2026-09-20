@@ -23,6 +23,7 @@ from agentsorch.context.resolution import (
     QueryPlanningInput,
     QueryPlanningObservedSignal,
     QueryPlanningStrategySelection,
+    QuerySignalKnowledgeKind,
     QuerySignalGroup,
 )
 
@@ -33,11 +34,15 @@ class QueryPlanningStrategyProtocol(Protocol):
 
     name: str
 
-    def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan: ...
+    def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan:
+        """Build one deterministic context query plan."""
+        ...
 
     def plan_many(
         self, planning_inputs: tuple[QueryPlanningInput, ...]
-    ) -> tuple[ContextQueryPlan, ...]: ...
+    ) -> tuple[ContextQueryPlan, ...]:
+        """Build deterministic context query plans for multiple inputs."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,7 @@ class DeterministicQueryPlanningConfig:
             raise ValueError("max_query_signals must be between 1 and 64")
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping representation."""
         return {"max_query_signals": self.max_query_signals}
 
 
@@ -80,11 +86,13 @@ class DeterministicQueryPlanningStrategy:
             )
 
     def plan(self, planning_input: QueryPlanningInput) -> ContextQueryPlan:
+        """Build one deterministic context query plan."""
         return self.plan_many((planning_input,))[0]
 
     def plan_many(
         self, planning_inputs: tuple[QueryPlanningInput, ...]
     ) -> tuple[ContextQueryPlan, ...]:
+        """Build deterministic context query plans for multiple inputs."""
         if not planning_inputs:
             return ()
         need_refs = tuple(item.context_need_ref for item in planning_inputs)
@@ -166,7 +174,7 @@ class DeterministicQueryPlanningStrategy:
             ),
             input_digest=digest,
             signal_groups=signal_groups,
-            schema_version=2,
+            schema_version=3,
         )
 
     def _accepted_signals(
@@ -282,6 +290,28 @@ class DeterministicQueryPlanningStrategy:
             identifier_budget=self.planner_policy.identifier_budget,
             translation=QueryTranslationPolicy(enabled=False),
         )
+        normalized_subject = _normalized_subject(
+            planning_input.need_semantics.subject
+        )
+        subject_identifier_components = {
+            _normalized_subject(item.value)
+            for item in planned.report.considered
+            if item.origin == "context_need_subject"
+            and item.source == "identifier_derived"
+            and item.destination == "semantic"
+            and _normalized_subject(item.derived_from or "") == normalized_subject
+        }
+        selected_subject_identifier_components = {
+            _normalized_subject(signal.value)
+            for signal in planned.signals
+            if signal.origin == "context_need_subject"
+            and signal.source == "identifier_derived"
+            and _normalized_subject(signal.derived_from or "") == normalized_subject
+        }
+        subject_has_identifier_decomposition = (
+            bool(subject_identifier_components)
+            and selected_subject_identifier_components == subject_identifier_components
+        )
         for signal in planned.signals:
             if matching_keys(signal.value):
                 continue
@@ -296,12 +326,23 @@ class DeterministicQueryPlanningStrategy:
                     required=False,
                 )
             )
+            provenance_kind = _need_semantic_provenance_kind(
+                semantic_signal,
+                subject=planning_input.need_semantics.subject,
+            )
+            if (
+                subject_has_identifier_decomposition
+                and semantic_signal.origin == "context_need_subject"
+                and semantic_signal.source != "identifier_derived"
+                and _normalized_subject(semantic_signal.value) == normalized_subject
+            ):
+                provenance_kind = "planner_inferred_alias"
             offer(
                 _AcceptedSignal(
                     signal=semantic_signal,
                     provenance=ContextQuerySignalProvenance(
                         signal_index=0,
-                        knowledge_kind="planner_inferred_alias",
+                        knowledge_kind=provenance_kind,
                         grounding="ungrounded",
                         source_ref=need_source_ref,
                         pass_index=planning_input.pass_index,
@@ -354,6 +395,31 @@ def _accepted_signal_identity(item: _AcceptedSignal) -> tuple[str, str]:
     return item.signal.value.casefold(), item.signal.type
 
 
+def _need_semantic_provenance_kind(
+    signal: QuerySignal,
+    *,
+    subject: str,
+) -> QuerySignalKnowledgeKind:
+    """Classify only deterministic direct subject semantics as Need-owned."""
+
+    normalized_subject = _normalized_subject(subject)
+    if signal.origin != "context_need_subject":
+        return "planner_inferred_alias"
+    if signal.source == "identifier_derived" and (
+        _normalized_subject(signal.derived_from or "") == normalized_subject
+    ):
+        return "context_need_semantic"
+    if _normalized_subject(signal.value) == normalized_subject:
+        return "context_need_semantic"
+    return "planner_inferred_alias"
+
+
+def _normalized_subject(value: str) -> str:
+    """Normalize only whitespace and case for deterministic subject lineage."""
+
+    return " ".join(value.split()).casefold()
+
+
 def _signal_groups(
     planning_input: QueryPlanningInput,
     *,
@@ -397,6 +463,34 @@ def _signal_groups(
                 source_refs=(observed.source_ref,),
                 pass_index=observed.pass_index,
                 derived_from=(observed.value,),
+            )
+        )
+
+    need_semantic_buckets: dict[str, list[int]] = {}
+    for index, (signal, item) in enumerate(zip(signals, provenance, strict=True)):
+        if index in claimed or item.knowledge_kind != "context_need_semantic":
+            continue
+        need_semantic_buckets.setdefault(
+            _normalized_subject(signal.derived_from or signal.value), []
+        ).append(index)
+    for bucket_index, (derived_key, indexes_list) in enumerate(
+        sorted(need_semantic_buckets.items(), key=lambda item: min(item[1]))
+    ):
+        indexes = tuple(indexes_list)
+        claimed.update(indexes)
+        groups.append(
+            QuerySignalGroup(
+                id=(
+                    f"context-need-semantic:{planning_input.pass_index}:"
+                    f"{bucket_index}:{indexes[0]}"
+                ),
+                operator="all" if len(indexes) > 1 else "any",
+                signal_indexes=indexes,
+                source_refs=tuple(
+                    dict.fromkeys(provenance[index].source_ref for index in indexes)
+                ),
+                pass_index=planning_input.pass_index,
+                derived_from=(derived_key,),
             )
         )
 
