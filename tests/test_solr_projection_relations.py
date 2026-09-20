@@ -12,6 +12,7 @@ from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     RelationEvidence,
     StructureEvidence,
+    TestTargetEvidence,
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence
 from agentsorch.knowledge.repository.indexing import (
@@ -231,3 +232,28 @@ def test_p3_schema_exposes_searchable_stored_relation_fields() -> None:
         assert fields[name]["stored"] == "true"
         assert fields[name]["multiValued"] == "true"
 
+
+
+def test_canonical_test_target_projects_as_backend_neutral_tests_relation() -> None:
+    evidence = KnowledgeEvidence(
+        relations=RelationEvidence(
+            test_targets=(
+                TestTargetEvidence(
+                    target_source="../services/historyService.js",
+                    target_symbol="listHistory",
+                    binding="service",
+                    import_line=4,
+                    call_line=20,
+                    resolution="dynamic_import_binding",
+                ),
+            )
+        )
+    )
+
+    projected = SolrProjectionCompiler().compile(_document(evidence)).to_solr()
+
+    assert projected["relation_types"] == ["tests"]
+    assert projected["relation_targets"] == ["../services/historyservice.js"]
+    assert projected["relation_tokens"] == [
+        "tests:../services/historyservice.js"
+    ]
