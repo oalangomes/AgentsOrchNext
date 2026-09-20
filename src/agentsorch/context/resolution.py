@@ -7918,22 +7918,22 @@ def _corroborated_direct_requirement_relationships(
         )
         if reference is None or reason != "canonical_repository_target":
             continue
-        target = next(
-            (
-                item
-                for item in corroborating_candidates
-                if item.provider == candidate.provider
-                and item.source_identity != candidate.source_identity
-                and item.knowledge_type == "code"
-                and item.revision == candidate.revision
-                and str(item.metadata.get("source_checksum", "")).strip()
-                and _candidate_matches_repository_source(item, reference)
-            ),
-            None,
+        eligible_targets = tuple(
+            item
+            for item in corroborating_candidates
+            if item.provider == candidate.provider
+            and item.source_identity != candidate.source_identity
+            and item.knowledge_type == "code"
+            and item.revision == candidate.revision
+            and str(item.metadata.get("source_checksum", "")).strip()
         )
-        if target is None:
+        matches, ambiguous_count = _filter_repository_source_candidates(
+            eligible_targets,
+            reference,
+        )
+        if ambiguous_count or not matches:
             continue
-        corroborated.append((relationship, target.source_identity))
+        corroborated.append((relationship, matches[0].source_identity))
     return tuple(corroborated)
 
 
