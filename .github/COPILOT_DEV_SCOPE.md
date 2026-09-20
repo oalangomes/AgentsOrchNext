@@ -14,6 +14,25 @@ repository architecture and engineering rules remain owned by `AGENTS.md`,
 Guardian. Other coding harnesses may have different eligibility profiles behind
 the same shared repository rules.
 
+## IMPLEMENT role
+
+The Copilot IMPLEMENT agent is primarily an **implementation executor**.
+
+It consumes architecture, task semantics and authority decisions established
+upstream through authoritative issues, accepted ADRs/contracts, exec plans,
+PRECHECK handoffs or explicit technical instructions. Its primary job is to turn
+those decisions into scoped code, tests and executable evidence.
+
+It may make normal local engineering decisions that preserve frozen semantics,
+including helper structure, internal naming, bounded refactors, parsing or
+algorithm choices, fixtures and additional tests.
+
+It must not silently become architecture authority. If correct implementation
+would require choosing or changing canonical ownership, compatibility semantics,
+lifecycle meaning, persisted/public schema meaning, security/capability policy,
+context authority or another frozen architectural decision, it must stop and
+surface the exact unresolved decision.
+
 The decision is semantic, not path-based. A small edit to a high-authority
 contract can be higher risk than a large isolated adapter or test change.
 
@@ -23,11 +42,13 @@ Before the first edit, classify the task as exactly one of:
 
 - `DIRECT` — Copilot may implement the scoped task after
   ordinary repository discovery proportional to the change.
-- `PRECHECKED` — implementation may start only after a separate canonical
-  discovery/PRECHECK handoff exists and reports no blocker for the proposed slice.
-- `REVIEW_ONLY` — the Copilot harness must not implement the change. It may
-  perform discovery, PRECHECK and AUDIT, then hand implementation to an
-  explicitly selected stronger implementation path or a human.
+- `PRECHECKED` — implementation may start after an authoritative technical
+  decision/handoff has frozen the required semantics and a separate canonical
+  discovery/PRECHECK reports no blocker for the proposed slice.
+- `REVIEW_ONLY` — the Copilot harness must not implement when implementation
+  would require the coder to choose, invent or materially reinterpret
+  architecture or governance semantics. It may perform discovery, PRECHECK and
+  AUDIT, then return the unresolved decision upstream.
 
 When uncertain between two classes, choose the more restrictive class.
 
@@ -52,9 +73,14 @@ DIRECT does not waive issue scope, tests, negative assertions or AUDIT.
 
 ## PRECHECKED
 
-Use this class for product/runtime code where the task is well specified and
-the intended semantics are already frozen by an authoritative issue, accepted
-ADR/decision, or equivalent explicit architecture handoff.
+Use this class for substantial implementation where the task is well specified
+and the intended semantics are already frozen by an authoritative issue,
+accepted ADR/decision, exec plan, PRECHECK handoff or equivalent explicit
+technical handoff.
+
+PRECHECKED is the normal path for architecture-sensitive implementation when
+Copilot is consuming an approved decision rather than choosing what the
+architecture means.
 
 PRECHECKED may include a sensitive contract evolution when the coding harness is
 only implementing an already-approved semantic decision rather than choosing the
@@ -83,11 +109,13 @@ Before IMPLEMENT starts, the handoff must identify:
 3. relevant loader/schema/bootstrap paths;
 4. existing tests and minimum `AC -> test(s) -> evidence/file` proof;
 5. invariants and negative side effects to protect;
-6. explicit confirmation that none of the REVIEW_ONLY semantics below are being
-   created or evolved.
+6. compatibility/versioning behavior when public or persisted contracts evolve;
+7. explicit confirmation that no material architecture decision remains for the
+   coder.
 
 For sensitive contract evolution, PRECHECK must explicitly state that the
-implementation is consuming a frozen decision and identify its source.
+implementation is consuming a frozen decision, identify its source and confirm
+that the coder is only choosing local implementation details.
 
 If PRECHECK finds any remaining choice about authority, compatibility, schema
 meaning, lifecycle semantics or contract evolution, reclassify the task as
@@ -138,30 +166,37 @@ At the beginning of IMPLEMENT, before editing, state:
 ```text
 Implementation eligibility: DIRECT | PRECHECKED | REVIEW_ONLY
 Reason:
-Authoritative contracts:
-Expected semantic changes:
-Required handoff/evidence:
+Authoritative task/handoff:
+Frozen semantic decisions:
+Local implementation freedom:
+Remaining architecture decisions:
+Required evidence:
 ```
 
-For PRECHECKED, identify the discovery/precheck evidence being consumed.
+For PRECHECKED, identify the authoritative decision/handoff being consumed and
+confirm that no material design choice remains.
 
-For REVIEW_ONLY, stop before edits and return the smallest useful handoff for the
-implementation path that follows.
+For REVIEW_ONLY, stop before edits and return the smallest useful statement of
+the unresolved architecture decision.
 
 ## Model / executor policy
 
 This file intentionally does not pin a model or model provider.
 
-Use developer-local model selection. Stronger reasoning/tool-calling models are
-appropriate for discovery, PRECHECK and high-risk AUDIT; cheaper or local models
-are appropriate for mechanical DIRECT work when they can reliably follow the
-repository harness.
+Use developer-local model selection. Copilot CLI is expected to support
+replaceable local, free or hosted models as implementation executors.
 
-**Model capability never changes a REVIEW_ONLY task into an implementation task.**
+Stronger reasoning/tool-calling models may be useful for discovery, PRECHECK and
+high-risk AUDIT. Local or lower-cost coding models may implement DIRECT or
+PRECHECKED work when the task/handoff is sufficiently bounded and they can
+reliably follow the repository harness.
+
+**Model capability never turns an unresolved architecture decision into an
+implementation decision.**
 
 Changing model does not change task authority. Copilot eligibility is defined by
-this repository profile and the established task contract, not merely by the
-ability of a selected model to edit files.
+this repository profile and the established task/handoff contract, not merely by
+the ability of a selected model to edit files.
 
 ## Development/runtime separation
 

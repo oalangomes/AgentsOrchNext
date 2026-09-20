@@ -12,6 +12,12 @@ Load and follow the shared repository guidance:
 
 ## Working contract
 
+Copilot CLI is primarily a coding executor for this repository. Architecture and
+semantic decisions may be supplied upstream through the issue, ADRs/contracts,
+exec plans, PRECHECK handoffs or explicit technical instructions. Consume those
+decisions as the implementation contract; do not reopen frozen architecture
+merely because another implementation is possible.
+
 For every material task:
 
 1. resolve every explicit GitHub issue/PR reference to the exact remote task before classification or discovery; if it cannot be resolved, stop with `TASK_RESOLUTION_BLOCKED` instead of inferring task content from branch names or repository-local `issue-*` files;
@@ -20,8 +26,8 @@ For every material task:
 4. classify implementation eligibility using `.github/COPILOT_DEV_SCOPE.md`;
 5. for architecture-sensitive work, apply the canonical Architecture Guardian
    from `skills/agentsorch-architecture-guardian/SKILL.md`;
-6. implement only the active slice and preserve the frozen distinctions in
-   `AGENTS.md`;
+6. implement only the active slice, make normal local engineering choices
+   within the frozen semantics, and preserve the distinctions in `AGENTS.md`;
 7. maintain `AC -> test(s) -> evidence/file`;
 8. run impact-aware validation from `AGENTS.md` / `CODEX_RULES.md`;
 9. audit the diff as if it were incomplete before claiming completion.
@@ -40,7 +46,9 @@ workflow:
 - `agentsorch-doctor` — local harness diagnostics.
 
 For high-risk work, do not collapse PRECHECK and IMPLEMENT into one self-approved
-step. A REVIEW_ONLY classification must stop before repository edits.
+step. PRECHECKED work may still be architecture-sensitive when its semantics were
+already frozen upstream. A REVIEW_ONLY classification must stop before repository
+edits because a material design decision still remains.
 
 ## Tooling
 
