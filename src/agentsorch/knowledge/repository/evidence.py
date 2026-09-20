@@ -672,7 +672,11 @@ def build_knowledge_evidence(
                         ),
                         line_start=method.line_start,
                         line_end=method.line_end,
-                        shadowed_bindings=method.parameters,
+                        shadowed_bindings=_shadowed_dynamic_bindings(
+                            structure.language,
+                            method.parameters,
+                            structure.typed_imports,
+                        ),
                     )
                     for method in methods
                 )
@@ -685,7 +689,13 @@ def build_knowledge_evidence(
                     scopes=call_scopes,
                     lexical_content=lexical_content,
                     root_shadowed_bindings=(
-                        symbol.parameters if symbol is not None else ()
+                        _shadowed_dynamic_bindings(
+                            structure.language,
+                            symbol.parameters,
+                            structure.typed_imports,
+                        )
+                        if symbol is not None
+                        else ()
                     ),
                     dynamic_binding_invalidations=(
                         structure.dynamic_binding_invalidations
@@ -862,6 +872,31 @@ def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
         elif isinstance(item, str):
             references.append(ReferenceEvidence.legacy(item))
     return tuple(references)
+
+
+def _shadowed_dynamic_bindings(
+    language: str,
+    parameters: tuple[str, ...],
+    imports: tuple[ImportEvidence, ...],
+) -> tuple[str, ...]:
+    """Fail closed for dynamic bindings when JS/TS parameter binding is complex."""
+
+    if language not in {"javascript", "typescript"} or not parameters:
+        return parameters
+    identifier = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+    if all(identifier.fullmatch(parameter) for parameter in parameters):
+        return parameters
+
+    dynamic_bindings = tuple(
+        dict.fromkeys(
+            item.name
+            for item in imports
+            if item.kind == "dynamic"
+            and item.name != item.source
+            and identifier.fullmatch(item.name)
+        )
+    )
+    return tuple(dict.fromkeys((*parameters, *dynamic_bindings)))
 
 
 def _derive_test_targets(
