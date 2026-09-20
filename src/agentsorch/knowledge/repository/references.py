@@ -34,6 +34,8 @@ class ReferenceEvidence:
     resolution: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed imported-binding reference."""
+
         return {
             "source_symbol": self.source_symbol,
             "name": self.name,
@@ -46,6 +48,8 @@ class ReferenceEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> ReferenceEvidence:
+        """Hydrate reference evidence from its canonical mapping."""
+
         raw_line = value.get("line")
         line = (
             raw_line
