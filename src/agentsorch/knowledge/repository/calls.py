@@ -27,6 +27,10 @@ _C_LIKE_CALL = re.compile(
 )
 _NEW_BEFORE = re.compile(r"\bnew\s*$")
 _RUNTIME_JS_IMPORT_KINDS = frozenset({"default", "named", "namespace", "require"})
+_JS_BINDING_ASSIGNMENT = re.compile(
+    rf"(?<![A-Za-z0-9_$?.])(?P<binding>{_IDENTIFIER})\s*"
+    r"(?P<operator>\*\*=|&&=|\|\|=|\?\?=|[+\-*/%]=|=(?!=|>))"
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,7 @@ class CallScope:
     source_symbol: str
     line_start: int
     line_end: int
+    shadowed_bindings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,8 @@ def extract_call_evidence(
     line_start: int,
     scopes: tuple[CallScope, ...] = (),
     lexical_content: str | None = None,
+    root_shadowed_bindings: tuple[str, ...] = (),
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...] | None = None,
 ) -> tuple[CallEvidence, ...]:
     """Extract calls from one chunk and resolve only provable imported roots."""
 
@@ -128,13 +135,34 @@ def extract_call_evidence(
     else:
         return ()
 
+    invalidations = (
+        dynamic_binding_invalidations
+        if dynamic_binding_invalidations is not None
+        else extract_dynamic_binding_invalidations(
+            language,
+            content,
+            imports,
+            line_start=line_start,
+        )
+    )
     values: list[CallEvidence] = []
     for chain, line, constructor in observed:
         if not chain:
             continue
         root = chain[0]
         imported = bindings.get(root)
-        eligible = imported is not None and _runtime_binding(language, imported)
+        eligible = (
+            imported is not None
+            and _runtime_binding(language, imported)
+            and _binding_still_proven(
+                imported,
+                root,
+                line,
+                scopes=scopes,
+                root_shadowed_bindings=root_shadowed_bindings,
+                dynamic_binding_invalidations=invalidations,
+            )
+        )
         member_call = len(chain) > 1
 
         # Direct-call syntax is ambiguous with declarations in lexical languages.
@@ -180,6 +208,86 @@ def extract_call_evidence(
             )
         )
     return _ordered(values)
+
+
+def extract_dynamic_binding_invalidations(
+    language: str,
+    content: str,
+    imports: tuple[ImportEvidence, ...],
+    *,
+    line_start: int = 1,
+) -> tuple[tuple[str, int], ...]:
+    """Observe assignments that make a dynamic-import binding unsafe to resolve."""
+
+    if language not in {"javascript", "typescript"} or not content:
+        return ()
+    dynamic_imports: dict[str, ImportEvidence] = {}
+    for item in imports:
+        if item.kind != "dynamic" or item.name == item.source:
+            continue
+        current = dynamic_imports.get(item.name)
+        item_line = item.line if item.line is not None else float("inf")
+        current_line = (
+            current.line
+            if current is not None and current.line is not None
+            else float("inf")
+        )
+        if current is None or item_line < current_line:
+            dynamic_imports[item.name] = item
+    if not dynamic_imports:
+        return ()
+
+    masked = mask_c_like_non_code(content)
+    newline_offsets = [index for index, char in enumerate(masked) if char == "\n"]
+    establishment_consumed: set[str] = set()
+    invalidations: set[tuple[str, int]] = set()
+    for match in _JS_BINDING_ASSIGNMENT.finditer(masked):
+        binding = match.group("binding")
+        imported = dynamic_imports.get(binding)
+        if imported is None:
+            continue
+        line = line_start + _line_offset(newline_offsets, match.start("binding"))
+        if imported.line is not None and line < imported.line:
+            continue
+        if (
+            binding not in establishment_consumed
+            and match.group("operator") == "="
+            and line == imported.line
+            and _starts_dynamic_import(masked, match.end("operator"))
+        ):
+            establishment_consumed.add(binding)
+            continue
+        invalidations.add((binding, line))
+    return tuple(sorted(invalidations, key=lambda item: (item[1], item[0])))
+
+
+def _starts_dynamic_import(content: str, start: int) -> bool:
+    return re.match(r"\s*(?:await\s+)?import\s*\(", content[start:]) is not None
+
+
+def _binding_still_proven(
+    imported: ImportEvidence,
+    binding: str,
+    line: int,
+    *,
+    scopes: tuple[CallScope, ...],
+    root_shadowed_bindings: tuple[str, ...],
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...],
+) -> bool:
+    if imported.kind != "dynamic":
+        return True
+    if binding in root_shadowed_bindings:
+        return False
+    if any(
+        scope.line_start <= line <= scope.line_end
+        and binding in scope.shadowed_bindings
+        for scope in scopes
+    ):
+        return False
+    return not any(
+        invalidated_binding == binding and invalidated_line <= line
+        for invalidated_binding, invalidated_line in dynamic_binding_invalidations
+    )
 
 
 def _runtime_binding(language: str, imported: ImportEvidence) -> bool:

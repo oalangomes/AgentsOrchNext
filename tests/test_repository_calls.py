@@ -418,3 +418,69 @@ def test_dynamic_import_binding_resolves_member_call_without_wholesale_dynamic_s
             resolution="syntax",
         ),
     )
+
+
+def test_dynamic_import_binding_shadowed_by_parameter_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = "function execute(service) {\n  service.run();\n}\n"
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=10,
+        scopes=(
+            CallScope(
+                source_symbol="execute",
+                line_start=10,
+                line_end=12,
+                shadowed_bindings=("service",),
+            ),
+        ),
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="execute",
+            callee="service.run",
+            target="service.run",
+            source=None,
+            kind="member_call",
+            line=11,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_reassigned_dynamic_import_binding_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = (
+        "let service = await import('./service.js');\n"
+        "service = fallbackService;\n"
+        "service.run();\n"
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=1,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.run",
+            target="service.run",
+            source=None,
+            kind="member_call",
+            line=3,
+            resolution="syntax",
+        ),
+    )

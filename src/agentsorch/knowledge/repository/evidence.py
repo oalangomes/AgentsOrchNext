@@ -14,7 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Protocol, cast
 
-from agentsorch.knowledge.repository.calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.knowledge.repository.calls import (
+    CallEvidence,
+    CallScope,
+    extract_call_evidence,
+    extract_dynamic_binding_invalidations,
+)
 from agentsorch.knowledge.repository.documentation import (
     DocumentationEvidence,
     documentation_evidence_from_mapping,
@@ -422,6 +427,9 @@ class _StructureObservation(Protocol):
     def typed_imports(self) -> tuple[ImportEvidence, ...]: ...
 
     @property
+    def dynamic_binding_invalidations(self) -> tuple[tuple[str, int], ...]: ...
+
+    @property
     def exports(self) -> tuple[str, ...]: ...
 
     @property
@@ -446,6 +454,7 @@ class _EnrichedStructureObservation:
     namespace: str | None
     imports: tuple[str, ...]
     typed_imports: tuple[ImportEvidence, ...]
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...]
     exports: tuple[str, ...]
     symbols: tuple[_SymbolObservation, ...]
     chunk_symbols: tuple[_SymbolObservation, ...]
@@ -482,6 +491,7 @@ def extract_source_structure(
             namespace=None,
             imports=(),
             typed_imports=(),
+            dynamic_binding_invalidations=(),
             exports=(),
             symbols=(),
             chunk_symbols=(),
@@ -495,6 +505,11 @@ def extract_source_structure(
     structure = method(content, path=path)
     observed = extract_import_evidence(structure.language, content)
     typed_imports = _complete_import_evidence(structure.imports, observed)
+    dynamic_binding_invalidations = extract_dynamic_binding_invalidations(
+        structure.language,
+        content,
+        typed_imports,
+    )
     if structure.language.casefold() == "python":
         documentation = extract_python_docstring_evidence(
             content,
@@ -515,6 +530,7 @@ def extract_source_structure(
         namespace=structure.namespace,
         imports=structure.imports,
         typed_imports=typed_imports,
+        dynamic_binding_invalidations=dynamic_binding_invalidations,
         exports=structure.exports,
         symbols=structure.symbols,
         chunk_symbols=structure.chunk_symbols,
@@ -646,11 +662,19 @@ def build_knowledge_evidence(
             if relation_symbol is not None:
                 call_scopes = tuple(
                     CallScope(
-                        source_symbol=item.source_symbol,
-                        line_start=item.line_start,
-                        line_end=item.line_end,
+                        source_symbol=(
+                            method.qualified_name
+                            or (
+                                f"{source_symbol}.{method.name}"
+                                if source_symbol
+                                else method.name
+                            )
+                        ),
+                        line_start=method.line_start,
+                        line_end=method.line_end,
+                        shadowed_bindings=method.parameters,
                     )
-                    for item in behavior_scopes
+                    for method in methods
                 )
                 calls = extract_call_evidence(
                     structure.language,
@@ -660,6 +684,12 @@ def build_knowledge_evidence(
                     line_start=chunk_line_start,
                     scopes=call_scopes,
                     lexical_content=lexical_content,
+                    root_shadowed_bindings=(
+                        symbol.parameters if symbol is not None else ()
+                    ),
+                    dynamic_binding_invalidations=(
+                        structure.dynamic_binding_invalidations
+                    ),
                 )
                 if knowledge_type == "tests":
                     test_targets = _derive_test_targets(
