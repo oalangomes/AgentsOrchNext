@@ -10,6 +10,7 @@ from benchmarks.sap_commerce_retrieval.contracts import (
     SapBenchmarkContractError,
     compare_arm_controls,
     controls_from_mapping,
+    source_tree_checksum,
 )
 from benchmarks.sap_commerce_retrieval.ground_truth import (
     annotation_fingerprint,
@@ -53,6 +54,14 @@ def _controls(arm: str) -> dict[str, object]:
             "sha256:" + ("d" if arm == GENERIC_ARM else "e") * 64
         ),
     }
+
+
+def test_source_tree_checksum_is_deterministic_and_indexing_independent() -> None:
+    assert source_tree_checksum("11ce9725d9434766847264023576a1c028c2c197") == (
+        "sha256:34ba65e9070181389e3d751fecb4e821dcfbf7fbe1e28bd68012c3b4054cbc07"
+    )
+    with pytest.raises(SapBenchmarkContractError):
+        source_tree_checksum("not-a-git-tree")
 
 
 def test_g0_g1_pair_is_comparable_only_for_declared_treatment_difference() -> None:
