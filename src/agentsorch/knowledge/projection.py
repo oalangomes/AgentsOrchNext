@@ -219,6 +219,11 @@ def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelatio
         for relation in document.evidence.relations.test_targets
     )
 
+    candidates.extend(
+        ("tested_by", relation.test_source)
+        for relation in document.evidence.relations.tested_by
+    )
+
     manifest = document.evidence.manifest
     if manifest is not None:
         candidates.extend(
