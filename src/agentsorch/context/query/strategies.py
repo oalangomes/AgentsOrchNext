@@ -293,11 +293,24 @@ class DeterministicQueryPlanningStrategy:
         normalized_subject = _normalized_subject(
             planning_input.need_semantics.subject
         )
-        subject_has_identifier_decomposition = any(
-            signal.origin == "context_need_subject"
+        subject_identifier_components = {
+            _normalized_subject(item.value)
+            for item in planned.report.considered
+            if item.origin == "context_need_subject"
+            and item.source == "identifier_derived"
+            and item.destination == "semantic"
+            and _normalized_subject(item.derived_from or "") == normalized_subject
+        }
+        selected_subject_identifier_components = {
+            _normalized_subject(signal.value)
+            for signal in planned.signals
+            if signal.origin == "context_need_subject"
             and signal.source == "identifier_derived"
             and _normalized_subject(signal.derived_from or "") == normalized_subject
-            for signal in planned.signals
+        }
+        subject_has_identifier_decomposition = (
+            bool(subject_identifier_components)
+            and selected_subject_identifier_components == subject_identifier_components
         )
         for signal in planned.signals:
             if matching_keys(signal.value):
