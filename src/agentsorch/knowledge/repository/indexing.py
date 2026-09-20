@@ -760,6 +760,7 @@ class RepositoryIndexer:
             chunk_line_start=chunk.line_start,
             lexical_content=(lexical.masked_content if lexical is not None else None),
             lexical_identifiers=(lexical.identifiers if lexical is not None else ()),
+            knowledge_type=knowledge_type,
         )
         metadata: dict[str, object] = {
             "chunk_discriminator": chunk.discriminator,
