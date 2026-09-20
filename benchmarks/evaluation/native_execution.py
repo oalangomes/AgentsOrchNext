@@ -354,6 +354,28 @@ def _executor_status(final_state: Mapping[str, Any]) -> str:
     return "unknown"
 
 
+def _projection_observation(
+    view: Mapping[str, Any] | None,
+    needs: list[Mapping[str, Any]],
+) -> tuple[str, list[str]]:
+    """Classify only projection execution states proven by persisted runtime evidence."""
+
+    if view is not None:
+        return "completed", []
+
+    blockers = sorted(
+        str(need["id"])
+        for need in needs
+        if need.get("requirement") == "required"
+        and need.get("status") in {"pending", "partially_satisfied", "unresolved"}
+        and isinstance(need.get("id"), str)
+        and need.get("id")
+    )
+    if blockers:
+        return "not_attempted_required_need_unresolved", blockers
+    return "unknown", []
+
+
 def _classification_for_source(
     source: str, groups: list[dict[str, Any]]
 ) -> tuple[str, str | None]:
@@ -437,6 +459,7 @@ def build_native_context_evaluation(
     source_by_id = _candidate_source_map(report)
     acquired, ranked = _global_retrieval_sources(report)
     measurement_mode, measurement_gaps = _context_measurement_mode(view)
+    projection_status, projection_blockers = _projection_observation(view, needs)
 
     identity = _mapping(execution.get("identity", {}), "identity")
     controls = _mapping(execution.get("controls", {}), "controls")
@@ -505,6 +528,8 @@ def build_native_context_evaluation(
                     "selected_evidence_ids": selected,
                     "satisfying_evidence_ids": satisfying,
                     "executor_status": _executor_status(final_state),
+                    "projection_status": projection_status,
+                    "projection_blocker_need_ids": projection_blockers,
                 },
             }
         )

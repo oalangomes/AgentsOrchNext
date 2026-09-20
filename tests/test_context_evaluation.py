@@ -87,6 +87,8 @@ def _raw_evaluation(*, measurement_mode: str = "token_weighted") -> dict:
                     "selected_evidence_ids": ["service.py", "controller.py"],
                     "satisfying_evidence_ids": ["service.py", "controller.py"],
                     "executor_status": "not_evaluated",
+                    "projection_status": "completed",
+                    "projection_blocker_need_ids": [],
                 },
             },
             {
@@ -272,10 +274,47 @@ def test_stage_observation_fails_closed_when_selection_invents_ranked_evidence()
         "selected_evidence_ids": ["service.py", "controller.py"],
         "satisfying_evidence_ids": [],
         "executor_status": "not_evaluated",
+        "projection_status": "completed",
+        "projection_blocker_need_ids": [],
     }
 
     with pytest.raises(ContextEvaluationError, match="must be a subset of ranked evidence"):
         build_context_evaluation(raw)
+
+
+def test_satisfying_evidence_with_blocked_projection_is_lifecycle_gate_not_false_coverage() -> None:
+    raw = _raw_evaluation()
+    need = raw["needs"][0]
+    need["context_items"] = []
+    need["stage_observation"]["projection_status"] = (
+        "not_attempted_required_need_unresolved"
+    )
+    need["stage_observation"]["projection_blocker_need_ids"] = ["need-tests"]
+
+    artifact = build_context_evaluation(raw)
+
+    evaluated = artifact["needs"][0]
+    assert evaluated["metrics"]["false_coverage"] is None
+    assert evaluated["failure_attributions"] == [
+        {
+            "group_id": "service-behavior",
+            "stage": "lifecycle_gate",
+            "reason": (
+                "ContextView projection was not attempted because another required "
+                "ContextNeed remained unresolved"
+            ),
+        },
+        {
+            "group_id": "controller-contract",
+            "stage": "lifecycle_gate",
+            "reason": (
+                "ContextView projection was not attempted because another required "
+                "ContextNeed remained unresolved"
+            ),
+        },
+    ]
+    assert artifact["aggregate"]["macro"]["false_coverage_rate"] is None
+    assert artifact["aggregate"]["micro"]["false_coverage_rate"] is None
 
 
 def test_empty_context_view_has_zero_required_coverage_and_undefined_yield() -> None:

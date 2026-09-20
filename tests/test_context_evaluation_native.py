@@ -17,7 +17,10 @@ def _annotations() -> dict:
         "scenarios": {
             "006": {
                 "ground_truth_sources": ["service.py"],
-                "satisfying_sources": {"implementation": ["service.py"]},
+                "satisfying_sources": {
+                    "implementation": ["service.py"],
+                    "tests": ["service.test.py"],
+                },
             }
         },
     }
@@ -31,6 +34,7 @@ def _execution(*, satisfied: bool = False, with_view: bool = False) -> dict:
     need = {
         "id": "need-implementation",
         "status": "satisfied" if satisfied else "unresolved",
+        "requirement": "required",
         "provenance": {"benchmark_role": "implementation"},
     }
     context_view = None
@@ -167,14 +171,55 @@ def test_selected_required_evidence_that_fails_requirement_is_satisfaction_loss(
     assert artifact["aggregate"]["macro"]["unresolved_need_rate"] == 1.0
 
 
-def test_satisfying_required_evidence_missing_from_view_is_projector_loss() -> None:
-    artifact = _evaluate(_execution(satisfied=True, with_view=False))
+def test_satisfying_required_evidence_missing_from_completed_view_is_projector_loss() -> None:
+    execution = _execution(satisfied=True, with_view=True)
+    view = execution["final_state"]["context_view"]
+    view["evidence_refs"] = ["cand-noise"]
+    view["projection"]["actions"] = [
+        {
+            "item_id": "cand-noise",
+            "action": "included",
+            "reason": "selected",
+            "tokens": 50,
+        }
+    ]
+
+    artifact = _evaluate(execution)
 
     need = artifact["needs"][0]
+    assert need["stage_observation"]["projection_status"] == "completed"
     assert need["stage_observation"]["satisfying_evidence_ids"] == ["service.py"]
     assert need["failure_attributions"][0]["stage"] == "context_projector"
     assert need["metrics"]["false_coverage"] is True
     assert artifact["aggregate"]["macro"]["false_coverage_rate"] == 1.0
+
+
+def test_required_unresolved_need_makes_missing_projection_not_applicable() -> None:
+    execution = _execution(satisfied=True, with_view=False)
+    blocked_need = {
+        "id": "need-tests",
+        "status": "unresolved",
+        "requirement": "required",
+        "provenance": {"benchmark_role": "tests"},
+    }
+    execution["final_state"]["context_needs"].append(blocked_need)
+    execution["context_needs"].append(blocked_need)
+
+    artifact = _evaluate(execution)
+
+    implementation = next(
+        need for need in artifact["needs"] if need["need_id"] == "need-implementation"
+    )
+    assert implementation["stage_observation"]["projection_status"] == (
+        "not_attempted_required_need_unresolved"
+    )
+    assert implementation["stage_observation"]["projection_blocker_need_ids"] == [
+        "need-tests"
+    ]
+    assert implementation["metrics"]["false_coverage"] is None
+    assert implementation["failure_attributions"][0]["stage"] == "lifecycle_gate"
+    assert artifact["aggregate"]["macro"]["false_coverage_rate"] is None
+    assert artifact["aggregate"]["macro"]["unresolved_need_rate"] == pytest.approx(0.5)
 
 
 def test_context_view_projection_tokens_produce_exact_useful_context_yield() -> None:

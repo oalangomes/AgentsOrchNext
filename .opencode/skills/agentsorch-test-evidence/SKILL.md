@@ -37,7 +37,13 @@ assertions for behavioral ACs, and avoidable skips.
 
 ## Validation loop
 
-Run the narrowest affected test first, then the relevant package/module tests,
-then the repository-required gates from `AGENTS.md` / `CODEX_RULES.md`.
+Run the narrowest affected AC test first. During implementation use
+`python scripts/local_validation.py fast`; before push use
+`python scripts/local_validation.py pre-push`. The pre-push harness adds
+deterministic affected CI shards without running full coverage locally.
+
+Use `python scripts/local_validation.py full` only when the active task
+explicitly requires local full evidence, when reproducing CI, or when CI is
+unavailable. GitHub Actions remains the authoritative full-suite/coverage gate.
 
 Keep `AC -> test(s) -> evidence/file` traceability in the final handoff.

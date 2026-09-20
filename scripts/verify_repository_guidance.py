@@ -24,6 +24,8 @@ REQUIRED_FILES = {
         "AC ->",
         ".opencode/agent/",
         "Resolve any explicit GitHub task reference",
+        "scripts/local_validation.py",
+        "pre-push",
     ),
     "CODEX_RULES.md": (
         "PRECHECK",
@@ -32,6 +34,8 @@ REQUIRED_FILES = {
         "AC ->",
         "OpenCode mapping",
         ".opencode/agent/",
+        "scripts/local_validation.py",
+        "GitHub Actions",
     ),
     "src/agentsorch/AGENTS.md": (
         "Lossy adapters are forbidden",
@@ -126,6 +130,7 @@ REQUIRED_FILES = {
         "Task reference resolution gate",
         "TASK_RESOLUTION_BLOCKED",
         "gh issue view",
+        "python scripts/local_validation.py*",
     ),
     ".opencode/agent/agentsorch-audit.md": (
         "mode: subagent",
@@ -199,6 +204,7 @@ REQUIRED_FILES = {
         "AC -> test(s) -> evidence/file",
         "no executor/provider call",
         "no replay side effect",
+        "scripts/local_validation.py pre-push",
     ),
     ".opencode/skills/agentsorch-library-docs/SKILL.md": (
         "name: agentsorch-library-docs",
@@ -212,6 +218,13 @@ REQUIRED_FILES = {
         "graphify",
         "graphify.serve",
         "graphify-out/graph.json",
+    ),
+    "scripts/local_validation.py": (
+        "impact-aware local validation",
+        "ci_test_shards",
+        "pre-push",
+        "full_validation_authority",
+        "--durations=50",
     ),
     ".github/copilot-instructions.md": (
         "AGENTS.md",
