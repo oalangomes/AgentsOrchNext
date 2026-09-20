@@ -130,6 +130,7 @@ REQUIRED_FILES = {
         "Task reference resolution gate",
         "TASK_RESOLUTION_BLOCKED",
         "gh issue view",
+        "python scripts/local_validation.py*",
     ),
     ".opencode/agent/agentsorch-audit.md": (
         "mode: subagent",
@@ -203,6 +204,7 @@ REQUIRED_FILES = {
         "AC -> test(s) -> evidence/file",
         "no executor/provider call",
         "no replay side effect",
+        "scripts/local_validation.py pre-push",
     ),
     ".opencode/skills/agentsorch-library-docs/SKILL.md": (
         "name: agentsorch-library-docs",
