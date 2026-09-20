@@ -183,7 +183,7 @@
         "useful_context_yield": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
         "irrelevant_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
         "duplicate_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "false_coverage": {"type": "boolean"},
+        "false_coverage": {"type": ["boolean", "null"]},
         "unresolved": {"type": "boolean"}
       }
     },
@@ -205,7 +205,9 @@
         "ranked_evidence_ids",
         "selected_evidence_ids",
         "satisfying_evidence_ids",
-        "executor_status"
+        "executor_status",
+        "projection_status",
+        "projection_blocker_need_ids"
       ],
       "properties": {
         "acquired_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
@@ -214,6 +216,14 @@
         "satisfying_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
         "executor_status": {
           "enum": ["success", "failed", "not_evaluated", "unknown"]
+        },
+        "projection_status": {
+          "enum": ["completed", "not_attempted_required_need_unresolved", "unknown"]
+        },
+        "projection_blocker_need_ids": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256},
+          "uniqueItems": true
         }
       }
     },
@@ -230,6 +240,7 @@
             "resolver_selection",
             "satisfaction",
             "context_projector",
+            "lifecycle_gate",
             "executor",
             "unknown"
           ]
