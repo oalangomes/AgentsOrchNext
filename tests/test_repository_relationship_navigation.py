@@ -190,6 +190,15 @@ def _resolve(
         ),
     ],
 )
+def test_default_policy_allows_tested_by_without_enabling_tests_direction(
+    tmp_path: Path,
+) -> None:
+    policy = load_config(tmp_path, include_global=False).context_resolution
+
+    assert "tested_by" in policy.allowed_relationship_types
+    assert "tests" not in policy.allowed_relationship_types
+
+
 def test_relative_relationship_target_is_canonicalized_from_origin_source(
     tmp_path: Path,
     origin: str,
