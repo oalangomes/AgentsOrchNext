@@ -89,3 +89,22 @@ def test_validation_harness_change_self_validates() -> None:
 
     assert len(pytest_actions) == 1
     assert pytest_actions[0]["selectors"] == ["tests/test_local_validation_harness.py"]
+
+
+def test_changed_file_override_cannot_bypass_real_validation() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/local_validation.py",
+            "pre-push",
+            "--changed-file",
+            "docs/only.md",
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "--changed-file is test/planning-only and requires --plan" in result.stderr
