@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from agentsorch.knowledge.repository.indexing import KnowledgeDocument
 from agentsorch.knowledge.repository.sap_commerce import SapCommerceEvidence
 from agentsorch.knowledge.repository.sap_commerce_items import SapCommerceTypeSystemEvidence
+from agentsorch.knowledge.repository.sap_commerce_solr import SapCommerceSolrEvidence
 from agentsorch.knowledge.repository.sap_commerce_spring import SapCommerceSpringEvidence
 from agentsorch.knowledge.repository.semantic import SemanticRelationEvidence
 
@@ -36,6 +37,11 @@ _SPRING_BEAN_RELATION_KINDS = frozenset(
 _SPRING_JAVA_RELATION_KINDS = frozenset({"implemented_by"})
 _IMPEX_TYPE_RELATION_KINDS = frozenset({"targets_type"})
 _IMPEX_JAVA_RELATION_KINDS = frozenset({"uses_processor", "uses_translator"})
+_SOLR_TYPE_RELATION_KINDS = frozenset({"indexes_type"})
+_SOLR_BEAN_RELATION_KINDS = frozenset({"uses_value_provider"})
+_SOLR_INDEXED_TYPE_RELATION_KINDS = frozenset(
+    {"belongs_to_indexed_type", "uses_indexed_type"}
+)
 _TYPE_DECLARATION_KINDS = frozenset(
     {"item-type", "enum-type", "collection-type", "map-type"}
 )
@@ -64,6 +70,7 @@ class SapCommerceCorpusResolver:
         bean_index = _spring_bean_index(documents)
         java_index = _java_declaration_index(documents)
         extension_index = _extension_declaration_index(documents)
+        solr_indexed_type_index = _solr_indexed_type_index(documents)
 
         resolved_documents: list[KnowledgeDocument] = []
         for document in documents:
@@ -104,6 +111,28 @@ class SapCommerceCorpusResolver:
                         document,
                         kinds=_IMPEX_JAVA_RELATION_KINDS,
                         index=java_index,
+                    )
+                )
+            if _has_schema(document, "solr-facet-search"):
+                derived.extend(
+                    _resolve_existing_relations(
+                        document,
+                        kinds=_SOLR_TYPE_RELATION_KINDS,
+                        index=type_index,
+                    )
+                )
+                derived.extend(
+                    _resolve_existing_relations(
+                        document,
+                        kinds=_SOLR_BEAN_RELATION_KINDS,
+                        index=bean_index,
+                    )
+                )
+                derived.extend(
+                    _resolve_existing_relations(
+                        document,
+                        kinds=_SOLR_INDEXED_TYPE_RELATION_KINDS,
+                        index=solr_indexed_type_index,
                     )
                 )
             extension_dependencies = _extension_dependencies(document)
@@ -274,6 +303,32 @@ def _java_declaration_index(
     return _freeze_index(values)
 
 
+def _solr_indexed_type_index(
+    documents: tuple[KnowledgeDocument, ...],
+) -> dict[str, tuple[_Declaration, ...]]:
+    values: dict[str, list[_Declaration]] = defaultdict(list)
+    for document in documents:
+        for evidence, line_start, line_end in _solr_units(document):
+            if evidence.kind != "indexed-type" or evidence.indexed_type is None:
+                continue
+            identifier = evidence.indexed_type.identifier
+            if not identifier:
+                continue
+            values[identifier].append(
+                _Declaration(
+                    identity=(
+                        "sap-solr-indexed-type",
+                        document.source_ref,
+                        line_start,
+                        line_end,
+                        identifier,
+                    ),
+                    document=document,
+                )
+            )
+    return _freeze_index(values)
+
+
 def _extension_declaration_index(
     documents: tuple[KnowledgeDocument, ...],
 ) -> dict[str, tuple[_Declaration, ...]]:
@@ -352,6 +407,28 @@ def _spring_units(
                     evidence,
                     _required_positive_line(raw_unit, "line_start", "Spring"),
                     _required_positive_line(raw_unit, "line_end", "Spring"),
+                )
+            )
+    return tuple(result)
+
+
+def _solr_units(
+    document: KnowledgeDocument,
+) -> tuple[tuple[SapCommerceSolrEvidence, int, int], ...]:
+    result: list[tuple[SapCommerceSolrEvidence, int, int]] = []
+    for payload in _semantic_payloads(document, "solr-facet-search"):
+        for raw_unit in _required_units(payload, "Solr"):
+            raw_evidence = raw_unit.get("evidence")
+            if not isinstance(raw_evidence, Mapping):
+                raise ValueError("SAP Commerce Solr unit evidence must be an object")
+            evidence = SapCommerceSolrEvidence.from_mapping(raw_evidence)
+            if evidence.to_mapping() != dict(raw_evidence):
+                raise ValueError("SAP Commerce Solr evidence is not canonical")
+            result.append(
+                (
+                    evidence,
+                    _required_positive_line(raw_unit, "line_start", "Solr"),
+                    _required_positive_line(raw_unit, "line_end", "Solr"),
                 )
             )
     return tuple(result)

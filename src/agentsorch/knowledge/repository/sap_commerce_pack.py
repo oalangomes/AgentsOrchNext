@@ -28,6 +28,9 @@ from agentsorch.knowledge.repository.sap_commerce_java_pack import (
     SapCommerceJavaRoleEnricher,
 )
 from agentsorch.knowledge.repository.sap_commerce_resolution import SapCommerceCorpusResolver
+from agentsorch.knowledge.repository.sap_commerce_solr_pack import (
+    SapCommerceSolrFacetSearchEnricher,
+)
 from agentsorch.knowledge.repository.sap_commerce_spring_pack import (
     SapCommerceSpringEnricher,
 )
@@ -254,7 +257,7 @@ class SapCommerceKnowledgePack:
     """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "6"
+    version = "7"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
@@ -295,7 +298,7 @@ class SapCommerceKnowledgePack:
     def source_interpreters(self) -> tuple[KnowledgeSourceInterpreter, ...]:
         """Return source interpreters that must run before ordinary raw chunking."""
 
-        return (SapCommerceImpexSourceInterpreter(),)
+        return (SapCommerceImpexSourceInterpreter(include_solr_facts=True),)
 
     def semantic_enrichers(self) -> tuple[KnowledgeDocumentEnricher, ...]:
         """Return ordered source-local canonical capabilities contributed by this pack."""
@@ -306,6 +309,7 @@ class SapCommerceKnowledgePack:
             SapCommerceJavaRoleEnricher(),
             SapCommerceSpringEnricher(),
             SapCommerceImpexEnricher(),
+            SapCommerceSolrFacetSearchEnricher(),
         )
 
     def corpus_resolvers(self) -> tuple[KnowledgeCorpusResolver, ...]:
