@@ -46,6 +46,64 @@ def test_javascript_member_calls_resolve_imported_roots() -> None:
     )
 
 
+def test_javascript_member_call_resolves_proven_dynamic_import_binding() -> None:
+    imports = (
+        ImportEvidence(
+            name="service",
+            source="../services/historyService.js",
+            kind="dynamic",
+            line=1,
+        ),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "const result = await service.listHistory({ userId });\n",
+        imports,
+        source_symbol="tests/history.test.js",
+        line_start=20,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="tests/history.test.js",
+            callee="service.listHistory",
+            target="../services/historyService.js.listHistory",
+            source="../services/historyService.js",
+            kind="member_call",
+            line=20,
+            resolution="dynamic_import_binding",
+        ),
+    )
+
+
+def test_ambiguous_dynamic_import_binding_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./one.js", kind="dynamic", line=1),
+        ImportEvidence(name="service", source="./two.js", kind="dynamic", line=2),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "service.listHistory();\n",
+        imports,
+        source_symbol="tests/history.test.js",
+        line_start=30,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="tests/history.test.js",
+            callee="service.listHistory",
+            target="service.listHistory",
+            source=None,
+            kind="member_call",
+            line=30,
+            resolution="syntax",
+        ),
+    )
+
+
 def test_named_import_direct_call_is_resolved_without_reference_conversion() -> None:
     imports = (
         ImportEvidence(
