@@ -70,6 +70,7 @@ def _candidate(
     relationships: tuple[EvidenceRelationship, ...] = (),
     revision: str = "abc123",
     capabilities: tuple[str, ...] = (),
+    knowledge_type: str = "code",
 ) -> EvidenceCandidate:
     return EvidenceCandidate(
         id=candidate_id,
@@ -77,7 +78,7 @@ def _candidate(
         source=source_ref,
         source_ref=source_ref,
         source_type="repository_file",
-        knowledge_type="code",
+        knowledge_type=knowledge_type,
         content=f"source evidence for {candidate_id}",
         score=0.95,
         query_alignment_score=0.95 if relationships else 0.0,
@@ -465,6 +466,63 @@ def test_navigation_recovers_candidate_without_automatically_satisfying_need(
     assert recovered.resolved_via_relationships[0].discovered_from == root.source_identity
     assert report.coverage.requirements[0].status == "gap"
     assert report.coverage.requirements[0].satisfied_by == ()
+
+
+def test_tested_by_navigation_recovers_and_satisfies_test_requirement(
+    tmp_path: Path,
+) -> None:
+    test_path = "tests/history.test.js"
+    root = _candidate(
+        "service",
+        "src/services/historyService.js",
+        relationships=(
+            EvidenceRelationship(
+                "tested_by",
+                "../../tests/history.test.js",
+                1.0,
+            ),
+        ),
+    )
+    related = _candidate(
+        "test",
+        test_path,
+        knowledge_type="tests",
+        capabilities=(),
+    )
+    provider = RepositoryNavigationProvider(
+        "repository-navigation-tested-by",
+        root=root,
+        sources={test_path: related},
+    )
+    requirement = EvidenceRequirement(
+        id="tests",
+        knowledge_type="tests",
+        minimum_relevant=1,
+        target=1,
+        min_alignment_score=0.45,
+    )
+
+    report = _resolve(
+        tmp_path,
+        provider,
+        provider_capabilities=(
+            "discovery",
+            "repository_source",
+            "code",
+            "tests",
+        ),
+        allowed_relationship_types=("tested_by",),
+        requirement=requirement,
+    )
+
+    recovered = next(item for item in report.selected if item.id == related.id)
+    assert recovered.knowledge_type == "tests"
+    assert recovered.resolved_via_relationships[0].type == "tested_by"
+    assert recovered.resolved_via_relationships[0].discovered_from == root.source_identity
+    assert report.coverage.requirements[0].status == "satisfied"
+    assert [item.candidate_id for item in report.coverage.requirements[0].satisfied_by] == [
+        related.id
+    ]
 
 
 def test_provider_without_repository_source_capability_is_not_invoked_for_target(
