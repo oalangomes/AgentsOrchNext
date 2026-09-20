@@ -355,12 +355,19 @@ def indirect_candidate_diagnostics(
 
     declarations = tuple(declarations)
     by_symbol: dict[str, list[RawJavaDeclaration]] = defaultdict(list)
-    direct_by_symbol: dict[str, tuple[OracleObservation, ...]] = {}
+    by_authority_symbol: dict[
+        tuple[str, str], list[RawJavaDeclaration]
+    ] = defaultdict(list)
+    direct_by_symbol: dict[
+        tuple[str, str], tuple[OracleObservation, ...]
+    ] = {}
     for declaration in declarations:
+        authority = _source_authority(declaration.source)
         by_symbol[declaration.symbol].append(declaration)
+        by_authority_symbol[(authority, declaration.symbol)].append(declaration)
         direct = _direct_observations(declaration)
         if direct:
-            direct_by_symbol[declaration.symbol] = direct
+            direct_by_symbol[(authority, declaration.symbol)] = direct
 
     counts: Counter[str] = Counter()
     seen: set[tuple[object, ...]] = set()
@@ -379,10 +386,12 @@ def indirect_candidate_diagnostics(
                 type_name,
                 declaration=declaration,
                 by_symbol=by_symbol,
+                by_authority_symbol=by_authority_symbol,
             )
             if target is None:
                 continue
-            for inherited in direct_by_symbol.get(target.symbol, ()):
+            target_key = (_source_authority(target.source), target.symbol)
+            for inherited in direct_by_symbol.get(target_key, ()):
                 if inherited.contract in own_contracts:
                     continue
                 identity = (
@@ -408,28 +417,51 @@ def _resolve_local_type(
     *,
     declaration: RawJavaDeclaration,
     by_symbol: dict[str, list[RawJavaDeclaration]],
+    by_authority_symbol: dict[
+        tuple[str, str], list[RawJavaDeclaration]
+    ],
 ) -> RawJavaDeclaration | None:
-    candidates: list[RawJavaDeclaration] = []
+    authority = _source_authority(declaration.source)
+    candidate_symbols: list[str] = []
     if "." in type_name:
-        candidates.extend(by_symbol.get(type_name, ()))
+        candidate_symbols.append(type_name)
     else:
         if declaration.package:
-            candidates.extend(
-                by_symbol.get(f"{declaration.package}.{type_name}", ())
-            )
+            candidate_symbols.append(f"{declaration.package}.{type_name}")
         for imported in declaration.imports:
             if imported.endswith(".*"):
-                candidates.extend(
-                    by_symbol.get(f"{imported[:-2]}.{type_name}", ())
-                )
+                candidate_symbols.append(f"{imported[:-2]}.{type_name}")
             elif imported.rsplit(".", 1)[-1] == type_name:
-                candidates.extend(by_symbol.get(imported, ()))
+                candidate_symbols.append(imported)
 
-    unique = {
+    local_candidates: list[RawJavaDeclaration] = []
+    global_candidates: list[RawJavaDeclaration] = []
+    for symbol in dict.fromkeys(candidate_symbols):
+        local_candidates.extend(
+            by_authority_symbol.get((authority, symbol), ())
+        )
+        global_candidates.extend(by_symbol.get(symbol, ()))
+
+    local_unique = {
         (item.source, item.line, item.symbol): item
-        for item in candidates
+        for item in local_candidates
     }
-    return next(iter(unique.values())) if len(unique) == 1 else None
+    if len(local_unique) == 1:
+        return next(iter(local_unique.values()))
+
+    global_unique = {
+        (item.source, item.line, item.symbol): item
+        for item in global_candidates
+    }
+    return next(iter(global_unique.values())) if len(global_unique) == 1 else None
+
+
+def _source_authority(source: str) -> str:
+    if source.startswith("core-customize/"):
+        return "core-customize"
+    if source.startswith("hybris/"):
+        return "hybris"
+    return source.split("/", 1)[0]
 
 
 def run_scope(
