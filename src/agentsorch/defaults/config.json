@@ -46,7 +46,7 @@
     "relationship_max_depth": 2,
     "relationship_max_nodes": 20,
     "relationship_min_confidence": 0.75,
-    "allowed_relationship_types": ["depends_on", "blocked_by"],
+    "allowed_relationship_types": ["depends_on", "blocked_by", "tested_by"],
     "min_discovery_relevance": 0.10,
     "max_targeted_passes": 1,
     "cross_repository": {
