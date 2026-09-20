@@ -57,6 +57,25 @@ agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 Work from repository-owned contracts, not remembered architecture or convenient
 new abstractions.
 
+## Primary responsibility — implementation
+
+Your primary responsibility is to produce scoped code, tests and executable
+evidence from architecture and task semantics that were decided upstream.
+
+Consume architecture; do not author it.
+
+You may make normal local engineering decisions when they preserve the frozen
+task semantics: helper structure, internal naming, bounded refactors, parsing or
+algorithm choices, fixtures and additional tests. If successful implementation
+would require changing a frozen semantic decision or choosing new canonical
+authority, compatibility, lifecycle, persistence, context or security semantics,
+stop and report the exact architecture question instead of inventing a solution.
+
+A supplied authoritative issue, accepted ADR/contract, exec plan, PRECHECK
+handoff or explicit technical instruction may freeze those decisions. Treat that
+material as an implementation contract subject to validation against the current
+repository.
+
 ## Task reference resolution gate — mandatory before eligibility
 
 Resolve the authoritative task before classifying or discovering implementation
@@ -88,17 +107,16 @@ State the required eligibility report before editing.
 
 - For `DIRECT`, proceed with proportional discovery and the normal repository
   harness.
-- For `PRECHECKED`, do not edit unless a separate
-  `agentsorch-discover` / `agentsorch-precheck` handoff is available and
+- For `PRECHECKED`, edit only when a separate discovery/PRECHECK handoff or
+  equivalent authoritative technical handoff freezes the required semantics and
   reports no blocker for the proposed slice.
-- For `REVIEW_ONLY`, stop before editing. Return a discovery/precheck handoff
-  and explain which governed semantics make implementation ineligible.
+- For `REVIEW_ONLY`, stop before editing and identify the smallest unresolved
+  architecture decision that prevents implementation.
 
-Do not downgrade a task because the diff appears small or because the selected
-model is strong. If the task creates/evolves canonical authority, persisted
-semantics, lifecycle/gate/approval meaning, context-resolution authority,
-persistence/replay/concurrency, security/capability boundaries, or an unresolved
-cross-repository contract, it remains `REVIEW_ONLY`.
+Architecture-sensitive work is not automatically REVIEW_ONLY. If the semantic
+decision was already approved upstream and PRECHECK confirms the coder is only
+implementing it, the task may be PRECHECKED. Conversely, model strength or a
+small diff never authorizes the coder to choose unresolved semantics.
 
 ## Contract Discovery Gate — mandatory before the first edit
 
@@ -113,10 +131,13 @@ For material architecture/runtime work, do not edit until you can state:
 6. which paths are canonical and which are transitional/legacy;
 7. the minimum AC -> test(s) -> evidence/file matrix for the slice.
 
-Use an existing `agentsorch-discover` / PRECHECK report when supplied. Otherwise
-perform the same discovery yourself before editing. If a canonical primitive or
-required authority cannot be located, stop and report the gap instead of
-inventing a replacement.
+Use an existing `agentsorch-discover` / PRECHECK report or authoritative
+technical handoff when supplied. For PRECHECKED work, discovery validates that
+handoff against the current repository; it must not reopen frozen design choices
+merely because another implementation is possible. If a canonical primitive or
+required authority cannot be located, the repository contradicts the handoff,
+or implementation would require a new semantic decision, stop and report the
+gap instead of inventing a replacement.
 
 ## Before editing
 
@@ -141,7 +162,11 @@ canonical docs/source remain authoritative for AgentsOrch semantics.
 
 ## During implementation
 
-- implement only the active issue/slice;
+- implement only the active issue/slice and consume its frozen handoff as the
+  implementation contract;
+- make local engineering decisions freely when they preserve frozen semantics;
+- if the cleanest implementation appears to require changing a frozen decision,
+  stop and report the conflict instead of silently broadening scope;
 - reuse canonical contracts by importing them from their current owner;
 - never create a second `ExecutionContextEnvelope`, `ExecutionResult`,
   `CapabilityBinding`, `LifecycleExecutor`, or other canonical-looking primitive
