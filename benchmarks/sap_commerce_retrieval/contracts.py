@@ -252,6 +252,20 @@ def compare_arm_controls(
     }
 
 
+def source_tree_checksum(tree_oid: str) -> str:
+    """Bind source-corpus identity to a Git root tree, independent of indexing."""
+
+    normalized = tree_oid.strip().lower()
+    if len(normalized) != 40 or any(
+        character not in "0123456789abcdef" for character in normalized
+    ):
+        raise SapBenchmarkContractError(
+            "source tree oid must be a full lowercase Git SHA-1"
+        )
+    material = f"git-root-tree-v1\\0{normalized}\\n".encode("utf-8")
+    return f"sha256:{hashlib.sha256(material).hexdigest()}"
+
+
 def controls_fingerprint(controls: SapBenchmarkArmControls) -> str:
     """Return deterministic SHA-256 identity for one arm controls record."""
 
