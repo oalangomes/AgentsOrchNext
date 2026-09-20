@@ -790,3 +790,54 @@ def test_incremental_scope_rejects_documents_from_another_repository(tmp_path: P
 
     with pytest.raises(ValueError, match="another repository"):
         _indexer().index(tmp_path, previous_documents=foreign.documents)
+
+
+def test_test_source_derives_dynamic_import_test_target_across_chunks(tmp_path: Path) -> None:
+    test_path = tmp_path / "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+    test_path.parent.mkdir(parents=True)
+    test_path.write_text(
+        "const service = await import(\n"
+        "  '../services/medicationUsageHistoryService.js'\n"
+        ");\n"
+        "\n"
+        "describe('history', () => {\n"
+        "  it('lists history', async () => {\n"
+        "    await service.listMedicationUsages({});\n"
+        "  });\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    production_path = tmp_path / "src/runtime/pluginLoader.js"
+    production_path.parent.mkdir(parents=True, exist_ok=True)
+    production_path.write_text(
+        "const plugin = await import('./plugin.js');\n"
+        "plugin.execute();\n",
+        encoding="utf-8",
+    )
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    result = indexer.index(tmp_path)
+
+    test_documents = [
+        item for item in result.documents if item.path == test_path.relative_to(tmp_path).as_posix()
+    ]
+    targets = [
+        target
+        for document in test_documents
+        for target in document.evidence.relations.test_targets
+    ]
+    assert len(targets) == 1
+    assert targets[0].target_source == "../services/medicationUsageHistoryService.js"
+    assert targets[0].target_symbol == "listMedicationUsages"
+    assert targets[0].binding == "service"
+    assert targets[0].resolution == "dynamic_import_binding"
+    assert any(document.knowledge_type == "tests" for document in test_documents)
+
+    production_documents = [
+        item for item in result.documents if item.path == "src/runtime/pluginLoader.js"
+    ]
+    assert production_documents
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in production_documents
+    )
