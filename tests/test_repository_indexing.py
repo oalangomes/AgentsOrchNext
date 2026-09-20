@@ -268,7 +268,11 @@ def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
     (tmp_path / "tests").mkdir()
     (tmp_path / "src").mkdir()
     (tmp_path / "tests" / "history.test.js").write_text(
-        "const service = await import('../src/historyService.js');\n"
+        "const service = await import(\n"
+        "  '../src/historyService.js'\n"
+        ");\n"
+        "const unused = await import('../src/unusedHelper.js');\n"
+        "const fake = 'service.fakeCall()';\n"
         "it('lists history', async () => {\n"
         "  await service.listHistory();\n"
         "});\n",
@@ -276,6 +280,10 @@ def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
     )
     (tmp_path / "src" / "historyService.js").write_text(
         "export const listHistory = async () => [];\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "unusedHelper.js").write_text(
+        "export const unused = () => true;\n",
         encoding="utf-8",
     )
     (tmp_path / "src" / "loader.js").write_text(
