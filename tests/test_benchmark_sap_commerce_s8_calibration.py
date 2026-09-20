@@ -132,31 +132,43 @@ class OrderListener extends AcmeAbstractListener<OrderEvent> {}
 """,
     )
     declarations = raw_declarations(source)
-    direct = tuple(
-        observation
-        for declaration in declarations
-        for observation in oracle_observations(
-            _source(
-                source.relative,
-                (
-                    "package sample;\n"
-                    "import de.hybris.platform.servicelayer.event.impl.AbstractEventListener;\n"
-                    "abstract class AcmeAbstractListener<T> extends "
-                    "AbstractEventListener<T> {}\n"
-                ),
-            )
-        )
-        if observation.symbol == declaration.symbol
-    )
+    direct = oracle_observations(source)
 
     diagnostics = indirect_candidate_diagnostics(declarations)
 
-    assert len(oracle_observations(source)) == 1
+    assert len(direct) == 1
     assert diagnostics == {
         "one_hop_candidates": 1,
         "roles": {"event-listener": 1},
     }
-    assert classify_conformance(expected=direct, emitted=direct)["summary"]["mismatches"] == 0
+    assert (
+        classify_conformance(expected=direct, emitted=direct)["summary"]["mismatches"]
+        == 0
+    )
+
+
+def test_s8_indirect_diagnostics_keep_duplicate_authority_trees_separate() -> None:
+    body = """package sample;
+import de.hybris.platform.servicelayer.event.impl.AbstractEventListener;
+
+abstract class AcmeAbstractListener<T> extends AbstractEventListener<T> {}
+class OrderListener extends AcmeAbstractListener<OrderEvent> {}
+"""
+    hybris = _source(
+        "hybris/bin/custom/acme/src/sample/Listeners.java",
+        body,
+    )
+    customized = _source(
+        "core-customize/hybris/bin/custom/acme/src/sample/Listeners.java",
+        body,
+    )
+
+    declarations = (*raw_declarations(hybris), *raw_declarations(customized))
+
+    assert indirect_candidate_diagnostics(declarations) == {
+        "one_hop_candidates": 2,
+        "roles": {"event-listener": 2},
+    }
 
 
 def test_s8_conformance_does_not_publish_private_identities() -> None:
