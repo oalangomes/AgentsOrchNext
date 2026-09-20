@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsorch.local/schemas/context-evaluation-evidence-v1.json",
+  "title": "AgentsOrch bounded context evaluation evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "benchmark_id",
+    "scenario_id",
+    "evaluation_identity",
+    "source_execution",
+    "evaluator",
+    "controls",
+    "needs",
+    "aggregate",
+    "comparability"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "ContextEvaluationEvidence"},
+    "benchmark_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "scenario_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "evaluation_identity": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "source_execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_identity", "repository_sha", "manifest_fingerprint"],
+      "properties": {
+        "execution_identity": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "repository_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "manifest_fingerprint": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "historical_source": {"type": ["string", "null"], "maxLength": 512}
+      }
+    },
+    "evaluator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["annotation_version", "annotation_fingerprint", "measurement_mode"],
+      "properties": {
+        "annotation_version": {"type": "string", "minLength": 1, "maxLength": 64},
+        "annotation_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "measurement_mode": {
+          "enum": ["token_weighted", "item_weighted_approximation"]
+        },
+        "implementation_version": {"type": ["string", "null"], "maxLength": 128}
+      }
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["corpus", "acquisition_budget", "context_budget"],
+      "properties": {
+        "corpus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "repository", "revision"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "repository": {"type": "string", "minLength": 1, "maxLength": 256},
+            "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+            "checksum": {"type": ["string", "null"], "pattern": "^(sha256:)?[0-9a-f]{64}$"}
+          }
+        },
+        "acquisition_budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["candidate_count"],
+          "properties": {
+            "candidate_count": {"type": "integer", "minimum": 1},
+            "provider_count": {"type": ["integer", "null"], "minimum": 0}
+          }
+        },
+        "context_budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "limit"],
+          "properties": {
+            "unit": {"enum": ["tokens", "items"]},
+            "limit": {"type": "integer", "minimum": 1}
+          }
+        },
+        "projection_fingerprint": {"type": ["string", "null"], "maxLength": 256},
+        "treatment_identity": {"type": ["string", "null"], "maxLength": 256},
+        "runtime_config_fingerprint": {"type": ["string", "null"], "maxLength": 256}
+      }
+    },
+    "needs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/needEvaluation"}
+    },
+    "aggregate": {"$ref": "#/$defs/aggregateMetrics"},
+    "comparability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reasons"],
+      "properties": {
+        "status": {"enum": ["comparable", "not_comparable", "insufficient_evidence"]},
+        "reasons": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512},
+          "uniqueItems": true
+        }
+      }
+    },
+    "operational": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total_latency_ms": {"type": ["number", "null"], "minimum": 0},
+        "evaluation_latency_ms": {"type": ["number", "null"], "minimum": 0},
+        "estimated_cost": {"type": ["number", "null"], "minimum": 0},
+        "cost_unit": {"type": ["string", "null"], "maxLength": 64}
+      }
+    },
+    "instrumentation_gaps": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1, "maxLength": 512},
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "evidenceAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id"],
+      "properties": {
+        "evidence_id": {"type": "string", "minLength": 1, "maxLength": 512},
+        "description": {"type": ["string", "null"], "maxLength": 1024}
+      }
+    },
+    "requiredGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group_id", "alternatives", "matched_evidence_ids", "covered"],
+      "properties": {
+        "group_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "alternatives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/evidenceAlternative"}
+        },
+        "matched_evidence_ids": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512},
+          "uniqueItems": true
+        },
+        "covered": {"type": "boolean"}
+      }
+    },
+    "contextItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "classification", "token_count", "duplicate"],
+      "properties": {
+        "evidence_id": {"type": "string", "minLength": 1, "maxLength": 512},
+        "classification": {
+          "enum": ["required", "supporting", "irrelevant", "unclassified"]
+        },
+        "token_count": {"type": ["integer", "null"], "minimum": 0},
+        "equivalence_group": {"type": ["string", "null"], "maxLength": 128},
+        "duplicate": {"type": "boolean"}
+      }
+    },
+    "needMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_evidence_coverage",
+        "useful_context_yield",
+        "irrelevant_context_ratio",
+        "duplicate_context_ratio",
+        "false_coverage",
+        "unresolved"
+      ],
+      "properties": {
+        "required_evidence_coverage": {"type": "number", "minimum": 0, "maximum": 1},
+        "useful_context_yield": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "irrelevant_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "duplicate_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "false_coverage": {"type": ["boolean", "null"]},
+        "unresolved": {"type": "boolean"}
+      }
+    },
+    "evidenceIdSetOrNull": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512},
+          "uniqueItems": true
+        },
+        {"type": "null"}
+      ]
+    },
+    "stageObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "acquired_evidence_ids",
+        "ranked_evidence_ids",
+        "selected_evidence_ids",
+        "satisfying_evidence_ids",
+        "executor_status",
+        "projection_status",
+        "projection_blocker_need_ids"
+      ],
+      "properties": {
+        "acquired_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "ranked_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "selected_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "satisfying_evidence_ids": {"$ref": "#/$defs/evidenceIdSetOrNull"},
+        "executor_status": {
+          "enum": ["success", "failed", "not_evaluated", "unknown"]
+        },
+        "projection_status": {
+          "enum": ["completed", "not_attempted_required_need_unresolved", "unknown"]
+        },
+        "projection_blocker_need_ids": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 256},
+          "uniqueItems": true
+        }
+      }
+    },
+    "failureAttribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group_id", "stage", "reason"],
+      "properties": {
+        "group_id": {"type": ["string", "null"], "maxLength": 128},
+        "stage": {
+          "enum": [
+            "acquisition",
+            "ranking_fusion",
+            "resolver_selection",
+            "satisfaction",
+            "context_projector",
+            "lifecycle_gate",
+            "executor",
+            "unknown"
+          ]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 1024}
+      }
+    },
+    "needEvaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "need_id",
+        "system_status",
+        "required_evidence_groups",
+        "context_items",
+        "metrics",
+        "stage_observation",
+        "failure_attributions"
+      ],
+      "properties": {
+        "need_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "system_status": {"enum": ["covered", "unresolved", "unknown"]},
+        "required_evidence_groups": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/requiredGroup"}
+        },
+        "context_items": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/contextItem"}
+        },
+        "metrics": {"$ref": "#/$defs/needMetrics"},
+        "stage_observation": {"$ref": "#/$defs/stageObservation"},
+        "failure_attributions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/failureAttribution"}
+        }
+      }
+    },
+    "aggregateMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["macro", "micro"],
+      "properties": {
+        "macro": {"$ref": "#/$defs/aggregateMetricSet"},
+        "micro": {
+          "oneOf": [
+            {"$ref": "#/$defs/aggregateMetricSet"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "aggregateMetricSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_evidence_coverage",
+        "useful_context_yield",
+        "irrelevant_context_ratio",
+        "duplicate_context_ratio",
+        "false_coverage_rate",
+        "unresolved_need_rate"
+      ],
+      "properties": {
+        "required_evidence_coverage": {"type": "number", "minimum": 0, "maximum": 1},
+        "useful_context_yield": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "irrelevant_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "duplicate_context_ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "false_coverage_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "unresolved_need_rate": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    }
+  }
+}

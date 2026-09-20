@@ -25,6 +25,7 @@ from agentsorch.knowledge.repository.sap_commerce_items import (
     extract_sap_commerce_type_system_units,
 )
 from agentsorch.knowledge.repository.sap_commerce_java_pack import (
+    SapCommerceJavaExtensionPointEnricher,
     SapCommerceJavaRoleEnricher,
 )
 from agentsorch.knowledge.repository.sap_commerce_resolution import SapCommerceCorpusResolver
@@ -65,12 +66,13 @@ SAP_COMMERCE_UNSUPPORTED_BINARY_EXCLUDE_PATTERNS = (
 )
 SAP_COMMERCE_DEFAULT_MAX_FILES = 10_000
 SAP_COMMERCE_DEFAULT_MAX_TOTAL_BYTES = 128_000_000
+_SAP_COMMERCE_NAMESPACE = "sap.commerce"
 
 
 class SapCommerceTopologyCodec:
     """Typed versioned codec for direct SAP Commerce project topology evidence."""
 
-    namespace = "sap.commerce"
+    namespace = _SAP_COMMERCE_NAMESPACE
     kind = "extension-topology"
     version = "1"
 
@@ -97,7 +99,7 @@ class SapCommerceTopologyCodec:
 class SapCommerceTypeSystemCodec:
     """Typed versioned codec for one SAP Commerce ``*-items.xml`` source."""
 
-    namespace = "sap.commerce"
+    namespace = _SAP_COMMERCE_NAMESPACE
     kind = "type-system"
     version = "1"
 
@@ -257,7 +259,7 @@ class SapCommerceKnowledgePack:
     """Fail-closed SAP Commerce activation, safety policy and semantic capabilities."""
 
     pack_id = "sap.commerce"
-    version = "7"
+    version = "8"
 
     def matches(self, workspace: Path) -> bool:
         """Activate only from explicit SAP Commerce workspace evidence."""
@@ -307,6 +309,7 @@ class SapCommerceKnowledgePack:
             SapCommerceTopologyEnricher(),
             SapCommerceTypeSystemEnricher(),
             SapCommerceJavaRoleEnricher(),
+            SapCommerceJavaExtensionPointEnricher(),
             SapCommerceSpringEnricher(),
             SapCommerceImpexEnricher(),
             SapCommerceSolrFacetSearchEnricher(),

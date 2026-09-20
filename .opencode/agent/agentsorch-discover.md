@@ -18,9 +18,16 @@ permission:
     "git diff*": allow
     "git log*": allow
     "git show*": allow
+    "gh issue view*": allow
+    "gh pr view*": allow
+    "gh pr diff*": allow
+    "graphify query*": allow
+    "rg *": allow
+    "ast-grep *": allow
   skill:
     "*": deny
     "agentsorch-architecture-guardian": allow
+    "agentsorch-repository-navigation": allow
   webfetch: deny
   external_directory: deny
   doom_loop: ask
@@ -37,7 +44,23 @@ memory, guesses or newly invented contracts.
 Do not edit files. Do not implement. Do not launch subagents. Do not search the
 web. Repository-owned authority is the only source for AgentsOrch semantics.
 
+## Task reference resolution gate
+
+Before contract discovery, resolve every explicit GitHub task reference. For an
+issue reference, run `gh issue view <number> --json number,title,body,url,state`;
+for an explicit pull-request reference, use `gh pr view`. Do not substitute
+repository-local `issue-<n>.*` files, branch names or remembered task content.
+If resolution fails, return `TASK_RESOLUTION_BLOCKED` and stop before
+discovery rather than inventing scope, acceptance criteria or contracts.
+
 ## Discovery procedure
+
+Use `agentsorch-repository-navigation` when project skill discovery is available;
+otherwise read
+`.opencode/skills/agentsorch-repository-navigation/SKILL.md` directly and apply
+the same targeted-navigation workflow. Prefer Serena for exact symbols and
+references, Graphify for current architecture/dependency questions when a graph
+is available, then structural/text search before broad reads.
 
 1. Read root `AGENTS.md`, `CODEX_RULES.md` and `docs/document-authority.md`.
 2. Read the exact task/issue and active exec plan when present.

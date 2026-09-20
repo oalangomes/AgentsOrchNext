@@ -316,10 +316,18 @@ Important entry points include:
 
 ```bash
 python -m pip install -e '.[dev]'
-ruff check src tests
-mypy src/agentsorch tests
-pytest --cov=agentsorch --cov-branch -q
+
+# Fast feedback while editing.
+python scripts/local_validation.py fast
+
+# Local gate before push.
+python scripts/local_validation.py pre-push
 ```
+
+Pull-request CI remains the authoritative full-suite, branch-coverage, package
+and integration gate. Use `python scripts/local_validation.py full` only when
+the active task explicitly requires local full evidence, when reproducing CI, or
+when CI is unavailable.
 
 Material changes should follow the repository-owned engineering harness and
 architecture guidance in `AGENTS.md`, `CODEX_RULES.md` and the applicable exec

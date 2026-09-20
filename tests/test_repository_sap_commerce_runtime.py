@@ -55,6 +55,7 @@ def test_canonical_runtime_activates_sap_topology_without_subclassing_core(
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
         "sap.commerce.java-role",
+        "sap.commerce.java-extension-point",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
         "sap.commerce.solr-facet-search",

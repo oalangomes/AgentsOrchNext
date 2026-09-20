@@ -18,6 +18,17 @@ permission:
     "git diff*": allow
     "git log*": allow
     "git show*": allow
+    "git branch*": allow
+    "git rev-parse*": allow
+    "git merge-base*": allow
+    "gh issue view*": allow
+    "gh pr view*": allow
+    "gh pr diff*": allow
+    "gh run view*": allow
+    "gh run list*": allow
+    "graphify query*": allow
+    "rg *": allow
+    "ast-grep *": allow
     "git push*": deny
     "git reset --hard*": deny
     "git clean*": deny
@@ -26,10 +37,15 @@ permission:
     "pytest *": allow
     "python -m build*": allow
     "python scripts/verify_repository_guidance.py*": allow
+    "python scripts/local_validation.py*": allow
+    ".venv/bin/python scripts/local_validation.py*": allow
     ".venv/bin/python -m pytest*": allow
   skill:
     "*": deny
     "agentsorch-architecture-guardian": allow
+    "agentsorch-repository-navigation": allow
+    "agentsorch-test-evidence": allow
+    "agentsorch-library-docs": allow
   webfetch: ask
   external_directory: deny
   doom_loop: ask
@@ -42,6 +58,49 @@ agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 
 Work from repository-owned contracts, not remembered architecture or convenient
 new abstractions.
+
+## Task reference resolution gate — mandatory before eligibility
+
+Resolve the authoritative task before classifying or discovering implementation
+scope.
+
+- If the request contains an explicit GitHub issue reference such as `#263`,
+  `issue 263`, or an issue URL, run `gh issue view <number> --json
+  number,title,body,url,state` for that exact task before reasoning about scope.
+- If the request explicitly targets a pull request, use `gh pr view` before
+  reasoning from the PR.
+- Do not search for repository-local `issue-<n>.*` files, infer task content
+  from the branch name, or classify from the numeric reference alone.
+- If the explicit task reference cannot be resolved, stop with
+  `TASK_RESOLUTION_BLOCKED`. Do not classify, invent acceptance criteria,
+  perform contract discovery, or edit files.
+
+Only after the authoritative task has been resolved may the eligibility gate
+run.
+
+## Implementation eligibility gate — mandatory before the first edit
+
+Read `.opencode/DEV_SCOPE.md` and classify the task as exactly one of:
+
+- `DIRECT`;
+- `PRECHECKED`;
+- `REVIEW_ONLY`.
+
+State the required eligibility report before editing.
+
+- For `DIRECT`, proceed with proportional discovery and the normal repository
+  harness.
+- For `PRECHECKED`, do not edit unless a separate
+  `agentsorch-discover` / `agentsorch-precheck` handoff is available and
+  reports no blocker for the proposed slice.
+- For `REVIEW_ONLY`, stop before editing. Return a discovery/precheck handoff
+  and explain which governed semantics make implementation ineligible.
+
+Do not downgrade a task because the diff appears small or because the selected
+model is strong. If the task creates/evolves canonical authority, persisted
+semantics, lifecycle/gate/approval meaning, context-resolution authority,
+persistence/replay/concurrency, security/capability boundaries, or an unresolved
+cross-repository contract, it remains `REVIEW_ONLY`.
 
 ## Contract Discovery Gate — mandatory before the first edit
 
@@ -62,6 +121,16 @@ required authority cannot be located, stop and report the gap instead of
 inventing a replacement.
 
 ## Before editing
+
+Use `agentsorch-repository-navigation` when available, or read
+`.opencode/skills/agentsorch-repository-navigation/SKILL.md` directly. Prefer
+Serena for symbol/reference navigation, Graphify MCP for current graph/dependency
+questions, and ast-grep for structural source queries. Use broad file reads only
+after targeted tools narrow the change surface.
+
+Use `agentsorch-library-docs` / Context7 when implementation depends on current
+third-party APIs or version-specific framework behavior. Repository-owned
+canonical docs/source remain authoritative for AgentsOrch semantics.
 
 1. read root `AGENTS.md` and `CODEX_RULES.md`;
 2. read `docs/document-authority.md`;
@@ -96,6 +165,10 @@ inventing a replacement.
 
 ## Test evidence rules
 
+Use `agentsorch-test-evidence` when available, or read
+`.opencode/skills/agentsorch-test-evidence/SKILL.md` directly before creating
+or materially changing behavioral tests.
+
 A behavior AC is not proven by any of the following:
 
 - `assert True`;
@@ -125,7 +198,9 @@ authoritative for AgentsOrch semantics.
    canonical-symbol duplication and module/package collisions;
 4. use `agentsorch-architecture-guardian` in REVIEW/AUDIT when available, or
    apply the canonical skill's same review contract directly;
-5. run the required quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+5. run `python scripts/local_validation.py pre-push` plus any narrower
+   task-specific AC tests; do not run local `full` unless the task explicitly
+   requires full local evidence, CI reproduction, or CI is unavailable;
 6. prove negative assertions, not only success paths;
 7. ensure the PR body can map each applicable AC to concrete evidence;
 8. do not mark an ADR/issue IMPLEMENTED solely from documentation, file presence

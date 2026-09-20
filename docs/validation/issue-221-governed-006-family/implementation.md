@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation candidate ready for CI. Governed hybrid portability smokes for 006A/006B/006C across the selectable backends remain required before #221 is considered complete.
+Completed. The governed hybrid portability campaign for 006A/006B/006C passed across Solr, OpenSearch and Qdrant on the post-#242 baseline. Issue #221 acceptance was recorded and the issue was closed as completed.
 
 ## Architectural separation
 
@@ -58,12 +58,30 @@ The existing `006-native` and `006-qdrant` identifiers remain allowlisted and re
 
 New family drivers select backend capability without duplicating BenchmarkSpec, Demand, ContextNeeds or Ground Truth.
 
-## Operational proof still required
+## Operational proof completed
 
-Versioned hybrid smoke manifests exist for 006A/006B/006C under each supported family backend:
+Versioned hybrid smoke manifests were executed for 006A/006B/006C under every supported family backend.
 
-- Solr: `006a-hybrid.yaml`, `006b-hybrid.yaml`, `006c-hybrid.yaml`
-- OpenSearch: `006a-opensearch-hybrid.yaml`, `006b-opensearch-hybrid.yaml`, `006c-opensearch-hybrid.yaml`
-- Qdrant: `006a-qdrant-hybrid.yaml`, `006b-qdrant-hybrid.yaml`, `006c-qdrant-hybrid.yaml`
+| BenchmarkSpec | Solr | OpenSearch | Qdrant |
+|---|---|---|---|
+| 006A | PASS — run `35270262565` | PASS — run `35270273225` | PASS — run `35270285546` |
+| 006B | PASS — run `35270289294` | PASS — run `35270297032` | PASS — run `35270302958` |
+| 006C | PASS — run `35270311369` | PASS — run `35270319438` | PASS — run `35270326619` |
 
-These runs are portability/reproducibility smokes, not a replacement for the historical research matrix and not a product-default promotion study.
+All nine governed executions produced valid evidence and the operational smoke PRs #229–#237 were closed without merge after evidence collection.
+
+### Observed retrieval outcomes
+
+The portability campaign also produced evaluator-side Ground Truth recovery diagnostics:
+
+| BenchmarkSpec | Solr hybrid | OpenSearch hybrid | Qdrant hybrid |
+|---|---:|---:|---:|
+| 006A | 4/5, FC=0 | 4/5, FC=0 | 5/5, FC=0 |
+| 006B | 4/4, FC=0 | 4/4, FC=0 | 4/4, FC=0 |
+| 006C | 3/3, FC=0 | 3/3, FC=0 | 3/3, FC=0 |
+
+For these nine runs, final Ground Truth recovery was equal to initial recovery; bounded follow-up did not add recovered Ground Truth files.
+
+In all nine runs, the frozen runtime implementation/test ContextNeeds remained `gap`/unresolved under the normal Resolver acceptance and grounding rules. Ground Truth recovery is an evaluator metric and is not equivalent to runtime ContextNeed satisfaction. This campaign therefore proves governed backend portability and retrieval acquisition behavior, not end-to-end ContextView satisfaction.
+
+The 9/9 PASS result proves portability/reproducibility of the governed execution contract. It is not a backend ranking, does not replace the historical research matrix, and does not promote a product default.

@@ -1,8 +1,8 @@
 # Exec plan — OpenCode repository development harness
 
-status: active
+status: completed
 issue: n/a (repository tooling preparation; related to #33 but does not implement it)
-pr: #60
+pr: #60 (merged)
 owner: repository development harness
 
 ## Goal
