@@ -205,7 +205,6 @@ scenarios:
         fact:
           description: ProductsController exposes the base /{baseSiteId}/products route and a GET /search endpoint.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
       - id: product-facade-dependencies
         required: true
@@ -213,7 +212,6 @@ scenarios:
         fact:
           description: ProductsController declares product-oriented facade dependencies including productSearchFacade and TMA product facades.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
 
   - id: occ-order-lookup
@@ -228,7 +226,6 @@ scenarios:
         fact:
           description: OrdersController exposes /users/{userId}/orders/{code} under the base-site route.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
       - id: order-facades
         required: true
@@ -236,7 +233,6 @@ scenarios:
         fact:
           description: OrdersController declares orderFacade, claroOrderFacade and OMS/order-related dependencies.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
 
   - id: occ-convergente-product
@@ -251,7 +247,6 @@ scenarios:
         fact:
           description: ConvergenteProductController exposes /{baseSiteId}/convergente/products and product GET routes.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
       - id: convergente-facade-dependency
         required: true
@@ -259,7 +254,6 @@ scenarios:
         fact:
           description: ConvergenteProductController injects convergenteProductFacade as a product-domain dependency.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
 
   - id: populator-ddd
@@ -441,7 +435,6 @@ scenarios:
         fact:
           description: A SolrIndexedProperty row declares isShownSelo as a boolean indexed property with claroProductIsShownSeloResolver.
         acceptable_sources:
-          - hybris/config/impex/device-stamps-solr.impex
           - core-customize/hybris/config/impex/device-stamps-solr.impex
       - id: value-provider
         required: true
@@ -464,7 +457,6 @@ scenarios:
         fact:
           description: SolrIndexedProperty declares baseProductCode as a string field using tmaPricePoVariantBaseProductCodeResolver.
         acceptable_sources:
-          - hybris/config/impex/Release03.1.1/solr-base-product.impex
           - core-customize/hybris/config/impex/Release03.1.1/solr-base-product.impex
 
   - id: solr-claro-product-facet-config
@@ -479,7 +471,6 @@ scenarios:
         fact:
           description: A SolrFacetSearchConfig for ClaroProduct is declared with its index configuration and index name prefix.
         acceptable_sources:
-          - hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
           - core-customize/hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
           - hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
           - core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
@@ -489,7 +480,6 @@ scenarios:
         fact:
           description: The facet-search configuration references the ClaroProduct indexed type.
         acceptable_sources:
-          - hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
           - core-customize/hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
           - hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
           - core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
@@ -572,7 +562,6 @@ scenarios:
         fact:
           description: ProductsController exposes the OCC product endpoint under /{baseSiteId}/products/{productCode}.
         acceptable_sources:
-          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
           - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
 
   - id: cross-product-selo-solr
@@ -595,7 +584,6 @@ scenarios:
         fact:
           description: SolrIndexedProperty declares isShownSelo and assigns claroProductIsShownSeloResolver.
         acceptable_sources:
-          - hybris/config/impex/device-stamps-solr.impex
           - core-customize/hybris/config/impex/device-stamps-solr.impex
       - id: product-selo-provider
         required: true
