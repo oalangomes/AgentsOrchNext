@@ -424,6 +424,18 @@ def _extension_relations(
     relations: list[SemanticRelationEvidence] = []
     for unit in units:
         evidence = unit.evidence
+        relations.append(
+            SemanticRelationEvidence(
+                kind=(
+                    "implements_contract"
+                    if evidence.declaration == "implements"
+                    else "extends_contract"
+                ),
+                target=evidence.contract,
+                resolution="observed",
+                evidence_basis="source",
+            )
+        )
         relation_kind = {
             "populator": ("populates_from", "populates_to"),
             "converter": ("converts_from", "converts_to"),
@@ -477,8 +489,21 @@ def _validate_extension_evidence(
         "de.hybris.platform.servicelayer.interceptor.LoadInterceptor": "load-interceptor",
         "de.hybris.platform.servicelayer.event.impl.AbstractEventListener": "event-listener",
     }.get(evidence.contract)
-    if expected_role != evidence.role or evidence.declaration not in {"implements", "extends"}:
+    if expected_role != evidence.role:
         raise ValueError(f"SAP Commerce Java extension evidence {index} is unsupported")
+    expected_arity = 2 if evidence.role in {"populator", "converter"} else 1
+    valid_declarations = (
+        {"extends"}
+        if evidence.role == "event-listener"
+        else {"implements", "extends"}
+    )
+    if (
+        evidence.declaration not in valid_declarations
+        or len(evidence.type_arguments) not in {0, expected_arity}
+    ):
+        raise ValueError(
+            f"SAP Commerce Java extension evidence {index} has invalid contract shape"
+        )
     if any(not is_well_formed_java_type_argument(item) for item in evidence.type_arguments):
         raise ValueError(f"SAP Commerce Java extension evidence {index} has invalid type arguments")
 

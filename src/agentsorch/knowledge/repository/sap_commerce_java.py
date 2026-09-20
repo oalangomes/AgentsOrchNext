@@ -119,7 +119,7 @@ def extract_sap_commerce_java_extension_points(
 ) -> tuple[SapCommerceJavaExtensionPointEvidence, ...]:
     """Extract directly declared allowlisted contracts from Java evidence."""
 
-    if symbol.kind != "class" or not symbol.signature:
+    if symbol.kind not in {"class", "interface"} or not symbol.signature:
         return ()
     clauses = _java_declaration_clauses(symbol.signature)
     if clauses is None:
@@ -131,7 +131,15 @@ def extract_sap_commerce_java_extension_points(
             continue
         type_name, type_arguments = parsed
         contract = _resolve_sap_contract(type_name, imports)
-        if contract is None:
+        if (
+            contract is None
+            or not _supports_direct_declaration(
+                symbol_kind=symbol.kind,
+                contract=contract,
+                declaration=declaration,
+            )
+            or not _supports_contract_arity(contract, type_arguments)
+        ):
             continue
         points.append(
             SapCommerceJavaExtensionPointEvidence(
@@ -148,7 +156,16 @@ def extract_sap_commerce_java_extension_points(
 def _java_declaration_clauses(
     signature: str,
 ) -> tuple[tuple[str, str], ...] | None:
-    match = re.search(r"\b(implements|extends)\b", signature)
+    if not _balanced_java_angles(signature):
+        return None
+    match = next(
+        (
+            candidate
+            for candidate in re.finditer(r"\b(implements|extends)\b", signature)
+            if _balanced_java_angles(signature[: candidate.start()])
+        ),
+        None,
+    )
     if match is None:
         return ()
     tail = signature[match.start() :].strip()
@@ -263,3 +280,29 @@ def _resolve_sap_contract(type_name: str, imports: tuple[str, ...]) -> str | Non
         if type_name == simple and (contract in imports or package_wildcard in imports):
             return contract
     return None
+
+
+def _supports_direct_declaration(
+    *,
+    symbol_kind: str,
+    contract: str,
+    declaration: str,
+) -> bool:
+    event_listener = (
+        "de.hybris.platform.servicelayer.event.impl.AbstractEventListener"
+    )
+    if symbol_kind == "interface":
+        return declaration == "extends" and contract != event_listener
+    if symbol_kind == "class":
+        expected = "extends" if contract == event_listener else "implements"
+        return declaration == expected
+    return False
+
+
+def _supports_contract_arity(
+    contract: str,
+    type_arguments: tuple[str, ...],
+) -> bool:
+    role = SAP_COMMERCE_JAVA_EXTENSION_CONTRACTS[contract]
+    expected = 2 if role in {"populator", "converter"} else 1
+    return len(type_arguments) in {0, expected}
