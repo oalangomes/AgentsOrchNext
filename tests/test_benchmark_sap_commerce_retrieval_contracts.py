@@ -22,7 +22,10 @@ def _controls(arm: str) -> dict[str, object]:
         "arm": arm,
         "corpus_repository": "oalangomes/sapcomm",
         "corpus_revision": "e16c79ad3179a7286b014d8dde8fe53a134caffa",
-        "corpus_checksum": "a" * 64,
+        "source_corpus_checksum": "a" * 64,
+        "canonical_corpus_checksum": (
+            ("1" if arm == GENERIC_ARM else "2") * 64
+        ),
         "backend": "solr",
         "retrieval_mode": "hybrid",
         "lexical_enabled": True,
@@ -64,6 +67,7 @@ def test_g0_g1_pair_is_comparable_only_for_declared_treatment_difference() -> No
         "arm",
         "active_knowledge_packs",
         "indexing_fingerprint",
+        "canonical_corpus_checksum",
     ]
 
 
