@@ -5,7 +5,7 @@ Detailed rules live in `CODEX_RULES.md`; architecture authority lives in `docs/`
 
 ## Before coding
 
-1. Read the issue and identify the exact acceptance criteria.
+1. Resolve any explicit GitHub task reference (`#N`, `issue N`, or an issue/PR URL) to the exact remote task, then read it and identify the exact acceptance criteria. Do not infer task content from branch names or repository-local `issue-*` files.
 2. Read `docs/document-authority.md`.
 3. Read only the ADRs/canonical contracts referenced by the issue or affected primitive.
 4. Read the closest subtree `AGENTS.md` for files you will change.
