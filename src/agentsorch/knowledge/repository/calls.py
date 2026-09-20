@@ -148,7 +148,11 @@ def extract_call_evidence(
             target = _resolved_target(language, imported, chain)
             if target is not None:
                 source = imported.source or None
-                resolution = "import_binding"
+                resolution = (
+                    "dynamic_import_binding"
+                    if imported.kind == "dynamic"
+                    else "import_binding"
+                )
 
         if target is None:
             target = callee
@@ -180,7 +184,11 @@ def _runtime_binding(language: str, imported: ImportEvidence) -> bool:
     if language == "python":
         return imported.kind in {"module", "named"} and imported.name != "*"
     if language in {"javascript", "typescript"}:
-        return imported.kind in _RUNTIME_JS_IMPORT_KINDS
+        return imported.kind in _RUNTIME_JS_IMPORT_KINDS or (
+            imported.kind == "dynamic"
+            and imported.name != imported.source
+            and bool(re.fullmatch(_IDENTIFIER, imported.name))
+        )
     if language == "java":
         return imported.kind in {"type", "static"} and imported.name != "*"
     return False
@@ -207,6 +215,8 @@ def _resolved_target(
         return ".".join((imported.name, *suffix))
 
     if language in {"javascript", "typescript"}:
+        if imported.kind == "dynamic":
+            return ".".join((imported.source, *suffix))
         base = imported.source if imported.kind == "namespace" else imported.name
         return ".".join((base, *suffix))
 
