@@ -27,6 +27,16 @@ _C_LIKE_CALL = re.compile(
 )
 _NEW_BEFORE = re.compile(r"\bnew\s*$")
 _RUNTIME_JS_IMPORT_KINDS = frozenset({"default", "named", "namespace", "require"})
+_JS_BINDING_ASSIGNMENT = re.compile(
+    rf"(?<![A-Za-z0-9_$?.])(?P<binding>{_IDENTIFIER})\s*"
+    r"(?P<operator>\*\*=|&&=|\|\|=|\?\?=|[+\-*/%]=|=(?!=|>))"
+)
+_JS_ARROW_PARAMETERS = re.compile(
+    rf"(?:\((?P<params>[^()]*)\)|(?P<single>{_IDENTIFIER}))\s*=>"
+)
+_JS_FUNCTION_PARAMETERS = re.compile(
+    rf"\bfunction(?:\s+{_IDENTIFIER})?\s*\((?P<params>[^()]*)\)\s*\{{"
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +46,7 @@ class CallScope:
     source_symbol: str
     line_start: int
     line_end: int
+    shadowed_bindings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,8 @@ class CallEvidence:
     resolution: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed call without changing its provenance."""
+
         return {
             "source_symbol": self.source_symbol,
             "callee": self.callee,
@@ -63,6 +76,8 @@ class CallEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> CallEvidence:
+        """Hydrate call evidence from its canonical mapping."""
+
         raw_line = value.get("line")
         line = (
             raw_line
@@ -104,6 +119,8 @@ def extract_call_evidence(
     line_start: int,
     scopes: tuple[CallScope, ...] = (),
     lexical_content: str | None = None,
+    root_shadowed_bindings: tuple[str, ...] = (),
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...] | None = None,
 ) -> tuple[CallEvidence, ...]:
     """Extract calls from one chunk and resolve only provable imported roots."""
 
@@ -124,13 +141,45 @@ def extract_call_evidence(
     else:
         return ()
 
+    invalidations = (
+        dynamic_binding_invalidations
+        if dynamic_binding_invalidations is not None
+        else extract_dynamic_binding_invalidations(
+            language,
+            content,
+            imports,
+            line_start=line_start,
+        )
+    )
+    binding_scopes = scopes
+    if language in {"javascript", "typescript"}:
+        binding_scopes = (
+            *scopes,
+            *_inline_dynamic_shadow_scopes(
+                content,
+                imports,
+                source_symbol=source_symbol,
+                line_start=line_start,
+            ),
+        )
     values: list[CallEvidence] = []
     for chain, line, constructor in observed:
         if not chain:
             continue
         root = chain[0]
         imported = bindings.get(root)
-        eligible = imported is not None and _runtime_binding(language, imported)
+        eligible = (
+            imported is not None
+            and _runtime_binding(language, imported)
+            and _binding_still_proven(
+                imported,
+                root,
+                line,
+                scopes=binding_scopes,
+                root_shadowed_bindings=root_shadowed_bindings,
+                dynamic_binding_invalidations=invalidations,
+            )
+        )
         member_call = len(chain) > 1
 
         # Direct-call syntax is ambiguous with declarations in lexical languages.
@@ -148,7 +197,11 @@ def extract_call_evidence(
             target = _resolved_target(language, imported, chain)
             if target is not None:
                 source = imported.source or None
-                resolution = "import_binding"
+                resolution = (
+                    "dynamic_import_binding"
+                    if imported.kind == "dynamic"
+                    else "import_binding"
+                )
 
         if target is None:
             target = callee
@@ -174,13 +227,232 @@ def extract_call_evidence(
     return _ordered(values)
 
 
+def extract_dynamic_binding_invalidations(
+    language: str,
+    content: str,
+    imports: tuple[ImportEvidence, ...],
+    *,
+    line_start: int = 1,
+) -> tuple[tuple[str, int], ...]:
+    """Observe assignments that make a dynamic-import binding unsafe to resolve."""
+
+    if language not in {"javascript", "typescript"} or not content:
+        return ()
+    dynamic_imports: dict[str, ImportEvidence] = {}
+    for item in imports:
+        if item.kind != "dynamic" or item.name == item.source:
+            continue
+        current = dynamic_imports.get(item.name)
+        item_line = item.line if item.line is not None else float("inf")
+        current_line = (
+            current.line
+            if current is not None and current.line is not None
+            else float("inf")
+        )
+        if current is None or item_line < current_line:
+            dynamic_imports[item.name] = item
+    if not dynamic_imports:
+        return ()
+
+    masked = mask_c_like_non_code(content)
+    newline_offsets = [index for index, char in enumerate(masked) if char == "\n"]
+    establishment_consumed: set[str] = set()
+    invalidations: set[tuple[str, int]] = set()
+    for match in _JS_BINDING_ASSIGNMENT.finditer(masked):
+        binding = match.group("binding")
+        imported = dynamic_imports.get(binding)
+        if imported is None:
+            continue
+        line = line_start + _line_offset(newline_offsets, match.start("binding"))
+        if imported.line is not None and line < imported.line:
+            continue
+        if (
+            binding not in establishment_consumed
+            and match.group("operator") == "="
+            and line == imported.line
+            and _starts_dynamic_import(masked, match.end("operator"))
+        ):
+            establishment_consumed.add(binding)
+            continue
+        invalidations.add((binding, line))
+    return tuple(sorted(invalidations, key=lambda item: (item[1], item[0])))
+
+
+def _starts_dynamic_import(content: str, start: int) -> bool:
+    return re.match(r"\s*(?:await\s+)?import\s*\(", content[start:]) is not None
+
+
+def _inline_dynamic_shadow_scopes(
+    content: str,
+    imports: tuple[ImportEvidence, ...],
+    *,
+    source_symbol: str,
+    line_start: int,
+) -> tuple[CallScope, ...]:
+    """Bound fail-closed shadowing guards for inline JS/TS functions."""
+
+    dynamic_bindings = tuple(
+        dict.fromkeys(
+            item.name
+            for item in imports
+            if item.kind == "dynamic"
+            and item.name != item.source
+            and re.fullmatch(_IDENTIFIER, item.name)
+        )
+    )
+    if not dynamic_bindings:
+        return ()
+
+    masked = mask_c_like_non_code(content)
+    newline_offsets = [index for index, char in enumerate(masked) if char == "\n"]
+    scopes: list[CallScope] = []
+
+    for match in _JS_ARROW_PARAMETERS.finditer(masked):
+        raw_parameters = match.group("params") or match.group("single") or ""
+        shadowed = _shadowed_dynamic_parameter_names(
+            raw_parameters,
+            dynamic_bindings,
+        )
+        if not shadowed:
+            continue
+        body_start = match.end()
+        while body_start < len(masked) and masked[body_start].isspace():
+            body_start += 1
+        if body_start < len(masked) and masked[body_start] == "{":
+            body_end = _matching_c_like_brace(masked, body_start)
+        else:
+            body_end = _arrow_expression_end(masked, body_start)
+        if body_end is None:
+            continue
+        scopes.append(
+            CallScope(
+                source_symbol=source_symbol,
+                line_start=line_start + _line_offset(newline_offsets, match.start()),
+                line_end=line_start + _line_offset(newline_offsets, body_end),
+                shadowed_bindings=shadowed,
+            )
+        )
+
+    for match in _JS_FUNCTION_PARAMETERS.finditer(masked):
+        raw_parameters = match.group("params") or ""
+        shadowed = _shadowed_dynamic_parameter_names(
+            raw_parameters,
+            dynamic_bindings,
+        )
+        if not shadowed:
+            continue
+        body_open = match.end() - 1
+        body_end = _matching_c_like_brace(masked, body_open)
+        if body_end is None:
+            continue
+        scopes.append(
+            CallScope(
+                source_symbol=source_symbol,
+                line_start=line_start + _line_offset(newline_offsets, match.start()),
+                line_end=line_start + _line_offset(newline_offsets, body_end),
+                shadowed_bindings=shadowed,
+            )
+        )
+
+    return tuple(scopes)
+
+
+def _shadowed_dynamic_parameter_names(
+    raw_parameters: str,
+    dynamic_bindings: tuple[str, ...],
+) -> tuple[str, ...]:
+    return tuple(
+        binding
+        for binding in dynamic_bindings
+        if re.search(
+            rf"(?<![A-Za-z0-9_$]){re.escape(binding)}(?![A-Za-z0-9_$])",
+            raw_parameters,
+        )
+    )
+
+
+def _matching_c_like_brace(content: str, open_index: int) -> int | None:
+    depth = 0
+    for index in range(open_index, len(content)):
+        char = content[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _arrow_expression_end(content: str, start: int) -> int | None:
+    if start >= len(content):
+        return None
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    for index in range(start, len(content)):
+        char = content[index]
+        if char == "(":
+            round_depth += 1
+        elif char == ")":
+            if round_depth == 0:
+                return max(start, index - 1)
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]":
+            if square_depth == 0:
+                return max(start, index - 1)
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}":
+            if brace_depth == 0:
+                return max(start, index - 1)
+            brace_depth -= 1
+        elif char in {",", ";"} and not any(
+            (round_depth, square_depth, brace_depth)
+        ):
+            return max(start, index - 1)
+    return len(content) - 1
+
+
+def _binding_still_proven(
+    imported: ImportEvidence,
+    binding: str,
+    line: int,
+    *,
+    scopes: tuple[CallScope, ...],
+    root_shadowed_bindings: tuple[str, ...],
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...],
+) -> bool:
+    if imported.kind != "dynamic":
+        return True
+    if binding in root_shadowed_bindings:
+        return False
+    if any(
+        scope.line_start <= line <= scope.line_end
+        and binding in scope.shadowed_bindings
+        for scope in scopes
+    ):
+        return False
+    return not any(
+        invalidated_binding == binding and invalidated_line <= line
+        for invalidated_binding, invalidated_line in dynamic_binding_invalidations
+    )
+
+
 def _runtime_binding(language: str, imported: ImportEvidence) -> bool:
     if imported.kind == "legacy":
         return False
     if language == "python":
         return imported.kind in {"module", "named"} and imported.name != "*"
     if language in {"javascript", "typescript"}:
-        return imported.kind in _RUNTIME_JS_IMPORT_KINDS
+        return imported.kind in _RUNTIME_JS_IMPORT_KINDS or (
+            imported.kind == "dynamic"
+            and imported.name != imported.source
+            and bool(re.fullmatch(_IDENTIFIER, imported.name))
+        )
     if language == "java":
         return imported.kind in {"type", "static"} and imported.name != "*"
     return False
@@ -207,6 +479,8 @@ def _resolved_target(
         return ".".join((imported.name, *suffix))
 
     if language in {"javascript", "typescript"}:
+        if imported.kind == "dynamic":
+            return ".".join((imported.source, *suffix))
         base = imported.source if imported.kind == "namespace" else imported.name
         return ".".join((base, *suffix))
 

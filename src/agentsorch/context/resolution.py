@@ -7564,6 +7564,11 @@ def evaluate_requirement_satisfaction(
     matched_sources = {
         capability: capability_sources[capability] for capability in matched_capabilities
     }
+    relationship_corroboration = _corroborated_direct_requirement_relationships(
+        candidate,
+        requirement,
+        corroborating_candidates=corroborating_candidates,
+    )
     alignment_score, alignment_source = _effective_requirement_alignment(
         candidate,
         requirement,
@@ -7573,6 +7578,13 @@ def evaluate_requirement_satisfaction(
         governed_grounding_refs=governed_grounding_refs,
         native_need_evaluation=native_need_evaluation,
     )
+    if relationship_corroboration:
+        strongest = max(
+            relationship_corroboration,
+            key=lambda item: (item[0].confidence, item[0].type, item[0].target),
+        )
+        alignment_score = min(1.0, max(0.0, strongest[0].confidence))
+        alignment_source = f"corroborated_relationship:{strongest[0].type}"
     query_support = _evaluate_query_intent_support(candidate, query)
     need_relevance_eligible = evaluation.relevance_eligible
     if native_need_evaluation and query_plan is None:
@@ -7594,6 +7606,12 @@ def evaluate_requirement_satisfaction(
         governed_grounding_refs=governed_grounding_refs,
         native_need_evaluation=native_need_evaluation,
     )
+    if relationship_corroboration:
+        grounded = True
+        grounding_sources = tuple(
+            sorted({source_ref for _, source_ref in relationship_corroboration})
+        )
+        grounding_reason = "corroborated_canonical_relationship"
     authority_eligible = not evaluation.excluded
     # Trust remains an auditable ordering dimension. Existing policy has no
     # universal minimum-trust threshold, so low trust alone is not exclusion.
@@ -7639,6 +7657,7 @@ def evaluate_requirement_satisfaction(
             "explicit_reference_resolution",
             "grounded_query_signal_observed",
             "compatible_relationship",
+            "corroborated_canonical_relationship",
             "requested_identifier_observed",
             "governed_reusable_evidence",
         }
@@ -7664,6 +7683,11 @@ def evaluate_requirement_satisfaction(
         f"capability_corroborated_same_source:{capability}:{','.join(candidate_ids)}"
         for capability, candidate_ids in sorted(capability_corroboration.items())
         if capability in matched_capabilities
+    )
+    reasons.extend(
+        "relationship_corroborated_canonical_target:"
+        f"{relationship.type}:{source_ref}"
+        for relationship, source_ref in relationship_corroboration
     )
     return RequirementSatisfaction(
         satisfied=rejection_reason is None,
@@ -7860,6 +7884,57 @@ def _candidate_source_snapshot_key(
         source_checksum,
         candidate.knowledge_type,
     )
+
+
+def _corroborated_direct_requirement_relationships(
+    candidate: EvidenceCandidate,
+    requirement: EvidenceRequirement,
+    *,
+    corroborating_candidates: tuple[EvidenceCandidate, ...],
+) -> tuple[tuple[EvidenceRelationship, str], ...]:
+    """Ground direct test relations only when another canonical source proves the target."""
+
+    if candidate.knowledge_type != "tests" or requirement.knowledge_type != "tests":
+        return ()
+    coordinates = _candidate_repository_coordinates(
+        candidate,
+        current_repository=None,
+    )
+    if coordinates is None or candidate.revision is None:
+        return ()
+    repository, _ = coordinates
+    if not str(candidate.metadata.get("source_checksum", "")).strip():
+        return ()
+
+    corroborated: list[tuple[EvidenceRelationship, str]] = []
+    for relationship in candidate.relationships:
+        if relationship.type != "tests":
+            continue
+        reference, reason = _resolve_repository_relationship_target(
+            candidate,
+            relationship.target,
+            current_repository=repository,
+            current_revision=candidate.revision,
+        )
+        if reference is None or reason != "canonical_repository_target":
+            continue
+        eligible_targets = tuple(
+            item
+            for item in corroborating_candidates
+            if item.provider == candidate.provider
+            and item.source_identity != candidate.source_identity
+            and item.knowledge_type == "code"
+            and item.revision == candidate.revision
+            and str(item.metadata.get("source_checksum", "")).strip()
+        )
+        matches, ambiguous_count = _filter_repository_source_candidates(
+            eligible_targets,
+            reference,
+        )
+        if ambiguous_count or not matches:
+            continue
+        corroborated.append((relationship, matches[0].source_identity))
+    return tuple(corroborated)
 
 
 def _effective_requirement_capabilities(

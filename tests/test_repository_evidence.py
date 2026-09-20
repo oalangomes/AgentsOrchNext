@@ -12,6 +12,7 @@ from agentsorch.knowledge.repository.evidence import (
     SectionEvidence,
     StructureEvidence,
     SymbolEvidence,
+    TestTargetEvidence as RepositoryTestTargetEvidence,
 )
 from agentsorch.knowledge.repository.framework import EventEvidence, RouteEvidence
 from agentsorch.knowledge.repository.imports import ImportEvidence
@@ -141,6 +142,16 @@ def test_knowledge_evidence_mapping_round_trip_is_lossless() -> None:
                     kind="member_call",
                     line=22,
                     resolution="import_binding",
+                ),
+            ),
+            test_targets=(
+                RepositoryTestTargetEvidence(
+                    target_source="./OrderRepository.js",
+                    target_symbol="findHistory",
+                    binding="repository",
+                    import_line=1,
+                    call_line=22,
+                    resolution="dynamic_import_binding",
                 ),
             ),
         ),

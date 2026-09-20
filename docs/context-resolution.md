@@ -374,10 +374,16 @@ the Need whose query produced the candidate, but retrieval membership is never
 grounding by itself. Reusable evidence must demonstrate bounded query support.
 An ungrounded requested identifier remains ungrounded unless candidate evidence
 actually observes it; its absence does not veto independent grounding from an
-observed governed repository signal. Compatible relationships may provide
-grounding only for the Need causally associated with the expansion, and never
-confer authority, trust or capability by themselves. Generic aligned or
-authoritative evidence for one Need cannot close another Need.
+observed governed repository signal. Compatible relationships reached through governed expansion may provide
+grounding only for the Need causally associated with that expansion, and never
+confer authority, trust or capability by themselves. A direct canonical
+`tests` relationship on a test candidate is also insufficient by itself: it
+may contribute alignment and grounding only when its repository-local target is
+deterministically resolved and corroborated by another canonical `code`
+candidate from the same provider/revision snapshot. This cross-source check
+preserves self-grounding protection without making relationship traversal
+mandatory. Generic aligned or authoritative evidence for one Need cannot close
+another Need.
 
 Three scores have deliberately separate contracts. `EvidenceCandidate.score`
 is the provider-native retrieval score used by ranking.

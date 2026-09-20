@@ -8,7 +8,7 @@ from typing import Any
 
 
 FROZEN_PROJECTION_FINGERPRINT = (
-    "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
+    "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec"
 )
 FROZEN_PROVIDERS = ["solr-knowledge", "repository-knowledge", "github-issues"]
 # Benchmark 006 currently authorizes no runtime reason for considering a provider

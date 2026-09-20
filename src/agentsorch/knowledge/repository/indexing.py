@@ -73,6 +73,8 @@ class KnowledgeProvenance:
     source_checksum: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize canonical source provenance."""
+
         return asdict(self)
 
 
@@ -127,6 +129,8 @@ class KnowledgeDocument:
             object.__setattr__(self, "metadata", metadata)
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this canonical knowledge document."""
+
         return {
             "id": self.id,
             "source_type": self.source_type,
@@ -157,6 +161,8 @@ class KnowledgeDocument:
 
 @dataclass(frozen=True)
 class SymbolSpan:
+    """One deterministic source-symbol span used for chunking."""
+
     name: str
     symbol_type: str
     line_start: int
@@ -166,13 +172,18 @@ class SymbolSpan:
 class SymbolExtractor(Protocol):
     """Language-specific symbol extraction extension point."""
 
-    def extract(self, content: str) -> tuple[SymbolSpan, ...]: ...
+    def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        """Extract symbol spans from source content."""
+
+        ...
 
 
 class PythonSymbolExtractor:
     """Extract top-level Python functions and classes with the standard-library AST."""
 
     def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+        """Extract top-level Python function and class spans."""
+
         try:
             tree = ast.parse(content)
         except (SyntaxError, ValueError):
@@ -197,12 +208,16 @@ class PythonSymbolExtractor:
 
 @dataclass(frozen=True)
 class ClassificationRule:
+    """Map one repository path pattern to a knowledge type."""
+
     pattern: str
     knowledge_type: str
 
 
 @dataclass(frozen=True)
 class TechnicalRoleRule:
+    """Map one deterministic source token to a technical role."""
+
     token: str
     role: str
 
@@ -414,10 +429,14 @@ class RepositoryIndexConfig:
 
 @dataclass(frozen=True)
 class DocumentUpdate:
+    """Represent one canonical document replacement during incremental indexing."""
+
     previous_document_id: str
     document: KnowledgeDocument
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize one incremental document update."""
+
         return {
             "previous_document_id": self.previous_document_id,
             "document": self.document.to_mapping(),
@@ -426,6 +445,8 @@ class DocumentUpdate:
 
 @dataclass(frozen=True)
 class RemovedKnowledgeDocument:
+    """Retain canonical identity for a document removed from the repository."""
+
     id: str
     source_ref: str
     chunk_ref: str
@@ -435,6 +456,8 @@ class RemovedKnowledgeDocument:
 
     @classmethod
     def from_document(cls, document: KnowledgeDocument) -> RemovedKnowledgeDocument:
+        """Create removal evidence from an existing canonical document."""
+
         return cls(
             id=document.id,
             source_ref=document.source_ref,
@@ -445,11 +468,15 @@ class RemovedKnowledgeDocument:
         )
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize removed-document identity."""
+
         return asdict(self)
 
 
 @dataclass(frozen=True)
 class RepositoryIndexChanges:
+    """Summarize deterministic additions, updates, removals and unchanged documents."""
+
     added: tuple[KnowledgeDocument, ...] = ()
     updated: tuple[DocumentUpdate, ...] = ()
     removed: tuple[RemovedKnowledgeDocument, ...] = ()
@@ -457,6 +484,8 @@ class RepositoryIndexChanges:
     removal_detection_complete: bool = True
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the incremental repository-index change set."""
+
         return {
             "added": [item.to_mapping() for item in self.added],
             "updated": [item.to_mapping() for item in self.updated],
@@ -468,6 +497,8 @@ class RepositoryIndexChanges:
 
 @dataclass(frozen=True)
 class RepositoryIndexTelemetry:
+    """Record bounded deterministic telemetry for one repository indexing run."""
+
     repository: str
     revision: str
     files_discovered: int
@@ -496,6 +527,8 @@ class RepositoryIndexTelemetry:
     duration_ms: int
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize repository indexing telemetry."""
+
         payload = asdict(self)
         payload["source_coverage"] = self.source_coverage.to_mapping()
         return payload
@@ -503,6 +536,8 @@ class RepositoryIndexTelemetry:
 
 @dataclass(frozen=True)
 class RepositoryIndexResult:
+    """Return canonical indexed documents, changes and telemetry for one repository."""
+
     repository: str
     branch: str | None
     revision: str
@@ -511,6 +546,8 @@ class RepositoryIndexResult:
     telemetry: RepositoryIndexTelemetry
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize the complete repository indexing result."""
+
         return {
             "repository": self.repository,
             "branch": self.branch,
@@ -542,6 +579,8 @@ class RepositoryIndexer:
         clock: Callable[[], str] = _utc_now,
         timer: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Initialize repository indexing with deterministic extractors and clocks."""
+
         self.config = config or RepositoryIndexConfig()
         self.symbol_extractors: dict[str, SymbolExtractor] = {
             "python": PythonSymbolExtractor(),
@@ -564,6 +603,8 @@ class RepositoryIndexer:
         *,
         previous_documents: Iterable[KnowledgeDocument] = (),
     ) -> RepositoryIndexResult:
+        """Index one repository workspace into canonical knowledge documents."""
+
         started = self.timer()
         root = workspace.resolve(strict=True)
         if not root.is_dir():
@@ -760,6 +801,7 @@ class RepositoryIndexer:
             chunk_line_start=chunk.line_start,
             lexical_content=(lexical.masked_content if lexical is not None else None),
             lexical_identifiers=(lexical.identifiers if lexical is not None else ()),
+            knowledge_type=knowledge_type,
         )
         metadata: dict[str, object] = {
             "chunk_discriminator": chunk.discriminator,
