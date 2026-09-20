@@ -12,6 +12,7 @@ from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     RelationEvidence,
     StructureEvidence,
+    TestedByEvidence,
     TestTargetEvidence,
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence
@@ -229,6 +230,31 @@ def test_canonical_test_target_projects_through_neutral_relation_fields() -> Non
     assert projected["relation_targets"] == ["../services/historyservice.js"]
     assert projected["relation_tokens"] == [
         "tests:../services/historyservice.js"
+    ]
+
+
+def test_derived_tested_by_projects_as_navigation_relation() -> None:
+    evidence = KnowledgeEvidence(
+        relations=RelationEvidence(
+            tested_by=(
+                TestedByEvidence(
+                    test_source="../tests/history.test.js",
+                    derived_from="repository://example/repo/tests/history.test.js",
+                    binding="service",
+                    target_symbol="listHistory",
+                    import_line=4,
+                    call_line=18,
+                ),
+            )
+        )
+    )
+
+    projected = SolrProjectionCompiler().compile(_document(evidence)).to_solr()
+
+    assert projected["relation_types"] == ["tested_by"]
+    assert projected["relation_targets"] == ["../tests/history.test.js"]
+    assert projected["relation_tokens"] == [
+        "tested_by:../tests/history.test.js"
     ]
 
 
