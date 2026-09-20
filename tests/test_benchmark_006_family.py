@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,19 @@ from benchmarks.executor.core import BenchmarkManifestError, build_plan, load_ma
 ROOT = Path(__file__).resolve().parents[1]
 FAMILY = ROOT / "benchmarks" / "006" / "family"
 SHA = "a" * 40
+
+
+
+
+def _runner_module():
+    import importlib.util
+
+    path = FAMILY / "run.py"
+    spec = importlib.util.spec_from_file_location("benchmark_006_family_run", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _module():
@@ -178,3 +193,28 @@ def test_runtime_runners_have_no_ground_truth_dependency() -> None:
         assert "ground-truth.json" not in runner
         assert "GROUND_TRUTH" not in runner
         assert "_ground_truth" not in runner
+
+
+def test_captured_subprocess_failure_preserves_child_diagnostics() -> None:
+    module = _runner_module()
+
+    with pytest.raises(module.BenchmarkError) as error:
+        module._run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys; "
+                    "print('child-stdout'); "
+                    "print('child-stderr', file=sys.stderr); "
+                    "raise SystemExit(7)"
+                ),
+            ],
+            env=os.environ,
+            capture=True,
+        )
+
+    message = str(error.value)
+    assert "exit code 7" in message
+    assert "captured stdout:\nchild-stdout" in message
+    assert "captured stderr:\nchild-stderr" in message
