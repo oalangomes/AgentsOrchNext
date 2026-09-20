@@ -73,25 +73,46 @@ Use `docs/exec-plans/TEMPLATE.md` for material multi-step/architectural work.
 
 ## Required validation
 
-Validation is impact-aware in pull requests.
+Validation is impact-aware locally and in pull requests. Do not run the full
+suite plus the same full suite again with coverage as the normal coder feedback
+loop.
 
-Documentation-only changes must at minimum pass:
+Use the repository-owned local harness:
 
 ```bash
-git diff --check
-python scripts/verify_repository_guidance.py
+# During implementation: changed tests + small invariant/contract feedback.
+python scripts/local_validation.py fast
+
+# Before push: changed tests + deterministic affected CI shard(s), lint/type/build
+# as applicable. Coverage is intentionally left to CI.
+python scripts/local_validation.py pre-push
 ```
 
-Python/runtime changes must at minimum pass:
+Documentation-only changes are reduced automatically to whitespace/guidance
+checks. Python/runtime changes are routed from changed production paths to the
+existing deterministic CI shard partition in `scripts/ci_test_shards.py`.
+Focused AC tests still must be run while implementing when they are narrower or
+more specific than the inferred shard. Legacy exec-plan boilerplate that lists
+plain full pytest followed by full coverage does not by itself require both
+local runs; this root validation policy supersedes that boilerplate unless the
+active issue explicitly requires full local evidence.
+
+Run the expensive local path only when an issue explicitly requires local full
+evidence, when reproducing CI, or when CI is unavailable:
 
 ```bash
-git diff --check
-ruff check src tests
-mypy src/agentsorch
-pytest -q
-pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-python -m build
-python scripts/verify_repository_guidance.py
+python scripts/local_validation.py full
+```
+
+`full` runs one branch-coverage pytest pass (with xdist) rather than a plain
+full pytest followed by a second full coverage pytest. GitHub Actions remains
+the authoritative full-suite, aggregate-coverage and integration gate for pull
+requests and main.
+
+For performance diagnosis, use:
+
+```bash
+python scripts/local_validation.py profile
 ```
 
 Real Solr integration is required when the changed paths affect repository

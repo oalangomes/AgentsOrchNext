@@ -181,21 +181,48 @@ They are development handoffs, not normative product documents.
 
 ## Quality gates
 
-At minimum:
+Use the impact-aware repository harness instead of running the full suite twice
+during the normal coder loop:
 
 ```bash
-git diff --check
-ruff check src tests
-mypy src/agentsorch
-pytest -q
-pytest --cov=agentsorch --cov-branch --cov-report=term-missing -q
-python -m build
-python scripts/verify_repository_guidance.py
+# Iteration feedback.
+python scripts/local_validation.py fast
+
+# Required local gate before push.
+python scripts/local_validation.py pre-push
 ```
 
-Also respect repository-required GitHub Actions.
+The pre-push plan is deterministic: it derives changed paths from the branch and
+worktree, reuses the CI shard partition, runs changed tests plus affected
+regressions, and applies lint/type/build checks when applicable. It does not
+replace task-specific focused AC tests.
 
-Coverage may not regress without explicit technical justification, but coverage percentage is not a substitute for behavioral evidence.
+Legacy exec-plan boilerplate that lists a plain full pytest followed by another
+full coverage pytest is superseded by this root policy. Treat full local
+validation as required only when the active issue explicitly requires that
+evidence, when reproducing CI, or when CI is unavailable.
+
+Do not run local full coverage on every implementation iteration or push. Use it
+only when the active issue explicitly requires local full evidence, when
+reproducing CI, or when GitHub Actions is unavailable:
+
+```bash
+python scripts/local_validation.py full
+```
+
+The full mode executes one pytest branch-coverage pass with xdist, avoiding the
+historical duplicate plain-full + coverage-full execution. GitHub Actions
+remains the authoritative full-suite, aggregate-coverage, package and integration
+gate for pull requests and main.
+
+For diagnosing slow tests:
+
+```bash
+python scripts/local_validation.py profile
+```
+
+Coverage may not regress without explicit technical justification, but coverage
+percentage is not a substitute for behavioral evidence.
 
 ## Security
 

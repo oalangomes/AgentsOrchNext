@@ -37,6 +37,8 @@ permission:
     "pytest *": allow
     "python -m build*": allow
     "python scripts/verify_repository_guidance.py*": allow
+    "python scripts/local_validation.py*": allow
+    ".venv/bin/python scripts/local_validation.py*": allow
     ".venv/bin/python -m pytest*": allow
   skill:
     "*": deny
@@ -196,7 +198,9 @@ authoritative for AgentsOrch semantics.
    canonical-symbol duplication and module/package collisions;
 4. use `agentsorch-architecture-guardian` in REVIEW/AUDIT when available, or
    apply the canonical skill's same review contract directly;
-5. run the required quality gates from `AGENTS.md` / `CODEX_RULES.md`;
+5. run `python scripts/local_validation.py pre-push` plus any narrower
+   task-specific AC tests; do not run local `full` unless the task explicitly
+   requires full local evidence, CI reproduction, or CI is unavailable;
 6. prove negative assertions, not only success paths;
 7. ensure the PR body can map each applicable AC to concrete evidence;
 8. do not mark an ADR/issue IMPLEMENTED solely from documentation, file presence
