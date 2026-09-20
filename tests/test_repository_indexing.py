@@ -274,6 +274,10 @@ def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
         "});\n",
         encoding="utf-8",
     )
+    (tmp_path / "src" / "historyService.js").write_text(
+        "export const listHistory = async () => [];\n",
+        encoding="utf-8",
+    )
     (tmp_path / "src" / "loader.js").write_text(
         "const service = await import('./historyService.js');\n"
         "service.listHistory();\n",
@@ -287,8 +291,11 @@ def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
     test_documents = [
         item for item in result.documents if item.path == "tests/history.test.js"
     ]
-    production_documents = [
+    loader_documents = [
         item for item in result.documents if item.path == "src/loader.js"
+    ]
+    service_documents = [
+        item for item in result.documents if item.path == "src/historyService.js"
     ]
     test_targets = [
         relation
@@ -301,9 +308,22 @@ def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
     assert test_targets[0].binding == "service"
     assert test_targets[0].target_symbol == "listHistory"
     assert test_targets[0].resolution == "dynamic_import_binding"
+
+    tested_by = [
+        relation
+        for document in service_documents
+        for relation in document.evidence.relations.tested_by
+    ]
+    assert tested_by
+    assert {item.test_source for item in tested_by} == {
+        "../tests/history.test.js"
+    }
+    assert all(item.resolution == "inverse_of_tests" for item in tested_by)
+
     assert all(
         not document.evidence.relations.test_targets
-        for document in production_documents
+        and not document.evidence.relations.tested_by
+        for document in loader_documents
     )
 
 
