@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "sapcomm-development",
+  "availability": "github",
+  "repository": "oalangomes/sapcomm",
+  "revision": "e16c79ad3179a7286b014d8dde8fe53a134caffa",
+  "source_identity": {
+    "kind": "git-root-tree-v1",
+    "tree_oid": "11ce9725d9434766847264023576a1c028c2c197",
+    "checksum": "sha256:34ba65e9070181389e3d751fecb4e821dcfbf7fbe1e28bd68012c3b4054cbc07"
+  },
+  "ground_truth": "ground_truth/development.yaml",
+  "holdout": false
+}
