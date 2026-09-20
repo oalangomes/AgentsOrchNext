@@ -12,7 +12,7 @@ from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
     RelationEvidence,
     StructureEvidence,
-    TestTargetEvidence,
+    TestTargetEvidence as RepositoryTestTargetEvidence,
 )
 from agentsorch.knowledge.repository.imports import ImportEvidence
 from agentsorch.knowledge.repository.indexing import (
@@ -238,7 +238,7 @@ def test_canonical_test_target_projects_as_backend_neutral_tests_relation() -> N
     evidence = KnowledgeEvidence(
         relations=RelationEvidence(
             test_targets=(
-                TestTargetEvidence(
+                RepositoryTestTargetEvidence(
                     target_source="../services/historyService.js",
                     target_symbol="listHistory",
                     binding="service",
