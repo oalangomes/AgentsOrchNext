@@ -1,0 +1,607 @@
+schema_version: 1
+benchmark_id: sap-commerce-retrieval-v1
+dataset: development
+corpus:
+  repository: oalangomes/sapcomm
+  revision: e16c79ad3179a7286b014d8dde8fe53a134caffa
+status: development-gt
+notes:
+  - Ground Truth is evaluator-only and arm-neutral.
+  - hybris/ and core-customize/ mirrors are acceptable alternatives when both prove the same fact.
+  - No scenario requires S9 process semantics or S8 transitive inheritance.
+scenarios:
+  - id: type-global-redirect
+    family: type-system
+    demand: >-
+      Precisamos alterar o cadastro de redirecionamentos globais. Mostre onde o tipo
+      GlobalRedirect é definido, quais atributos estruturam a origem e o destino da
+      regra e qual extensão é dona dessa definição.
+    requirements:
+      - id: type-definition
+        required: true
+        source_family: items-xml
+        fact:
+          description: GlobalRedirect is declared as a SAP Commerce item type extending GenericItem.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+      - id: redirect-attributes
+        required: true
+        source_family: items-xml
+        fact:
+          description: GlobalRedirect declares oldUrl and newUrl attributes in the type system.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+
+  - id: type-contingency-order-relation
+    family: type-system
+    demand: >-
+      Precisamos entender como contingências ficam ligadas a pedidos. Mostre a relação
+      canônica entre ClaroContingency e AbstractOrder, incluindo os lados e cardinalidades.
+    requirements:
+      - id: relation-definition
+        required: true
+        source_family: items-xml
+        fact:
+          description: ClaroContingencyRelation links ClaroContingency to AbstractOrder.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+      - id: relation-ends
+        required: true
+        source_family: items-xml
+        fact:
+          description: The relation exposes claroContingencyList on the source side and abstractOrder on the target side.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+
+  - id: type-convergente-product-description
+    family: type-system
+    demand: >-
+      Precisamos alterar a configuração da página de descrição de produto convergente.
+      Mostre o tipo ProductDescriptionPage e os atributos principais que configuram essa página.
+    requirements:
+      - id: page-type
+        required: true
+        source_family: items-xml
+        fact:
+          description: ProductDescriptionPage is a declared SAP Commerce item type.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml
+          - core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml
+      - id: page-config-attributes
+        required: true
+        source_family: items-xml
+        fact:
+          description: ProductDescriptionPage declares pdpConfigName and presentation-related page attributes.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml
+          - core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml
+
+  - id: spring-ddd-converter
+    family: spring
+    demand: >-
+      Como a conversão de DDD é registrada no Spring e qual populator participa da composição?
+    requirements:
+      - id: populator-bean
+        required: true
+        source_family: spring
+        fact:
+          description: defaultDddPopulator is wired to com.claro.facades.converters.populators.DddPopulator and exposed through dddPopulator.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+      - id: converter-composition
+        required: true
+        source_family: spring
+        fact:
+          description: dddConverter is composed from the abstractPopulatingConverter pattern in the same Spring wiring.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+
+  - id: spring-claro-product-populator
+    family: spring
+    demand: >-
+      Onde o ClaroProductPopulator é registrado e quais dependências Spring fazem parte da composição?
+    requirements:
+      - id: product-populator-bean
+        required: true
+        source_family: spring
+        fact:
+          description: defaultClaroProductPopulator is wired to ClaroProductPopulator and aliased as claroProductPopulator.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+      - id: product-populator-facade-ref
+        required: true
+        source_family: spring
+        fact:
+          description: The product populator bean references defaultClaroProductFacade.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+
+  - id: spring-convergente-product-conversion
+    family: spring
+    demand: >-
+      Como a transformação de produto convergente é composta no Spring, incluindo o
+      populator e o converter de ProductDTO?
+    requirements:
+      - id: convergente-populator-bean
+        required: true
+        source_family: spring
+        fact:
+          description: convergenteProductPopulator is wired to DefaultClaroConvergenteProductPopulator.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+          - core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+      - id: convergente-converter
+        required: true
+        source_family: spring
+        fact:
+          description: convergenteProductDTOConverter is declared as an abstractPopulatingConverter composition.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+          - core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+
+  - id: impex-user-group-structure
+    family: impex
+    demand: >-
+      Qual estrutura este ImpEx usa para criar o grupo de clientes e quais tipos
+      adicionais ele declara em seus headers?
+    requirements:
+      - id: usergroup-header
+        required: true
+        source_family: impex
+        fact:
+          description: The ImpEx declares an INSERT_UPDATE Usergroup header with uid and group membership semantics.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex
+      - id: customer-address-headers
+        required: true
+        source_family: impex
+        fact:
+          description: The same ImpEx declares Customer and Address operation headers without requiring raw data rows.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex
+
+  - id: impex-country-region-structure
+    family: impex
+    demand: >-
+      Como o carregamento comum declara países e regiões e qual vínculo estrutural
+      entre Region e Country aparece no ImpEx?
+    requirements:
+      - id: country-header
+        required: true
+        source_family: impex
+        fact:
+          description: The ImpEx declares an INSERT_UPDATE Country header keyed by isocode.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/countries.impex
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/countries.impex
+      - id: region-header
+        required: true
+        source_family: impex
+        fact:
+          description: The ImpEx declares Region with a country(isocode) reference and unique region isocode.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/countries.impex
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/countries.impex
+
+  - id: occ-product-search
+    family: occ-api
+    demand: >-
+      Onde a busca de produtos OCC é exposta e quais dependências de facade participam
+      da implementação do controller?
+    requirements:
+      - id: product-route
+        required: true
+        source_family: java-controller
+        fact:
+          description: ProductsController exposes the base /{baseSiteId}/products route and a GET /search endpoint.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+      - id: product-facade-dependencies
+        required: true
+        source_family: java-controller
+        fact:
+          description: ProductsController declares product-oriented facade dependencies including productSearchFacade and TMA product facades.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+
+  - id: occ-order-lookup
+    family: occ-api
+    demand: >-
+      Onde a consulta de pedido por usuário é exposta no OCC e quais facades de pedido
+      o controller usa?
+    requirements:
+      - id: order-route
+        required: true
+        source_family: java-controller
+        fact:
+          description: OrdersController exposes /users/{userId}/orders/{code} under the base-site route.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
+      - id: order-facades
+        required: true
+        source_family: java-controller
+        fact:
+          description: OrdersController declares orderFacade, claroOrderFacade and OMS/order-related dependencies.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java
+
+  - id: occ-convergente-product
+    family: occ-api
+    demand: >-
+      Como os produtos convergentes são expostos no OCC e qual facade é a entrada
+      principal do controller?
+    requirements:
+      - id: convergente-route
+        required: true
+        source_family: java-controller
+        fact:
+          description: ConvergenteProductController exposes /{baseSiteId}/convergente/products and product GET routes.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
+      - id: convergente-facade-dependency
+        required: true
+        source_family: java-controller
+        fact:
+          description: ConvergenteProductController injects convergenteProductFacade as a product-domain dependency.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/convergente/ConvergenteProductController.java
+
+  - id: populator-ddd
+    family: populator-converter
+    demand: >-
+      Como DddModel é transformado em DddData e onde essa transformação é registrada?
+    requirements:
+      - id: ddd-populator-contract
+        required: true
+        source_family: java
+        fact:
+          description: DddPopulator directly implements Populator with DddModel/DddData-bounded source and target type parameters.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java
+          - core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java
+      - id: ddd-populator-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: DddPopulator is registered as defaultDddPopulator and participates in dddConverter composition.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+
+  - id: populator-product
+    family: populator-converter
+    demand: >-
+      Como ProductModel é transformado em ProductData pelo código customizado e como
+      o populator é registrado?
+    requirements:
+      - id: product-populator-contract
+        required: true
+        source_family: java
+        fact:
+          description: ClaroProductPopulator directly implements Populator<ProductModel, ProductData>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java
+          - core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java
+      - id: product-populator-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: ClaroProductPopulator is wired as defaultClaroProductPopulator with a ClaroProductFacade dependency.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+
+  - id: populator-convergente-product
+    family: populator-converter
+    demand: >-
+      Como ProductData é transformado em ProductDTO na frente convergente e qual
+      composição Spring registra essa transformação?
+    requirements:
+      - id: convergente-populator-contract
+        required: true
+        source_family: java
+        fact:
+          description: DefaultClaroConvergenteProductPopulator directly implements Populator<ProductData, ProductDTO>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/src/com/convergente/mapping/product/DefaultClaroConvergenteProductPopulator.java
+          - core-customize/hybris/bin/custom/claro/claroconvergente/src/com/convergente/mapping/product/DefaultClaroConvergenteProductPopulator.java
+      - id: convergente-populator-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: convergenteProductPopulator and convergenteProductDTOConverter are declared in the convergente Spring composition.
+        acceptable_sources:
+          - hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+          - core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml
+
+  - id: interceptor-pdt-row
+    family: interceptor
+    demand: >-
+      Qual interceptor valida PDTRow, qual tipo ele intercepta e onde o comportamento
+      é registrado no Spring?
+    requirements:
+      - id: pdt-validator-contract
+        required: true
+        source_family: java
+        fact:
+          description: ClaroPDTRowValidateInterceptor directly implements ValidateInterceptor<PDTRowModel>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroPDTRowValidateInterceptor.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroPDTRowValidateInterceptor.java
+      - id: pdt-validator-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: claroPdtRowValidateInterceptor is registered in clarocore Spring configuration.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: interceptor-global-redirect
+    family: interceptor
+    demand: >-
+      Quais interceptors atuam sobre GlobalRedirect nas fases de preparação e remoção,
+      e onde eles são mapeados para o tipo?
+    requirements:
+      - id: global-redirect-prepare
+        required: true
+        source_family: java
+        fact:
+          description: GlobalRedirectPrepareInterceptor directly implements PrepareInterceptor<GlobalRedirectModel>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectPrepareInterceptor.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectPrepareInterceptor.java
+      - id: global-redirect-remove
+        required: true
+        source_family: java
+        fact:
+          description: GlobalRedirectRemoveInterceptor directly implements RemoveInterceptor<GlobalRedirectModel>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectRemoveInterceptor.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectRemoveInterceptor.java
+      - id: global-redirect-interceptor-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: Spring InterceptorMapping beans bind the prepare and remove interceptors to typeCode GlobalRedirect.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: event-global-redirect
+    family: events
+    demand: >-
+      Quem consome GlobalRedirectInterceptorEvent e onde esse listener é registrado?
+    requirements:
+      - id: global-redirect-listener
+        required: true
+        source_family: java
+        fact:
+          description: GlobalRedirectEventListener directly extends AbstractEventListener<GlobalRedirectInterceptorEvent>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java
+      - id: global-redirect-listener-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: globalRedirectEventListener is registered in clarocore Spring wiring.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: event-plan-focus-cache
+    family: events
+    demand: >-
+      Qual listener reage ao evento de invalidação do cache de foco de plano e qual
+      estratégia ele recebe no Spring?
+    requirements:
+      - id: plan-focus-listener
+        required: true
+        source_family: java
+        fact:
+          description: EvictPlanFocusCacheEventListener directly extends AbstractEventListener<EvictFocusPlanCacheEvent>.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictPlanFocusCacheEventListener.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictPlanFocusCacheEventListener.java
+      - id: plan-focus-listener-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: evictPlanFocusCacheEventListener is wired with focusPlanCacheStrategy.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: solr-device-stamp-visibility
+    family: sap-solr
+    demand: >-
+      Como a propriedade isShownSelo entra no índice de produto e qual provider
+      resolve seu valor?
+    requirements:
+      - id: indexed-property
+        required: true
+        source_family: impex
+        fact:
+          description: A SolrIndexedProperty row declares isShownSelo as a boolean indexed property with claroProductIsShownSeloResolver.
+        acceptable_sources:
+          - hybris/config/impex/device-stamps-solr.impex
+          - core-customize/hybris/config/impex/device-stamps-solr.impex
+      - id: value-provider
+        required: true
+        source_family: spring
+        fact:
+          description: claroProductIsShownSeloResolver is a Spring bean backed by ClaroProductIsShownSeloResolver.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: solr-base-product-code
+    family: sap-solr
+    demand: >-
+      Como baseProductCode é configurado como campo indexado e qual value provider
+      é declarado para esse campo?
+    requirements:
+      - id: base-product-indexed-property
+        required: true
+        source_family: impex
+        fact:
+          description: SolrIndexedProperty declares baseProductCode as a string field using tmaPricePoVariantBaseProductCodeResolver.
+        acceptable_sources:
+          - hybris/config/impex/Release03.1.1/solr-base-product.impex
+          - core-customize/hybris/config/impex/Release03.1.1/solr-base-product.impex
+
+  - id: solr-claro-product-facet-config
+    family: sap-solr
+    demand: >-
+      Qual FacetSearchConfig governa o índice de ClaroProduct e a qual indexed type
+      essa configuração aponta?
+    requirements:
+      - id: facet-search-config
+        required: true
+        source_family: impex
+        fact:
+          description: A SolrFacetSearchConfig for ClaroProduct is declared with its index configuration and index name prefix.
+        acceptable_sources:
+          - hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
+          - core-customize/hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
+          - hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
+          - core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
+      - id: facet-indexed-type
+        required: true
+        source_family: impex
+        fact:
+          description: The facet-search configuration references the ClaroProduct indexed type.
+        acceptable_sources:
+          - hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
+          - core-customize/hybris/config/impex/Release03/Deploy-20210929/solr_claro_product.impex
+          - hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
+          - core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex
+
+  - id: cross-global-redirect-lifecycle
+    family: cross-source
+    demand: >-
+      Explique como GlobalRedirect é modelado e quais componentes customizados reagem
+      à criação, atualização e remoção desse tipo, incluindo o listener de evento e o
+      wiring necessário.
+    requirements:
+      - id: global-redirect-type
+        required: true
+        source_family: items-xml
+        fact:
+          description: GlobalRedirect and its oldUrl/newUrl attributes are defined in the type system.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+      - id: global-redirect-interceptors
+        required: true
+        source_family: java
+        fact:
+          description: Direct PrepareInterceptor and RemoveInterceptor implementations target GlobalRedirectModel.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectPrepareInterceptor.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectPrepareInterceptor.java
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectRemoveInterceptor.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/GlobalRedirectRemoveInterceptor.java
+      - id: global-redirect-event-listener
+        required: true
+        source_family: java
+        fact:
+          description: GlobalRedirectEventListener directly consumes GlobalRedirectInterceptorEvent.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java
+          - core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java
+      - id: global-redirect-wiring
+        required: true
+        source_family: spring
+        fact:
+          description: Spring registers the GlobalRedirect interceptors/mappings and globalRedirectEventListener.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+
+  - id: cross-product-presentation-occ
+    family: cross-source
+    demand: >-
+      Explique o caminho da presentation de Product desde a definição no Type System,
+      passando pela transformação para ProductData, até o endpoint OCC de produto.
+    requirements:
+      - id: product-presentation-relation
+        required: true
+        source_family: items-xml
+        fact:
+          description: ProductToClaroPresentation defines the Product-to-ClaroPresentation relation and the presentation qualifier.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+      - id: presentation-population
+        required: true
+        source_family: java
+        fact:
+          description: ClaroProductPopulator reads ProductModel.presentation and writes presentation data into ProductData.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java
+          - core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java
+      - id: product-populator-registration
+        required: true
+        source_family: spring
+        fact:
+          description: ClaroProductPopulator is registered and connected to the product facade in Spring.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml
+      - id: product-occ-endpoint
+        required: true
+        source_family: java-controller
+        fact:
+          description: ProductsController exposes the OCC product endpoint under /{baseSiteId}/products/{productCode}.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+          - core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java
+
+  - id: cross-product-selo-solr
+    family: cross-source
+    demand: >-
+      Explique como o atributo isShownSelo do Product é definido e levado ao índice,
+      incluindo o provider Spring responsável pelo valor.
+    requirements:
+      - id: product-selo-attribute
+        required: true
+        source_family: items-xml
+        fact:
+          description: Product declares the isShownSelo boolean attribute in the type system.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-items.xml
+      - id: product-selo-indexed-property
+        required: true
+        source_family: impex
+        fact:
+          description: SolrIndexedProperty declares isShownSelo and assigns claroProductIsShownSeloResolver.
+        acceptable_sources:
+          - hybris/config/impex/device-stamps-solr.impex
+          - core-customize/hybris/config/impex/device-stamps-solr.impex
+      - id: product-selo-provider
+        required: true
+        source_family: spring
+        fact:
+          description: Spring registers claroProductIsShownSeloResolver with the concrete ClaroProductIsShownSeloResolver class.
+        acceptable_sources:
+          - hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
+          - core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml
