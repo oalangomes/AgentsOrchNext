@@ -8,6 +8,7 @@ authoritative full-suite/coverage/integration gate for pull requests.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import shlex
 import subprocess
@@ -328,8 +329,13 @@ def _run_action(action: dict[str, Any]) -> None:
         argv.append("-q")
 
     workers = action["workers"]
-    if workers:
+    if workers and importlib.util.find_spec("xdist") is not None:
         argv.extend(["-n", workers, "--dist=worksteal"])
+    elif workers:
+        print(
+            "pytest-xdist is not installed; running serial. "
+            "Reinstall development extras with: python -m pip install -e '.[dev]'"
+        )
     argv.extend(selectors)
 
     if not selectors and not action["coverage"] and not action["profile"]:
