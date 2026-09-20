@@ -391,3 +391,181 @@ def test_non_subject_semantic_origins_cannot_gain_need_alignment(origin: str) ->
     assert decision.grounded is True
     assert decision.alignment_score == 0.0
     assert decision.satisfied is False
+
+
+def _decomposed_identifier_plan() -> ContextQueryPlan:
+    observed = _observed_signal()
+    raw = QuerySignal(
+        value="get_medication_history",
+        type="semantic",
+        classification="semantic_term",
+        priority=96,
+        weight=0.96,
+        origin="context_need_subject",
+        source="user",
+        section="functional_objective",
+        signals=("explicit_identifier",),
+    )
+    medication = _semantic_signal("medication")
+    history = _semantic_signal("history")
+    signals = (observed, raw, medication, history)
+    return ContextQueryPlan(
+        id="fixed-candidate-decomposed-identifier-plan",
+        context_need_ref="need-implementation",
+        strategy=QueryPlanningStrategySelection(
+            requested="deterministic",
+            selected="deterministic",
+            reason="decomposed identifier semantic alignment proof",
+        ),
+        query=ContextQuery(
+            exact_terms=(observed.value,),
+            semantic_terms=(raw.value, medication.value, history.value),
+            signals=signals,
+        ),
+        signal_provenance=(
+            ContextQuerySignalProvenance(
+                signal_index=0,
+                knowledge_kind="observed_repository",
+                grounding="grounded",
+                source_ref="repository-source:observer",
+                grounding_evidence_ref="repository-source:observer",
+                pass_index=0,
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=1,
+                knowledge_kind="planner_inferred_alias",
+                grounding="ungrounded",
+                source_ref="context-need:implementation",
+                pass_index=0,
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=2,
+                knowledge_kind="context_need_semantic",
+                grounding="ungrounded",
+                source_ref="context-need:implementation",
+                pass_index=0,
+            ),
+            ContextQuerySignalProvenance(
+                signal_index=3,
+                knowledge_kind="context_need_semantic",
+                grounding="ungrounded",
+                source_ref="context-need:implementation",
+                pass_index=0,
+            ),
+        ),
+        provenance=ContextQueryPlanProvenance(
+            source="deterministic",
+            input_refs=("context-need:implementation",),
+        ),
+        input_digest="sha256:fixed-candidate-decomposed-identifier",
+        signal_groups=(
+            QuerySignalGroup(
+                id="observed-repository-branch",
+                operator="any",
+                signal_indexes=(0,),
+                source_refs=("repository-source:observer",),
+                pass_index=0,
+            ),
+            QuerySignalGroup(
+                id="context-need-semantic-branch",
+                operator="all",
+                signal_indexes=(2, 3),
+                source_refs=("context-need:implementation",),
+                pass_index=0,
+                derived_from=("get_medication_history",),
+            ),
+            QuerySignalGroup(
+                id="need-broad",
+                operator="any",
+                signal_indexes=(1,),
+                source_refs=("context-need:implementation",),
+                pass_index=0,
+            ),
+        ),
+        schema_version=3,
+    )
+
+
+def _decomposed_candidate(*, match_raw: bool, match_components: bool) -> EvidenceCandidate:
+    plan = _decomposed_identifier_plan()
+    observed, raw, medication, history = plan.query.signals
+    matches = [
+        QueryMatchEvidence(
+            signal=observed,
+            match_type="exact_structural",
+            channels=("identifier_symbol",),
+            matched_values=(observed.value,),
+            source_ref="repository-source:controller",
+            strength=0.95,
+            normalized_contribution=0.95,
+        )
+    ]
+    if match_raw:
+        matches.append(
+            QueryMatchEvidence(
+                signal=raw,
+                match_type="semantic",
+                channels=("semantic_content",),
+                matched_values=(raw.value,),
+                source_ref="repository-source:controller",
+                strength=0.9,
+                normalized_contribution=0.9,
+            )
+        )
+    if match_components:
+        matches.extend(
+            QueryMatchEvidence(
+                signal=signal,
+                match_type="semantic",
+                channels=("semantic_content",),
+                matched_values=(signal.value,),
+                source_ref="repository-source:controller",
+                strength=0.8,
+                normalized_contribution=0.8,
+            )
+            for signal in (medication, history)
+        )
+    return EvidenceCandidate(
+        id="candidate:repository-source:controller",
+        provider="fixed-fixture",
+        source="src/medication.py",
+        source_ref="repository-source:controller",
+        knowledge_type="code",
+        content="medication history implementation",
+        score=0.95,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value=observed.value,
+                source_ref="repository-source:controller",
+            ),
+        ),
+        query_matches=tuple(matches),
+    )
+
+
+def test_decomposed_need_components_can_align_without_raw_identifier_match() -> None:
+    decision = _evaluate(
+        _decomposed_candidate(match_raw=False, match_components=True),
+        _decomposed_identifier_plan(),
+    )
+
+    assert decision.grounded is True
+    assert decision.alignment_score == 0.8
+    assert decision.alignment_source == "query_signal_groups"
+    assert decision.satisfied is True
+
+
+def test_raw_identifier_match_alone_cannot_grant_decomposed_need_alignment() -> None:
+    decision = _evaluate(
+        _decomposed_candidate(match_raw=True, match_components=False),
+        _decomposed_identifier_plan(),
+    )
+
+    assert decision.grounded is True
+    assert decision.alignment_score == 0.0
+    assert decision.satisfied is False
+    assert decision.rejection_reason == "insufficient_alignment"
