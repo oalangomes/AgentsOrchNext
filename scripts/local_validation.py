@@ -338,13 +338,13 @@ def _print_timing_summary(
 ) -> None:
     print("\nLocal validation timing summary")
     print(f"  mode: {mode}")
+    width = max((len(label) for label, _, _ in timings), default=5)
     if not timings:
         print("  no actions executed")
     else:
-        width = max(len(label) for label, _, _ in timings)
         for label, seconds, status in timings:
             print(f"  {label:<{width}}  {seconds:8.2f}s  {status}")
-    print(f"  {'TOTAL':<{max((len(label) for label, _, _ in timings), default=5)}}  {total_seconds:8.2f}s")
+    print(f"  {'TOTAL':<{width}}  {total_seconds:8.2f}s")
 
 
 def _run_action(action: dict[str, Any]) -> None:
