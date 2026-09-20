@@ -167,7 +167,7 @@ def _binding_name(language: str, imported: ImportEvidence) -> str | None:
             return imported.alias or imported.name
         if imported.kind in {"namespace", "type-namespace"}:
             return imported.alias
-        if imported.kind == "require":
+        if imported.kind in {"require", "dynamic"}:
             if imported.name == imported.source or not _IDENTIFIER.fullmatch(imported.name):
                 return None
             return imported.name
