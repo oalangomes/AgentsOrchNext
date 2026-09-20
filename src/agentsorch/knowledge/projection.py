@@ -18,7 +18,7 @@ from agentsorch.knowledge.search import KnowledgeSearchError
 
 
 PROJECTION_VERSION = "3"
-_PROJECTION_CONTRACT_REVISION = "1"
+_PROJECTION_CONTRACT_REVISION = "2"
 _PROJECTED_KNOWLEDGE_FIELDS = (
     "branch",
     "canonical_payload",
@@ -212,6 +212,10 @@ def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelatio
     candidates.extend(
         ("depends_on", dependency)
         for dependency in document.evidence.relations.dependencies
+    )
+    candidates.extend(
+        ("tests", test_target.target_source)
+        for test_target in document.evidence.relations.test_targets
     )
 
     manifest = document.evidence.manifest
