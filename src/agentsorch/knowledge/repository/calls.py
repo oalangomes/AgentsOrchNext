@@ -31,6 +31,12 @@ _JS_BINDING_ASSIGNMENT = re.compile(
     rf"(?<![A-Za-z0-9_$?.])(?P<binding>{_IDENTIFIER})\s*"
     r"(?P<operator>\*\*=|&&=|\|\|=|\?\?=|[+\-*/%]=|=(?!=|>))"
 )
+_JS_ARROW_PARAMETERS = re.compile(
+    rf"(?:\((?P<params>[^()]*)\)|(?P<single>{_IDENTIFIER}))\s*=>"
+)
+_JS_FUNCTION_PARAMETERS = re.compile(
+    rf"\bfunction(?:\s+{_IDENTIFIER})?\s*\((?P<params>[^()]*)\)\s*\{{"
+)
 
 
 @dataclass(frozen=True)
@@ -145,6 +151,17 @@ def extract_call_evidence(
             line_start=line_start,
         )
     )
+    binding_scopes = scopes
+    if language in {"javascript", "typescript"}:
+        binding_scopes = (
+            *scopes,
+            *_inline_dynamic_shadow_scopes(
+                content,
+                imports,
+                source_symbol=source_symbol,
+                line_start=line_start,
+            ),
+        )
     values: list[CallEvidence] = []
     for chain, line, constructor in observed:
         if not chain:
@@ -158,7 +175,7 @@ def extract_call_evidence(
                 imported,
                 root,
                 line,
-                scopes=scopes,
+                scopes=binding_scopes,
                 root_shadowed_bindings=root_shadowed_bindings,
                 dynamic_binding_invalidations=invalidations,
             )
@@ -263,6 +280,141 @@ def extract_dynamic_binding_invalidations(
 
 def _starts_dynamic_import(content: str, start: int) -> bool:
     return re.match(r"\s*(?:await\s+)?import\s*\(", content[start:]) is not None
+
+
+def _inline_dynamic_shadow_scopes(
+    content: str,
+    imports: tuple[ImportEvidence, ...],
+    *,
+    source_symbol: str,
+    line_start: int,
+) -> tuple[CallScope, ...]:
+    """Bound fail-closed shadowing guards for inline JS/TS functions."""
+
+    dynamic_bindings = tuple(
+        dict.fromkeys(
+            item.name
+            for item in imports
+            if item.kind == "dynamic"
+            and item.name != item.source
+            and re.fullmatch(_IDENTIFIER, item.name)
+        )
+    )
+    if not dynamic_bindings:
+        return ()
+
+    masked = mask_c_like_non_code(content)
+    newline_offsets = [index for index, char in enumerate(masked) if char == "\n"]
+    scopes: list[CallScope] = []
+
+    for match in _JS_ARROW_PARAMETERS.finditer(masked):
+        raw_parameters = match.group("params") or match.group("single") or ""
+        shadowed = _shadowed_dynamic_parameter_names(
+            raw_parameters,
+            dynamic_bindings,
+        )
+        if not shadowed:
+            continue
+        body_start = match.end()
+        while body_start < len(masked) and masked[body_start].isspace():
+            body_start += 1
+        if body_start < len(masked) and masked[body_start] == "{":
+            body_end = _matching_c_like_brace(masked, body_start)
+        else:
+            body_end = _arrow_expression_end(masked, body_start)
+        if body_end is None:
+            continue
+        scopes.append(
+            CallScope(
+                source_symbol=source_symbol,
+                line_start=line_start + _line_offset(newline_offsets, match.start()),
+                line_end=line_start + _line_offset(newline_offsets, body_end),
+                shadowed_bindings=shadowed,
+            )
+        )
+
+    for match in _JS_FUNCTION_PARAMETERS.finditer(masked):
+        raw_parameters = match.group("params") or ""
+        shadowed = _shadowed_dynamic_parameter_names(
+            raw_parameters,
+            dynamic_bindings,
+        )
+        if not shadowed:
+            continue
+        body_open = match.end() - 1
+        body_end = _matching_c_like_brace(masked, body_open)
+        if body_end is None:
+            continue
+        scopes.append(
+            CallScope(
+                source_symbol=source_symbol,
+                line_start=line_start + _line_offset(newline_offsets, match.start()),
+                line_end=line_start + _line_offset(newline_offsets, body_end),
+                shadowed_bindings=shadowed,
+            )
+        )
+
+    return tuple(scopes)
+
+
+def _shadowed_dynamic_parameter_names(
+    raw_parameters: str,
+    dynamic_bindings: tuple[str, ...],
+) -> tuple[str, ...]:
+    return tuple(
+        binding
+        for binding in dynamic_bindings
+        if re.search(
+            rf"(?<![A-Za-z0-9_$]){re.escape(binding)}(?![A-Za-z0-9_$])",
+            raw_parameters,
+        )
+    )
+
+
+def _matching_c_like_brace(content: str, open_index: int) -> int | None:
+    depth = 0
+    for index in range(open_index, len(content)):
+        char = content[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _arrow_expression_end(content: str, start: int) -> int | None:
+    if start >= len(content):
+        return None
+    round_depth = 0
+    square_depth = 0
+    brace_depth = 0
+    for index in range(start, len(content)):
+        char = content[index]
+        if char == "(":
+            round_depth += 1
+        elif char == ")":
+            if round_depth == 0:
+                return max(start, index - 1)
+            round_depth -= 1
+        elif char == "[":
+            square_depth += 1
+        elif char == "]":
+            if square_depth == 0:
+                return max(start, index - 1)
+            square_depth -= 1
+        elif char == "{":
+            brace_depth += 1
+        elif char == "}":
+            if brace_depth == 0:
+                return max(start, index - 1)
+            brace_depth -= 1
+        elif char in {",", ";"} and not any(
+            (round_depth, square_depth, brace_depth)
+        ):
+            return max(start, index - 1)
+    return len(content) - 1
 
 
 def _binding_still_proven(
