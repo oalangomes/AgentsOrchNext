@@ -111,10 +111,36 @@ def test_javascript_require_and_dynamic_import_are_observed_without_resolution()
             line=2,
         ),
         ImportEvidence(
-            name="./feature.js",
+            name="feature",
             source="./feature.js",
             kind="dynamic",
             line=3,
+        ),
+    )
+
+
+def test_javascript_dynamic_import_assignment_preserves_binding_across_lines() -> None:
+    content = (
+        "const service = await import(\n"
+        "  '../services/historyService.js'\n"
+        ");\n"
+        "import('./side-effect.js');\n"
+    )
+
+    imports = extract_import_evidence("javascript", content)
+
+    assert imports == (
+        ImportEvidence(
+            name="service",
+            source="../services/historyService.js",
+            kind="dynamic",
+            line=1,
+        ),
+        ImportEvidence(
+            name="./side-effect.js",
+            source="./side-effect.js",
+            kind="dynamic",
+            line=4,
         ),
     )
 
