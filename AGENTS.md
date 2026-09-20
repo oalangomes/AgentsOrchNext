@@ -92,7 +92,10 @@ Documentation-only changes are reduced automatically to whitespace/guidance
 checks. Python/runtime changes are routed from changed production paths to the
 existing deterministic CI shard partition in `scripts/ci_test_shards.py`.
 Focused AC tests still must be run while implementing when they are narrower or
-more specific than the inferred shard.
+more specific than the inferred shard. Legacy exec-plan boilerplate that lists
+plain full pytest followed by full coverage does not by itself require both
+local runs; this root validation policy supersedes that boilerplate unless the
+active issue explicitly requires full local evidence.
 
 Run the expensive local path only when an issue explicitly requires local full
 evidence, when reproducing CI, or when CI is unavailable:
