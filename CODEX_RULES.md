@@ -197,6 +197,11 @@ worktree, reuses the CI shard partition, runs changed tests plus affected
 regressions, and applies lint/type/build checks when applicable. It does not
 replace task-specific focused AC tests.
 
+Legacy exec-plan boilerplate that lists a plain full pytest followed by another
+full coverage pytest is superseded by this root policy. Treat full local
+validation as required only when the active issue explicitly requires that
+evidence, when reproducing CI, or when CI is unavailable.
+
 Do not run local full coverage on every implementation iteration or push. Use it
 only when the active issue explicitly requires local full evidence, when
 reproducing CI, or when GitHub Actions is unavailable:
