@@ -13,6 +13,8 @@ by AgentsOrch.
 
 The OpenCode IMPLEMENT agent is primarily an **implementation executor**.
 
+**Consume architecture; do not author it.**
+
 It consumes architecture, task semantics and authority decisions established
 upstream through authoritative issues, accepted ADRs/contracts, exec plans,
 PRECHECK handoffs or explicit technical instructions. Its job is to turn those
