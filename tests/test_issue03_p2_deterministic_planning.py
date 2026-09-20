@@ -335,12 +335,27 @@ def test_protected_identifier_concepts_form_conjunctive_need_branch() -> None:
         ),
     )
 
+    raw_index = next(
+        index
+        for index, signal in enumerate(plan.query.signals)
+        if signal.value == "get_order_history"
+    )
+    assert (
+        plan.signal_provenance[raw_index].knowledge_kind
+        == "planner_inferred_alias"
+    )
+
     protected_indexes = tuple(
         index
         for index, provenance in enumerate(plan.signal_provenance)
         if provenance.knowledge_kind == "context_need_semantic"
     )
     assert len(protected_indexes) >= 2
+    assert all(
+        plan.query.signals[index].source == "identifier_derived"
+        and plan.query.signals[index].derived_from == "get_order_history"
+        for index in protected_indexes
+    )
 
     protected_group = next(
         group
@@ -356,8 +371,30 @@ def test_protected_identifier_concepts_form_conjunctive_need_branch() -> None:
         if group.id.startswith("need-broad:")
         for index in group.signal_indexes
     }
+    assert raw_index in broad_indexes
     assert not broad_indexes.intersection(protected_indexes)
-    assert broad_indexes
+
+
+def test_natural_language_subject_remains_need_semantic_authority() -> None:
+    plan = _validated_plan(
+        DeterministicQueryPlanningStrategy(),
+        _input(
+            need_id="need-checkout-authorization-natural-language",
+            subject="checkout authorization",
+            question="Find existing checkout authorization behavior",
+        ),
+    )
+
+    subject_indexes = tuple(
+        index
+        for index, provenance in enumerate(plan.signal_provenance)
+        if provenance.knowledge_kind == "context_need_semantic"
+    )
+    assert subject_indexes
+    assert any(
+        plan.query.signals[index].value.casefold() == "checkout authorization"
+        for index in subject_indexes
+    )
 
 
 def test_broad_governed_context_does_not_become_need_semantics() -> None:
