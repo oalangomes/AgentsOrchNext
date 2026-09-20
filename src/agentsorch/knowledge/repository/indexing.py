@@ -6,11 +6,12 @@ import ast
 import fnmatch
 import hashlib
 import json
+import posixpath
 import subprocess
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
@@ -25,6 +26,7 @@ from agentsorch.knowledge.repository.corpus_policy import (
 )
 from agentsorch.knowledge.repository.evidence import (
     KnowledgeEvidence,
+    TestedByEvidence,
     _StructureObservation,
     build_knowledge_evidence,
     extract_source_structure,
@@ -595,6 +597,7 @@ class RepositoryIndexer:
             for source in scan.sources
         )
         documents = tuple(document for indexed in indexed_sources for document in indexed)
+        documents = _derive_tested_by_relations(documents)
         documents = tuple(sorted(documents, key=_document_order))
         _validate_document_uniqueness(documents, repository=repository, corpus="current")
         previous = tuple(previous_documents)
@@ -795,6 +798,120 @@ class RepositoryIndexer:
             corpus_purpose=corpus_purpose,
             source_origin=source_origin,
         )
+
+
+def _derive_tested_by_relations(
+    documents: tuple[KnowledgeDocument, ...],
+) -> tuple[KnowledgeDocument, ...]:
+    """Materialize inverse test navigation only from canonical test-target evidence."""
+
+    documents_by_path: dict[str, list[KnowledgeDocument]] = {}
+    for document in documents:
+        documents_by_path.setdefault(document.path, []).append(document)
+
+    inverse_by_target_path: dict[str, list[TestedByEvidence]] = {}
+    for test_document in documents:
+        if test_document.knowledge_type != "tests":
+            continue
+        for relation in test_document.evidence.relations.test_targets:
+            target_path = _resolve_relative_repository_target(
+                test_document.path,
+                relation.target_source,
+            )
+            if target_path is None:
+                continue
+            target_documents = documents_by_path.get(target_path, [])
+            if not any(item.knowledge_type == "code" for item in target_documents):
+                continue
+            test_source = _relative_repository_target(target_path, test_document.path)
+            inverse_by_target_path.setdefault(target_path, []).append(
+                TestedByEvidence(
+                    test_source=test_source,
+                    derived_from=test_document.source_ref,
+                    binding=relation.binding,
+                    target_symbol=relation.target_symbol,
+                    import_line=relation.import_line,
+                    call_line=relation.call_line,
+                )
+            )
+
+    if not inverse_by_target_path:
+        return documents
+
+    result: list[KnowledgeDocument] = []
+    for document in documents:
+        derived = inverse_by_target_path.get(document.path, [])
+        if document.knowledge_type != "code" or not derived:
+            result.append(document)
+            continue
+        existing = {
+            (
+                item.test_source,
+                item.derived_from,
+                item.binding,
+                item.target_symbol,
+                item.import_line,
+                item.call_line,
+                item.resolution,
+            ): item
+            for item in document.evidence.relations.tested_by
+        }
+        for item in derived:
+            existing.setdefault(
+                (
+                    item.test_source,
+                    item.derived_from,
+                    item.binding,
+                    item.target_symbol,
+                    item.import_line,
+                    item.call_line,
+                    item.resolution,
+                ),
+                item,
+            )
+        tested_by = tuple(
+            existing[key]
+            for key in sorted(
+                existing,
+                key=lambda item: (
+                    str(item[0]),
+                    str(item[1]),
+                    str(item[3] or ""),
+                    int(item[5] or 0),
+                ),
+            )
+        )
+        relations = replace(document.evidence.relations, tested_by=tested_by)
+        result.append(
+            replace(
+                document,
+                evidence=replace(document.evidence, relations=relations),
+            )
+        )
+    return tuple(result)
+
+
+def _resolve_relative_repository_target(
+    origin_path: str,
+    raw_target: str,
+) -> str | None:
+    target = raw_target.strip().replace("\\", "/")
+    if not target.startswith(("./", "../")):
+        return None
+    canonical = posixpath.normpath(
+        posixpath.join(posixpath.dirname(origin_path), target)
+    )
+    if canonical == ".." or canonical.startswith("../") or canonical.startswith("/"):
+        return None
+    return canonical
+
+
+def _relative_repository_target(origin_path: str, target_path: str) -> str:
+    base = posixpath.dirname(origin_path) or "."
+    relative = posixpath.relpath(target_path, base)
+    if relative.startswith("../"):
+        return relative
+    return relative if relative.startswith("./") else f"./{relative}"
 
 
 def _chunks(
