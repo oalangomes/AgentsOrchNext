@@ -23,6 +23,12 @@ _JS_REQUIRE = re.compile(
 _JS_DYNAMIC = re.compile(
     r"\bimport\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
 )
+_JS_DYNAMIC_ASSIGNMENT = re.compile(
+    r"(?m)^[ \t]*(?:const|let|var)\s+"
+    r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*"
+    r"(?:await\s+)?(?P<dynamic>import\(\s*(?P<quote>[\"'])"
+    r"(?P<source>[^\"']+)(?P=quote)\s*\))"
+)
 
 
 @dataclass(frozen=True)
@@ -197,11 +203,18 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
                 line=_line_number_from_offsets(newline_offsets, require.start()),
             )
         )
+    masked = _javascript_code_mask(content)
+    dynamic_bindings = {
+        match.start("dynamic"): match.group("binding")
+        for match in _JS_DYNAMIC_ASSIGNMENT.finditer(content)
+        if _javascript_assignment_is_code(masked, match)
+    }
     for dynamic in _JS_DYNAMIC.finditer(content):
         source = dynamic.group("source")
+        binding = dynamic_bindings.get(dynamic.start())
         values.append(
             ImportEvidence(
-                name=source,
+                name=binding or source,
                 source=source,
                 kind="dynamic",
                 line=_line_number_from_offsets(newline_offsets, dynamic.start()),
