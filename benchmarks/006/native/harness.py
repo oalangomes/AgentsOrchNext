@@ -54,7 +54,7 @@ from agentsorch.models import UserRequest
 EXPECTED_CORPUS_REVISION = "74ce3244956a65baed61f1dae6f498cb2be4f3b7"
 EXPECTED_CORPUS_CHECKSUM = "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4"
 EXPECTED_PROJECTION_FINGERPRINT = (
-    "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462"
+    "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec"
 )
 EXPECTED_PROVIDER_IDS = ("solr-knowledge", "repository-knowledge", "github-issues")
 EXPECTED_MAX_CANDIDATES_PER_PROVIDER = 80
