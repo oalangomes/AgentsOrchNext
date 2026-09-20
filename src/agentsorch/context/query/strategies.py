@@ -290,6 +290,15 @@ class DeterministicQueryPlanningStrategy:
             identifier_budget=self.planner_policy.identifier_budget,
             translation=QueryTranslationPolicy(enabled=False),
         )
+        normalized_subject = _normalized_subject(
+            planning_input.need_semantics.subject
+        )
+        subject_has_identifier_decomposition = any(
+            signal.origin == "context_need_subject"
+            and signal.source == "identifier_derived"
+            and _normalized_subject(signal.derived_from or "") == normalized_subject
+            for signal in planned.signals
+        )
         for signal in planned.signals:
             if matching_keys(signal.value):
                 continue
@@ -308,6 +317,13 @@ class DeterministicQueryPlanningStrategy:
                 semantic_signal,
                 subject=planning_input.need_semantics.subject,
             )
+            if (
+                subject_has_identifier_decomposition
+                and semantic_signal.origin == "context_need_subject"
+                and semantic_signal.source != "identifier_derived"
+                and _normalized_subject(semantic_signal.value) == normalized_subject
+            ):
+                provenance_kind = "planner_inferred_alias"
             offer(
                 _AcceptedSignal(
                     signal=semantic_signal,
