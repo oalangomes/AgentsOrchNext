@@ -867,6 +867,13 @@ def test_test_source_derives_dynamic_import_test_target_across_chunks(tmp_path: 
             id="method-parameter-shadowing",
         ),
         pytest.param(
+            "const service = await import('./service.js');\n"
+            "it('shadowed', async ({ service }) => {\n"
+            "  service.run();\n"
+            "});\n",
+            id="inline-arrow-parameter-shadowing",
+        ),
+        pytest.param(
             "let service = await import('./service.js');\n"
             "service = fallbackService;\n"
             "function execute() {\n"
