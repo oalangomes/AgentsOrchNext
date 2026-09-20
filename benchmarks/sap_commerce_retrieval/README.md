@@ -43,9 +43,14 @@ executor         = disabled
 Projection       = v3 + exact run fingerprint
 ```
 
-Embedding provider/model/serializer, backend, corpus checksum/revision,
+Embedding provider/model/serializer, backend, source-corpus checksum/revision,
 Projection fingerprint and runtime config fingerprint are captured from run
 evidence and must match between paired G0/G1 executions.
+
+The canonical indexed-corpus checksum is recorded separately and is allowed to
+differ between G0/G1 because changing the KnowledgePack can legitimately change
+canonical documents/evidence. Treating that output checksum as a fixed control
+would reject the treatment effect by construction.
 
 ContextView stress budgets are:
 
@@ -73,8 +78,9 @@ success.
 ## Fail-closed comparability
 
 `compare_arm_controls()` marks a pair not comparable when any controlled
-dimension differs, including backend, corpus, embedding identity, RRF,
+dimension differs, including backend, source corpus, embedding identity, RRF,
 candidate/context budget, Projection fingerprint or runtime configuration.
+Canonical indexed-corpus checksum is an allowed treatment outcome.
 
 The pair is also rejected if the active pack sets do not prove explicit OFF/ON,
 or if enabling the pack does not actually change the indexing contract
