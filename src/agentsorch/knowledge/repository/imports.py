@@ -224,6 +224,28 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
     return _ordered(values)
 
 
+def _javascript_code_mask(content: str) -> str:
+    from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
+
+    return mask_c_like_non_code(content)
+
+
+def _javascript_assignment_is_code(
+    masked: str,
+    match: re.Match[str],
+) -> bool:
+    binding = match.group("binding")
+    start = match.start("binding")
+    end = match.end("binding")
+    return (
+        masked[start:end] == binding
+        and masked[
+            match.start("dynamic") : match.start("dynamic") + len("import")
+        ]
+        == "import"
+    )
+
+
 def _javascript_static_import_statements(content: str) -> Iterator[tuple[str, int]]:
     """Scan static imports once without regex backtracking across the source file."""
 
