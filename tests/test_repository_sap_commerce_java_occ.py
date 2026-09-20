@@ -134,6 +134,7 @@ public class OrdersController {
         "sap.commerce.extension-topology",
         "sap.commerce.type-system",
         "sap.commerce.java-role",
+        "sap.commerce.java-extension-point",
         "sap.commerce.spring-wiring",
         "sap.commerce.impex-header",
         "sap.commerce.solr-facet-search",

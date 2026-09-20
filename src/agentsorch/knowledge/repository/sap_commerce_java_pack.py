@@ -12,11 +12,16 @@ from agentsorch.knowledge.repository.safe_scan import SafeSource
 from agentsorch.knowledge.repository.sap_commerce_java import (
     SAP_COMMERCE_JAVA_ROLE_SIGNALS,
     SAP_COMMERCE_OCC_CONTROLLER_ROLE,
+    SapCommerceJavaExtensionPointEvidence,
+    SapCommerceJavaExtensionPointUnit,
     SapCommerceJavaRoleEvidence,
     SapCommerceJavaRoleUnit,
+    extract_sap_commerce_java_extension_points,
+    is_well_formed_java_type_argument,
 )
 from agentsorch.knowledge.repository.semantic import (
     SemanticEvidenceEnvelope,
+    SemanticRelationEvidence,
     decode_semantic_evidence,
     encode_semantic_evidence,
 )
@@ -113,6 +118,140 @@ class SapCommerceJavaRoleCodec:
                 )
             units.append(unit)
         return tuple(units)
+
+
+class SapCommerceJavaExtensionPointCodec:
+    """Typed strict codec for direct SAP Commerce Java extension points."""
+
+    namespace = "sap.commerce"
+    kind = "java-extension-point"
+    version = "1"
+
+    def to_payload(
+        self,
+        value: tuple[SapCommerceJavaExtensionPointUnit, ...],
+    ) -> Mapping[str, object]:
+        """Serialize canonical extension-point units deterministically."""
+
+        units: list[dict[str, object]] = []
+        for index, unit in enumerate(value):
+            if not isinstance(unit, SapCommerceJavaExtensionPointUnit):
+                raise TypeError(f"SAP Commerce Java extension unit {index} has invalid type")
+            _validate_extension_evidence(unit.evidence, index)
+            _validate_extension_lines(unit, index)
+            units.append(_extension_unit_to_mapping(unit))
+        return {"units": units}
+
+    def from_payload(
+        self,
+        value: Mapping[str, object],
+    ) -> tuple[SapCommerceJavaExtensionPointUnit, ...]:
+        """Hydrate only the exact version-one extension-point payload."""
+
+        raw_units = value.get("units")
+        if set(value) != {"units"} or not isinstance(raw_units, list):
+            raise ValueError("SAP Commerce Java extension payload requires only a units list")
+        units: list[SapCommerceJavaExtensionPointUnit] = []
+        for index, raw_unit in enumerate(raw_units):
+            if not isinstance(raw_unit, Mapping) or set(raw_unit) != {
+                "evidence", "line_start", "line_end"
+            }:
+                raise ValueError(f"SAP Commerce Java extension unit {index} is not canonical")
+            raw_evidence = raw_unit["evidence"]
+            if not isinstance(raw_evidence, Mapping) or set(raw_evidence) != {
+                "symbol", "role", "contract", "declaration", "type_arguments"
+            }:
+                raise ValueError(f"SAP Commerce Java extension evidence {index} is not canonical")
+            arguments = raw_evidence["type_arguments"]
+            if not isinstance(arguments, list) or any(not isinstance(item, str) for item in arguments):
+                raise ValueError(f"SAP Commerce Java extension type_arguments {index} is invalid")
+            evidence = SapCommerceJavaExtensionPointEvidence(
+                symbol=_required_canonical_string(raw_evidence, "symbol", index),
+                role=_required_canonical_string(raw_evidence, "role", index),
+                contract=_required_canonical_string(raw_evidence, "contract", index),
+                declaration=_required_canonical_string(raw_evidence, "declaration", index),
+                type_arguments=tuple(arguments),
+            )
+            unit = SapCommerceJavaExtensionPointUnit(
+                evidence=evidence,
+                line_start=_positive_line(raw_unit.get("line_start"), index, "line_start"),
+                line_end=_positive_line(raw_unit.get("line_end"), index, "line_end"),
+            )
+            _validate_extension_evidence(evidence, index)
+            _validate_extension_lines(unit, index)
+            if _extension_unit_to_mapping(unit) != dict(raw_unit):
+                raise ValueError(f"SAP Commerce Java extension unit {index} is not canonical")
+            units.append(unit)
+        return tuple(units)
+
+
+class SapCommerceJavaExtensionPointEnricher:
+    """Promote only directly proven Java extension-point declarations."""
+
+    indexing_contract_id = "sap.commerce.java-extension-point"
+    indexing_contract_version = "1"
+
+    def __init__(self) -> None:
+        """Initialize the extension-point codec."""
+
+        self.codec = SapCommerceJavaExtensionPointCodec()
+
+    def enrich(self, source: SafeSource, document: KnowledgeDocument) -> KnowledgeDocument:
+        """Attach units and generic relations owned by the current Java chunk."""
+
+        del source
+        if document.language != "java" or document.evidence.symbol is None:
+            return document
+        symbol = document.evidence.symbol
+        if not document.line_start <= symbol.line_start <= document.line_end:
+            return document
+        observed = extract_sap_commerce_java_extension_points(
+            symbol=symbol,
+            imports=document.evidence.structure.import_sources,
+        )
+        if not observed:
+            return document
+        units = tuple(
+            SapCommerceJavaExtensionPointUnit(
+                evidence=item,
+                line_start=symbol.line_start,
+                line_end=symbol.line_end,
+            )
+            for item in observed
+        )
+        evidence = replace(
+            document.evidence,
+            semantic=_append_semantic(
+                document.evidence.semantic,
+                encode_semantic_evidence(self.codec, units),
+            ),
+            relations=replace(
+                document.evidence.relations,
+                semantic=_append_relations(
+                    document.evidence.relations.semantic,
+                    _extension_relations(units),
+                ),
+            ),
+        )
+        return replace(document, evidence=evidence)
+
+
+def sap_commerce_java_extension_point_evidence_from_document(
+    document: KnowledgeDocument,
+) -> tuple[SapCommerceJavaExtensionPointUnit, ...] | None:
+    """Hydrate S8 evidence from the canonical semantic surface."""
+
+    codec = SapCommerceJavaExtensionPointCodec()
+    matches = tuple(
+        item for item in document.evidence.semantic
+        if (item.namespace, item.kind, item.version)
+        == (codec.namespace, codec.kind, codec.version)
+    )
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("document contains duplicate SAP Commerce Java extension evidence")
+    return decode_semantic_evidence(codec, matches[0])
 
 
 class SapCommerceJavaRoleEnricher:
@@ -268,6 +407,101 @@ def _append_semantic(
         if (item.namespace, item.kind, item.version) != schema
     )
     return (*kept, value)
+
+
+def _append_relations(
+    existing: tuple[SemanticRelationEvidence, ...],
+    values: tuple[SemanticRelationEvidence, ...],
+) -> tuple[SemanticRelationEvidence, ...]:
+    """Append deterministic, duplicate-free generic relations."""
+
+    return tuple(dict.fromkeys((*existing, *values)))
+
+
+def _extension_relations(
+    units: tuple[SapCommerceJavaExtensionPointUnit, ...],
+) -> tuple[SemanticRelationEvidence, ...]:
+    relations: list[SemanticRelationEvidence] = []
+    for unit in units:
+        evidence = unit.evidence
+        relation_kind = {
+            "populator": ("populates_from", "populates_to"),
+            "converter": ("converts_from", "converts_to"),
+            "validate-interceptor": ("intercepts_type",),
+            "prepare-interceptor": ("intercepts_type",),
+            "init-defaults-interceptor": ("intercepts_type",),
+            "remove-interceptor": ("intercepts_type",),
+            "load-interceptor": ("intercepts_type",),
+            "event-listener": ("listens_to",),
+        }[evidence.role]
+        for index, target in enumerate(evidence.type_arguments):
+            if index >= len(relation_kind):
+                break
+            relations.append(
+                SemanticRelationEvidence(
+                    kind=relation_kind[index],
+                    target=target,
+                    resolution="observed",
+                    evidence_basis="source",
+                )
+            )
+    return tuple(dict.fromkeys(relations))
+
+
+def _extension_unit_to_mapping(
+    unit: SapCommerceJavaExtensionPointUnit,
+) -> dict[str, object]:
+    return {
+        "evidence": unit.evidence.to_mapping(),
+        "line_start": unit.line_start,
+        "line_end": unit.line_end,
+    }
+
+
+def _validate_extension_evidence(
+    evidence: SapCommerceJavaExtensionPointEvidence,
+    index: int,
+) -> None:
+    if any(
+        not value or value != value.strip()
+        for value in (evidence.symbol, evidence.role, evidence.contract, evidence.declaration)
+    ):
+        raise ValueError(f"SAP Commerce Java extension evidence {index} has non-canonical text")
+    expected_role = {
+        "de.hybris.platform.converters.Populator": "populator",
+        "de.hybris.platform.servicelayer.dto.converter.Converter": "converter",
+        "de.hybris.platform.servicelayer.interceptor.ValidateInterceptor": "validate-interceptor",
+        "de.hybris.platform.servicelayer.interceptor.PrepareInterceptor": "prepare-interceptor",
+        "de.hybris.platform.servicelayer.interceptor.InitDefaultsInterceptor": "init-defaults-interceptor",
+        "de.hybris.platform.servicelayer.interceptor.RemoveInterceptor": "remove-interceptor",
+        "de.hybris.platform.servicelayer.interceptor.LoadInterceptor": "load-interceptor",
+        "de.hybris.platform.servicelayer.event.impl.AbstractEventListener": "event-listener",
+    }.get(evidence.contract)
+    if expected_role != evidence.role or evidence.declaration not in {"implements", "extends"}:
+        raise ValueError(f"SAP Commerce Java extension evidence {index} is unsupported")
+    if any(not is_well_formed_java_type_argument(item) for item in evidence.type_arguments):
+        raise ValueError(f"SAP Commerce Java extension evidence {index} has invalid type arguments")
+
+
+def _validate_extension_lines(
+    unit: SapCommerceJavaExtensionPointUnit,
+    index: int,
+) -> None:
+    _positive_line(unit.line_start, index, "line_start")
+    _positive_line(unit.line_end, index, "line_end")
+    if unit.line_end < unit.line_start:
+        raise ValueError(f"SAP Commerce Java extension unit {index} line_end precedes line_start")
+
+
+def _required_canonical_string(
+    value: Mapping[str, object],
+    key: str,
+    index: int,
+) -> str:
+    raw = value.get(key)
+    if not isinstance(raw, str) or not raw or raw != raw.strip():
+        raise ValueError(f"SAP Commerce Java extension evidence {index} {key} is invalid")
+    return raw
 
 
 def _unit_to_mapping(unit: SapCommerceJavaRoleUnit) -> dict[str, object]:
