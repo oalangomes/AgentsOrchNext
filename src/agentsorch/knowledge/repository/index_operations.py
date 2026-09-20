@@ -42,6 +42,7 @@ from agentsorch.knowledge.repository.index_policy import (
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
 from agentsorch.knowledge.repository.knowledge_pack import (
+    RepositoryKnowledgePack,
     configure_repository_knowledge_packs,
     corpus_resolvers_from_packs,
     select_repository_knowledge_packs,
@@ -73,6 +74,7 @@ class RepositoryIndexRuntime:
     document_policy: RepositoryDocumentIndexPolicy
     indexer: RepositoryIndexer
     fingerprint: str
+    active_knowledge_packs: tuple[tuple[str, str], ...]
 
     def to_mapping(self) -> dict[str, object]:
         """Serialize runtime diagnostics without exposing backend implementation state."""
@@ -92,6 +94,10 @@ class RepositoryIndexRuntime:
                 "document_extractors": sorted(document_extractors),
                 "semantic": semantic_contract,
             },
+            "knowledge_packs": [
+                {"id": pack_id, "version": version}
+                for pack_id, version in self.active_knowledge_packs
+            ],
             "policy": self.policy.to_mapping(),
             "document_policy": self.document_policy.to_mapping(),
         }
@@ -103,6 +109,7 @@ def prepare_repository_index_runtime(
     repository: str,
     branch: str | None,
     revision: str | None,
+    knowledge_packs: Iterable[RepositoryKnowledgePack] | None = None,
 ) -> RepositoryIndexRuntime:
     """Resolve repository policy, active knowledge packs and canonical indexer."""
 
@@ -113,9 +120,14 @@ def prepare_repository_index_runtime(
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
+    pack_registry = (
+        default_repository_knowledge_packs()
+        if knowledge_packs is None
+        else tuple(knowledge_packs)
+    )
     packs = select_repository_knowledge_packs(
         root,
-        default_repository_knowledge_packs(),
+        pack_registry,
     )
     config = configure_repository_knowledge_packs(
         policy.config_for(
@@ -148,6 +160,9 @@ def prepare_repository_index_runtime(
         document_policy=document_policy,
         indexer=indexer,
         fingerprint=indexing_contract_fingerprint(indexer),
+        active_knowledge_packs=tuple(
+            (pack.pack_id.strip(), pack.version.strip()) for pack in packs
+        ),
     )
 
 
