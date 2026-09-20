@@ -110,6 +110,8 @@ def extract_call_evidence(
     if not content:
         return ()
     bindings = _binding_table(language, imports)
+    if language in {"javascript", "typescript"}:
+        bindings = _merge_call_bindings(bindings, _dynamic_import_bindings(imports))
     if language == "python":
         observed = _python_calls(
             lexical_content if lexical_content is not None else content,
@@ -130,7 +132,10 @@ def extract_call_evidence(
             continue
         root = chain[0]
         imported = bindings.get(root)
-        eligible = imported is not None and _runtime_binding(language, imported)
+        eligible = imported is not None and (
+            _runtime_binding(language, imported)
+            or _dynamic_runtime_binding(language, imported)
+        )
         member_call = len(chain) > 1
 
         # Direct-call syntax is ambiguous with declarations in lexical languages.
@@ -148,7 +153,11 @@ def extract_call_evidence(
             target = _resolved_target(language, imported, chain)
             if target is not None:
                 source = imported.source or None
-                resolution = "import_binding"
+                resolution = (
+                    "dynamic_import_binding"
+                    if imported.kind == "dynamic"
+                    else "import_binding"
+                )
 
         if target is None:
             target = callee
@@ -172,6 +181,65 @@ def extract_call_evidence(
             )
         )
     return _ordered(values)
+
+
+def _dynamic_import_bindings(
+    imports: tuple[ImportEvidence, ...],
+) -> dict[str, ImportEvidence]:
+    """Return only unambiguous local bindings proven by dynamic import assignment."""
+
+    candidates: dict[str, list[ImportEvidence]] = {}
+    for imported in imports:
+        if imported.kind != "dynamic":
+            continue
+        if imported.name == imported.source or not re.fullmatch(_IDENTIFIER, imported.name):
+            continue
+        candidates.setdefault(imported.name, []).append(imported)
+
+    result: dict[str, ImportEvidence] = {}
+    for binding, observed in candidates.items():
+        unique = {
+            (item.name, item.source, item.alias, item.kind): item for item in observed
+        }
+        if len(unique) == 1:
+            result[binding] = next(iter(unique.values()))
+    return result
+
+
+def _merge_call_bindings(
+    static_bindings: dict[str, ImportEvidence],
+    dynamic_bindings: dict[str, ImportEvidence],
+) -> dict[str, ImportEvidence]:
+    """Merge call-only bindings while failing closed on conflicting identities."""
+
+    result = dict(static_bindings)
+    for binding, imported in dynamic_bindings.items():
+        existing = result.get(binding)
+        if existing is None:
+            result[binding] = imported
+            continue
+        if (
+            existing.name,
+            existing.source,
+            existing.alias,
+            existing.kind,
+        ) != (
+            imported.name,
+            imported.source,
+            imported.alias,
+            imported.kind,
+        ):
+            result.pop(binding, None)
+    return result
+
+
+def _dynamic_runtime_binding(language: str, imported: ImportEvidence) -> bool:
+    return (
+        language in {"javascript", "typescript"}
+        and imported.kind == "dynamic"
+        and imported.name != imported.source
+        and bool(imported.source)
+    )
 
 
 def _runtime_binding(language: str, imported: ImportEvidence) -> bool:
@@ -207,6 +275,8 @@ def _resolved_target(
         return ".".join((imported.name, *suffix))
 
     if language in {"javascript", "typescript"}:
+        if imported.kind == "dynamic":
+            return ".".join((imported.source, *suffix))
         base = imported.source if imported.kind == "namespace" else imported.name
         return ".".join((base, *suffix))
 
