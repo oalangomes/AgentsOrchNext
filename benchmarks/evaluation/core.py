@@ -149,6 +149,8 @@ def _normalize_stage_observation(
             "selected_evidence_ids": None,
             "satisfying_evidence_ids": None,
             "executor_status": "not_evaluated",
+            "projection_status": "unknown",
+            "projection_blocker_need_ids": [],
         }
     if not isinstance(raw, Mapping):
         raise ContextEvaluationError(
@@ -177,6 +179,13 @@ def _normalize_stage_observation(
             need_id=need_id,
         ),
         "executor_status": raw.get("executor_status", "not_evaluated"),
+        "projection_status": raw.get("projection_status", "unknown"),
+        "projection_blocker_need_ids": _normalize_optional_id_set(
+            raw.get("projection_blocker_need_ids", []),
+            field_name="projection_blocker_need_ids",
+            need_id=need_id,
+        )
+        or [],
     }
     if observation["executor_status"] not in {
         "success",
@@ -186,6 +195,14 @@ def _normalize_stage_observation(
     }:
         raise ContextEvaluationError(
             f"need {need_id!r} stage observation has invalid executor_status"
+        )
+    if observation["projection_status"] not in {
+        "completed",
+        "not_attempted_required_need_unresolved",
+        "unknown",
+    }:
+        raise ContextEvaluationError(
+            f"need {need_id!r} stage observation has invalid projection_status"
         )
 
     acquired = observation["acquired_evidence_ids"]
@@ -234,11 +251,30 @@ def _failure_attribution_for_group(
     satisfying = _set_or_none(observation["satisfying_evidence_ids"])
 
     if satisfying is not None and alternatives.intersection(satisfying):
+        projection_status = observation["projection_status"]
+        if projection_status == "completed":
+            return {
+                "group_id": group_id,
+                "stage": "context_projector",
+                "reason": (
+                    "acceptable satisfying evidence was absent from the bounded ContextView"
+                ),
+            }
+        if projection_status == "not_attempted_required_need_unresolved":
+            return {
+                "group_id": group_id,
+                "stage": "lifecycle_gate",
+                "reason": (
+                    "ContextView projection was not attempted because another required "
+                    "ContextNeed remained unresolved"
+                ),
+            }
         return {
             "group_id": group_id,
-            "stage": "context_projector",
+            "stage": "unknown",
             "reason": (
-                "acceptable satisfying evidence was absent from the bounded ContextView"
+                "acceptable satisfying evidence was observed but ContextView projection "
+                "execution could not be established"
             ),
         }
 
@@ -472,10 +508,18 @@ def _evaluate_need(
             }
         )
 
+    false_coverage: bool | None
+    if system_status != "covered":
+        false_coverage = False
+    elif observation["projection_status"] != "completed":
+        false_coverage = None
+    else:
+        false_coverage = required_coverage < 1.0
+
     metrics = {
         "required_evidence_coverage": required_coverage,
         **context_ratios,
-        "false_coverage": system_status == "covered" and required_coverage < 1.0,
+        "false_coverage": false_coverage,
         "unresolved": system_status == "unresolved",
     }
     return (
@@ -512,8 +556,13 @@ def _aggregate(
             [need["metrics"]["duplicate_context_ratio"] for need in needs]
         ),
         "false_coverage_rate": _ratio(
-            sum(1 for need in needs if need["metrics"]["false_coverage"]),
-            sum(1 for need in needs if need["system_status"] == "covered"),
+            sum(1 for need in needs if need["metrics"]["false_coverage"] is True),
+            sum(
+                1
+                for need in needs
+                if need["system_status"] == "covered"
+                and need["metrics"]["false_coverage"] is not None
+            ),
         ),
         "unresolved_need_rate": sum(
             1 for need in needs if need["metrics"]["unresolved"]
@@ -550,8 +599,13 @@ def _aggregate(
         "irrelevant_context_ratio": _ratio(irrelevant_weight, total_weight),
         "duplicate_context_ratio": _ratio(duplicate_weight, total_weight),
         "false_coverage_rate": _ratio(
-            sum(1 for need in needs if need["metrics"]["false_coverage"]),
-            sum(1 for need in needs if need["system_status"] == "covered"),
+            sum(1 for need in needs if need["metrics"]["false_coverage"] is True),
+            sum(
+                1
+                for need in needs
+                if need["system_status"] == "covered"
+                and need["metrics"]["false_coverage"] is not None
+            ),
         ),
         "unresolved_need_rate": sum(
             1 for need in needs if need["metrics"]["unresolved"]
