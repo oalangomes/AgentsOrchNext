@@ -802,6 +802,67 @@ def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
     return tuple(references)
 
 
+def _derive_test_targets(
+    calls: tuple[CallEvidence, ...],
+    imports: tuple[ImportEvidence, ...],
+) -> tuple[TestTargetEvidence, ...]:
+    """Promote only proven dynamic-import calls in already classified test sources."""
+
+    imports_by_binding = {
+        item.name: item
+        for item in imports
+        if item.kind == "dynamic"
+        and item.name != item.source
+        and item.source.startswith(("./", "../"))
+    }
+    values: dict[tuple[object, ...], TestTargetEvidence] = {}
+    for call in calls:
+        if call.resolution != "dynamic_import_binding" or call.source is None:
+            continue
+        binding, _, target_symbol = call.callee.partition(".")
+        imported = imports_by_binding.get(binding)
+        if imported is None or imported.source != call.source or not target_symbol:
+            continue
+        evidence = TestTargetEvidence(
+            target_source=imported.source,
+            target_symbol=target_symbol,
+            binding=binding,
+            import_line=imported.line,
+            call_line=call.line,
+            resolution=call.resolution,
+        )
+        key = (
+            evidence.target_source,
+            evidence.target_symbol,
+            evidence.binding,
+            evidence.import_line,
+            evidence.call_line,
+            evidence.resolution,
+        )
+        values.setdefault(key, evidence)
+    return tuple(
+        sorted(
+            values.values(),
+            key=lambda item: (
+                item.call_line if item.call_line is not None else 0,
+                item.target_source,
+                item.target_symbol or "",
+                item.binding,
+            ),
+        )
+    )
+
+
+def _test_target_evidence(value: object) -> tuple[TestTargetEvidence, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(
+        TestTargetEvidence.from_mapping(item)
+        for item in value
+        if isinstance(item, Mapping)
+    )
+
+
 def _call_evidence(value: object) -> tuple[CallEvidence, ...]:
     if isinstance(value, str):
         return (CallEvidence.legacy(value),)
