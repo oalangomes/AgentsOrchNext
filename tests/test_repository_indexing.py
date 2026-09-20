@@ -262,6 +262,51 @@ def test_colocated_js_bindings_share_one_chunk_and_keep_stable_arrow_identity(
     assert [item.id for item in first.documents] == [item.id for item in second.documents]
 
 
+def test_dynamic_import_test_relation_is_limited_to_governed_test_documents(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests" / "history.test.js").write_text(
+        "const service = await import('../src/historyService.js');\n"
+        "it('lists history', async () => {\n"
+        "  await service.listHistory();\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "loader.js").write_text(
+        "const service = await import('./historyService.js');\n"
+        "service.listHistory();\n",
+        encoding="utf-8",
+    )
+
+    result = _indexer(
+        symbol_extractors=default_structural_symbol_extractors()
+    ).index(tmp_path)
+
+    test_documents = [
+        item for item in result.documents if item.path == "tests/history.test.js"
+    ]
+    production_documents = [
+        item for item in result.documents if item.path == "src/loader.js"
+    ]
+    test_targets = [
+        relation
+        for document in test_documents
+        for relation in document.evidence.relations.test_targets
+    ]
+
+    assert len(test_targets) == 1
+    assert test_targets[0].target_source == "../src/historyService.js"
+    assert test_targets[0].binding == "service"
+    assert test_targets[0].target_symbol == "listHistory"
+    assert test_targets[0].resolution == "dynamic_import_binding"
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in production_documents
+    )
+
+
 def test_large_js_constant_uses_existing_bounded_overlap_without_duplicates(
     tmp_path: Path,
 ) -> None:
