@@ -73,14 +73,28 @@ def _run(
     cwd: Path | None = None,
     capture: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        args,
-        cwd=cwd,
-        env=dict(env),
-        check=True,
-        text=True,
-        capture_output=capture,
-    )
+    try:
+        return subprocess.run(
+            args,
+            cwd=cwd,
+            env=dict(env),
+            check=True,
+            text=True,
+            capture_output=capture,
+        )
+    except subprocess.CalledProcessError as exc:
+        if not capture:
+            raise
+        stdout = (exc.stdout or "").strip()
+        stderr = (exc.stderr or "").strip()
+        details = [
+            f"command failed with exit code {exc.returncode}: {' '.join(args)}"
+        ]
+        if stdout:
+            details.append(f"captured stdout:\n{stdout}")
+        if stderr:
+            details.append(f"captured stderr:\n{stderr}")
+        raise BenchmarkError("\n".join(details)) from exc
 
 
 def _family_contract(scenario_id: str) -> tuple[dict[str, object], dict[str, object]]:
