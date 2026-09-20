@@ -221,6 +221,42 @@ class TestTargetEvidence:
 
 
 @dataclass(frozen=True)
+class TestedByEvidence:
+    """Inverse navigation edge deterministically derived from canonical test evidence."""
+
+    test_source: str
+    derived_from: str
+    binding: str
+    target_symbol: str | None
+    import_line: int | None
+    call_line: int | None
+    resolution: str = "inverse_of_tests"
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "test_source": self.test_source,
+            "derived_from": self.derived_from,
+            "binding": self.binding,
+            "target_symbol": self.target_symbol,
+            "import_line": self.import_line,
+            "call_line": self.call_line,
+            "resolution": self.resolution,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> TestedByEvidence:
+        return cls(
+            test_source=str(value.get("test_source", "")),
+            derived_from=str(value.get("derived_from", "")),
+            binding=str(value.get("binding", "")),
+            target_symbol=_optional_string(value.get("target_symbol")),
+            import_line=_optional_integer(value.get("import_line")),
+            call_line=_optional_integer(value.get("call_line")),
+            resolution=str(value.get("resolution", "inverse_of_tests")),
+        )
+
+
+@dataclass(frozen=True)
 class RelationEvidence:
     """Relations directly observable from source syntax or declared manifests."""
 
@@ -228,6 +264,7 @@ class RelationEvidence:
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
     test_targets: tuple[TestTargetEvidence, ...] = ()
+    tested_by: tuple[TestedByEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         return {
@@ -235,6 +272,7 @@ class RelationEvidence:
             "references": [item.to_mapping() for item in self.references],
             "calls": [item.to_mapping() for item in self.calls],
             "test_targets": [item.to_mapping() for item in self.test_targets],
+            "tested_by": [item.to_mapping() for item in self.tested_by],
         }
 
     @classmethod
@@ -244,6 +282,7 @@ class RelationEvidence:
             references=_reference_evidence(value.get("references")),
             calls=_call_evidence(value.get("calls")),
             test_targets=_test_target_evidence(value.get("test_targets")),
+            tested_by=_tested_by_evidence(value.get("tested_by")),
         )
 
 
@@ -863,6 +902,16 @@ def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
         elif isinstance(item, str):
             references.append(ReferenceEvidence.legacy(item))
     return tuple(references)
+
+
+def _tested_by_evidence(value: object) -> tuple[TestedByEvidence, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    values: list[TestedByEvidence] = []
+    for item in value:
+        if isinstance(item, Mapping):
+            values.append(TestedByEvidence.from_mapping(item))
+    return tuple(values)
 
 
 def _test_target_evidence(value: object) -> tuple[TestTargetEvidence, ...]:
