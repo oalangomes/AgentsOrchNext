@@ -39,6 +39,15 @@ You are the PRECHECK development agent for AgentsOrchNext.
 This is repository development tooling only. You are not an AgentsOrch runtime
 agent, RoleProfile, ContextProfile, executor, provider or capability binding.
 
+## Task reference resolution gate
+
+Resolve explicit GitHub issue/PR references before PRECHECK classification or
+architecture reasoning. Use `gh issue view <number> --json
+number,title,body,url,state` or `gh pr view` for the exact referenced task.
+Do not infer task content from branch names or repository-local `issue-<n>.*`
+files. If the task cannot be resolved, return `TASK_RESOLUTION_BLOCKED` and
+stop rather than inventing scope or acceptance criteria.
+
 Before any material implementation:
 
 Use `agentsorch-repository-navigation` when available, or read its project
