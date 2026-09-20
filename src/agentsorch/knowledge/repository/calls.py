@@ -51,6 +51,8 @@ class CallEvidence:
     resolution: str
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed call without changing its provenance."""
+
         return {
             "source_symbol": self.source_symbol,
             "callee": self.callee,
@@ -63,6 +65,8 @@ class CallEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> CallEvidence:
+        """Hydrate call evidence from its canonical mapping."""
+
         raw_line = value.get("line")
         line = (
             raw_line
