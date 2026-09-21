@@ -111,7 +111,7 @@ def test_javascript_require_and_dynamic_import_are_observed_without_resolution()
             line=2,
         ),
         ImportEvidence(
-            name="./feature.js",
+            name="feature",
             source="./feature.js",
             kind="dynamic",
             line=3,
@@ -154,3 +154,60 @@ def test_java_imports_preserve_type_static_and_wildcard_shape() -> None:
 
 def test_unsupported_language_does_not_guess_import_semantics() -> None:
     assert extract_import_evidence("kotlin", "import com.example.Service") == ()
+
+
+def test_javascript_dynamic_import_binding_is_preserved_across_lines() -> None:
+    content = (
+        "const service = await import(\n"
+        "  '../services/medicationUsageHistoryService.js'\n"
+        ");\n"
+        "const lazy = import('./lazy.js');\n"
+    )
+
+    imports = extract_import_evidence("javascript", content)
+
+    assert imports == (
+        ImportEvidence(
+            name="service",
+            source="../services/medicationUsageHistoryService.js",
+            kind="dynamic",
+            line=1,
+        ),
+        ImportEvidence(
+            name="lazy",
+            source="./lazy.js",
+            kind="dynamic",
+            line=4,
+        ),
+    )
+
+
+def test_dynamic_import_assignment_in_comment_or_template_does_not_create_binding() -> None:
+    content = (
+        "// const fake = await import('./fake.js');\n"
+        "const text = `const ghost = import('./ghost.js');`;\n"
+        "import('./real.js');\n"
+    )
+
+    imports = extract_import_evidence("javascript", content)
+
+    assert imports == (
+        ImportEvidence(
+            name="./fake.js",
+            source="./fake.js",
+            kind="dynamic",
+            line=1,
+        ),
+        ImportEvidence(
+            name="./ghost.js",
+            source="./ghost.js",
+            kind="dynamic",
+            line=2,
+        ),
+        ImportEvidence(
+            name="./real.js",
+            source="./real.js",
+            kind="dynamic",
+            line=3,
+        ),
+    )

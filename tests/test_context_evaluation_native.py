@@ -133,6 +133,7 @@ def _execution(*, satisfied: bool = False, with_view: bool = False) -> dict:
             "context_view": context_view,
             "executor_calls": 0,
             "execution_result_produced": False,
+            "stage_block_reasons": [],
         },
     }
 
@@ -192,6 +193,35 @@ def test_satisfying_required_evidence_missing_from_completed_view_is_projector_l
     assert need["failure_attributions"][0]["stage"] == "context_projector"
     assert need["metrics"]["false_coverage"] is True
     assert artifact["aggregate"]["macro"]["false_coverage_rate"] == 1.0
+
+
+def test_projection_coverage_loss_is_observed_as_completed_projection() -> None:
+    execution = _execution(satisfied=True, with_view=False)
+    execution["final_state"]["context_needs"][0]["status"] = "unresolved"
+    execution["final_state"]["stage_block_reasons"] = ["projection_coverage_lost"]
+
+    artifact = _evaluate(execution)
+
+    need = artifact["needs"][0]
+    assert need["system_status"] == "unresolved"
+    assert need["stage_observation"]["projection_status"] == (
+        "completed_required_coverage_lost"
+    )
+    assert need["stage_observation"]["projection_blocker_need_ids"] == [
+        "need-implementation"
+    ]
+    assert need["stage_observation"]["satisfying_evidence_ids"] == ["service.py"]
+    assert need["failure_attributions"] == [
+        {
+            "group_id": "implementation-satisfying-evidence",
+            "stage": "context_projector",
+            "reason": (
+                "ContextView projection completed but post-projection "
+                "RequirementSatisfaction lost required coverage"
+            ),
+        }
+    ]
+    assert need["metrics"]["false_coverage"] is False
 
 
 def test_required_unresolved_need_makes_missing_projection_not_applicable() -> None:

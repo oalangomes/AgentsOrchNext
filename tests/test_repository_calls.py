@@ -372,3 +372,182 @@ def test_javascript_postfix_division_calls_survive_and_control_regex_calls_do_no
         ("importedFn", 40),
         ("User.findById", 41),
     ]
+
+
+def test_dynamic_import_binding_resolves_member_call_without_wholesale_dynamic_support() -> None:
+    imports = (
+        ImportEvidence(
+            name="service",
+            source="../services/medicationUsageHistoryService.js",
+            kind="dynamic",
+            line=1,
+        ),
+        ImportEvidence(
+            name="./unbound.js",
+            source="./unbound.js",
+            kind="dynamic",
+            line=2,
+        ),
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        "service.listMedicationUsages();\nunbound.run();\n",
+        imports,
+        source_symbol="test-file",
+        line_start=20,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.listMedicationUsages",
+            target="../services/medicationUsageHistoryService.js.listMedicationUsages",
+            source="../services/medicationUsageHistoryService.js",
+            kind="member_call",
+            line=20,
+            resolution="dynamic_import_binding",
+        ),
+        CallEvidence(
+            source_symbol="test-file",
+            callee="unbound.run",
+            target="unbound.run",
+            source=None,
+            kind="member_call",
+            line=21,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_dynamic_import_binding_shadowed_by_parameter_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = "function execute(service) {\n  service.run();\n}\n"
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=10,
+        scopes=(
+            CallScope(
+                source_symbol="execute",
+                line_start=10,
+                line_end=12,
+                shadowed_bindings=("service",),
+            ),
+        ),
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="execute",
+            callee="service.run",
+            target="service.run",
+            source=None,
+            kind="member_call",
+            line=11,
+            resolution="syntax",
+        ),
+    )
+
+
+def test_reassigned_dynamic_import_binding_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = (
+        "let service = await import('./service.js');\n"
+        "service = fallbackService;\n"
+        "service.run();\n"
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=1,
+    )
+
+    assert calls == (
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.run",
+            target="service.run",
+            source=None,
+            kind="member_call",
+            line=3,
+            resolution="syntax",
+        ),
+    )
+
+
+
+def test_inline_arrow_parameter_shadowing_is_bounded() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = (
+        "it('shadowed', async (service) => {\n"
+        "  service.run();\n"
+        "});\n"
+        "service.run();\n"
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=10,
+    )
+
+    service_calls = tuple(call for call in calls if call.callee == "service.run")
+    assert service_calls == (
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.run",
+            target="service.run",
+            source=None,
+            kind="member_call",
+            line=11,
+            resolution="syntax",
+        ),
+        CallEvidence(
+            source_symbol="test-file",
+            callee="service.run",
+            target="./service.js.run",
+            source="./service.js",
+            kind="member_call",
+            line=13,
+            resolution="dynamic_import_binding",
+        ),
+    )
+
+
+def test_inline_destructured_arrow_parameter_remains_syntax_only() -> None:
+    imports = (
+        ImportEvidence(name="service", source="./service.js", kind="dynamic", line=1),
+    )
+    content = (
+        "it('shadowed', async ({ service }) => {\n"
+        "  service.run();\n"
+        "});\n"
+    )
+
+    calls = extract_call_evidence(
+        "javascript",
+        content,
+        imports,
+        source_symbol="test-file",
+        line_start=20,
+    )
+
+    service_call = next(call for call in calls if call.callee == "service.run")
+    assert service_call.source is None
+    assert service_call.target == "service.run"
+    assert service_call.resolution == "syntax"

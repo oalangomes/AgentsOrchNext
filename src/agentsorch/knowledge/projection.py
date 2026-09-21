@@ -215,6 +215,10 @@ def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelatio
         for dependency in document.evidence.relations.dependencies
     )
     candidates.extend(
+        ("tests", test_target.target_source)
+        for test_target in document.evidence.relations.test_targets
+    )
+    candidates.extend(
         (relation.kind, relation.target)
         for relation in document.evidence.relations.semantic
     )
@@ -308,7 +312,7 @@ class ProjectedKnowledgeRecord:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> ProjectedKnowledgeRecord:
-        """Freeze a mapping into deterministic projected-record storage values."""
+        """Hydrate one immutable projected record from a mapping."""
 
         frozen = MappingProxyType(
             {
@@ -319,7 +323,7 @@ class ProjectedKnowledgeRecord:
         return cls(fields=frozen)
 
     def to_mapping(self) -> dict[str, object]:
-        """Return a JSON-compatible mapping of projected fields."""
+        """Serialize this projected record into backend-neutral primitives."""
 
         return {
             key: list(value) if isinstance(value, tuple) else value
@@ -336,7 +340,7 @@ class ProjectionV3Compiler:
     """Compile canonical knowledge into a deterministic, derived backend record."""
 
     def __init__(self, projection_version: str = PROJECTION_VERSION) -> None:
-        """Initialize the compiler for one explicit Projection v3 contract version."""
+        """Initialize the compiler for one explicit Projection v3 contract."""
 
         if not projection_version.strip():
             raise ValueError("projection_version must not be empty")
@@ -347,7 +351,7 @@ class ProjectionV3Compiler:
         self,
         document: KnowledgeDocument,
     ) -> ProjectedKnowledgeRecord:
-        """Compile one canonical document into backend-neutral projected fields."""
+        """Compile one canonical knowledge document into Projection v3."""
 
         content_identifiers = extract_content_identifiers(document)
         identifiers = _aggregate_identifiers(document, content_identifiers)
@@ -414,13 +418,13 @@ class ProjectionV3CanonicalDocumentReader:
     """Hydrate current canonical documents without granting projection authority."""
 
     def __init__(self, projection_version: str = PROJECTION_VERSION) -> None:
-        """Initialize a reader for one exact Projection v3 contract version."""
+        """Initialize a reader for one explicit Projection v3 contract."""
 
         self.projection_version = projection_version
         self.projection_fingerprint = projection_contract_fingerprint(projection_version)
 
     def read(self, value: Mapping[str, object]) -> KnowledgeDocument:
-        """Reconstruct a canonical document from a compatible projected record."""
+        """Hydrate one canonical document from a compatible projected record."""
 
         if value.get("record_kind") != "knowledge":
             raise KnowledgeSearchError(

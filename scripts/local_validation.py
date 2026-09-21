@@ -13,6 +13,7 @@ import json
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -304,6 +305,48 @@ def _expand_pytest_selectors(action: dict[str, Any]) -> list[str]:
     return _dedupe(selectors)
 
 
+def _action_label(action: dict[str, Any]) -> str:
+    if action["type"] == "pytest":
+        if action["profile"]:
+            return "pytest-profile"
+        if action["coverage"]:
+            return "pytest-full-coverage"
+        shards = action["shards"]
+        if shards:
+            return "pytest[" + ",".join(shards) + "]"
+        return "pytest-focused"
+
+    argv = action["argv"]
+    if argv[:3] == ["git", "diff", "--check"]:
+        return "git-diff-check"
+    if "verify_repository_guidance.py" in argv:
+        return "repository-guidance"
+    if argv and argv[0] == "ruff":
+        return "ruff"
+    if argv and argv[0] == "mypy":
+        return "mypy"
+    if argv[-2:] == ["-m", "build"]:
+        return "build"
+    return Path(argv[0]).name if argv else "command"
+
+
+def _print_timing_summary(
+    timings: list[tuple[str, float, str]],
+    total_seconds: float,
+    *,
+    mode: str,
+) -> None:
+    print("\nLocal validation timing summary")
+    print(f"  mode: {mode}")
+    width = max((len(label) for label, _, _ in timings), default=5)
+    if not timings:
+        print("  no actions executed")
+    else:
+        for label, seconds, status in timings:
+            print(f"  {label:<{width}}  {seconds:8.2f}s  {status}")
+    print(f"  {'TOTAL':<{width}}  {total_seconds:8.2f}s")
+
+
 def _run_action(action: dict[str, Any]) -> None:
     if action["type"] == "command":
         argv = action["argv"]
@@ -321,12 +364,14 @@ def _run_action(action: dict[str, Any]) -> None:
                 "--cov-branch",
                 "--cov-report=term-missing",
                 "-q",
+                "--durations=10",
+                "--durations-min=1.0",
             ]
         )
     elif action["profile"]:
         argv.extend(["-q", "--durations=50", "--durations-min=0.5"])
     else:
-        argv.append("-q")
+        argv.extend(["-q", "--durations=10", "--durations-min=1.0"])
 
     workers = action["workers"]
     if workers and importlib.util.find_spec("xdist") is not None:
@@ -393,8 +438,29 @@ def main() -> int:
         f"Local validation mode={args.mode} changed_files={len(changed_files)} "
         f"shards={','.join(plan['affected_shards']) or '-'}"
     )
+
+    timings: list[tuple[str, float, str]] = []
+    total_started = time.perf_counter()
     for action in plan["actions"]:
-        _run_action(action)
+        label = _action_label(action)
+        started = time.perf_counter()
+        try:
+            _run_action(action)
+        except subprocess.CalledProcessError as exc:
+            timings.append((label, time.perf_counter() - started, "FAIL"))
+            _print_timing_summary(
+                timings,
+                time.perf_counter() - total_started,
+                mode=args.mode,
+            )
+            return exc.returncode or 1
+        timings.append((label, time.perf_counter() - started, "PASS"))
+
+    _print_timing_summary(
+        timings,
+        time.perf_counter() - total_started,
+        mode=args.mode,
+    )
     return 0
 
 

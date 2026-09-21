@@ -218,7 +218,7 @@
           "enum": ["success", "failed", "not_evaluated", "unknown"]
         },
         "projection_status": {
-          "enum": ["completed", "not_attempted_required_need_unresolved", "unknown"]
+          "enum": ["completed", "completed_required_coverage_lost", "not_attempted_required_need_unresolved", "unknown"]
         },
         "projection_blocker_need_ids": {
           "type": "array",

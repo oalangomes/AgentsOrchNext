@@ -14,7 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Protocol, cast
 
-from agentsorch.knowledge.repository.calls import CallEvidence, CallScope, extract_call_evidence
+from agentsorch.knowledge.repository.calls import (
+    CallEvidence,
+    CallScope,
+    extract_call_evidence,
+    extract_dynamic_binding_invalidations,
+)
 from agentsorch.knowledge.repository.documentation import (
     DocumentationEvidence,
     documentation_evidence_from_mapping,
@@ -78,7 +83,7 @@ class SymbolEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SymbolEvidence:
-        """Hydrate observed symbol evidence from a mapping."""
+        """Hydrate symbol evidence from its canonical mapping."""
 
         return cls(
             name=str(value.get("name", "")),
@@ -113,7 +118,7 @@ class StructureEvidence:
         return tuple(dict.fromkeys(item.source for item in self.imports if item.source))
 
     def to_mapping(self) -> dict[str, object]:
-        """Serialize file-level structural evidence."""
+        """Serialize file-level structure evidence."""
 
         return {
             "module": self.module,
@@ -125,7 +130,7 @@ class StructureEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> StructureEvidence:
-        """Hydrate file-level structural evidence from a mapping."""
+        """Hydrate structure evidence from its canonical mapping."""
 
         return cls(
             module=_optional_string(value.get("module")),
@@ -151,7 +156,7 @@ class SectionEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> SectionEvidence:
-        """Hydrate non-code section evidence from a mapping."""
+        """Hydrate section evidence from its canonical mapping."""
 
         return cls(
             strategy=str(value.get("strategy", "unknown")),
@@ -183,7 +188,7 @@ class BehaviorEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> BehaviorEvidence:
-        """Hydrate behavioral evidence from a mapping."""
+        """Hydrate behavioral evidence from its canonical mapping."""
 
         methods: list[SymbolEvidence] = []
         raw_methods = value.get("methods", [])
@@ -207,32 +212,72 @@ class BehaviorEvidence:
 
 
 @dataclass(frozen=True)
+class TestTargetEvidence:
+    """One structurally proven test-source exercise of a repository-local target."""
+
+    target_source: str
+    target_symbol: str | None
+    binding: str
+    import_line: int | None
+    call_line: int | None
+    resolution: str
+
+    def to_mapping(self) -> dict[str, object]:
+        """Serialize structurally proven test-target evidence."""
+
+        return {
+            "target_source": self.target_source,
+            "target_symbol": self.target_symbol,
+            "binding": self.binding,
+            "import_line": self.import_line,
+            "call_line": self.call_line,
+            "resolution": self.resolution,
+        }
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> TestTargetEvidence:
+        """Hydrate test-target evidence from its canonical mapping."""
+
+        return cls(
+            target_source=str(value.get("target_source", "")),
+            target_symbol=_optional_string(value.get("target_symbol")),
+            binding=str(value.get("binding", "")),
+            import_line=_optional_int(value.get("import_line")),
+            call_line=_optional_int(value.get("call_line")),
+            resolution=str(value.get("resolution", "unknown")),
+        )
+
+
+@dataclass(frozen=True)
 class RelationEvidence:
     """Relations directly observed or deterministically resolved from evidence."""
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
+    test_targets: tuple[TestTargetEvidence, ...] = ()
     semantic: tuple[SemanticRelationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
-        """Serialize canonical relation evidence."""
+        """Serialize directly observed source relationships."""
 
         return {
             "dependencies": list(self.dependencies),
             "references": [item.to_mapping() for item in self.references],
             "calls": [item.to_mapping() for item in self.calls],
+            "test_targets": [item.to_mapping() for item in self.test_targets],
             "semantic": [item.to_mapping() for item in self.semantic],
         }
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> RelationEvidence:
-        """Hydrate canonical relation evidence from a mapping."""
+        """Hydrate relation evidence from its canonical mapping."""
 
         return cls(
             dependencies=_strings(value.get("dependencies")),
             references=_reference_evidence(value.get("references")),
             calls=_call_evidence(value.get("calls")),
+            test_targets=_test_target_evidence(value.get("test_targets")),
             semantic=semantic_relations_from_mapping(value.get("semantic")),
         )
 
@@ -253,13 +298,13 @@ class LexicalEvidence:
             object.__setattr__(self, "exact_identifiers", normalized)
 
     def to_mapping(self) -> dict[str, object]:
-        """Serialize lexical evidence."""
+        """Serialize source-proven lexical identifiers."""
 
         return {"exact_identifiers": list(self.exact_identifiers)}
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> LexicalEvidence:
-        """Hydrate lexical evidence from an optional mapping."""
+        """Hydrate lexical evidence from its canonical mapping."""
 
         data = value or {}
         return cls(exact_identifiers=_strings(data.get("exact_identifiers")))
@@ -280,7 +325,7 @@ class KnowledgeEvidence:
     semantic: tuple[SemanticEvidenceEnvelope, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
-        """Serialize the complete canonical evidence surface."""
+        """Serialize canonical repository evidence."""
 
         return {
             "symbol": None if self.symbol is None else self.symbol.to_mapping(),
@@ -296,7 +341,7 @@ class KnowledgeEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object] | None) -> KnowledgeEvidence:
-        """Hydrate the complete canonical evidence surface from a mapping."""
+        """Hydrate canonical repository evidence from a mapping."""
 
         data = value or {}
         raw_symbol = data.get("symbol")
@@ -396,6 +441,9 @@ class _StructureObservation(Protocol):
     def typed_imports(self) -> tuple[ImportEvidence, ...]: ...
 
     @property
+    def dynamic_binding_invalidations(self) -> tuple[tuple[str, int], ...]: ...
+
+    @property
     def exports(self) -> tuple[str, ...]: ...
 
     @property
@@ -420,6 +468,7 @@ class _EnrichedStructureObservation:
     namespace: str | None
     imports: tuple[str, ...]
     typed_imports: tuple[ImportEvidence, ...]
+    dynamic_binding_invalidations: tuple[tuple[str, int], ...]
     exports: tuple[str, ...]
     symbols: tuple[_SymbolObservation, ...]
     chunk_symbols: tuple[_SymbolObservation, ...]
@@ -456,6 +505,7 @@ def extract_source_structure(
             namespace=None,
             imports=(),
             typed_imports=(),
+            dynamic_binding_invalidations=(),
             exports=(),
             symbols=(),
             chunk_symbols=(),
@@ -469,6 +519,11 @@ def extract_source_structure(
     structure = method(content, path=path)
     observed = extract_import_evidence(structure.language, content)
     typed_imports = _complete_import_evidence(structure.imports, observed)
+    dynamic_binding_invalidations = extract_dynamic_binding_invalidations(
+        structure.language,
+        content,
+        typed_imports,
+    )
     if structure.language.casefold() == "python":
         documentation = extract_python_docstring_evidence(
             content,
@@ -489,6 +544,7 @@ def extract_source_structure(
         namespace=structure.namespace,
         imports=structure.imports,
         typed_imports=typed_imports,
+        dynamic_binding_invalidations=dynamic_binding_invalidations,
         exports=structure.exports,
         symbols=structure.symbols,
         chunk_symbols=structure.chunk_symbols,
@@ -507,6 +563,7 @@ def build_knowledge_evidence(
     chunk_line_start: int = 1,
     lexical_content: str | None = None,
     lexical_identifiers: tuple[str, ...] = (),
+    knowledge_type: str = "code",
 ) -> KnowledgeEvidence:
     """Project observed source/chunk facts into the canonical evidence contract."""
 
@@ -515,6 +572,7 @@ def build_knowledge_evidence(
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
+    test_targets: tuple[TestTargetEvidence, ...] = ()
     methods: tuple[SymbolEvidence, ...] = ()
     documentation: tuple[DocumentationEvidence, ...] = ()
     manifest: ManifestEvidence | None = None
@@ -599,23 +657,42 @@ def build_knowledge_evidence(
                 lexical_content=lexical_content,
             )
 
+            relation_symbol = (
+                symbol.qualified_name or symbol.name
+                if symbol is not None
+                else structure.path
+                if knowledge_type == "tests"
+                else None
+            )
             if symbol is not None:
-                relation_symbol = symbol.qualified_name or symbol.name
                 references = extract_reference_evidence(
                     structure.language,
                     chunk_content,
                     structure.typed_imports,
-                    source_symbol=relation_symbol,
+                    source_symbol=relation_symbol or structure.path,
                     line_start=chunk_line_start,
                     lexical_content=lexical_content,
                 )
+            if relation_symbol is not None:
                 call_scopes = tuple(
                     CallScope(
-                        source_symbol=item.source_symbol,
-                        line_start=item.line_start,
-                        line_end=item.line_end,
+                        source_symbol=(
+                            method.qualified_name
+                            or (
+                                f"{source_symbol}.{method.name}"
+                                if source_symbol
+                                else method.name
+                            )
+                        ),
+                        line_start=method.line_start,
+                        line_end=method.line_end,
+                        shadowed_bindings=_shadowed_dynamic_bindings(
+                            structure.language,
+                            method.parameters,
+                            structure.typed_imports,
+                        ),
                     )
-                    for item in behavior_scopes
+                    for method in methods
                 )
                 calls = extract_call_evidence(
                     structure.language,
@@ -625,7 +702,24 @@ def build_knowledge_evidence(
                     line_start=chunk_line_start,
                     scopes=call_scopes,
                     lexical_content=lexical_content,
+                    root_shadowed_bindings=(
+                        _shadowed_dynamic_bindings(
+                            structure.language,
+                            symbol.parameters,
+                            structure.typed_imports,
+                        )
+                        if symbol is not None
+                        else ()
+                    ),
+                    dynamic_binding_invalidations=(
+                        structure.dynamic_binding_invalidations
+                    ),
                 )
+                if knowledge_type == "tests":
+                    test_targets = _derive_test_targets(
+                        calls,
+                        structure.typed_imports,
+                    )
 
     section = _section_evidence(strategy, discriminator)
     config_keys = (
@@ -648,6 +742,7 @@ def build_knowledge_evidence(
             dependencies=dependencies,
             references=references,
             calls=calls,
+            test_targets=test_targets,
         ),
         manifest=manifest,
         documentation=documentation,
@@ -793,6 +888,92 @@ def _reference_evidence(value: object) -> tuple[ReferenceEvidence, ...]:
     return tuple(references)
 
 
+def _shadowed_dynamic_bindings(
+    language: str,
+    parameters: tuple[str, ...],
+    imports: tuple[ImportEvidence, ...],
+) -> tuple[str, ...]:
+    """Fail closed for dynamic bindings when JS/TS parameter binding is complex."""
+
+    if language not in {"javascript", "typescript"} or not parameters:
+        return parameters
+    identifier = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+    if all(identifier.fullmatch(parameter) for parameter in parameters):
+        return parameters
+
+    dynamic_bindings = tuple(
+        dict.fromkeys(
+            item.name
+            for item in imports
+            if item.kind == "dynamic"
+            and item.name != item.source
+            and identifier.fullmatch(item.name)
+        )
+    )
+    return tuple(dict.fromkeys((*parameters, *dynamic_bindings)))
+
+
+def _derive_test_targets(
+    calls: tuple[CallEvidence, ...],
+    imports: tuple[ImportEvidence, ...],
+) -> tuple[TestTargetEvidence, ...]:
+    """Promote only proven dynamic-import calls in already classified test sources."""
+
+    imports_by_binding = {
+        item.name: item
+        for item in imports
+        if item.kind == "dynamic"
+        and item.name != item.source
+        and item.source.startswith(("./", "../"))
+    }
+    values: dict[tuple[object, ...], TestTargetEvidence] = {}
+    for call in calls:
+        if call.resolution != "dynamic_import_binding" or call.source is None:
+            continue
+        binding, _, target_symbol = call.callee.partition(".")
+        imported = imports_by_binding.get(binding)
+        if imported is None or imported.source != call.source or not target_symbol:
+            continue
+        evidence = TestTargetEvidence(
+            target_source=imported.source,
+            target_symbol=target_symbol,
+            binding=binding,
+            import_line=imported.line,
+            call_line=call.line,
+            resolution=call.resolution,
+        )
+        key = (
+            evidence.target_source,
+            evidence.target_symbol,
+            evidence.binding,
+            evidence.import_line,
+            evidence.call_line,
+            evidence.resolution,
+        )
+        values.setdefault(key, evidence)
+    return tuple(
+        sorted(
+            values.values(),
+            key=lambda item: (
+                item.call_line if item.call_line is not None else 0,
+                item.target_source,
+                item.target_symbol or "",
+                item.binding,
+            ),
+        )
+    )
+
+
+def _test_target_evidence(value: object) -> tuple[TestTargetEvidence, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(
+        TestTargetEvidence.from_mapping(item)
+        for item in value
+        if isinstance(item, Mapping)
+    )
+
+
 def _call_evidence(value: object) -> tuple[CallEvidence, ...]:
     if isinstance(value, str):
         return (CallEvidence.legacy(value),)
@@ -805,6 +986,10 @@ def _call_evidence(value: object) -> tuple[CallEvidence, ...]:
         elif isinstance(item, str):
             calls.append(CallEvidence.legacy(item))
     return tuple(calls)
+
+
+def _optional_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _attribute_string(value: object, name: str) -> str | None:

@@ -790,3 +790,196 @@ def test_incremental_scope_rejects_documents_from_another_repository(tmp_path: P
 
     with pytest.raises(ValueError, match="another repository"):
         _indexer().index(tmp_path, previous_documents=foreign.documents)
+
+
+def test_test_source_derives_dynamic_import_test_target_across_chunks(tmp_path: Path) -> None:
+    test_path = tmp_path / "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+    test_path.parent.mkdir(parents=True)
+    test_path.write_text(
+        "const service = await import(\n"
+        "  '../services/medicationUsageHistoryService.js'\n"
+        ");\n"
+        "\n"
+        "describe('history', () => {\n"
+        "  it('lists history', async () => {\n"
+        "    await service.listMedicationUsages({});\n"
+        "  });\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    production_path = tmp_path / "src/runtime/pluginLoader.js"
+    production_path.parent.mkdir(parents=True, exist_ok=True)
+    production_path.write_text(
+        "const plugin = await import('./plugin.js');\n"
+        "plugin.execute();\n",
+        encoding="utf-8",
+    )
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    result = indexer.index(tmp_path)
+
+    test_documents = [
+        item for item in result.documents if item.path == test_path.relative_to(tmp_path).as_posix()
+    ]
+    targets = [
+        target
+        for document in test_documents
+        for target in document.evidence.relations.test_targets
+    ]
+    assert len(targets) == 1
+    assert targets[0].target_source == "../services/medicationUsageHistoryService.js"
+    assert targets[0].target_symbol == "listMedicationUsages"
+    assert targets[0].binding == "service"
+    assert targets[0].resolution == "dynamic_import_binding"
+    assert any(document.knowledge_type == "tests" for document in test_documents)
+
+    production_documents = [
+        item for item in result.documents if item.path == "src/runtime/pluginLoader.js"
+    ]
+    assert production_documents
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in production_documents
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(
+            "const service = await import('./service.js');\n",
+            id="unused-dynamic-import",
+        ),
+        pytest.param(
+            "const service = await import('./service.js');\n"
+            "function execute(service) {\n"
+            "  service.run();\n"
+            "}\n",
+            id="function-parameter-shadowing",
+        ),
+        pytest.param(
+            "const service = await import('./service.js');\n"
+            "class Runner {\n"
+            "  execute(service) {\n"
+            "    service.run();\n"
+            "  }\n"
+            "}\n",
+            id="method-parameter-shadowing",
+        ),
+        pytest.param(
+            "const service = await import('./service.js');\n"
+            "it('shadowed', async ({ service }) => {\n"
+            "  service.run();\n"
+            "});\n",
+            id="inline-arrow-parameter-shadowing",
+        ),
+        pytest.param(
+            "let service = await import('./service.js');\n"
+            "service = fallbackService;\n"
+            "function execute() {\n"
+            "  service.run();\n"
+            "}\n",
+            id="binding-reassignment",
+        ),
+        pytest.param(
+            "const service = await import('./first.js');\n"
+            "service = await import('./second.js');\n"
+            "service.run();\n",
+            id="ambiguous-dynamic-import-binding",
+        ),
+        pytest.param(
+            "let service = await import('./service.js');\n"
+            "service = await import('./service.js');\n"
+            "service.run();\n",
+            id="same-source-dynamic-reassignment",
+        ),
+        pytest.param(
+            "import('./service.js');\n"
+            "service.run();\n",
+            id="unbound-dynamic-import",
+        ),
+    ],
+)
+def test_unproven_dynamic_import_binding_does_not_create_test_target(
+    tmp_path: Path,
+    content: str,
+) -> None:
+    test_path = tmp_path / "src/example/tests/service.test.js"
+    test_path.parent.mkdir(parents=True)
+    test_path.write_text(content, encoding="utf-8")
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    result = indexer.index(tmp_path)
+
+    test_documents = [
+        item
+        for item in result.documents
+        if item.path == "src/example/tests/service.test.js"
+    ]
+    assert test_documents
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in test_documents
+    )
+    resolved_calls = [
+        call
+        for document in test_documents
+        for call in document.evidence.relations.calls
+        if call.callee == "service.run"
+    ]
+    assert all(
+        call.resolution == "syntax" and call.source is None
+        for call in resolved_calls
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "parameter"),
+    [
+        pytest.param("service.test.js", "{ service }", id="object-shorthand"),
+        pytest.param("service.test.js", "{ value: service }", id="object-alias"),
+        pytest.param("service.test.js", "[service]", id="array-destructuring"),
+        pytest.param(
+            "service.test.ts",
+            "{ service }: { service: unknown }",
+            id="typescript-object-destructuring",
+        ),
+    ],
+)
+def test_complex_parameter_binding_fails_closed_for_dynamic_import_resolution(
+    tmp_path: Path,
+    filename: str,
+    parameter: str,
+) -> None:
+    test_path = tmp_path / "src/example/tests" / filename
+    test_path.parent.mkdir(parents=True)
+    test_path.write_text(
+        "const service = await import('./service.js');\n"
+        f"function execute({parameter}) {{\n"
+        "  service.run();\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    indexer = _indexer(symbol_extractors=default_structural_symbol_extractors())
+
+    result = indexer.index(tmp_path)
+
+    test_documents = [
+        item for item in result.documents if item.path == test_path.relative_to(tmp_path).as_posix()
+    ]
+    assert test_documents
+    resolved_calls = [
+        call
+        for document in test_documents
+        for call in document.evidence.relations.calls
+        if call.callee == "service.run"
+    ]
+    assert resolved_calls
+    assert all(
+        call.resolution == "syntax" and call.source is None
+        for call in resolved_calls
+    )
+    assert all(
+        not document.evidence.relations.test_targets
+        for document in test_documents
+    )

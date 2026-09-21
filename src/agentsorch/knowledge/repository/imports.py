@@ -23,6 +23,12 @@ _JS_REQUIRE = re.compile(
 _JS_DYNAMIC = re.compile(
     r"\bimport\(\s*(?P<quote>[\"'])(?P<source>[^\"']+)(?P=quote)\s*\)"
 )
+_JS_DYNAMIC_ASSIGNMENT = re.compile(
+    r"(?m)^[ \t]*(?:const|let|var)\s+"
+    r"(?P<binding>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*"
+    r"(?:await\s+)?(?P<dynamic>import\(\s*(?P<quote>[\"'])"
+    r"(?P<source>[^\"']+)(?P=quote)\s*\))"
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,8 @@ class ImportEvidence:
     alias: str | None = None
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize this observed import binding."""
+
         return {
             "name": self.name,
             "source": self.source,
@@ -46,6 +54,8 @@ class ImportEvidence:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> ImportEvidence:
+        """Hydrate import evidence from its canonical mapping."""
+
         raw_line = value.get("line")
         line = (
             raw_line
@@ -197,11 +207,18 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
                 line=_line_number_from_offsets(newline_offsets, require.start()),
             )
         )
+    masked = _javascript_code_mask(content)
+    dynamic_bindings = {
+        match.start("dynamic"): match.group("binding")
+        for match in _JS_DYNAMIC_ASSIGNMENT.finditer(content)
+        if _javascript_assignment_is_code(masked, match)
+    }
     for dynamic in _JS_DYNAMIC.finditer(content):
         source = dynamic.group("source")
+        binding = dynamic_bindings.get(dynamic.start())
         values.append(
             ImportEvidence(
-                name=source,
+                name=binding or source,
                 source=source,
                 kind="dynamic",
                 line=_line_number_from_offsets(newline_offsets, dynamic.start()),
@@ -209,6 +226,28 @@ def _javascript_imports(content: str) -> tuple[ImportEvidence, ...]:
         )
 
     return _ordered(values)
+
+
+def _javascript_code_mask(content: str) -> str:
+    from agentsorch.knowledge.repository.lexical import mask_c_like_non_code
+
+    return mask_c_like_non_code(content)
+
+
+def _javascript_assignment_is_code(
+    masked: str,
+    match: re.Match[str],
+) -> bool:
+    binding = match.group("binding")
+    start = match.start("binding")
+    end = match.end("binding")
+    return (
+        masked[start:end] == binding
+        and masked[
+            match.start("dynamic") : match.start("dynamic") + len("import")
+        ]
+        == "import"
+    )
 
 
 def _javascript_static_import_statements(content: str) -> Iterator[tuple[str, int]]:

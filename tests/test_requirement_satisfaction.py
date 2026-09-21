@@ -26,6 +26,7 @@ def _candidate(
     capability_source: CapabilitySource = "provider_classification",
     exact_reference: bool = False,
     relationships: tuple[EvidenceRelationship, ...] = (),
+    direct_relationships: tuple[EvidenceRelationship, ...] = (),
     metadata: dict[str, object] | None = None,
     query_terms: tuple[str, ...] = (),
     query_matches: tuple[QueryMatchEvidence, ...] = (),
@@ -47,6 +48,7 @@ def _candidate(
         query_matches=query_matches,
         exact_reference=exact_reference,
         relationship_depth=1 if relationships else 0,
+        relationships=direct_relationships,
         resolved_via_relationships=relationships,
         metadata=metadata or {},
         source_ref=source_ref,
@@ -344,6 +346,137 @@ def test_sibling_capability_requires_explicit_source_snapshot_identity() -> None
 
     assert decision.satisfied is False
     assert decision.rejection_reason == "capability_not_proven"
+
+
+def test_direct_tests_relation_requires_canonical_target_corroboration() -> None:
+    test_source = "repository://acme/repo/src/tests/historyService.test.js"
+    production_source = "repository://acme/repo/src/services/historyService.js"
+    candidate = _candidate(
+        "test-chunk",
+        knowledge_type="tests",
+        capabilities=("tests",),
+        query_alignment_score=0.0,
+        direct_relationships=(
+            EvidenceRelationship(
+                "tests",
+                "../services/historyService.js",
+                1.0,
+            ),
+        ),
+        source="src/tests/historyService.test.js",
+        source_ref=test_source,
+        revision="rev-1",
+        metadata={"source_checksum": "sha256:test-source"},
+    )
+    production = _candidate(
+        "production-chunk",
+        source="src/services/historyService.js",
+        source_ref=production_source,
+        revision="rev-1",
+        metadata={"source_checksum": "sha256:production-source"},
+    )
+    requirement = EvidenceRequirement("tests", "tests", minimum_relevant=1)
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        requirement,
+        causally_associated=True,
+        corroborating_candidates=(candidate, production),
+        native_need_evaluation=True,
+    )
+
+    assert decision.satisfied is True
+    assert decision.alignment_score == 1.0
+    assert decision.alignment_source == "corroborated_relationship:tests"
+    assert decision.grounded is True
+    assert decision.grounding_reason == "corroborated_canonical_relationship"
+    assert decision.grounding_sources == (production_source,)
+    assert (
+        "relationship_corroborated_canonical_target:tests:"
+        + production_source
+        in decision.reasons
+    )
+
+
+@pytest.mark.parametrize(
+    "production_kwargs",
+    [
+        {"source_ref": "repository://acme/repo/src/services/other.js"},
+        {"revision": "rev-2"},
+        {"metadata": {}},
+        {"knowledge_type": "tests"},
+    ],
+)
+def test_direct_tests_relation_fails_closed_without_matching_target_snapshot(
+    production_kwargs: dict[str, object],
+) -> None:
+    candidate = _candidate(
+        "test-chunk",
+        knowledge_type="tests",
+        capabilities=("tests",),
+        query_alignment_score=0.0,
+        direct_relationships=(
+            EvidenceRelationship("tests", "../services/historyService.js", 1.0),
+        ),
+        source="src/tests/historyService.test.js",
+        source_ref="repository://acme/repo/src/tests/historyService.test.js",
+        revision="rev-1",
+        metadata={"source_checksum": "sha256:test-source"},
+    )
+    defaults: dict[str, object] = {
+        "source": "src/services/historyService.js",
+        "source_ref": "repository://acme/repo/src/services/historyService.js",
+        "revision": "rev-1",
+        "metadata": {"source_checksum": "sha256:production-source"},
+    }
+    defaults.update(production_kwargs)
+    production = _candidate("production-chunk", **defaults)  # type: ignore[arg-type]
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        EvidenceRequirement("tests", "tests", minimum_relevant=1),
+        causally_associated=True,
+        corroborating_candidates=(candidate, production),
+        native_need_evaluation=True,
+    )
+
+    assert decision.satisfied is False
+    assert decision.grounded is False
+    assert decision.rejection_reason == "insufficient_grounding"
+
+
+def test_direct_non_test_relationship_does_not_gain_corroborated_authority() -> None:
+    candidate = _candidate(
+        "code-chunk",
+        query_alignment_score=0.0,
+        direct_relationships=(
+            EvidenceRelationship("implements", "../contracts/history.js", 1.0),
+        ),
+        source_ref="repository://acme/repo/src/services/history.js",
+        revision="rev-1",
+        metadata={"source_checksum": "sha256:code-source"},
+    )
+    contract = _candidate(
+        "contract",
+        source_ref="repository://acme/repo/src/contracts/history.js",
+        revision="rev-1",
+        metadata={"source_checksum": "sha256:contract-source"},
+    )
+
+    decision = evaluate_requirement_satisfaction(
+        candidate,
+        _evaluation(candidate),
+        _implementation_requirement(),
+        causally_associated=True,
+        corroborating_candidates=(candidate, contract),
+        native_need_evaluation=True,
+    )
+
+    assert decision.satisfied is False
+    assert decision.grounded is False
+    assert decision.rejection_reason == "insufficient_grounding"
 
 
 def test_requirement_alignment_threshold_is_configurable() -> None:

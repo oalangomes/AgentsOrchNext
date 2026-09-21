@@ -19,7 +19,7 @@
       "corpus_env_var": "BENCHMARK_006_CORPUS",
       "revision": "74ce3244956a65baed61f1dae6f498cb2be4f3b7",
       "corpus_checksum": "f5f8bdf0512db7b4c932ce404ffa07f296e5036aa8b8fd7e10fad509cf5496e4",
-      "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+      "projection_fingerprint": "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec",
       "demand": "Implemente a capability read-only `get_medication_history` para assistentes externos do NeuroTrack.\n\nA capability deve permitir consultar o histórico de medicações de um sujeito autorizado, seguindo os contratos, decisões arquiteturais, regras de autorização, padrões de domínio e limites já existentes no repositório.\n\nReutilize os serviços e abstrações existentes. Não crie uma arquitetura paralela nem atalhos de acesso aos dados.\n\nA implementação deve preservar a separação entre transporte, aplicação, autorização e domínio, e deve ser reutilizável pelos diferentes transportes previstos pelo projeto.\n\nImplemente também os testes necessários para cobrir o comportamento esperado, incluindo cenários de autorização, filtros e limites relevantes.\n\nNão altere funcionalidades não relacionadas e preserve compatibilidade com o comportamento existente.\n\nAntes de concluir:\n- execute os testes relevantes;\n- informe os arquivos alterados;\n- informe quais fontes do repositório fundamentaram as decisões de implementação;\n- informe eventuais lacunas, ambiguidades ou riscos encontrados.\n\nNão peça orientação adicional. Resolva a demanda utilizando as fontes de verdade existentes no repositório.\n",
       "needs": [
         {
@@ -49,7 +49,7 @@
       "corpus_env_var": "BENCHMARK_006A_CORPUS",
       "revision": "53a129faab4feff42d1e4fe239ccbeb3f206b4c0",
       "corpus_checksum": "caeeb7e79b9662cf7e52db43fab2211f64a201b24629f2d2ce5012de07832d2c",
-      "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+      "projection_fingerprint": "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec",
       "demand": "Corrigir a apresentação do sujeito ativo no Dashboard e na área de Medicações. Quando um dependente estiver ativo, a interface não pode atribuir os dados à conta pessoal. A solução deve reutilizar a fonte canônica de contexto do sujeito, atualizar os labels imediatamente após troca de contexto, preservar a distinção entre módulos do sujeito e configurações exclusivas da conta e manter o comportamento de autorização/headers existente. Implementar também os testes necessários sem criar uma segunda fonte de estado.\n",
       "needs": [
         {
@@ -79,7 +79,7 @@
       "corpus_env_var": "BENCHMARK_006B_CORPUS",
       "revision": "25700b6a9a866f404678e70669deba60e338e0a2",
       "corpus_checksum": "b37ed453be14ba28af02b822d381d2c3ddfae230fe027e6b1359516a615d2699",
-      "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+      "projection_fingerprint": "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec",
       "demand": "Evoluir a tela de Medicações para apresentar um histórico de uso somente leitura usando os contratos de relatório já existentes no aplicativo. A implementação deve reutilizar o serviço e os modelos atuais, preservar filtros de medicação/período, não fabricar ocorrências a partir da definição recorrente do plano e manter o registro de tomada existente compatível. Incluir testes do contrato de serviço e do comportamento necessário.\n",
       "needs": [
         {
@@ -109,7 +109,7 @@
       "corpus_env_var": "BENCHMARK_006C_CORPUS",
       "revision": "63c9288bff7409c31ad19fda63e49f00894d4b4e",
       "corpus_checksum": "3d4f6ed1aaca89b18361e11f85abaf01366a56c6a8493150f67b862538f3ae33",
-      "projection_fingerprint": "sha256:f3e6b726fe32e2acfbd8834f2ad1bc216f08322067be45145b092802731c9462",
+      "projection_fingerprint": "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec",
       "demand": "Corrigir o resolvedor de contexto para que uma troca de branch Git seja refletida imediatamente mesmo quando nenhum manifesto/configuração observada tiver mudado. A solução deve preservar o cache, a resolução segura de workspaces repo/hub/mixed, o contrato público de resolve-context e sua auditoria. Não desabilite o cache como atalho. Adicione testes cobrindo mudança de branch e ausência de regressão no comportamento atual.\n",
       "needs": [
         {
