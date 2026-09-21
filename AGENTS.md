@@ -141,44 +141,33 @@ Also respect required GitHub Actions checks.
 - Update `docs/current-status.md` only for behavior actually implemented and tested.
 - Do not use test count or coverage percentage as a substitute for the AC evidence matrix.
 
-## OpenCode development harness
+## Development harness isolation
 
-OpenCode reads this `AGENTS.md` natively. Repository-specific OpenCode tooling
-lives under `.opencode/`, while root `opencode.json` configures the local
-development client (Serena MCP, local Graphify MCP, Context7 MCP and watcher
-hygiene). These files map the
-same shared PRECHECK/IMPLEMENT/AUDIT workflow onto OpenCode-native development
-helpers without becoming product/runtime semantics.
+`AGENTS.md`, `CODEX_RULES.md`, subtree `AGENTS.md` files and canonical
+documents are shared repository guidance. Harness-native agents, skills,
+commands, MCP configuration and hooks are **not** shared executable guidance.
+Use only the native helpers of the harness that is actually running.
 
-The compatibility baseline uses the singular agent directory so it works with
-OpenCode 1.0.190 and current releases:
+- Under GitHub Copilot CLI, use `.github/copilot-instructions.md`,
+  `.github/agents/**`, `.github/skills/**` and `.github/mcp.json`. Do not
+  read or invoke `.opencode/**` as task guidance unless the active issue
+  explicitly changes or reviews the OpenCode development harness.
+- Under OpenCode, use `opencode.json` and `.opencode/**`. Do not read or
+  invoke `.github/agents/**`, `.github/skills/**` or
+  `.github/copilot-instructions.md` as task guidance unless the active issue
+  explicitly changes or reviews the Copilot development harness.
+- A mention of another harness in shared documentation establishes a boundary;
+  it is not an instruction to load that harness's agents, commands or skills.
+- Other coders should combine this shared guidance with their own native
+  configuration and follow the same no-cross-harness rule.
 
-- `.opencode/agent/agentsorch-discover.md`: read-only canonical discovery;
-- `.opencode/agent/agentsorch-precheck.md`: read-only PRECHECK;
-- `.opencode/agent/agentsorch-implement.md`: bounded implementation mode;
-- `.opencode/agent/agentsorch-audit.md`: read-only REVIEW/AUDIT;
-- `.opencode/agent/agentsorch-doctor.md`: read-only environment diagnostics;
-- `.opencode/skills/agentsorch-architecture-guardian/SKILL.md`: architecture
-  reviewer bridge;
-- `.opencode/skills/agentsorch-repository-navigation/SKILL.md`: targeted
-  Serena/Graphify/structural navigation;
-- `.opencode/skills/agentsorch-test-evidence/SKILL.md`: behavioral test/evidence
-  workflow;
-- `.opencode/skills/agentsorch-library-docs/SKILL.md`: Context7-backed external
-  library documentation with no AgentsOrch architecture authority.
-
-When the installed OpenCode does not expose the project skill, the agents read
-`skills/agentsorch-architecture-guardian/SKILL.md` directly. The canonical skill
-under `skills/` always owns the review semantics.
-
-These files are development-only. They must never be imported into
+Harness-specific files are development-only. They must never be imported into
 `src/agentsorch`, registered as product agents/skills/executors, or treated as
-`CapabilityBinding`s. They intentionally do not pin an OpenCode model/provider.
+`CapabilityBinding`s.
 
-ADR 0026 governs the separate AgentsOrch **runtime** OpenCode integration. A
-governed OpenCode execution must isolate repository/user OpenCode configuration,
-including `opencode.json` and this `.opencode/` development harness, rather
-than inheriting them.
+ADR 0026 governs the separate AgentsOrch **runtime** OpenCode integration.
+Governed runtime execution must isolate repository/user development
+configuration rather than inheriting an interactive coding harness.
 
 ## AgentsOrch product bootstrap
 
