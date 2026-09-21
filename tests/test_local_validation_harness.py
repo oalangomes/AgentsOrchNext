@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+
+
+def _local_validation_module():
+    scripts = str(SCRIPTS)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    return importlib.import_module("local_validation")
 
 
 def _plan(mode: str, *changed_files: str) -> dict[str, object]:
@@ -108,3 +117,50 @@ def test_changed_file_override_cannot_bypass_real_validation() -> None:
 
     assert result.returncode != 0
     assert "--changed-file is test/planning-only and requires --plan" in result.stderr
+
+
+def test_timing_summary_reports_each_step_total_and_status(capsys) -> None:
+    module = _local_validation_module()
+
+    module._print_timing_summary(
+        [
+            ("ruff", 1.25, "PASS"),
+            ("pytest[context-retrieval]", 12.5, "FAIL"),
+        ],
+        14.0,
+        mode="pre-push",
+    )
+
+    output = capsys.readouterr().out
+    assert "Local validation timing summary" in output
+    assert "mode: pre-push" in output
+    assert "ruff" in output and "1.25s" in output and "PASS" in output
+    assert "pytest[context-retrieval]" in output
+    assert "12.50s" in output and "FAIL" in output
+    assert "TOTAL" in output and "14.00s" in output
+
+
+def test_normal_pytest_actions_emit_slowest_test_durations(monkeypatch) -> None:
+    module = _local_validation_module()
+    recorded: list[list[str]] = []
+
+    def fake_run(argv, *, cwd, check):
+        recorded.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    module._run_action(
+        {
+            "type": "pytest",
+            "selectors": ["tests/test_local_validation_harness.py"],
+            "shards": [],
+            "workers": None,
+            "coverage": False,
+            "profile": False,
+        }
+    )
+
+    assert recorded
+    argv = recorded[0]
+    assert "--durations=10" in argv
+    assert "--durations-min=1.0" in argv
