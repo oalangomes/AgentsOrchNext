@@ -37,6 +37,7 @@ jobs:
       requires_qdrant: ${{ steps.plan.outputs.requires_qdrant }}
       requires_ollama: ${{ steps.plan.outputs.requires_ollama }}
       ollama_model: ${{ steps.plan.outputs.ollama_model }}
+      solr_instances: ${{ steps.plan.outputs.solr_instances }}
     steps:
       - name: Establish trusted execution identity
         id: trust
@@ -126,6 +127,8 @@ jobs:
               stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
+              stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
+              stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
           PY
 
   route-runner:
@@ -147,7 +150,9 @@ jobs:
       MANIFEST_PATH: ${{ needs.preflight.outputs.manifest_path }}
       BENCHMARK_006_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
       SOLR_PORT: "18987"
-      SOLR_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
+      SOLR_PORT_SECONDARY: "18988"
+      SOLR_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}-g0
+      SOLR_COLLECTION_SECONDARY: agentsorch-governed-benchmark-${{ github.run_id }}-g1
       OPENSEARCH_INDEX: agentsorch-governed-benchmark-${{ github.run_id }}
       QDRANT_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}
     steps:
@@ -306,8 +311,8 @@ jobs:
           opensearch_port=$((20000 + GITHUB_RUN_ID % 10000))
           qdrant_port=$((30000 + GITHUB_RUN_ID % 10000))
           env_file="$RUNNER_TEMP/governed-benchmark.env"
-          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\nOPENSEARCH_PORT=%s\nQDRANT_PORT=%s\n' \
-            "$SOLR_PORT" "$SOLR_COLLECTION" "$opensearch_port" "$qdrant_port" > "$env_file"
+          printf 'SOLR_PORT=%s\nSOLR_COLLECTION=%s\nSOLR_PORT_SECONDARY=%s\nSOLR_COLLECTION_SECONDARY=%s\nOPENSEARCH_PORT=%s\nQDRANT_PORT=%s\n' \
+            "$SOLR_PORT" "$SOLR_COLLECTION" "$SOLR_PORT_SECONDARY" "$SOLR_COLLECTION_SECONDARY" "$opensearch_port" "$qdrant_port" > "$env_file"
           compose_file="$GITHUB_WORKSPACE/compose.yaml"
           if [[ "$DOCKER_KIND" == "windows" ]]; then
             compose_file="$(wslpath -w "$compose_file")"
@@ -335,6 +340,29 @@ jobs:
             -f "$COMPOSE_FILE" \
             up -d --wait solr
           echo "SOLR_URL=http://localhost:${SOLR_PORT}/solr" >> "$GITHUB_ENV"
+          if [[ "${{ steps.plan.outputs.solr_instances }}" == "2" ]]; then
+            echo "SOLR_URL_G0=http://localhost:${SOLR_PORT}/solr" >> "$GITHUB_ENV"
+            echo "SOLR_COLLECTION_G0=$SOLR_COLLECTION" >> "$GITHUB_ENV"
+          fi
+
+      - name: Start second pinned isolated Solr
+        if: steps.plan.outputs.requires_solr == 'true' && steps.plan.outputs.solr_instances == '2'
+        shell: bash
+        env:
+          DOCKER_ENGINE: ${{ steps.docker.outputs.engine }}
+          COMPOSE_FILE: ${{ steps.compose.outputs.compose_file }}
+          COMPOSE_ENV_FILE: ${{ steps.compose.outputs.env_file }}
+          COMPOSE_PROJECT: ${{ steps.compose.outputs.project }}
+        run: |
+          set -euo pipefail
+          "$DOCKER_ENGINE" compose \
+            --project-name "$COMPOSE_PROJECT" \
+            --env-file "$COMPOSE_ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            --profile solr-pair \
+            up -d --wait solr-secondary
+          echo "SOLR_URL_G1=http://localhost:${SOLR_PORT_SECONDARY}/solr" >> "$GITHUB_ENV"
+          echo "SOLR_COLLECTION_G1=$SOLR_COLLECTION_SECONDARY" >> "$GITHUB_ENV"
 
       - name: Start pinned isolated OpenSearch
         if: steps.plan.outputs.requires_opensearch == 'true'
@@ -467,6 +495,7 @@ jobs:
             --project-name "$COMPOSE_PROJECT" \
             --env-file "$COMPOSE_ENV_FILE" \
             -f "$COMPOSE_FILE" \
+            --profile solr-pair \
             --profile opensearch \
             --profile qdrant \
             down --volumes --remove-orphans || true

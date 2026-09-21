@@ -23,6 +23,32 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  solr-secondary:
+    image: solr:9.10.1
+    profiles:
+      - solr-pair
+    command:
+      - solr-precreate
+      - ${SOLR_COLLECTION_SECONDARY:-agentsorch-knowledge-g1}
+      - /opt/agentsorch-configset
+    ports:
+      - "${SOLR_PORT_SECONDARY:-18988}:8983"
+    volumes:
+      - solr-secondary-data:/var/solr
+      - ./infra/solr/configset:/opt/agentsorch-configset:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent --show-error
+          'http://localhost:8983/solr/${SOLR_COLLECTION_SECONDARY:-agentsorch-knowledge-g1}/admin/ping?wt=json'
+          >/dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
   opensearch:
     image: opensearchproject/opensearch:3.8.0
     profiles:
@@ -61,5 +87,6 @@ services:
 
 volumes:
   solr-data:
+  solr-secondary-data:
   opensearch-data:
   qdrant-data:

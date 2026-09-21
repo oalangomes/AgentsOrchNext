@@ -53,6 +53,7 @@ class DriverSpec:
     ollama_modes: frozenset[str]
     ollama_model: str | None
     passes_benchmark_spec: bool = False
+    solr_instances: int = 1
 
 
 def _load_benchmark_specs(path: Path) -> dict[str, BenchmarkSpec]:
@@ -295,6 +296,11 @@ def build_plan(payload: Mapping[str, Any], repository_sha: str) -> dict[str, Any
             "qdrant": driver.requires_qdrant,
             "ollama": mode in driver.ollama_modes,
             "ollama_model": driver.ollama_model if mode in driver.ollama_modes else None,
+            **(
+                {"solr_instances": driver.solr_instances}
+                if driver.requires_solr and driver.solr_instances > 1
+                else {}
+            ),
         },
     }
 

@@ -57,6 +57,7 @@ def test_manifest_builds_frozen_hybrid_plan(tmp_path: Path) -> None:
         "qdrant": False,
         "ollama": True,
         "ollama_model": "embeddinggemma",
+        "solr_instances": 2,
     }
     assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
     assert plan["manifest_fingerprint"].startswith("sha256:")
@@ -309,3 +310,23 @@ def test_benchmark_006_family_driver_cannot_execute_sap_spec(tmp_path: Path) -> 
 
     with pytest.raises(BenchmarkManifestError, match="does not support benchmark spec"):
         load_manifest(path)
+
+
+
+def test_workflow_provisions_second_solr_only_for_paired_driver() -> None:
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "benchmark.yml"
+    ).read_text(encoding="utf-8")
+    compose = (Path(__file__).resolve().parents[1] / "compose.yaml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "solr_instances" in workflow
+    assert "Start second pinned isolated Solr" in workflow
+    assert "steps.plan.outputs.solr_instances == '2'" in workflow
+    assert "SOLR_URL_G0" in workflow
+    assert "SOLR_URL_G1" in workflow
+    assert "SOLR_COLLECTION_G0" in workflow
+    assert "SOLR_COLLECTION_G1" in workflow
+    assert "solr-secondary:" in compose
+    assert "solr-secondary-data:" in compose

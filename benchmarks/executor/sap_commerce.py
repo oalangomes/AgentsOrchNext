@@ -18,6 +18,7 @@ def _register_driver() -> None:
         ollama_modes=frozenset({"hybrid"}),
         ollama_model="embeddinggemma",
         passes_benchmark_spec=True,
+        solr_instances=2,
     )
 
 
