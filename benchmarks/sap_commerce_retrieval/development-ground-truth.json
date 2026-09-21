@@ -138,20 +138,20 @@
       ]
     },
     {
-      "id": "impex-payment-delivery-modes",
+      "id": "impex-user-customer-bootstrap",
       "family": "impex",
-      "demand": "Which SAP Commerce structures are changed by the essential payment and delivery-mode import?",
+      "demand": "Which SAP Commerce item types are modified by the user/customer bootstrap import, and which structural headers define that change?",
       "requirements": [
         {
-          "id": "payment-delivery-headers",
+          "id": "user-customer-bootstrap-headers",
           "required": true,
           "source_family": "impex",
           "fact": {
-            "description": "The ImpEx source declares headers for payment modes, delivery modes and related values without requiring raw data rows as context."
+            "description": "The active ImpEx headers modify Usergroup, Customer and Address structures without requiring raw data rows as context."
           },
           "acceptable_sources": [
-            "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/delivery-modes.impex",
-            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/delivery-modes.impex"
+            "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex"
           ]
         }
       ]
