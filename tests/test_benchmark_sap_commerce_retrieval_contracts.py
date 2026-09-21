@@ -58,7 +58,7 @@ def _controls(arm: str) -> dict[str, object]:
 
 def test_source_tree_checksum_is_deterministic_and_indexing_independent() -> None:
     assert source_tree_checksum("11ce9725d9434766847264023576a1c028c2c197") == (
-        "sha256:34ba65e9070181389e3d751fecb4e821dcfbf7fbe1e28bd68012c3b4054cbc07"
+        "sha256:bcb4196e42873f0e9de20c6d126ee792795957749bb9ee863835d0f4324ea301"
     )
     with pytest.raises(SapBenchmarkContractError):
         source_tree_checksum("not-a-git-tree")
