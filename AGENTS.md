@@ -149,13 +149,10 @@ commands, MCP configuration and hooks are **not** shared executable guidance.
 Use only the native helpers of the harness that is actually running.
 
 - Under GitHub Copilot CLI, use `.github/copilot-instructions.md`,
-  `.github/agents/**`, `.github/skills/**` and `.github/mcp.json`. Do not
-  read or invoke `.opencode/**` as task guidance unless the active issue
-  explicitly changes or reviews the OpenCode development harness.
-- Under OpenCode, use `opencode.json` and `.opencode/**`. Do not read or
-  invoke `.github/agents/**`, `.github/skills/**` or
-  `.github/copilot-instructions.md` as task guidance unless the active issue
-  explicitly changes or reviews the Copilot development harness.
+  `.github/agents/**`, `.github/skills/**` and `.github/mcp.json`.
+  Do not read or invoke `.opencode/**` as task guidance unless the active issue explicitly changes or reviews the OpenCode development harness.
+- Under OpenCode, use `opencode.json` and `.opencode/**`.
+  Do not read or invoke `.github/agents/**`, `.github/skills/**` or `.github/copilot-instructions.md` as task guidance unless the active issue explicitly changes or reviews the Copilot development harness.
 - A mention of another harness in shared documentation establishes a boundary;
   it is not an instruction to load that harness's agents, commands or skills.
 - Other coders should combine this shared guidance with their own native
