@@ -1949,6 +1949,9 @@ class _ResolutionBudgetLease:
         }
 
 
+_FutureCandidatePhase = tuple[str, tuple[EvidenceRequirement, ...]]
+
+
 @dataclass
 class _NeedBudgetAllocator:
     """Deterministic soft scheduling beside the request-global hard ledger."""
@@ -2040,6 +2043,69 @@ class _NeedBudgetAllocator:
             return 0
         return allowed
 
+    @classmethod
+    def _phase_aware_share(
+        cls,
+        *,
+        remaining: int,
+        requirement: EvidenceRequirement,
+        waiting: tuple[EvidenceRequirement, ...],
+        future_phases: tuple[_FutureCandidatePhase, ...],
+    ) -> tuple[int, int]:
+        """Share residual across current Needs and later candidate phases."""
+
+        if remaining <= 0:
+            return 0, 0
+        current_waiting = waiting or (requirement,)
+        current_weight = sum(cls.requirement_weight(item) for item in current_waiting)
+        future_weight = sum(
+            cls.requirement_weight(item)
+            for _, phase_requirements in future_phases
+            for item in phase_requirements
+        )
+        total_weight = current_weight + future_weight
+        allowed = min(
+            remaining,
+            max(
+                1,
+                (remaining * cls.requirement_weight(requirement))
+                // max(1, total_weight),
+            ),
+        )
+
+        current_ids = {item.id for item in current_waiting}
+        other_current = len(current_ids - {requirement.id})
+        future_units = sum(
+            len({item.id for item in phase_requirements})
+            for _, phase_requirements in future_phases
+        )
+        if remaining >= len(current_ids) + future_units:
+            allowed = min(allowed, max(0, remaining - other_current - future_units))
+
+        if future_weight == 0:
+            return allowed, 0
+        weighted_future = max(
+            future_units,
+            (remaining * future_weight + total_weight - 1) // total_weight,
+        )
+        protected_future = min(
+            weighted_future,
+            max(0, remaining - allowed - other_current),
+        )
+        return allowed, protected_future
+
+    @staticmethod
+    def _future_phase_mapping(
+        phases: tuple[_FutureCandidatePhase, ...],
+    ) -> list[dict[str, object]]:
+        return [
+            {
+                "phase": phase,
+                "needs": [item.id for item in requirements],
+            }
+            for phase, requirements in phases
+        ]
+
     def initial_opportunity(
         self,
         *,
@@ -2128,36 +2194,34 @@ class _NeedBudgetAllocator:
         provider_waiting: tuple[EvidenceRequirement, ...] = (),
         request_waiting: tuple[EvidenceRequirement, ...] = (),
         round_index: int | None = None,
+        provider_future_phases: tuple[_FutureCandidatePhase, ...] = (),
+        request_future_phases: tuple[_FutureCandidatePhase, ...] = (),
     ) -> _ResolutionBudgetLease:
         hard_remaining = self.budget.remaining_candidates(provider_id)
         if self.follow_up_enabled and round_index is not None:
-            provider_allowed = self._weighted_share(
+            provider_allowed, provider_protected = self._phase_aware_share(
                 remaining=hard_remaining,
                 requirement=requirement,
                 waiting=provider_waiting or (requirement,),
+                future_phases=provider_future_phases,
             )
-            request_allowed = self._weighted_share(
+            request_allowed, request_protected = self._phase_aware_share(
                 remaining=self.budget.request_candidates_remaining,
                 requirement=requirement,
                 waiting=request_waiting or (requirement,),
-            )
-            provider_allowed = self._protect_waiting_minimum(
-                allowed=provider_allowed,
-                remaining=hard_remaining,
-                requirement=requirement,
-                waiting=provider_waiting or (requirement,),
-                current_already_attempted=False,
-            )
-            request_allowed = self._protect_waiting_minimum(
-                allowed=request_allowed,
-                remaining=self.budget.request_candidates_remaining,
-                requirement=requirement,
-                waiting=request_waiting or (requirement,),
-                current_already_attempted=False,
+                future_phases=request_future_phases,
             )
             allowed = min(provider_allowed, request_allowed)
         else:
             allowed = hard_remaining
+            provider_protected = 0
+            request_protected = 0
+        future_phase_names = list(
+            dict.fromkeys(
+                phase
+                for phase, _ in (*request_future_phases, *provider_future_phases)
+            )
+        )
         return _ResolutionBudgetLease(
             need_id=requirement.id,
             phase="follow_up",
@@ -2170,6 +2234,16 @@ class _NeedBudgetAllocator:
                 "refinement_round": round_index,
                 "provider_waiting": [item.id for item in provider_waiting],
                 "request_waiting": [item.id for item in request_waiting],
+                "future_candidate_consuming_phases": future_phase_names,
+                "future_provider_phase_workload": self._future_phase_mapping(
+                    provider_future_phases
+                ),
+                "future_request_phase_workload": self._future_phase_mapping(
+                    request_future_phases
+                ),
+                "protected_provider_residual": provider_protected,
+                "protected_request_residual": request_protected,
+                "effective_phase_allowance": allowed,
                 "provider_remaining_before": self.budget.provider_candidates_remaining(
                     provider_id
                 ),
@@ -2185,6 +2259,8 @@ class _NeedBudgetAllocator:
         provider_id: str,
         provider_waiting: tuple[EvidenceRequirement, ...],
         request_waiting: tuple[EvidenceRequirement, ...],
+        provider_future_phases: tuple[_FutureCandidatePhase, ...] = (),
+        request_future_phases: tuple[_FutureCandidatePhase, ...] = (),
     ) -> _ResolutionBudgetLease:
         """Soft-share residual capacity for bounded Need-causal navigation."""
 
@@ -2196,29 +2272,17 @@ class _NeedBudgetAllocator:
         )
         waiting_provider = provider_waiting or (requirement,)
         waiting_request = request_waiting or (requirement,)
-        provider_allowed = self._weighted_share(
+        provider_allowed, provider_protected = self._phase_aware_share(
             remaining=provider_remaining,
             requirement=requirement,
             waiting=waiting_provider,
+            future_phases=provider_future_phases,
         )
-        request_allowed = self._weighted_share(
+        request_allowed, request_protected = self._phase_aware_share(
             remaining=request_remaining,
             requirement=requirement,
             waiting=waiting_request,
-        )
-        provider_allowed = self._protect_waiting_minimum(
-            allowed=provider_allowed,
-            remaining=provider_remaining,
-            requirement=requirement,
-            waiting=waiting_provider,
-            current_already_attempted=False,
-        )
-        request_allowed = self._protect_waiting_minimum(
-            allowed=request_allowed,
-            remaining=request_remaining,
-            requirement=requirement,
-            waiting=waiting_request,
-            current_already_attempted=False,
+            future_phases=request_future_phases,
         )
         call_allowed = self._weighted_share(
             remaining=relationship_calls_remaining,
@@ -2232,11 +2296,18 @@ class _NeedBudgetAllocator:
             waiting=waiting_request,
             current_already_attempted=False,
         )
+        allowed = min(provider_allowed, request_allowed)
+        future_phase_names = list(
+            dict.fromkeys(
+                phase
+                for phase, _ in (*request_future_phases, *provider_future_phases)
+            )
+        )
         return _ResolutionBudgetLease(
             need_id=requirement.id,
             phase="relationship_navigation",
             provider_id=provider_id,
-            allowed_max_candidates=min(provider_allowed, request_allowed),
+            allowed_max_candidates=allowed,
             allowed_max_calls=call_allowed,
             derivation_basis={
                 "required": requirement.required,
@@ -2246,6 +2317,16 @@ class _NeedBudgetAllocator:
                 "requirement_weight": self.requirement_weight(requirement),
                 "provider_waiting": [item.id for item in waiting_provider],
                 "request_waiting": [item.id for item in waiting_request],
+                "future_candidate_consuming_phases": future_phase_names,
+                "future_provider_phase_workload": self._future_phase_mapping(
+                    provider_future_phases
+                ),
+                "future_request_phase_workload": self._future_phase_mapping(
+                    request_future_phases
+                ),
+                "protected_provider_residual": provider_protected,
+                "protected_request_residual": request_protected,
+                "effective_phase_allowance": allowed,
                 "provider_remaining_before": provider_remaining,
                 "request_remaining_before": request_remaining,
                 "relationship_calls_remaining_before": relationship_calls_remaining,
@@ -2349,7 +2430,7 @@ class _NeedBudgetAllocator:
 
     def to_mapping(self) -> dict[str, object]:
         return {
-            "policy": "deterministic_progressive_weighted_soft_share_v2",
+            "policy": "deterministic_progressive_weighted_soft_share_v3",
             "progressive_stage_enabled": self.follow_up_enabled,
             "configured_refinement_rounds": self.max_targeted_passes,
             "initial_request_stage": {
@@ -4193,6 +4274,48 @@ class ContextResolver:
                 return (current, *waiting)
             return waiting
 
+        def future_candidate_phases(
+            *,
+            after_round: int,
+            provider_id: str | None = None,
+        ) -> tuple[_FutureCandidatePhase, ...]:
+            if (
+                not follow_up_policy.enabled
+                or resolution_input.follow_up_planner is None
+                or follow_up_budget.remaining_planning_signals == 0
+            ):
+                return ()
+            phases: list[_FutureCandidatePhase] = []
+            for future_round in range(
+                after_round + 1,
+                self.policy.max_targeted_passes + 1,
+            ):
+                if follow_up_budget.remaining_observations(future_round) == 0:
+                    continue
+                attempted = set(
+                    follow_up_budget.round_need_attempts.get(future_round, [])
+                )
+                eligible = tuple(
+                    item
+                    for item in (*required_gaps, *optional_gaps)
+                    if item.id not in attempted
+                    and item.id in plan_by_need
+                    and item.id in planning_input_by_need
+                    and item.id in persisted_plan_by_need
+                    and _coverage_has_gap(coverage, item.id)
+                    and (
+                        eligible_for_follow_up(item, provider_id)
+                        if provider_id is not None
+                        else any(
+                            eligible_for_follow_up(item, candidate_provider_id)
+                            for candidate_provider_id in provider_ids
+                        )
+                    )
+                )
+                if eligible:
+                    phases.append((f"targeted_round_{future_round}", eligible))
+            return tuple(phases)
+
         def retrieval_exhaustion_reason(
             provider_id: str,
             lease: _ResolutionBudgetLease,
@@ -4587,6 +4710,13 @@ class ContextResolver:
                             provider_id=navigation_provider_id,
                             provider_waiting=current_navigation_waiting,
                             request_waiting=current_navigation_waiting,
+                            provider_future_phases=future_candidate_phases(
+                                after_round=0,
+                                provider_id=navigation_provider_id,
+                            ),
+                            request_future_phases=future_candidate_phases(
+                                after_round=0,
+                            ),
                         )
                         if (
                             lease.remaining == 0
@@ -4973,6 +5103,13 @@ class ContextResolver:
                                         round_index=refinement_round,
                                     ),
                                     round_index=refinement_round,
+                                    provider_future_phases=future_candidate_phases(
+                                        after_round=refinement_round,
+                                        provider_id=provider_id,
+                                    ),
+                                    request_future_phases=future_candidate_phases(
+                                        after_round=refinement_round,
+                                    ),
                                 )
                                 result = self._invoke_need_provider(
                                     adapter=get_context_provider_adapter(
