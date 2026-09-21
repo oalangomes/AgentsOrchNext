@@ -132,6 +132,8 @@ jobs:
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
               stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
+              stream.write(f"benchmark_spec={plan['benchmark_spec']}\n")
+              stream.write(f"github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}\n")
           PY
 
   route-runner:
