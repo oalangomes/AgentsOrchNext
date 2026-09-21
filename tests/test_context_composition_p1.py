@@ -9,6 +9,7 @@ from agentsorch.context import (
     ContextItem,
     ContextProjector,
     ContextView,
+    ProjectionRetentionDependency,
     evaluate_projection_recall,
 )
 from agentsorch.models import ContextProfileDefinition, EvidenceRequirement
@@ -342,3 +343,157 @@ def test_projector_detects_satisfaction_lost_before_compaction() -> None:
 
     assert result.items == ()
     assert result.telemetry["coverage_requirements_lost"] == ["code"]
+
+
+def test_dependency_aware_compaction_keeps_same_source_support_distinct() -> None:
+    profile = replace(
+        _profile(),
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    anchor = _evidence(
+        "anchor", "code", "aligned code",
+        metadata={
+            "knowledge_identity": "repository://acme/repo/src/controller.py:code",
+            "satisfied_requirements": ["code"],
+        },
+    )
+    support = _evidence(
+        "support", "code", "strong capability evidence",
+        metadata={
+            "knowledge_identity": "repository://acme/repo/src/controller.py:code",
+            "satisfied_requirements": [],
+        },
+    )
+
+    result = ContextProjector().compose(
+        items=[anchor, support], profile=profile, max_tokens=200,
+        retention_dependencies=(ProjectionRetentionDependency("anchor", ("support",)),),
+    )
+
+    assert [item.id for item in result.items] == ["anchor", "support"]
+    assert result.telemetry["coverage_requirements_lost"] == []
+
+
+def test_relationship_target_dependency_precedes_unrelated_optional_item() -> None:
+    profile = replace(
+        _profile(), max_items=2,
+        evidence_requirements=(
+            EvidenceRequirement("tests", "tests", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    anchor = _evidence(
+        "relationship-anchor", "tests", "canonical tests relation",
+        metadata={"satisfied_requirements": ["tests"]},
+    )
+    target = _evidence(
+        "relationship-target", "code", "canonical relationship target",
+        metadata={"satisfied_requirements": []},
+    )
+    noise = _evidence(
+        "noise", "code", "unrelated optional evidence",
+        metadata={"satisfied_requirements": []},
+    )
+
+    result = ContextProjector().compose(
+        items=[anchor, noise, target], profile=profile, max_tokens=200,
+        retention_dependencies=(
+            ProjectionRetentionDependency("relationship-anchor", ("relationship-target",)),
+        ),
+    )
+
+    assert [item.id for item in result.items] == [
+        "relationship-anchor", "relationship-target",
+    ]
+
+
+def test_retention_dependency_closure_is_transitive_and_deterministic() -> None:
+    profile = replace(_profile(), evidence_requirements=(), category_budgets={})
+    items = [
+        _evidence(item_id, "code", item_id, metadata={"knowledge_identity": "shared:code"})
+        for item_id in ("a", "b", "c")
+    ]
+    dependencies = (
+        ProjectionRetentionDependency("a", ("b",)),
+        ProjectionRetentionDependency("b", ("c",)),
+    )
+
+    first = ContextProjector().compose(
+        items=items, profile=profile, max_tokens=200,
+        retention_dependencies=dependencies,
+    )
+    second = ContextProjector().compose(
+        items=list(reversed(items)), profile=profile, max_tokens=200,
+        retention_dependencies=tuple(reversed(dependencies)),
+    )
+
+    assert [item.id for item in first.items] == ["a", "b", "c"]
+    assert first == second
+
+
+def test_retention_dependency_cycle_terminates_without_duplicate_budget() -> None:
+    profile = replace(_profile(), evidence_requirements=(), category_budgets={})
+    items = [
+        _evidence(item_id, "code", item_id, metadata={"knowledge_identity": "cycle:code"})
+        for item_id in ("a", "b")
+    ]
+
+    result = ContextProjector().compose(
+        items=items, profile=profile, max_tokens=200,
+        retention_dependencies=(
+            ProjectionRetentionDependency("a", ("b",)),
+            ProjectionRetentionDependency("b", ("a",)),
+        ),
+    )
+
+    assert [item.id for item in result.items] == ["a", "b"]
+    assert result.estimated_tokens == sum(
+        max(1, len(item.content) // 4) for item in result.items
+    )
+
+
+def test_dependency_closure_cannot_bypass_projection_budget() -> None:
+    profile = replace(
+        _profile(), max_items=2,
+        evidence_requirements=(
+            EvidenceRequirement("code", "code", minimum_relevant=1, priority=90),
+        ),
+        category_budgets={},
+    )
+    anchor = _evidence(
+        "anchor", "code", "ok", metadata={"satisfied_requirements": ["code"]},
+    )
+    support = _evidence(
+        "support", "code", "x" * 400, metadata={"satisfied_requirements": []},
+    )
+
+    result = ContextProjector().compose(
+        items=[anchor, support], profile=profile, max_tokens=10,
+        retention_dependencies=(ProjectionRetentionDependency("anchor", ("support",)),),
+    )
+
+    assert result.estimated_tokens <= 10
+    assert result.telemetry["coverage_requirements_lost"] == ["code"]
+    assert result.telemetry["retention_dependency_closure_lost"] == [
+        {"anchor_item_id": "anchor", "missing_required_item_ids": ["support"]}
+    ]
+
+
+def test_same_source_noise_without_dependency_remains_compactable() -> None:
+    profile = replace(_profile(), evidence_requirements=(), category_budgets={})
+    local = _evidence(
+        "local-proof", "code", "local capability and grounding",
+        metadata={"knowledge_identity": "local:code"},
+    )
+    noise = _evidence(
+        "same-source-noise", "code", "noise",
+        metadata={"knowledge_identity": "local:code"},
+    )
+
+    result = ContextProjector().compose(items=[local, noise], profile=profile, max_tokens=200)
+
+    assert [item.id for item in result.items] == ["local-proof"]
+    assert result.telemetry["source_derived_compaction_performed"] is True

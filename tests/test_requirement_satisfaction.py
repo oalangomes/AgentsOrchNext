@@ -195,6 +195,7 @@ def test_capability_provenance_is_deterministic_and_legacy_metadata_is_a_fallbac
     assert decision.matched_capability_sources == {
         "implementation": "provider_classification"
     }
+    assert decision.supporting_evidence_refs == ()
 
     legacy = _candidate(
         "legacy",
@@ -268,7 +269,30 @@ def test_strong_capability_can_be_corroborated_from_same_source_snapshot() -> No
         "capability_corroborated_same_source:implementation:executable-chunk"
         in decision.reasons
     )
+    assert decision.supporting_evidence_refs == ("executable-chunk",)
     assert target.capabilities == ()
+
+
+def test_unused_equivalent_capability_witness_does_not_force_retention() -> None:
+    shared = {
+        "source": "src/controller.py",
+        "source_ref": "repository://acme/repo/src/controller.py",
+        "revision": "rev-1",
+        "metadata": {"source_checksum": "sha256:source"},
+    }
+    target = _candidate("aligned-chunk", capabilities=(), **shared)
+    witness = _candidate("a-witness", **shared)
+    unused = _candidate("z-unused", **shared)
+
+    decision = evaluate_requirement_satisfaction(
+        target,
+        _evaluation(target),
+        _implementation_requirement(),
+        corroborating_candidates=(target, unused, witness),
+    )
+
+    assert decision.satisfied is True
+    assert decision.supporting_evidence_refs == ("a-witness",)
 
 
 @pytest.mark.parametrize(
@@ -316,6 +340,7 @@ def test_sibling_capability_corroboration_fails_closed_outside_same_strong_snaps
     assert decision.satisfied is False
     assert decision.rejection_reason == "capability_not_proven"
     assert decision.matched_capabilities == ()
+    assert decision.supporting_evidence_refs == ()
     assert not any(
         reason.startswith("capability_corroborated_same_source:")
         for reason in decision.reasons
@@ -392,6 +417,7 @@ def test_direct_tests_relation_requires_canonical_target_corroboration() -> None
     assert decision.grounded is True
     assert decision.grounding_reason == "corroborated_canonical_relationship"
     assert decision.grounding_sources == (production_source,)
+    assert decision.supporting_evidence_refs == ("production-chunk",)
     assert (
         "relationship_corroborated_canonical_target:tests:"
         + production_source
@@ -445,6 +471,7 @@ def test_direct_tests_relation_fails_closed_without_matching_target_snapshot(
     assert decision.satisfied is False
     assert decision.grounded is False
     assert decision.rejection_reason == "insufficient_grounding"
+    assert decision.supporting_evidence_refs == ()
 
 
 def test_direct_non_test_relationship_does_not_gain_corroborated_authority() -> None:
