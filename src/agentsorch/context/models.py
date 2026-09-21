@@ -24,11 +24,15 @@ from agentsorch.models import (
 
 
 class ContextError(ValueError):
+    """Represent invalid or unavailable context construction state."""
+
     pass
 
 
 @dataclass(frozen=True)
 class ContextItem:
+    """Represent one bounded context item eligible for projection."""
+
     id: str
     knowledge_type: str
     source: str
@@ -38,12 +42,16 @@ class ContextItem:
     metadata: dict[str, object] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping for this context item."""
+
         data = asdict(self)
         return {key: value for key, value in data.items() if value not in (None, {}, ())}
 
 
 @dataclass(frozen=True)
 class ContextView:
+    """Represent the bounded governed context delivered to one execution step."""
+
     schema_version: int
     profile: str
     step_id: str
@@ -67,6 +75,8 @@ class ContextView:
     projection: dict[str, object] = field(default_factory=dict)
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping for the bounded context view."""
+
         return {
             "schema_version": self.schema_version,
             "profile": self.profile,
@@ -92,6 +102,8 @@ class ContextView:
         }
 
     def render(self) -> str:
+        """Render the context view as deterministic formatted JSON."""
+
         return json.dumps(self.to_mapping(), ensure_ascii=False, indent=2) + "\n"
 
 
@@ -100,6 +112,8 @@ ProfileContextPack = ContextView
 
 @dataclass(frozen=True)
 class RunContext:
+    """Carry the minimal run identity used while building execution context."""
+
     plan_id: str
     repository: str
     request: str
@@ -108,6 +122,8 @@ class RunContext:
 
 @dataclass(frozen=True)
 class ContextProjection:
+    """Represent one bounded projection result with audit telemetry."""
+
     items: tuple[ContextItem, ...]
     estimated_tokens: int
     truncated: bool
@@ -164,12 +180,16 @@ class ContextProjectionPolicy:
 
 @dataclass(frozen=True)
 class ProjectionRecallMetrics:
+    """Summarize offline recall of resolver-selected evidence after projection."""
+
     selected_total: int
     projected_total: int
     projected_selected: int
     recall: float
 
     def to_mapping(self) -> dict[str, object]:
+        """Return a serializable mapping for the projection recall metrics."""
+
         return asdict(self)
 
 
@@ -219,6 +239,8 @@ class ContextProjector:
         max_tokens: int,
         retention_dependencies: tuple[ProjectionRetentionDependency, ...] = (),
     ) -> ContextProjection:
+        """Compose a deterministic bounded projection with retention telemetry."""
+
         dependency_index = _projection_retention_index(retention_dependencies)
         included = set(profile.state_include)
         excluded = set(profile.state_exclude)
@@ -417,6 +439,8 @@ class ContextProjector:
 
 
 class ContextBuilder:
+    """Build governed ContextViews from canonical state and local evidence."""
+
     def __init__(
         self,
         workspace: Path,
@@ -424,6 +448,8 @@ class ContextBuilder:
         *,
         projector: ContextProjector | None = None,
     ) -> None:
+        """Initialize context building for one workspace and profile catalog."""
+
         self.workspace = workspace.resolve()
         self.profiles = profiles
         self.projector = projector or ContextProjector()
@@ -436,6 +462,8 @@ class ContextBuilder:
         plan: ExecutionPlan,
         state: CanonicalContextState,
     ) -> ContextView:
+        """Build and project the governed ContextView for one plan step."""
+
         profile = self.profiles.get(step.profile)
         if profile is None:
             raise ContextError(f"unknown context profile {step.profile!r}")
