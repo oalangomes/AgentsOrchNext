@@ -1,0 +1,785 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "sap-commerce-retrieval-v1",
+  "phase": "development",
+  "corpus": {
+    "repository": "oalangomes/sapcomm",
+    "revision": "e16c79ad3179a7286b014d8dde8fe53a134caffa",
+    "git_root_tree": "11ce9725d9434766847264023576a1c028c2c197",
+    "source_corpus_checksum": "sha256:bcb4196e42873f0e9de20c6d126ee792795957749bb9ee863835d0f4324ea301",
+    "availability": "github"
+  },
+  "scenario_count": 24,
+  "scenarios": [
+    {
+      "id": "ts-abstract-coupon-voucher",
+      "family": "type-system",
+      "demand": "We need to change voucher commission behavior. Show where AbstractCoupon is extended with commission and partner-identification attributes.",
+      "requirements": [
+        {
+          "id": "abstract-coupon-type",
+          "required": true,
+          "source_family": "items.xml",
+          "fact": {
+            "description": "The custom type-system source extends AbstractCoupon with voucher commission and partner-id attributes."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroservices/resources/claroservices-items.xml",
+            "core-customize/hybris/bin/custom/claro/claroservices/resources/claroservices-items.xml"
+          ],
+          "anchors": [
+            "AbstractCoupon",
+            "voucherComissao",
+            "partnerIdVoucher"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ts-faq-question-relation",
+      "family": "type-system",
+      "demand": "Explain how FAQ questions are modeled and related to FAQ entries before changing the FAQ data model.",
+      "requirements": [
+        {
+          "id": "faq-type-relation",
+          "required": true,
+          "source_family": "items.xml",
+          "fact": {
+            "description": "The type-system source defines Faq/FaqQuestion and the FaqQuestionFaq relation."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml",
+            "core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml"
+          ],
+          "anchors": [
+            "FaqQuestion",
+            "FaqQuestionFaq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ts-order-status-extension",
+      "family": "type-system",
+      "demand": "We need to understand the custom order lifecycle statuses before changing order-management behavior.",
+      "requirements": [
+        {
+          "id": "order-status-enum",
+          "required": true,
+          "source_family": "items.xml",
+          "fact": {
+            "description": "The order-management type-system source declares the custom OrderStatus values."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroordermanagement/resources/claroordermanagement-items.xml",
+            "core-customize/hybris/bin/custom/claro/claroordermanagement/resources/claroordermanagement-items.xml"
+          ],
+          "anchors": [
+            "OrderStatus"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spring-simple-suggestion-facade",
+      "family": "spring",
+      "demand": "How is the simple suggestion facade registered and which collaborators are injected into it?",
+      "requirements": [
+        {
+          "id": "suggestion-facade-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring wiring proves the defaultSimpleSuggestionFacade implementation and its injected collaborators."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml"
+          ],
+          "anchors": [
+            "defaultSimpleSuggestionFacade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spring-convergente-cart-populator",
+      "family": "spring",
+      "demand": "How is the convergente cart populator assembled and which existing populators does it depend on?",
+      "requirements": [
+        {
+          "id": "convergente-cart-populator-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring wiring proves the convergenteCartPopulator implementation and referenced populators."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml",
+            "core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml"
+          ],
+          "anchors": [
+            "convergenteCartPopulator"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spring-order-interceptor-wiring",
+      "family": "spring",
+      "demand": "Where is the custom order prepare interceptor registered and what implementation backs the bean?",
+      "requirements": [
+        {
+          "id": "order-interceptor-spring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration proves the order prepare interceptor bean, parent and implementation class."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "OrderUpdatePrepareInterceptor"
+          ]
+        },
+        {
+          "id": "order-interceptor-code",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "Java source provides the interceptor implementation referenced by Spring."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/OrderUpdatePrepareInterceptor.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/OrderUpdatePrepareInterceptor.java"
+          ],
+          "anchors": [
+            "OrderUpdatePrepareInterceptor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "impex-user-customer-bootstrap",
+      "family": "impex",
+      "demand": "Which SAP Commerce item types are modified by the user/customer bootstrap import, and which structural headers define that change?",
+      "requirements": [
+        {
+          "id": "user-customer-bootstrap-headers",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The active ImpEx headers modify Usergroup, Customer and Address structures without requiring raw data rows as context."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex"
+          ],
+          "anchors": [
+            "Usergroup",
+            "Customer",
+            "Address"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "impex-servicelayer-jobs",
+      "family": "impex",
+      "demand": "Which declared SAP types does the essential-data import use to register service-layer jobs and other platform configuration?",
+      "requirements": [
+        {
+          "id": "essential-data-headers",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The ImpEx source contains structural headers including ServicelayerJob and other declared SAP item types."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex"
+          ],
+          "anchors": [
+            "ServicelayerJob"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "occ-product-search",
+      "family": "occ-api",
+      "demand": "Where is the OCC product search endpoint defined and which helper participates in building the response?",
+      "requirements": [
+        {
+          "id": "product-search-controller",
+          "required": true,
+          "source_family": "occ-java",
+          "fact": {
+            "description": "The OCC controller defines the /{baseSiteId}/products search surface."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
+          ]
+        },
+        {
+          "id": "product-search-helper",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "The ProductsHelper implementation participates in product-search response construction."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/ProductsHelper.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/ProductsHelper.java"
+          ],
+          "anchors": [
+            "ProductsHelper"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "occ-order-detail",
+      "family": "occ-api",
+      "demand": "Where is OCC order detail exposed and which helper/facade path supports the order API?",
+      "requirements": [
+        {
+          "id": "orders-controller",
+          "required": true,
+          "source_family": "occ-java",
+          "fact": {
+            "description": "The OCC OrdersController defines order-detail and order-history routes."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java"
+          ],
+          "anchors": [
+            "OrdersController",
+            "/orders"
+          ]
+        },
+        {
+          "id": "orders-helper",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "OrdersHelper is directly used by the order API for order-history behavior."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/OrdersHelper.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/OrdersHelper.java"
+          ],
+          "anchors": [
+            "OrdersHelper"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "occ-claro-order-status",
+      "family": "occ-api",
+      "demand": "Trace the custom order-status OCC API: route, facade dependency and response conversion.",
+      "requirements": [
+        {
+          "id": "order-status-controller",
+          "required": true,
+          "source_family": "occ-java",
+          "fact": {
+            "description": "The custom controller defines /{baseSiteId}/order/status and its injected facade/converter dependencies."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/claro/ClaroApiOrderStatusController.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/claro/ClaroApiOrderStatusController.java"
+          ],
+          "anchors": [
+            "ClaroApiOrderStatusController",
+            "/status",
+            "ClaroCustomerFacade",
+            "Converter"
+          ]
+        },
+        {
+          "id": "customer-facade",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "The Claro customer facade is part of the controller's order-status dependency path."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/customer/ClaroCustomerFacade.java",
+            "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/customer/ClaroCustomerFacade.java"
+          ],
+          "anchors": [
+            "ClaroCustomerFacade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "populator-ddd",
+      "family": "populator-converter",
+      "demand": "How is DddModel converted into DddData and what direct SAP conversion contract proves that mapping?",
+      "requirements": [
+        {
+          "id": "ddd-populator",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "DddPopulator directly implements Populator with DddModel/DddData-bounded generic arguments."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java",
+            "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java"
+          ],
+          "anchors": [
+            "DddPopulator",
+            "DddModel",
+            "DddData"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "populator-product-model-data",
+      "family": "populator-converter",
+      "demand": "Which custom populator maps ProductModel into ProductData and where is the transformation implemented?",
+      "requirements": [
+        {
+          "id": "product-populator",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "ClaroProductPopulator directly implements Populator<ProductModel, ProductData> and contains the transformation."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java",
+            "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java"
+          ],
+          "anchors": [
+            "ClaroProductPopulator",
+            "ProductModel",
+            "ProductData"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "populator-cart-entry",
+      "family": "populator-converter",
+      "demand": "Where is AbstractOrderEntryModel mapped to OrderEntryData for Claro cart entries?",
+      "requirements": [
+        {
+          "id": "cart-entry-populator",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "ClaroCartEntryPopulator directly implements Populator<AbstractOrderEntryModel, OrderEntryData>."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/populators/ClaroCartEntryPopulator.java",
+            "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/populators/ClaroCartEntryPopulator.java"
+          ],
+          "anchors": [
+            "ClaroCartEntryPopulator",
+            "AbstractOrderEntryModel",
+            "OrderEntryData"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "interceptor-subscription-price-plan",
+      "family": "interceptor",
+      "demand": "Which validation interceptor acts on SubscriptionPricePlanModel and how is it wired into the application?",
+      "requirements": [
+        {
+          "id": "subscription-price-plan-interceptor",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "The Java class directly implements ValidateInterceptor<SubscriptionPricePlanModel>."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroSubscriptionPricePlanValidateInterceptor.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroSubscriptionPricePlanValidateInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroSubscriptionPricePlanValidateInterceptor",
+            "SubscriptionPricePlanModel"
+          ]
+        },
+        {
+          "id": "subscription-price-plan-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration registers the subscription-price-plan validation interceptor bean."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "ClaroSubscriptionPricePlanValidateInterceptor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "interceptor-bogo-remove",
+      "family": "interceptor",
+      "demand": "What happens when a ClaroBogoPromotion is removed and where is the interceptor registered?",
+      "requirements": [
+        {
+          "id": "bogo-remove-interceptor",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "The Java class directly implements RemoveInterceptor<ClaroBogoPromotionModel> and publishes a cache-eviction event."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "ClaroBogoPromotionModel",
+            "EvictProductCarouselCacheEvent"
+          ]
+        },
+        {
+          "id": "bogo-remove-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration wires the BOGO remove interceptor and InterceptorMapping for ClaroBogoPromotion."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "InterceptorMapping"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event-remove-ehcache",
+      "family": "events",
+      "demand": "Which listener consumes RemoveEhCacheEvent and how is that listener registered?",
+      "requirements": [
+        {
+          "id": "remove-ehcache-listener",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "RemoveEhCacheEventListener directly extends the SAP AbstractEventListener contract for RemoveEhCacheEvent."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/RemoveEhCacheEventListener.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/RemoveEhCacheEventListener.java"
+          ],
+          "anchors": [
+            "RemoveEhCacheEventListener",
+            "RemoveEhCacheEvent"
+          ]
+        },
+        {
+          "id": "remove-ehcache-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration registers removeEhCacheEventListener."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "removeEhCacheEventListener"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event-global-redirect",
+      "family": "events",
+      "demand": "Who consumes the global-redirect interceptor event and where is that event listener wired?",
+      "requirements": [
+        {
+          "id": "global-redirect-listener",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "GlobalRedirectEventListener directly extends AbstractEventListener<GlobalRedirectInterceptorEvent>."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java"
+          ],
+          "anchors": [
+            "GlobalRedirectEventListener",
+            "GlobalRedirectInterceptorEvent"
+          ]
+        },
+        {
+          "id": "global-redirect-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration registers globalRedirectEventListener."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "globalRedirectEventListener"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "solr-claro-product-index",
+      "family": "sap-solr",
+      "demand": "How is ClaroProduct indexed and which indexed properties/providers participate in that product index?",
+      "requirements": [
+        {
+          "id": "claro-product-solr-config",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The Solr ImpEx declares ClaroProduct SolrIndexedType and its SolrIndexedProperty definitions/providers."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex",
+            "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex"
+          ],
+          "anchors": [
+            "ClaroProduct",
+            "claroProductIsDeviceResolver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "solr-price-row-facet",
+      "family": "sap-solr",
+      "demand": "How is PriceRow represented in SAP Commerce facet search and where is its facet-search configuration connected?",
+      "requirements": [
+        {
+          "id": "price-row-solr-config",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The Solr ImpEx declares SolrIndexedType PriceRow, indexed properties and SolrFacetSearchConfig."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr.impex",
+            "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr.impex"
+          ],
+          "anchors": [
+            "PriceRow",
+            "SolrFacetSearchConfig"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "solr-device-stamps",
+      "family": "sap-solr",
+      "demand": "Which Solr indexed properties carry device-stamp content and what field-value providers are configured?",
+      "requirements": [
+        {
+          "id": "device-stamp-solr-properties",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The release ImpEx declares SolrIndexedProperty entries for device-stamp fields and provider ids."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore/import/releases/upgrade/cutover/device-stamps-solr.impex",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/releases/upgrade/cutover/device-stamps-solr.impex"
+          ],
+          "anchors": [
+            "deviceStampsJson",
+            "claroDeviceStampResolver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cross-product-api-conversion",
+      "family": "cross-source",
+      "demand": "Trace custom product data from the OCC product API through ProductModel-to-ProductData conversion and its Spring composition.",
+      "requirements": [
+        {
+          "id": "product-api",
+          "required": true,
+          "source_family": "occ-java",
+          "fact": {
+            "description": "ProductsController provides the OCC product surface."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
+          ]
+        },
+        {
+          "id": "product-conversion",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "ClaroProductPopulator maps ProductModel to ProductData."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java",
+            "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java"
+          ],
+          "anchors": [
+            "ClaroProductPopulator",
+            "ProductModel",
+            "ProductData"
+          ]
+        },
+        {
+          "id": "product-conversion-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Facade Spring configuration composes product converters/populators."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml"
+          ],
+          "anchors": [
+            "ClaroProductPopulator"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cross-bogo-cache-eviction",
+      "family": "cross-source",
+      "demand": "Trace the behavior from removing a BOGO promotion to product-carousel cache eviction, including registration.",
+      "requirements": [
+        {
+          "id": "bogo-remove-source",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "The remove interceptor publishes EvictProductCarouselCacheEvent."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "EvictProductCarouselCacheEvent"
+          ]
+        },
+        {
+          "id": "carousel-event-listener",
+          "required": true,
+          "source_family": "java",
+          "fact": {
+            "description": "EvictProductCarouselCacheEventListener consumes the published event."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictProductCarouselCacheEventListener.java",
+            "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictProductCarouselCacheEventListener.java"
+          ],
+          "anchors": [
+            "EvictProductCarouselCacheEventListener",
+            "EvictProductCarouselCacheEvent"
+          ]
+        },
+        {
+          "id": "cache-eviction-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Spring configuration wires the interceptor/listener chain."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "EvictProductCarouselCacheEventListener"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cross-product-search-index",
+      "family": "cross-source",
+      "demand": "Explain the path from OCC product search to the SAP Commerce product Solr index and custom provider wiring.",
+      "requirements": [
+        {
+          "id": "search-api",
+          "required": true,
+          "source_family": "occ-java",
+          "fact": {
+            "description": "ProductsController exposes product search through the OCC API."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
+            "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
+          ]
+        },
+        {
+          "id": "product-index",
+          "required": true,
+          "source_family": "impex",
+          "fact": {
+            "description": "The SAP Solr ImpEx defines the ClaroProduct indexed type/properties."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex",
+            "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex"
+          ],
+          "anchors": [
+            "ClaroProduct",
+            "claroProductIsDeviceResolver"
+          ]
+        },
+        {
+          "id": "provider-wiring",
+          "required": true,
+          "source_family": "spring",
+          "fact": {
+            "description": "Core Spring configuration wires custom Solr value-provider beans used by product indexing."
+          },
+          "acceptable_sources": [
+            "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
+            "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "claroProductIsDeviceResolver"
+          ]
+        }
+      ]
+    }
+  ]
+}
