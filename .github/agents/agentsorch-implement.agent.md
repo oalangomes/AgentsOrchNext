@@ -98,7 +98,7 @@ product semantics:
 3. identify the focused tests or add the minimum deterministic tests required by
    the acceptance criteria;
 4. confirm explicit non-goals and forbidden paths;
-5. once that evidence is sufficient, edit.
+5. Once that evidence is sufficient, edit.
 
 Do not perform canonical architecture discovery, invoke peer Copilot agents or
 load architecture-review skills for a `DIRECT` task unless a concrete conflict
