@@ -166,6 +166,7 @@ def _ground_truth() -> dict[str, object]:
                             "custom/resources/search.impex",
                             "custom/resources/search-alt.impex",
                         ],
+                        "anchors": ["Product", "name"],
                     },
                     {
                         "id": "provider-registration",
@@ -180,6 +181,7 @@ def _ground_truth() -> dict[str, object]:
                         "acceptable_sources": [
                             "custom/resources/search-spring.xml"
                         ],
+                        "anchors": ["productNameValueProvider"],
                     },
                 ],
             }
@@ -187,25 +189,40 @@ def _ground_truth() -> dict[str, object]:
     }
 
 
-def test_ground_truth_compiles_arm_neutral_requirements_for_adr0034_evaluator() -> None:
+def test_ground_truth_compiles_arm_neutral_fact_level_selectors() -> None:
     annotations = compile_evaluator_annotations(_ground_truth())
 
     scenario = annotations["scenarios"]["solr-product-name"]  # type: ignore[index]
-    assert scenario["satisfying_sources"] == {  # type: ignore[index]
-        "indexed-property-membership": [
-            "custom/resources/search.impex",
-            "custom/resources/search-alt.impex",
-        ]
-    }
-    assert scenario["requirement_facts"]["indexed-property-membership"] == {  # type: ignore[index]
-        "description": (
-            "The indexed property is proven to belong to the relevant indexed type."
-        ),
+    requirements = scenario["evidence_requirements"]  # type: ignore[index]
+
+    assert annotations["evidence_identity"] == "candidate-level-source-plus-anchors"
+    assert requirements[0] == {
+        "requirement_id": "indexed-property-membership",
         "required": True,
+        "fact": {
+            "description": (
+                "The indexed property is proven to belong to the relevant indexed type."
+            )
+        },
+        "source_family": "impex",
+        "alternatives": [
+            {
+                "source": "custom/resources/search.impex",
+                "anchors": ["Product", "name"],
+                "anchor_semantics": "all-of-case-sensitive",
+            },
+            {
+                "source": "custom/resources/search-alt.impex",
+                "anchors": ["Product", "name"],
+                "anchor_semantics": "all-of-case-sensitive",
+            },
+        ],
     }
-    assert scenario["supporting_sources"] == {  # type: ignore[index]
-        "provider-registration": ["custom/resources/search-spring.xml"]
-    }
+    assert requirements[1]["required"] is False
+    assert requirements[1]["alternatives"][0]["anchors"] == [  # type: ignore[index]
+        "productNameValueProvider"
+    ]
+    assert "satisfying_sources" not in scenario
     assert annotations["annotation_fingerprint"] == annotation_fingerprint(annotations)
 
 
@@ -213,6 +230,15 @@ def test_primary_ground_truth_rejects_representation_coupled_fields() -> None:
     spec = deepcopy(_ground_truth())
     requirement = spec["scenarios"][0]["requirements"][0]  # type: ignore[index]
     requirement["semantic_kind"] = "sap.commerce/solr-facet-search"  # type: ignore[index]
+
+    with pytest.raises(SapBenchmarkContractError):
+        compile_evaluator_annotations(spec)
+
+
+def test_primary_ground_truth_requires_fact_anchors() -> None:
+    spec = deepcopy(_ground_truth())
+    requirement = spec["scenarios"][0]["requirements"][0]  # type: ignore[index]
+    requirement.pop("anchors")  # type: ignore[union-attr]
 
     with pytest.raises(SapBenchmarkContractError):
         compile_evaluator_annotations(spec)
