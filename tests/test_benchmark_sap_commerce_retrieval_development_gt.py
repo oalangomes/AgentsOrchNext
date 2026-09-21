@@ -67,6 +67,25 @@ def test_development_ground_truth_has_frozen_family_distribution() -> None:
     }
 
 
+def test_development_impex_scenarios_freeze_active_header_sources() -> None:
+    spec = _spec()
+    scenarios = {item["id"]: item for item in spec["scenarios"]}
+
+    assert "impex-payment-delivery-modes" not in scenarios
+    assert scenarios["impex-user-customer-bootstrap"]["requirements"][0][
+        "acceptable_sources"
+    ] == [
+        "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex",
+        "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex",
+    ]
+    assert scenarios["impex-servicelayer-jobs"]["requirements"][0][
+        "acceptable_sources"
+    ] == [
+        "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex",
+        "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex",
+    ]
+
+
 def test_development_ground_truth_compiles_without_arm_specific_primary_gt() -> None:
     spec = _spec()
 
