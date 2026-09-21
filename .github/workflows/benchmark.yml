@@ -128,7 +128,6 @@ jobs:
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
               stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
-              stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
           PY
 
   route-runner:
@@ -203,6 +202,7 @@ jobs:
               stream.write(f"requires_qdrant={str(plan['requirements']['qdrant']).lower()}\n")
               stream.write(f"requires_ollama={str(plan['requirements']['ollama']).lower()}\n")
               stream.write(f"ollama_model={plan['requirements']['ollama_model'] or ''}\n")
+              stream.write(f"solr_instances={plan['requirements'].get('solr_instances', 1)}\n")
               stream.write(f"manifest_fingerprint={plan['manifest_fingerprint']}\n")
               stream.write(f"execution_identity={plan['execution_identity']}\n")
           PY

@@ -57,7 +57,6 @@ def test_manifest_builds_frozen_hybrid_plan(tmp_path: Path) -> None:
         "qdrant": False,
         "ollama": True,
         "ollama_model": "embeddinggemma",
-        "solr_instances": 2,
     }
     assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
     assert plan["manifest_fingerprint"].startswith("sha256:")
@@ -299,6 +298,7 @@ def test_sap_driver_uses_separate_frozen_registry_and_governed_plan(tmp_path: Pa
         "qdrant": False,
         "ollama": True,
         "ollama_model": "embeddinggemma",
+        "solr_instances": 2,
     }
 
 
