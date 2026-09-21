@@ -414,6 +414,16 @@ evidence role and carry per-capability provenance: `provider_declared`,
 `inferred_compatibility`. Requirement capabilities declare which proven role is
 needed. Provider capabilities are never copied automatically to candidates.
 
+Satisfied decisions may also persist `supporting_evidence_refs`: deterministic,
+deduplicated `EvidenceCandidate.id` values whose presence is required to
+reconstruct that candidate x requirement proof. The current producers are
+strong same-source snapshot capability corroboration and a concrete canonical
+direct-relationship target. These refs are not source paths, grounding,
+authority or satisfaction, and they are never derived from human-readable
+`reasons`. Global selection closes over them within the existing hard limits;
+when that closure cannot fit, the dependent decision does not contribute to
+persisted coverage.
+
 When gaps remain, native P6 follow-up is opt-in and only inspects actual,
 Need-causal evidence already admitted by the Resolver. The EvidenceCandidate
 contract remains lossless, but not every structural fact is eligible to become
@@ -815,6 +825,11 @@ selected candidate may remain diagnostically or structurally useful even when
 every applicable row in `candidate_need_evaluations` is rejected. Need coverage
 is derived only from satisfying rows and is recorded separately through each
 coverage requirement's `satisfied_by`, `found`, `missing` and rejection counts.
+The verified lifecycle adapter validates each `supporting_evidence_refs` entry
+against the selected-evidence receipt and converts valid edges into a neutral
+Projection retention contract. It does not overload reusable grounding
+associations. Post-projection satisfaction is still recomputed from retained
+raw candidates and remains the final coverage truth.
 Consequently, retrieval success, offline ground-truth recovery and global
 selection never imply resolution satisfaction. When a required Need remains
 unresolved, the configured lifecycle blocks before projection; post-projection

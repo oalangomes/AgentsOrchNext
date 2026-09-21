@@ -424,6 +424,89 @@ def test_composition_still_deduplicates_equivalent_same_type_candidates(
     assert {candidate_id for candidate_id, _ in matrix} == {"equivalent-code-a"}
 
 
+@pytest.mark.parametrize(("max_candidates", "max_evidence"), [(100, 1), (1, 24)])
+def test_selection_fails_closed_when_satisfaction_support_cannot_fit_hard_limits(
+    tmp_path: Path,
+    max_candidates: int,
+    max_evidence: int,
+) -> None:
+    need = _requirement("need-controller")
+    plan = _plan(need)
+    source_ref = "repository://acme/repo/src/controller.py"
+    shared = {
+        "provider": "reuse",
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "knowledge_type": "code",
+        "revision": "rev-1",
+        "trust_level": "trusted",
+        "metadata": {"source_checksum": "sha256:controller"},
+    }
+    anchor = EvidenceCandidate(
+        id="aligned-controller", content="aligned controller evidence",
+        score=0.95, query_alignment_score=0.95, **shared,
+    )
+    support = EvidenceCandidate(
+        id="capability-controller", content="implementation classification",
+        score=0.9, query_alignment_score=0.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        **shared,
+    )
+    report = _resolver(
+        tmp_path, max_candidates=max_candidates, max_evidence=max_evidence,
+    ).resolve_input(
+        _input(
+            tmp_path, (need,), plans=(plan,), reusable=(anchor, support),
+            reusable_associations=(_reuse_association(anchor.id, need.id),),
+            provider_ids=(),
+        )
+    )
+
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "gap"
+    assert coverage.satisfied_by == ()
+    assert len(report.selected) <= min(max_candidates, max_evidence)
+
+
+def test_selection_retains_satisfaction_support_when_closure_fits(tmp_path: Path) -> None:
+    need = _requirement("need-controller")
+    plan = _plan(need)
+    source_ref = "repository://acme/repo/src/controller.py"
+    shared = {
+        "provider": "reuse",
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "knowledge_type": "code",
+        "revision": "rev-1",
+        "trust_level": "trusted",
+        "metadata": {"source_checksum": "sha256:controller"},
+    }
+    anchor = EvidenceCandidate(
+        id="aligned-controller", content="aligned controller evidence",
+        score=0.95, query_alignment_score=0.95, **shared,
+    )
+    support = EvidenceCandidate(
+        id="capability-controller", content="implementation classification",
+        score=0.9, query_alignment_score=0.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        **shared,
+    )
+    report = _resolver(tmp_path, max_evidence=2).resolve_input(
+        _input(
+            tmp_path, (need,), plans=(plan,), reusable=(anchor, support),
+            reusable_associations=(_reuse_association(anchor.id, need.id),),
+            provider_ids=(),
+        )
+    )
+
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "satisfied"
+    assert coverage.satisfied_by[0].supporting_evidence_refs == (support.id,)
+    assert {item.id for item in report.selected} == {anchor.id, support.id}
+
+
 def test_reuse_satisfies_all_before_any_planning_or_provider_effect(tmp_path: Path) -> None:
     need_a = _requirement("need-alpha")
     need_b = _requirement("need-beta")

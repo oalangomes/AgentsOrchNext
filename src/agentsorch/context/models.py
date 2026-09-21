@@ -116,6 +116,40 @@ class ContextProjection:
 
 
 @dataclass(frozen=True)
+class ProjectionRetentionDependency:
+    """Require neutral item identities to survive with one retained anchor."""
+
+    anchor_item_id: str
+    required_item_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        anchor = self.anchor_item_id.strip()
+        if not anchor:
+            raise ValueError("projection retention dependency anchor is required")
+        required = tuple(
+            sorted(
+                {
+                    item.strip()
+                    for item in self.required_item_ids
+                    if item.strip() and item.strip() != anchor
+                }
+            )
+        )
+        if not required:
+            raise ValueError("projection retention dependency requires another item")
+        object.__setattr__(self, "anchor_item_id", anchor)
+        object.__setattr__(self, "required_item_ids", required)
+
+    def to_mapping(self) -> dict[str, object]:
+        """Return deterministic audit data without satisfaction semantics."""
+
+        return {
+            "anchor_item_id": self.anchor_item_id,
+            "required_item_ids": list(self.required_item_ids),
+        }
+
+
+@dataclass(frozen=True)
 class ContextProjectionPolicy:
     """Context-owned projection limits, independent of bootstrap profiles."""
 
@@ -165,10 +199,16 @@ class ContextProjector:
         items: list[ContextItem],
         profile: ContextProfileDefinition,
         max_tokens: int,
+        retention_dependencies: tuple[ProjectionRetentionDependency, ...] = (),
     ) -> tuple[tuple[ContextItem, ...], int, bool, dict[str, int]]:
         """Compatibility surface for callers that predate composition telemetry."""
 
-        result = self.compose(items=items, profile=profile, max_tokens=max_tokens)
+        result = self.compose(
+            items=items,
+            profile=profile,
+            max_tokens=max_tokens,
+            retention_dependencies=retention_dependencies,
+        )
         return result.items, result.estimated_tokens, result.truncated, result.budget_usage
 
     def compose(
@@ -177,7 +217,9 @@ class ContextProjector:
         items: list[ContextItem],
         profile: ContextProfileDefinition | ContextProjectionPolicy,
         max_tokens: int,
+        retention_dependencies: tuple[ProjectionRetentionDependency, ...] = (),
     ) -> ContextProjection:
+        dependency_index = _projection_retention_index(retention_dependencies)
         included = set(profile.state_include)
         excluded = set(profile.state_exclude)
         filtered: list[ContextItem] = []
@@ -193,9 +235,21 @@ class ContextProjector:
                     continue
             filtered.append(item)
 
-        compacted, compaction_actions = _compact_equivalent_items(filtered)
+        filtered_ids = {item.id for item in filtered}
+        protected_ids = {
+            item_id
+            for anchor_id in sorted(dependency_index)
+            if anchor_id in filtered_ids
+            for item_id in _projection_retention_closure(anchor_id, dependency_index)
+            if item_id in filtered_ids
+        }
+        compacted, compaction_actions = _compact_equivalent_items(
+            filtered,
+            protected_item_ids=protected_ids,
+        )
         actions.extend(compaction_actions)
         ordered = sorted(compacted, key=lambda item: _composition_order(item, profile))
+        item_by_id = {item.id: item for item in ordered}
         selected: list[ContextItem] = []
         budget_usage: dict[str, int] = {}
         total = 0
@@ -209,7 +263,15 @@ class ContextProjector:
             matches = [
                 item for item in ordered if _item_matches_requirement(item, requirement)
             ]
-            required_order.extend(matches[: requirement.minimum_relevant])
+            for anchor in matches[: requirement.minimum_relevant]:
+                required_order.extend(
+                    item_by_id[item_id]
+                    for item_id in _projection_retention_closure(
+                        anchor.id, dependency_index
+                    )
+                    if item_id in item_by_id
+                )
+        required_order = list({item.id: item for item in required_order}.values())
         required_ids = {item.id for item in required_order}
 
         def include_item(item: ContextItem, *, allow_reallocation: bool) -> bool:
@@ -254,11 +316,19 @@ class ContextProjector:
             actions.append(_projection_action(item, action, reason, tokens=tokens))
             return True
 
+        def include_with_dependencies(
+            item: ContextItem, *, allow_reallocation: bool
+        ) -> None:
+            for item_id in _projection_retention_closure(item.id, dependency_index):
+                dependency = item_by_id.get(item_id)
+                if dependency is not None:
+                    include_item(dependency, allow_reallocation=allow_reallocation)
+
         for item in required_order:
-            include_item(item, allow_reallocation=True)
+            include_with_dependencies(item, allow_reallocation=True)
         for item in ordered:
             if item.id not in required_ids:
-                include_item(item, allow_reallocation=False)
+                include_with_dependencies(item, allow_reallocation=False)
 
         first_deferred = list(deferred)
         deferred.clear()
@@ -267,13 +337,44 @@ class ContextProjector:
         for item, reason in deferred:
             actions.append(_projection_action(item, "omitted", reason))
 
+        truncated_ids = {
+            str(action.get("item_id", ""))
+            for action in actions
+            if action.get("action") == "truncated"
+        }
+        complete_selected_ids = selected_ids - truncated_ids
+        closure_lost: list[dict[str, object]] = []
+        incomplete_anchors: set[str] = set()
+        for anchor_id in sorted(dependency_index):
+            if anchor_id not in selected_ids:
+                continue
+            required_ids_for_anchor = set(
+                _projection_retention_closure(anchor_id, dependency_index)
+            ) - {anchor_id}
+            missing = sorted(required_ids_for_anchor - complete_selected_ids)
+            if missing:
+                incomplete_anchors.add(anchor_id)
+                closure_lost.append(
+                    {
+                        "anchor_item_id": anchor_id,
+                        "missing_required_item_ids": missing,
+                    }
+                )
+
+        selected_for_coverage = tuple(
+            item for item in selected if item.id not in incomplete_anchors
+        )
+
         coverage_lost = [
             requirement.id
             for requirement in profile.evidence_requirements
             if requirement.required
             and sum(_item_matches_requirement(item, requirement) for item in items)
             >= requirement.minimum_relevant
-            and sum(_item_matches_requirement(item, requirement) for item in selected)
+            and sum(
+                _item_matches_requirement(item, requirement)
+                for item in selected_for_coverage
+            )
             < requirement.minimum_relevant
         ]
         truncated = any(item["action"] in {"truncated", "omitted"} for item in actions)
@@ -291,6 +392,14 @@ class ContextProjector:
                 item["action"] == "truncated" and item.get("canonical") for item in actions
             ),
             "coverage_requirements_lost": coverage_lost,
+            "retention_dependencies": [
+                {
+                    "anchor_item_id": anchor_id,
+                    "required_item_ids": list(dependency_index[anchor_id]),
+                }
+                for anchor_id in sorted(dependency_index)
+            ],
+            "retention_dependency_closure_lost": closure_lost,
             "source_derived_compaction_performed": any(
                 item.get("reason") == "source_derived_compaction" for item in actions
             ),
@@ -609,7 +718,10 @@ def _item_matches_requirement(item: ContextItem, requirement: EvidenceRequiremen
 
 def _compact_equivalent_items(
     items: list[ContextItem],
+    *,
+    protected_item_ids: set[str] | None = None,
 ) -> tuple[list[ContextItem], list[dict[str, object]]]:
+    protected = protected_item_ids or set()
     groups: dict[str, list[ContextItem]] = {}
     for item in items:
         identity = str(item.metadata.get("knowledge_identity", "")).strip()
@@ -626,8 +738,13 @@ def _compact_equivalent_items(
     for identity in sorted(groups):
         group = groups[identity]
         ordered = sorted(group, key=_equivalent_item_order)
-        retained = ordered[0]
-        if len(ordered) > 1:
+        retained_items = [item for item in ordered if item.id in protected]
+        if ordered[0].id not in protected:
+            retained_items.append(ordered[0])
+        retained_items.sort(key=_equivalent_item_order)
+        retained_ids = {item.id for item in retained_items}
+        retained = retained_items[0]
+        if len(retained_items) < len(ordered):
             provenance = [
                 {
                     "id": item.id,
@@ -641,7 +758,13 @@ def _compact_equivalent_items(
                 retained,
                 metadata={**retained.metadata, "compacted_representations": provenance},
             )
-            for omitted in ordered[1:]:
+            retained_items = [
+                retained if item.id == retained.id else item
+                for item in retained_items
+            ]
+            for omitted in ordered:
+                if omitted.id in retained_ids:
+                    continue
                 actions.append(
                     _projection_action(
                         omitted,
@@ -650,8 +773,45 @@ def _compact_equivalent_items(
                         retained_as=retained.id,
                     )
                 )
-        result.append(retained)
+        result.extend(retained_items)
     return result, actions
+
+
+def _projection_retention_index(
+    dependencies: tuple[ProjectionRetentionDependency, ...],
+) -> dict[str, tuple[str, ...]]:
+    """Merge duplicate neutral dependency edges deterministically."""
+
+    merged: dict[str, set[str]] = {}
+    for dependency in dependencies:
+        merged.setdefault(dependency.anchor_item_id, set()).update(
+            dependency.required_item_ids
+        )
+    return {
+        anchor_id: tuple(sorted(required_ids))
+        for anchor_id, required_ids in sorted(merged.items())
+    }
+
+
+def _projection_retention_closure(
+    anchor_id: str,
+    dependency_index: dict[str, tuple[str, ...]],
+) -> tuple[str, ...]:
+    """Return a deterministic, cycle-safe pre-order closure including the anchor."""
+
+    closure: list[str] = []
+    visited: set[str] = set()
+
+    def visit(item_id: str) -> None:
+        if item_id in visited:
+            return
+        visited.add(item_id)
+        closure.append(item_id)
+        for required_id in dependency_index.get(item_id, ()):
+            visit(required_id)
+
+    visit(anchor_id)
+    return tuple(closure)
 
 
 def _equivalent_item_order(

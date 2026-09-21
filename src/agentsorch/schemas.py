@@ -66,6 +66,11 @@ _REQUIREMENT_SATISFACTION_SCHEMA = {
             "type": "object",
             "additionalProperties": _CAPABILITY_SOURCE,
         },
+        "supporting_evidence_refs": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "uniqueItems": True,
+        },
         "match_basis": _STRING_LIST,
         "reasons": _STRING_LIST,
         "query_support": {
