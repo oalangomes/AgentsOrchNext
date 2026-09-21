@@ -148,6 +148,7 @@ jobs:
       BENCHMARK_SHA: ${{ needs.preflight.outputs.benchmark_sha }}
       MANIFEST_PATH: ${{ needs.preflight.outputs.manifest_path }}
       BENCHMARK_006_CORPUS: ${{ vars.BENCHMARK_006_CORPUS }}
+      BENCHMARK_SAP_COMMERCE_CORPUS: ${{ vars.BENCHMARK_SAP_COMMERCE_CORPUS }}
       SOLR_PORT: "18987"
       SOLR_PORT_SECONDARY: "18988"
       SOLR_COLLECTION: agentsorch-governed-benchmark-${{ github.run_id }}-g0
