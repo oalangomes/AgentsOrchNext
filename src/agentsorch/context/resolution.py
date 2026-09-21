@@ -6853,6 +6853,19 @@ class ContextResolver:
                     }
                 )
                 continue
+            # Preserve the historical candidate limit: an eligible encounter
+            # consumes its opportunity before any later admission limit.
+            if item.id not in considered_ids:
+                if len(considered_ids) >= self.policy.max_candidates:
+                    discarded.append(
+                        {
+                            "candidate": item.to_mapping(),
+                            "evaluation": evaluation.to_mapping(),
+                            "reason": "max_candidates",
+                        }
+                    )
+                    continue
+                considered_ids.add(item.id)
             closure_ids = dependency_closure(item.id)
             missing_ids = tuple(
                 candidate_id
