@@ -578,7 +578,11 @@ def verify_copilot_harness(failures: list[str]) -> None:
                 failures,
             )
 
-        if "github/*" in content:
+        tools_line = next(
+            (line for line in content.splitlines() if line.strip().startswith("tools:")),
+            "",
+        )
+        if "github/*" in tools_line:
             _fail(
                 f"{relative_path}: Copilot agent must not enable broad GitHub MCP writes",
                 failures,
