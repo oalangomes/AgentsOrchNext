@@ -24,7 +24,7 @@ from agentsorch.knowledge.backends.solr import (
 )
 
 
-INDEXING_CONTRACT_VERSION = "22"
+INDEXING_CONTRACT_VERSION = "23"
 
 
 def indexing_contract_fingerprint(indexer: RepositoryIndexer) -> str:
@@ -180,6 +180,7 @@ class IndexContractSolrIndexStore(SolrIndexStore):
             document_count=len(result.documents),
             projection_version=self.settings.projection_version,
             indexed_at=self.clock(),
+            status="ready",
             embedding_provider=None if identity is None else identity.provider,
             embedding_model=None if identity is None else identity.model,
             vector_dimensions=None if identity is None else identity.dimensions,

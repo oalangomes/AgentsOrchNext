@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import ast
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
+
+import pytest
 
 import agentsorch.knowledge.backends.opensearch as opensearch_backend
 import agentsorch.knowledge.backends.solr as solr_backend
@@ -28,11 +31,13 @@ from agentsorch.knowledge.projection import (
     ProjectionV3Compiler,
     projection_contract_fingerprint,
 )
+from agentsorch.knowledge.repository.evidence import KnowledgeEvidence, RelationEvidence
 from agentsorch.knowledge.repository.indexing import (
     KnowledgeDocument,
     KnowledgeProvenance,
 )
-from agentsorch.knowledge.search import SearchIntent
+from agentsorch.knowledge.repository.semantic import SemanticRelationEvidence
+from agentsorch.knowledge.search import KnowledgeSearchError, SearchIntent
 
 
 FROZEN_PROJECTION_FIELDS = {
@@ -76,6 +81,7 @@ FROZEN_PROJECTION_FIELDS = {
     "symbols",
     "technical_role",
 }
+# Active runtime contract guard. Historical benchmark fingerprints stay immutable.
 FROZEN_PROJECTION_FINGERPRINT = (
     "sha256:e20b32f6bca90b407f04f9c63e6f5de35aac4672bd3254d2cca411e0cea3f7ec"
 )
@@ -164,6 +170,25 @@ def test_neutral_mapping_and_legacy_solr_serialization_are_identical() -> None:
     assert ProjectionV3CanonicalDocumentReader().read(record.to_mapping()) == _document()
 
 
+def test_generic_semantic_relation_projects_without_domain_specific_logic() -> None:
+    document = replace(
+        _document(),
+        evidence=KnowledgeEvidence(
+            relations=RelationEvidence(
+                semantic=(
+                    SemanticRelationEvidence(kind="extends", target="Product"),
+                )
+            )
+        ),
+    )
+
+    mapping = ProjectionV3Compiler().compile(document).to_mapping()
+
+    assert "extends" in mapping["relation_types"]
+    assert "product" in mapping["relation_targets"]
+    assert "extends:product" in mapping["relation_tokens"]
+
+
 def test_projection_v3_payload_fields_version_and_fingerprint_remain_frozen() -> None:
     document = _document()
     mapping = ProjectionV3Compiler().compile(document).to_mapping()
@@ -176,6 +201,23 @@ def test_projection_v3_payload_fields_version_and_fingerprint_remain_frozen() ->
         document.to_mapping(),
         sort_keys=True,
         separators=(",", ":"),
+    )
+
+
+def test_projection_fingerprint_mismatch_requires_rebuild_without_version_bump() -> None:
+    mapping = ProjectionV3Compiler().compile(_document()).to_mapping()
+    mapping["projection_fingerprint"] = "sha256:stale-runtime-contract"
+
+    with pytest.raises(KnowledgeSearchError) as raised:
+        ProjectionV3CanonicalDocumentReader().read(mapping)
+
+    assert raised.value.category == "schema_mismatch"
+    assert raised.value.metadata["rebuild_required"] is True
+    assert raised.value.metadata["actual_projection_fingerprint"] == (
+        "sha256:stale-runtime-contract"
+    )
+    assert raised.value.metadata["expected_projection_fingerprint"] == (
+        FROZEN_PROJECTION_FINGERPRINT
     )
 
 

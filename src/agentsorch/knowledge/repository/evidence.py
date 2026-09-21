@@ -38,6 +38,12 @@ from agentsorch.knowledge.repository.python_documentation import (
     extract_python_docstring_evidence,
 )
 from agentsorch.knowledge.repository.references import ReferenceEvidence, extract_reference_evidence
+from agentsorch.knowledge.repository.semantic import (
+    SemanticEvidenceEnvelope,
+    SemanticRelationEvidence,
+    semantic_evidence_from_mapping,
+    semantic_relations_from_mapping,
+)
 
 
 @dataclass(frozen=True)
@@ -244,12 +250,13 @@ class TestTargetEvidence:
 
 @dataclass(frozen=True)
 class RelationEvidence:
-    """Relations directly observable from source syntax or declared manifests."""
+    """Relations directly observed or deterministically resolved from evidence."""
 
     dependencies: tuple[str, ...] = ()
     references: tuple[ReferenceEvidence, ...] = ()
     calls: tuple[CallEvidence, ...] = ()
     test_targets: tuple[TestTargetEvidence, ...] = ()
+    semantic: tuple[SemanticRelationEvidence, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         """Serialize directly observed source relationships."""
@@ -259,6 +266,7 @@ class RelationEvidence:
             "references": [item.to_mapping() for item in self.references],
             "calls": [item.to_mapping() for item in self.calls],
             "test_targets": [item.to_mapping() for item in self.test_targets],
+            "semantic": [item.to_mapping() for item in self.semantic],
         }
 
     @classmethod
@@ -270,6 +278,7 @@ class RelationEvidence:
             references=_reference_evidence(value.get("references")),
             calls=_call_evidence(value.get("calls")),
             test_targets=_test_target_evidence(value.get("test_targets")),
+            semantic=semantic_relations_from_mapping(value.get("semantic")),
         )
 
 
@@ -280,6 +289,8 @@ class LexicalEvidence:
     exact_identifiers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        """Normalize exact identifiers while preserving first-seen order."""
+
         normalized = tuple(
             dict.fromkeys(identifier for identifier in self.exact_identifiers if identifier)
         )
@@ -311,6 +322,7 @@ class KnowledgeEvidence:
     manifest: ManifestEvidence | None = None
     documentation: tuple[DocumentationEvidence, ...] = ()
     lexical: LexicalEvidence = field(default_factory=LexicalEvidence)
+    semantic: tuple[SemanticEvidenceEnvelope, ...] = ()
 
     def to_mapping(self) -> dict[str, object]:
         """Serialize canonical repository evidence."""
@@ -324,6 +336,7 @@ class KnowledgeEvidence:
             "manifest": None if self.manifest is None else self.manifest.to_mapping(),
             "documentation": [item.to_mapping() for item in self.documentation],
             "lexical": self.lexical.to_mapping(),
+            "semantic": [item.to_mapping() for item in self.semantic],
         }
 
     @classmethod
@@ -375,6 +388,7 @@ class KnowledgeEvidence:
                 if isinstance(raw_lexical, Mapping)
                 else None
             ),
+            semantic=semantic_evidence_from_mapping(data.get("semantic")),
         )
 
 

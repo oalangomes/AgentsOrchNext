@@ -13,12 +13,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from agentsorch.knowledge.search import KnowledgeSearchError
+from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
 from agentsorch.knowledge.repository.corpus_diagnostics import analyze_corpus_duplication
+from agentsorch.knowledge.repository.default_knowledge_packs import (
+    default_repository_knowledge_packs,
+)
 from agentsorch.knowledge.repository.document_incremental import (
     DocumentAwareGitSolrSynchronizer,
 )
-from agentsorch.knowledge.repository.document_indexing import DocumentRepositoryIndexer
 from agentsorch.knowledge.repository.document_policy import (
     RepositoryDocumentIndexPolicy,
     load_repository_document_index_policy,
@@ -39,9 +41,20 @@ from agentsorch.knowledge.repository.index_policy import (
     load_repository_index_policy,
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexResult, RepositoryIndexer
+from agentsorch.knowledge.repository.knowledge_pack import (
+    RepositoryKnowledgePack,
+    configure_repository_knowledge_packs,
+    corpus_resolvers_from_packs,
+    select_repository_knowledge_packs,
+    semantic_enrichers_from_packs,
+    source_interpreters_from_packs,
+)
+from agentsorch.knowledge.repository.semantic_indexing import (
+    SemanticDocumentRepositoryIndexer,
+)
 from agentsorch.knowledge.repository.shell import ShellStructuralExtractor
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
-from agentsorch.knowledge.backends.solr import SolrIndexSnapshot, SolrIndexStore
+from agentsorch.knowledge.search import KnowledgeSearchError
 
 
 _REBUILDABLE_SNAPSHOT_ERRORS = frozenset(
@@ -61,9 +74,13 @@ class RepositoryIndexRuntime:
     document_policy: RepositoryDocumentIndexPolicy
     indexer: RepositoryIndexer
     fingerprint: str
+    active_knowledge_packs: tuple[tuple[str, str], ...]
 
     def to_mapping(self) -> dict[str, object]:
+        """Serialize runtime diagnostics without exposing backend implementation state."""
+
         document_extractors = getattr(self.indexer, "document_extractors", {})
+        semantic_contract = getattr(self.indexer, "semantic_indexing_contract", None)
         return {
             "repository": {
                 "id": self.repository,
@@ -75,7 +92,12 @@ class RepositoryIndexRuntime:
                 "fingerprint": self.fingerprint,
                 "extractors": sorted(self.indexer.symbol_extractors),
                 "document_extractors": sorted(document_extractors),
+                "semantic": semantic_contract,
             },
+            "knowledge_packs": [
+                {"id": pack_id, "version": version}
+                for pack_id, version in self.active_knowledge_packs
+            ],
             "policy": self.policy.to_mapping(),
             "document_policy": self.document_policy.to_mapping(),
         }
@@ -87,8 +109,9 @@ def prepare_repository_index_runtime(
     repository: str,
     branch: str | None,
     revision: str | None,
+    knowledge_packs: Iterable[RepositoryKnowledgePack] | None = None,
 ) -> RepositoryIndexRuntime:
-    """Resolve repository-local policy and construct the canonical indexer."""
+    """Resolve repository policy, active knowledge packs and canonical indexer."""
 
     root = workspace.resolve(strict=True)
     policy = load_repository_index_policy(root)
@@ -97,14 +120,31 @@ def prepare_repository_index_runtime(
     registry["shell"] = ShellStructuralExtractor()
     registry["html"] = HtmlStructuralExtractor()
     extractors = policy.select_extractors(registry)
-    indexer = DocumentRepositoryIndexer(
+    pack_registry = (
+        default_repository_knowledge_packs()
+        if knowledge_packs is None
+        else tuple(knowledge_packs)
+    )
+    packs = select_repository_knowledge_packs(
+        root,
+        pack_registry,
+    )
+    config = configure_repository_knowledge_packs(
         policy.config_for(
             repository=repository,
             branch=branch,
             revision=revision,
         ),
+        packs,
+        apply_defaults=policy.source is None,
+    )
+    indexer = SemanticDocumentRepositoryIndexer(
+        config,
         symbol_extractors=extractors,
         document_policy=document_policy,
+        source_interpreters=source_interpreters_from_packs(packs),
+        semantic_enrichers=semantic_enrichers_from_packs(packs),
+        corpus_resolvers=corpus_resolvers_from_packs(packs),
     )
     if policy.enabled_extractors is not None:
         # RepositoryIndexer keeps a legacy Python fallback when callers do not
@@ -120,6 +160,9 @@ def prepare_repository_index_runtime(
         document_policy=document_policy,
         indexer=indexer,
         fingerprint=indexing_contract_fingerprint(indexer),
+        active_knowledge_packs=tuple(
+            (pack.pack_id.strip(), pack.version.strip()) for pack in packs
+        ),
     )
 
 

@@ -73,6 +73,7 @@ _KNOWN_EVIDENCE_FIELDS = frozenset(
         "manifest",
         "documentation",
         "lexical",
+        "semantic",
     }
 )
 
@@ -217,6 +218,10 @@ def _canonical_relations(document: KnowledgeDocument) -> tuple[_ProjectedRelatio
         ("tests", test_target.target_source)
         for test_target in document.evidence.relations.test_targets
     )
+    candidates.extend(
+        (relation.kind, relation.target)
+        for relation in document.evidence.relations.semantic
+    )
 
     manifest = document.evidence.manifest
     if manifest is not None:
@@ -292,6 +297,9 @@ def _structural_tokens(document: KnowledgeDocument) -> tuple[str, ...]:
         f"documentation_kind:{documentation.kind}"
         for documentation in document.evidence.documentation
         if documentation.kind
+    )
+    values.extend(
+        f"semantic_kind:{item.namespace}:{item.kind}" for item in document.evidence.semantic
     )
     return _casefold_identifiers(values)
 
