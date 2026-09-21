@@ -14,6 +14,7 @@ from agentsorch.knowledge.repository.index_operations import (
 )
 from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig, RepositoryIndexer
 from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
+from agentsorch.knowledge.repository.sap_commerce_pack import SapCommerceKnowledgePack
 from agentsorch.knowledge.backends.solr import SOLR_PROJECTION_VERSION, SolrSettings
 
 
@@ -144,6 +145,107 @@ extractors:
         "javascript",
         "typescript",
     )
+
+
+def _sap_workspace(root: Path) -> None:
+    (root / "hybris" / "bin" / "custom").mkdir(parents=True)
+
+
+def test_runtime_default_pack_selection_is_preserved_and_observable(
+    tmp_path: Path,
+) -> None:
+    _sap_workspace(tmp_path)
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+    )
+
+    assert runtime.active_knowledge_packs == (("sap.commerce", "8"),)
+    assert runtime.to_mapping()["knowledge_packs"] == [
+        {"id": "sap.commerce", "version": "8"}
+    ]
+    assert runtime.indexer.source_interpreters
+    assert runtime.indexer.semantic_enrichers
+    assert runtime.indexer.corpus_resolvers
+
+
+def test_runtime_explicit_empty_pack_registry_is_generic_only(
+    tmp_path: Path,
+) -> None:
+    _sap_workspace(tmp_path)
+
+    runtime = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(),
+    )
+
+    assert runtime.active_knowledge_packs == ()
+    assert runtime.to_mapping()["knowledge_packs"] == []
+    assert runtime.indexer.source_interpreters == ()
+    assert runtime.indexer.semantic_enrichers == ()
+    assert runtime.indexer.corpus_resolvers == ()
+
+
+def test_runtime_explicit_pack_registry_activates_only_matching_packs(
+    tmp_path: Path,
+) -> None:
+    pack = SapCommerceKnowledgePack()
+
+    inactive = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/plain",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(pack,),
+    )
+    assert inactive.active_knowledge_packs == ()
+
+    _sap_workspace(tmp_path)
+    active = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(pack,),
+    )
+
+    assert active.active_knowledge_packs == (("sap.commerce", "8"),)
+    assert active.indexer.source_interpreters
+    assert active.indexer.semantic_enrichers
+    assert active.indexer.corpus_resolvers
+
+
+def test_explicit_generic_and_sap_runtimes_have_distinct_indexing_contracts(
+    tmp_path: Path,
+) -> None:
+    _sap_workspace(tmp_path)
+
+    generic = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(),
+    )
+    sap = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(SapCommerceKnowledgePack(),),
+    )
+
+    assert generic.fingerprint != sap.fingerprint
+    assert generic.to_mapping()["knowledge_packs"] == []
+    assert sap.to_mapping()["knowledge_packs"] == [
+        {"id": "sap.commerce", "version": "8"}
+    ]
 
 
 def test_status_is_cheap_and_reports_clean_same_snapshot(tmp_path: Path) -> None:
