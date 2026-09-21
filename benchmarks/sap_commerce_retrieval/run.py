@@ -12,7 +12,7 @@ from pathlib import Path
 
 from agentsorch.configuration import load_config
 
-from benchmarks.executor.core import BENCHMARK_SPECS
+from benchmarks.executor.core import BENCHMARK_SPECS, build_plan, load_manifest
 from benchmarks.sap_commerce_retrieval.contracts import (
     CANDIDATE_BUDGET,
     GENERIC_ARM,
@@ -146,26 +146,37 @@ def main() -> int:
     run_id = os.environ.get("GITHUB_RUN_ID") or uuid.uuid4().hex[:12]
     output = PACKAGE_ROOT / ".artifacts" / f"development-smoke-{run_id}"
     output.mkdir(parents=True, exist_ok=False)
-    source_execution = {
-        "repository_sha": os.environ.get("BENCHMARK_SHA"),
-        "manifest_path": os.environ.get("MANIFEST_PATH"),
-        "execution_identity": None,
-        "manifest_fingerprint": None,
-    }
+    source_execution: dict[str, object] = {}
+    manifest_path = os.environ.get("MANIFEST_PATH", "").strip()
+    repository_sha = os.environ.get("BENCHMARK_SHA", "").strip()
+    if manifest_path and repository_sha:
+        resolved_manifest = Path(manifest_path)
+        if not resolved_manifest.is_absolute():
+            resolved_manifest = ROOT / resolved_manifest
+        governed_payload = load_manifest(resolved_manifest.resolve())
+        governed_plan = build_plan(governed_payload, repository_sha)
+        source_execution = {
+            "repository_sha": governed_plan["repository_sha"],
+            "manifest_fingerprint": governed_plan["manifest_fingerprint"],
+            "execution_identity": governed_plan["execution_identity"],
+            "manifest_path": str(Path(manifest_path)),
+        }
 
     with tempfile.TemporaryDirectory(prefix="agentsorch-sap-benchmark-") as temporary:
-        workspace = Path(temporary) / "corpus"
-        _worktree(args.corpus.resolve(), spec.corpus_revision, workspace)
+        executions: dict[str, dict] = {}
+        evaluations: dict[str, dict] = {}
+        worktrees: list[Path] = []
         try:
-            verify_frozen_source(
-                workspace,
-                revision=spec.corpus_revision,
-                git_root_tree=str(corpus["git_root_tree"]),
-                source_checksum=str(corpus["source_corpus_checksum"]),
-            )
-            executions: dict[str, dict] = {}
-            evaluations: dict[str, dict] = {}
             for arm in (GENERIC_ARM, SAP_ARM):
+                workspace = Path(temporary) / "corpus" / arm
+                _worktree(args.corpus.resolve(), spec.corpus_revision, workspace)
+                worktrees.append(workspace)
+                verify_frozen_source(
+                    workspace,
+                    revision=spec.corpus_revision,
+                    git_root_tree=str(corpus["git_root_tree"]),
+                    source_checksum=str(corpus["source_corpus_checksum"]),
+                )
                 url, collection = solr[arm]
                 config_dir = Path(temporary) / "config" / arm
                 write_arm_config(
@@ -215,7 +226,8 @@ def main() -> int:
                 executions[arm] = execution
                 evaluations[arm] = evaluation
         finally:
-            _remove_worktree(args.corpus.resolve(), workspace)
+            for workspace in reversed(worktrees):
+                _remove_worktree(args.corpus.resolve(), workspace)
 
     generic_controls = controls_from_mapping(executions[GENERIC_ARM]["arm_controls"])
     sap_controls = controls_from_mapping(executions[SAP_ARM]["arm_controls"])

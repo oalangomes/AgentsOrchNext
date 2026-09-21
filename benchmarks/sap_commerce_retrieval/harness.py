@@ -486,6 +486,10 @@ def index_arm(
         knowledge_packs=packs,
     )
     retrieval = retrieval_config()
+    if DEFAULT_RRF_K != RRF_K:
+        raise ValueError(
+            f"runtime RRF identity drift: {DEFAULT_RRF_K} != frozen benchmark {RRF_K}"
+        )
     settings = SolrSettings.from_mapping(
         {
             "url": solr_url,
@@ -512,6 +516,7 @@ def index_arm(
     if (
         snapshot.embedding_provider is None
         or snapshot.embedding_model is None
+        or snapshot.embedding_serializer_mode is None
         or snapshot.embedding_serializer_version is None
         or snapshot.embedding_serializer_fingerprint is None
     ):
