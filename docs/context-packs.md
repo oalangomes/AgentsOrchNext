@@ -243,6 +243,13 @@ Requirements obrigatórios são considerados antes do preenchimento geral.
 
 Representações source/derived equivalentes não são enviadas integralmente em
 duplicidade: a representação bounded retida carrega referências de provenance.
+Antes dessa compactação, o lifecycle pode fornecer dependências neutras de
+retenção `anchor item -> required item ids`. O Projector não conhece capability,
+relationship, grounding ou thresholds: apenas mantém a closure transitiva,
+determinística e cycle-safe enquanto ela couber nos mesmos limites. Participantes
+da closure não são fundidos em uma única representação; sem uma edge, a
+compactação existente permanece inalterada. Dependência truncada ou omitida é
+registrada como perda de closure e nunca autoriza ultrapassar item/token budget.
 Na escolha da representação retida, authority e origem canônica precedem
 freshness/validity, que precedem a semântica source/derived e, por fim, a
 conveniência structured/compact. Uma representação derived não substitui uma
@@ -259,6 +266,7 @@ O `ContextView` schema version 2 inclui `projection` com:
 - compactação source/derived;
 - truncamento de evidência canônica;
 - requirements de coverage perdidos durante a projeção.
+- dependências neutras de retenção e closures incompletas por anchor.
 
 Benchmarks podem calcular `evaluate_projection_recall(...)` com os IDs
 selecionados pelo Resolver. O runtime normal não inventa ground truth.

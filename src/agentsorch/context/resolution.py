@@ -3104,15 +3104,31 @@ class RequirementSatisfaction:
     capability_compatible: bool = True
     matched_capabilities: tuple[str, ...] = ()
     matched_capability_sources: dict[str, CapabilitySource] = field(default_factory=dict)
+    supporting_evidence_refs: tuple[str, ...] = ()
     match_basis: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
     rejection_reason: str | None = None
     query_support: QueryIntentSupport | None = None
 
+    def __post_init__(self) -> None:
+        """Canonicalize typed evidence dependencies for deterministic persistence."""
+
+        refs = tuple(
+            sorted(
+                {
+                    ref.strip()
+                    for ref in self.supporting_evidence_refs
+                    if ref.strip() and ref.strip() != self.candidate_id
+                }
+            )
+        )
+        object.__setattr__(self, "supporting_evidence_refs", refs)
+
     def to_mapping(self) -> dict[str, object]:
         """Return a serializable mapping representation."""
         data = asdict(self)
         data["matched_capabilities"] = list(self.matched_capabilities)
+        data["supporting_evidence_refs"] = list(self.supporting_evidence_refs)
         data["grounding_sources"] = list(self.grounding_sources)
         data["match_basis"] = list(self.match_basis)
         data["reasons"] = list(self.reasons)
@@ -6779,8 +6795,30 @@ class ContextResolver:
         selected: list[EvidenceCandidate] = []
         discarded: list[dict[str, object]] = []
         per_source: dict[str, int] = {}
-        considered = 0
+        considered_ids: set[str] = set()
         evaluation_by_id = {item.candidate_id: item for item in evaluations}
+        candidate_by_id = {item.id: item for item in candidates}
+        dependency_index: dict[str, set[str]] = {}
+        for satisfaction in satisfactions.values():
+            if satisfaction.satisfied and satisfaction.supporting_evidence_refs:
+                dependency_index.setdefault(satisfaction.candidate_id, set()).update(
+                    satisfaction.supporting_evidence_refs
+                )
+
+        def dependency_closure(candidate_id: str) -> tuple[str, ...]:
+            closure: list[str] = []
+            visited: set[str] = set()
+
+            def visit(item_id: str) -> None:
+                if item_id in visited:
+                    return
+                visited.add(item_id)
+                closure.append(item_id)
+                for dependency_id in sorted(dependency_index.get(item_id, ())):
+                    visit(dependency_id)
+
+            visit(candidate_id)
+            return tuple(closure)
         ordered_candidates: list[EvidenceCandidate] = []
         for requirement in sorted(requirements, key=lambda item: (-item.priority, item.id)):
             matches = [
@@ -6791,6 +6829,7 @@ class ContextResolver:
             ordered_candidates.extend(matches[: requirement.minimum_relevant])
         ordered_candidates.extend(candidates)
         seen_candidates: set[str] = set()
+        selected_ids: set[str] = set()
         for item in ordered_candidates:
             if item.id in seen_candidates:
                 continue
@@ -6814,27 +6853,108 @@ class ContextResolver:
                     }
                 )
                 continue
-            considered += 1
-            if considered > self.policy.max_candidates:
+            # Preserve the historical candidate limit: an eligible encounter
+            # consumes its opportunity before any later admission limit.
+            if item.id not in considered_ids:
+                if len(considered_ids) >= self.policy.max_candidates:
+                    discarded.append(
+                        {
+                            "candidate": item.to_mapping(),
+                            "evaluation": evaluation.to_mapping(),
+                            "reason": "max_candidates",
+                        }
+                    )
+                    continue
+                considered_ids.add(item.id)
+            closure_ids = dependency_closure(item.id)
+            missing_ids = tuple(
+                candidate_id
+                for candidate_id in closure_ids
+                if candidate_id not in candidate_by_id
+            )
+            new_candidates = tuple(
+                candidate_by_id[candidate_id]
+                for candidate_id in closure_ids
+                if candidate_id in candidate_by_id
+                and candidate_id not in selected_ids
+            )
+            invalid_dependencies = tuple(
+                candidate.id
+                for candidate in new_candidates
+                if candidate.id != item.id
+                and (
+                    evaluation_by_id[candidate.id].excluded
+                    or not evaluation_by_id[candidate.id].relevance_eligible
+                )
+            )
+            new_considered = {
+                candidate.id
+                for candidate in new_candidates
+                if not evaluation_by_id[candidate.id].excluded
+                and evaluation_by_id[candidate.id].relevance_eligible
+            }
+            if missing_ids or invalid_dependencies:
                 discarded.append(
                     {
                         "candidate": item.to_mapping(),
                         "evaluation": evaluation.to_mapping(),
-                        "reason": "max_candidates",
+                        "reason": "satisfaction_dependency_closure_unavailable",
+                        "missing_dependency_refs": list(missing_ids),
+                        "ineligible_dependency_refs": list(invalid_dependencies),
                     }
                 )
                 continue
-            if len(selected) >= self.policy.max_evidence:
-                discarded.append({"candidate": item.to_mapping(), "reason": "max_evidence"})
-                continue
-            used = per_source.get(item.source_identity, 0)
-            if used >= self.policy.max_evidence_per_source:
+            if len(considered_ids | new_considered) > self.policy.max_candidates:
                 discarded.append(
-                    {"candidate": item.to_mapping(), "reason": "max_evidence_per_source"}
+                    {
+                        "candidate": item.to_mapping(),
+                        "evaluation": evaluation.to_mapping(),
+                        "reason": (
+                            "satisfaction_dependency_closure_unavailable"
+                            if len(closure_ids) > 1
+                            else "max_candidates"
+                        ),
+                        "limit": "max_candidates",
+                    }
                 )
                 continue
-            selected.append(item)
-            per_source[item.source_identity] = used + 1
+            considered_ids.update(new_considered)
+            if len(selected) + len(new_candidates) > self.policy.max_evidence:
+                discarded.append(
+                    {
+                        "candidate": item.to_mapping(),
+                        "reason": (
+                            "satisfaction_dependency_closure_unavailable"
+                            if len(closure_ids) > 1
+                            else "max_evidence"
+                        ),
+                        "limit": "max_evidence",
+                    }
+                )
+                continue
+            prospective_per_source = dict(per_source)
+            source_limit_exceeded = False
+            for candidate in new_candidates:
+                used = prospective_per_source.get(candidate.source_identity, 0) + 1
+                prospective_per_source[candidate.source_identity] = used
+                if used > self.policy.max_evidence_per_source:
+                    source_limit_exceeded = True
+            if source_limit_exceeded:
+                discarded.append(
+                    {
+                        "candidate": item.to_mapping(),
+                        "reason": (
+                            "satisfaction_dependency_closure_unavailable"
+                            if len(closure_ids) > 1
+                            else "max_evidence_per_source"
+                        ),
+                        "limit": "max_evidence_per_source",
+                    }
+                )
+                continue
+            selected.extend(new_candidates)
+            selected_ids.update(candidate.id for candidate in new_candidates)
+            per_source = prospective_per_source
         return tuple(selected), tuple(discarded), evaluations
 
 
@@ -7715,13 +7835,19 @@ def evaluate_requirement_satisfaction(
         governed_grounding_refs=governed_grounding_refs,
         native_need_evaluation=native_need_evaluation,
     )
+    strongest_relationship: tuple[EvidenceRelationship, str, str] | None = None
     if relationship_corroboration:
-        strongest = max(
+        strongest_relationship = max(
             relationship_corroboration,
-            key=lambda item: (item[0].confidence, item[0].type, item[0].target),
+            key=lambda item: (
+                item[0].confidence,
+                item[0].type,
+                item[0].target,
+                item[2],
+            ),
         )
-        alignment_score = min(1.0, max(0.0, strongest[0].confidence))
-        alignment_source = f"corroborated_relationship:{strongest[0].type}"
+        alignment_score = min(1.0, max(0.0, strongest_relationship[0].confidence))
+        alignment_source = f"corroborated_relationship:{strongest_relationship[0].type}"
     query_support = _evaluate_query_intent_support(candidate, query)
     need_relevance_eligible = evaluation.relevance_eligible
     if native_need_evaluation and query_plan is None:
@@ -7746,7 +7872,7 @@ def evaluate_requirement_satisfaction(
     if relationship_corroboration:
         grounded = True
         grounding_sources = tuple(
-            sorted({source_ref for _, source_ref in relationship_corroboration})
+            sorted({source_ref for _, source_ref, _ in relationship_corroboration})
         )
         grounding_reason = "corroborated_canonical_relationship"
     authority_eligible = not evaluation.excluded
@@ -7824,8 +7950,23 @@ def evaluate_requirement_satisfaction(
     reasons.extend(
         "relationship_corroborated_canonical_target:"
         f"{relationship.type}:{source_ref}"
-        for relationship, source_ref in relationship_corroboration
+        for relationship, source_ref, _ in relationship_corroboration
     )
+    supporting_evidence_refs: set[str] = set()
+    if rejection_reason is None:
+        local_capabilities, _ = _effective_candidate_capabilities(candidate)
+        if requirement.capabilities and not set(requirement.capabilities).intersection(
+            local_capabilities
+        ):
+            corroborated_witnesses = sorted(
+                (capability, candidate_id)
+                for capability in matched_capabilities
+                for candidate_id in capability_corroboration.get(capability, ())
+            )
+            if corroborated_witnesses:
+                supporting_evidence_refs.add(corroborated_witnesses[0][1])
+        if strongest_relationship is not None:
+            supporting_evidence_refs.add(strongest_relationship[2])
     return RequirementSatisfaction(
         satisfied=rejection_reason is None,
         candidate_id=candidate.id,
@@ -7845,6 +7986,7 @@ def evaluate_requirement_satisfaction(
         capability_compatible=capability_compatible,
         matched_capabilities=matched_capabilities,
         matched_capability_sources=matched_sources,
+        supporting_evidence_refs=tuple(sorted(supporting_evidence_refs)),
         match_basis=match_basis,
         reasons=tuple(reasons),
         rejection_reason=rejection_reason,
@@ -8028,7 +8170,7 @@ def _corroborated_direct_requirement_relationships(
     requirement: EvidenceRequirement,
     *,
     corroborating_candidates: tuple[EvidenceCandidate, ...],
-) -> tuple[tuple[EvidenceRelationship, str], ...]:
+) -> tuple[tuple[EvidenceRelationship, str, str], ...]:
     """Ground direct test relations only when another canonical source proves the target."""
 
     if candidate.knowledge_type != "tests" or requirement.knowledge_type != "tests":
@@ -8043,7 +8185,7 @@ def _corroborated_direct_requirement_relationships(
     if not str(candidate.metadata.get("source_checksum", "")).strip():
         return ()
 
-    corroborated: list[tuple[EvidenceRelationship, str]] = []
+    corroborated: list[tuple[EvidenceRelationship, str, str]] = []
     for relationship in candidate.relationships:
         if relationship.type != "tests":
             continue
@@ -8070,7 +8212,8 @@ def _corroborated_direct_requirement_relationships(
         )
         if ambiguous_count or not matches:
             continue
-        corroborated.append((relationship, matches[0].source_identity))
+        target = min(matches, key=lambda item: item.id)
+        corroborated.append((relationship, target.source_identity, target.id))
     return tuple(corroborated)
 
 
