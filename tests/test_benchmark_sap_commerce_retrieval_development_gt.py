@@ -110,6 +110,8 @@ def test_development_ground_truth_compiles_without_arm_specific_primary_gt() -> 
             assert "semantic_namespace" not in requirement
             assert "sap_semantic_kind" not in requirement
             assert requirement["acceptable_sources"]
+            assert requirement["anchors"]
+            assert len(requirement["anchors"]) == len(set(requirement["anchors"]))
             for source in requirement["acceptable_sources"]:
                 assert source.startswith(
                     (
@@ -128,3 +130,18 @@ def test_development_scenarios_are_real_engineering_questions_not_find_symbol_pr
         assert not demand.startswith("find ")
         assert not demand.startswith("locate ")
         assert not demand.startswith("where is class ")
+
+
+def test_cross_source_solr_scenario_freezes_shared_provider_anchor() -> None:
+    spec = _spec()
+    scenarios = {item["id"]: item for item in spec["scenarios"]}
+    scenario = scenarios["cross-product-search-index"]
+    requirements = {item["id"]: item for item in scenario["requirements"]}
+
+    assert requirements["product-index"]["anchors"] == [
+        "ClaroProduct",
+        "claroProductIsDeviceResolver",
+    ]
+    assert requirements["provider-wiring"]["anchors"] == [
+        "claroProductIsDeviceResolver"
+    ]
