@@ -174,7 +174,8 @@ bounded task.
 
 For `PRECHECKED` or architecture-sensitive work, read the applicable
 ADRs/contracts and use the canonical Architecture Guardian when required by the
-handoff or repository policy.
+handoff or repository policy. If the OpenCode project skill is unavailable, use
+the canonical fallback at `skills/agentsorch-architecture-guardian/SKILL.md`.
 
 ## During implementation
 
