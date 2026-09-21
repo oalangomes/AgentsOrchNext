@@ -67,13 +67,18 @@ Primary Ground Truth is arm-neutral. It describes required engineering facts and
 freezes acceptable evidence alternatives; it must not require a
 `sap.commerce/*` representation to count as success.
 
-The evaluator-only compiler transforms frozen EvidenceRequirements into the
-annotation shape consumed by ADR 0034 evaluation. Requirement ids are intended
-to be used as evaluator-safe `benchmark_role` identities on benchmark
-ContextNeeds.
+The evaluator-only compiler preserves each frozen EvidenceRequirement as
+candidate-level selectors: an acceptable source plus non-empty all-of fact
+anchors. It deliberately does **not** collapse a requirement to a pathname.
 
-SAP semantic-unit/relation recovery is mechanism diagnosis, not primary product
-success.
+A benchmark-specific post-run adapter is still required by #285 to resolve these
+selectors against observed EvidenceCandidates and then feed candidate-level
+evidence into ADR 0034 evaluation. Until that adapter exists, the generic
+source-path evaluator must not be used to make the SAP product decision.
+
+Requirement ids are intended to remain evaluator-safe identities associated
+with benchmark ContextNeeds. SAP semantic-unit/relation recovery is mechanism
+diagnosis, not primary product success.
 
 ## Fail-closed comparability
 
