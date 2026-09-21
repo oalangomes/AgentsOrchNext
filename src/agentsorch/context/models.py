@@ -26,8 +26,6 @@ from agentsorch.models import (
 class ContextError(ValueError):
     """Represent invalid or unavailable context construction state."""
 
-    pass
-
 
 @dataclass(frozen=True)
 class ContextItem:
