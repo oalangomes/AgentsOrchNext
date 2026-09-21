@@ -1,0 +1,10 @@
+schema_version: 1
+benchmark_id: sap-commerce-retrieval-v1-dev-smoke
+driver: sap-commerce-retrieval-v1
+corpus:
+  id: sap-commerce-development
+  repository: oalangomes/sapcomm
+  revision: e16c79ad3179a7286b014d8dde8fe53a134caffa
+parameters:
+  retrieval_mode: hybrid
+  candidate_budget: 80

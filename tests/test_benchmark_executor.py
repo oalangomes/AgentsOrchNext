@@ -255,3 +255,57 @@ def test_workflow_provisions_qdrant_only_for_qdrant_driver() -> None:
     assert "QDRANT_URL=$qdrant_url" in workflow
     assert "agentsorch-governed-benchmark-${GITHUB_RUN_ID}" in workflow
     assert "Stop isolated benchmark services" in workflow
+
+
+SAP_REVISION = "e16c79ad3179a7286b014d8dde8fe53a134caffa"
+
+
+def _sap_manifest_text(*, driver: str = "sap-commerce-retrieval-v1") -> str:
+    return f"""\
+schema_version: 1
+benchmark_id: sap-commerce-retrieval-v1-dev-smoke
+driver: {driver}
+corpus:
+  id: sap-commerce-development
+  repository: oalangomes/sapcomm
+  revision: "{SAP_REVISION}"
+parameters:
+  retrieval_mode: hybrid
+  candidate_budget: 80
+"""
+
+
+def test_sap_driver_uses_separate_frozen_registry_and_governed_plan(tmp_path: Path) -> None:
+    payload = load_manifest(_write_manifest(tmp_path, _sap_manifest_text()))
+
+    plan = build_plan(payload, SHA)
+
+    assert plan["benchmark_spec"] == "sap-commerce-development"
+    assert plan["driver"] == "sap-commerce-retrieval-v1"
+    assert plan["corpus"] == {
+        "id": "sap-commerce-development",
+        "repository": "oalangomes/sapcomm",
+        "revision": SAP_REVISION,
+        "checksum": "bcb4196e42873f0e9de20c6d126ee792795957749bb9ee863835d0f4324ea301",
+        "projection_fingerprint": (
+            "sha256:cfd4a63f85c8e4034bf17f0f82f08a47c717d52e75a9180ffb1eb6cad719e039"
+        ),
+    }
+    assert plan["parameters"] == {"retrieval_mode": "hybrid", "candidate_budget": 80}
+    assert plan["requirements"] == {
+        "solr": True,
+        "opensearch": False,
+        "qdrant": False,
+        "ollama": True,
+        "ollama_model": "embeddinggemma",
+    }
+
+
+def test_benchmark_006_family_driver_cannot_execute_sap_spec(tmp_path: Path) -> None:
+    path = _write_manifest(
+        tmp_path,
+        _sap_manifest_text(driver="006-family-solr"),
+    )
+
+    with pytest.raises(BenchmarkManifestError, match="does not support benchmark spec"):
+        load_manifest(path)

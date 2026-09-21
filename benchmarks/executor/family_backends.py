@@ -8,7 +8,7 @@ from typing import Any
 from . import core
 
 
-_FAMILY = frozenset(core.BENCHMARK_SPECS)
+_FAMILY = frozenset(core.BENCHMARK_006_SPECS)
 
 
 def _register_drivers() -> None:

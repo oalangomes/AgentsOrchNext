@@ -18,6 +18,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = Path(__file__).with_name("manifest.schema.json")
 FAMILY_SPECS_PATH = REPO_ROOT / "benchmarks" / "006" / "family" / "specs.json"
+SAP_COMMERCE_SPECS_PATH = (
+    REPO_ROOT / "benchmarks" / "sap_commerce_retrieval" / "specs.json"
+)
 
 
 class BenchmarkManifestError(ValueError):
@@ -52,21 +55,22 @@ class DriverSpec:
     passes_benchmark_spec: bool = False
 
 
-def _load_benchmark_specs() -> dict[str, BenchmarkSpec]:
+def _load_benchmark_specs(path: Path) -> dict[str, BenchmarkSpec]:
+    registry_name = path.relative_to(REPO_ROOT).as_posix()
     try:
-        payload = json.loads(FAMILY_SPECS_PATH.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("unable to load frozen Benchmark 006 family specs") from exc
+        raise RuntimeError(f"unable to load frozen benchmark specs: {registry_name}") from exc
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
-        raise RuntimeError("Benchmark 006 family spec registry must be schema_version 1")
+        raise RuntimeError(f"{registry_name} must be schema_version 1")
     raw_scenarios = payload.get("scenarios")
     if not isinstance(raw_scenarios, list) or not raw_scenarios:
-        raise RuntimeError("Benchmark 006 family spec registry must contain scenarios")
+        raise RuntimeError(f"{registry_name} must contain scenarios")
 
     specs: dict[str, BenchmarkSpec] = {}
     for index, raw in enumerate(raw_scenarios):
         if not isinstance(raw, dict):
-            raise RuntimeError(f"Benchmark 006 family scenario {index} must be an object")
+            raise RuntimeError(f"{registry_name} scenario {index} must be an object")
         required = (
             "id",
             "repository",
@@ -78,21 +82,21 @@ def _load_benchmark_specs() -> dict[str, BenchmarkSpec]:
         )
         values = {key: raw.get(key) for key in required}
         if not all(isinstance(value, str) and value for value in values.values()):
-            raise RuntimeError(f"Benchmark 006 family scenario {index} lacks frozen identity")
+            raise RuntimeError(f"{registry_name} scenario {index} lacks frozen identity")
         spec_id = str(values["id"])
         revision = str(values["revision"])
         checksum = str(values["corpus_checksum"])
         projection_fingerprint = str(values["projection_fingerprint"])
         if len(revision) != 40 or any(char not in "0123456789abcdef" for char in revision):
-            raise RuntimeError(f"Benchmark 006 family scenario {spec_id} has invalid revision")
+            raise RuntimeError(f"benchmark scenario {spec_id} has invalid revision")
         if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
-            raise RuntimeError(f"Benchmark 006 family scenario {spec_id} has invalid corpus checksum")
+            raise RuntimeError(f"benchmark scenario {spec_id} has invalid corpus checksum")
         if not projection_fingerprint.startswith("sha256:"):
             raise RuntimeError(
-                f"Benchmark 006 family scenario {spec_id} has invalid projection fingerprint"
+                f"benchmark scenario {spec_id} has invalid projection fingerprint"
             )
         if spec_id in specs:
-            raise RuntimeError(f"duplicate Benchmark 006 family scenario: {spec_id}")
+            raise RuntimeError(f"duplicate benchmark scenario in {registry_name}: {spec_id}")
         specs[spec_id] = BenchmarkSpec(
             spec_id=spec_id,
             corpus_repository=str(values["repository"]),
@@ -105,7 +109,12 @@ def _load_benchmark_specs() -> dict[str, BenchmarkSpec]:
     return specs
 
 
-BENCHMARK_SPECS = _load_benchmark_specs()
+BENCHMARK_006_SPECS = _load_benchmark_specs(FAMILY_SPECS_PATH)
+SAP_COMMERCE_SPECS = _load_benchmark_specs(SAP_COMMERCE_SPECS_PATH)
+_overlap = set(BENCHMARK_006_SPECS).intersection(SAP_COMMERCE_SPECS)
+if _overlap:
+    raise RuntimeError(f"benchmark spec ids collide across registries: {sorted(_overlap)!r}")
+BENCHMARK_SPECS = {**BENCHMARK_006_SPECS, **SAP_COMMERCE_SPECS}
 
 DRIVERS: dict[str, DriverSpec] = {
     "006-native": DriverSpec(
@@ -137,7 +146,7 @@ DRIVERS: dict[str, DriverSpec] = {
     ),
     "006-family-solr": DriverSpec(
         driver_id="006-family-solr",
-        supported_benchmark_specs=frozenset(BENCHMARK_SPECS),
+        supported_benchmark_specs=frozenset(BENCHMARK_006_SPECS),
         scripts_by_mode={
             "lexical": "benchmarks/006/family/run-solr-lexical.sh",
             "dense": "benchmarks/006/family/run-solr-dense.sh",

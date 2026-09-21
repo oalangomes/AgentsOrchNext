@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "family": "sap-commerce-retrieval-v1",
+  "scenarios": [
+    {
+      "id": "sap-commerce-development",
+      "repository": "oalangomes/sapcomm",
+      "repository_dir": "sapcomm",
+      "corpus_env_var": "BENCHMARK_SAP_COMMERCE_CORPUS",
+      "revision": "e16c79ad3179a7286b014d8dde8fe53a134caffa",
+      "corpus_checksum": "bcb4196e42873f0e9de20c6d126ee792795957749bb9ee863835d0f4324ea301",
+      "projection_fingerprint": "sha256:cfd4a63f85c8e4034bf17f0f82f08a47c717d52e75a9180ffb1eb6cad719e039"
+    }
+  ]
+}
