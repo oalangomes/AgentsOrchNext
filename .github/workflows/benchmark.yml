@@ -45,6 +45,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_LABEL: ${{ github.event.label.name || '' }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           DISPATCH_SHA: ${{ inputs.repository_sha || '' }}
@@ -62,7 +63,8 @@ jobs:
               exit 3
             fi
             benchmark_sha="$HEAD_SHA"
-            manifest_path=".agentsorch/benchmark.yaml"
+            manifest_path="$(printf '%s\\n' "$PR_BODY" | sed -n 's/^Benchmark-Manifest:[[:space:]]*//p' | head -n1)"
+            manifest_path="${manifest_path:-.agentsorch/benchmark.yaml}"
           else
             benchmark_sha="$DISPATCH_SHA"
             manifest_path="$DISPATCH_MANIFEST"
