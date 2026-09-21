@@ -38,6 +38,8 @@ jobs:
       requires_ollama: ${{ steps.plan.outputs.requires_ollama }}
       ollama_model: ${{ steps.plan.outputs.ollama_model }}
       solr_instances: ${{ steps.plan.outputs.solr_instances }}
+      benchmark_spec: ${{ steps.plan.outputs.benchmark_spec }}
+      github_corpus_checkout: ${{ steps.plan.outputs.github_corpus_checkout }}
     steps:
       - name: Establish trusted execution identity
         id: trust
@@ -209,6 +211,102 @@ jobs:
               stream.write(f"manifest_fingerprint={plan['manifest_fingerprint']}\n")
               stream.write(f"execution_identity={plan['execution_identity']}\n")
           PY
+
+      - name: Resolve allowlisted frozen corpus specification
+        id: corpus-spec
+        if: steps.plan.outputs.github_corpus_checkout == 'true'
+        shell: bash
+        env:
+          BENCHMARK_SPEC: ${{ steps.plan.outputs.benchmark_spec }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          from benchmarks.executor.core import BENCHMARK_SPECS
+
+          spec_id = os.environ["BENCHMARK_SPEC"]
+          spec = BENCHMARK_SPECS.get(spec_id)
+          if spec is None:
+              raise SystemExit(f"benchmark spec is not allowlisted: {spec_id}")
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          with output.open("a", encoding="utf-8") as stream:
+              stream.write(f"repository={spec.corpus_repository}\\n")
+              stream.write(f"revision={spec.corpus_revision}\\n")
+              stream.write(f"env_var={spec.corpus_env_var}\\n")
+              stream.write(f"directory={spec.corpus_directory_name}\\n")
+          PY
+
+      - name: Prepare allowlisted frozen corpus
+        if: steps.plan.outputs.github_corpus_checkout == 'true'
+        shell: bash
+        env:
+          CORPUS_REPOSITORY: ${{ steps.corpus-spec.outputs.repository }}
+          CORPUS_REVISION: ${{ steps.corpus-spec.outputs.revision }}
+          CORPUS_ENV_VAR: ${{ steps.corpus-spec.outputs.env_var }}
+          CORPUS_DIRECTORY: ${{ steps.corpus-spec.outputs.directory }}
+          BENCHMARK_SPEC: ${{ steps.plan.outputs.benchmark_spec }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$CORPUS_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "Allowlisted corpus repository identity is invalid." >&2
+            exit 7
+          fi
+          if [[ ! "$CORPUS_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Allowlisted corpus revision is invalid." >&2
+            exit 8
+          fi
+          if [[ ! "$CORPUS_ENV_VAR" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            echo "Allowlisted corpus environment variable is invalid." >&2
+            exit 9
+          fi
+          if [[ "$CORPUS_DIRECTORY" == */* || "$CORPUS_DIRECTORY" == "." || "$CORPUS_DIRECTORY" == ".." ]]; then
+            echo "Allowlisted corpus directory name is invalid." >&2
+            exit 10
+          fi
+
+          has_revision() {
+            local candidate="$1"
+            [[ -d "$candidate/.git" ]] || return 1
+            git -C "$candidate" rev-parse "$CORPUS_REVISION^{commit}" >/dev/null 2>&1
+          }
+
+          configured="${!CORPUS_ENV_VAR:-}"
+          candidates=()
+          [[ -n "$configured" ]] && candidates+=("$configured")
+          candidates+=(
+            "$HOME/projetos/GitHub/$CORPUS_DIRECTORY"
+            "$HOME/projects/$CORPUS_DIRECTORY"
+            "$HOME/$CORPUS_DIRECTORY"
+          )
+
+          resolved=""
+          for candidate in "${candidates[@]}"; do
+            if has_revision "$candidate"; then
+              resolved="$(cd "$candidate" && pwd)"
+              break
+            fi
+          done
+
+          if [[ -z "$resolved" ]]; then
+            if ! command -v gh >/dev/null 2>&1 || ! gh auth status --hostname github.com >/dev/null 2>&1; then
+              echo "Frozen private corpus is unavailable locally and authenticated gh access is not available." >&2
+              echo "Configure $CORPUS_ENV_VAR or authenticate gh on the approved self-hosted runner." >&2
+              exit 11
+            fi
+            resolved="$RUNNER_TEMP/governed-corpus-$BENCHMARK_SPEC"
+            rm -rf "$resolved"
+            gh repo clone "$CORPUS_REPOSITORY" "$resolved" -- --filter=blob:none --no-checkout
+            if ! has_revision "$resolved"; then
+              echo "Provisioned corpus does not contain frozen revision $CORPUS_REVISION." >&2
+              exit 12
+            fi
+          fi
+
+          echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"
+          echo "Frozen corpus ready: $CORPUS_REPOSITORY@$CORPUS_REVISION"
 
       - name: Resolve local Ollama
         if: steps.plan.outputs.requires_ollama == 'true'

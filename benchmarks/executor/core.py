@@ -54,6 +54,7 @@ class DriverSpec:
     ollama_model: str | None
     passes_benchmark_spec: bool = False
     solr_instances: int = 1
+    allow_github_corpus_checkout: bool = False
 
 
 def _load_benchmark_specs(path: Path) -> dict[str, BenchmarkSpec]:
@@ -299,6 +300,11 @@ def build_plan(payload: Mapping[str, Any], repository_sha: str) -> dict[str, Any
             **(
                 {"solr_instances": driver.solr_instances}
                 if driver.requires_solr and driver.solr_instances > 1
+                else {}
+            ),
+            **(
+                {"github_corpus_checkout": True}
+                if driver.allow_github_corpus_checkout
                 else {}
             ),
         },

@@ -299,6 +299,7 @@ def test_sap_driver_uses_separate_frozen_registry_and_governed_plan(tmp_path: Pa
         "ollama": True,
         "ollama_model": "embeddinggemma",
         "solr_instances": 2,
+        "github_corpus_checkout": True,
     }
 
 
@@ -330,3 +331,19 @@ def test_workflow_provisions_second_solr_only_for_paired_driver() -> None:
     assert "SOLR_COLLECTION_G1" in workflow
     assert "solr-secondary:" in compose
     assert "solr-secondary-data:" in compose
+
+
+def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "benchmark.yml"
+    ).read_text(encoding="utf-8")
+
+    corpus_step = workflow.index("Prepare allowlisted frozen corpus")
+    ollama_step = workflow.index("Resolve local Ollama")
+    solr_step = workflow.index("Start pinned isolated Solr")
+
+    assert corpus_step < ollama_step < solr_step
+    assert "github_corpus_checkout" in workflow
+    assert 'gh auth status --hostname github.com' in workflow
+    assert 'gh repo clone "$CORPUS_REPOSITORY"' in workflow
+    assert 'echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"' in workflow
