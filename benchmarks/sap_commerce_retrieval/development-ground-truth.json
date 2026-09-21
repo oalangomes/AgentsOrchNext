@@ -26,6 +26,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroservices/resources/claroservices-items.xml",
             "core-customize/hybris/bin/custom/claro/claroservices/resources/claroservices-items.xml"
+          ],
+          "anchors": [
+            "AbstractCoupon",
+            "voucherComissao",
+            "partnerIdVoucher"
           ]
         }
       ]
@@ -45,6 +50,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml",
             "core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergente-items.xml"
+          ],
+          "anchors": [
+            "FaqQuestion",
+            "FaqQuestionFaq"
           ]
         }
       ]
@@ -64,6 +73,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroordermanagement/resources/claroordermanagement-items.xml",
             "core-customize/hybris/bin/custom/claro/claroordermanagement/resources/claroordermanagement-items.xml"
+          ],
+          "anchors": [
+            "OrderStatus"
           ]
         }
       ]
@@ -83,6 +95,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml"
+          ],
+          "anchors": [
+            "defaultSimpleSuggestionFacade"
           ]
         }
       ]
@@ -102,6 +117,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml",
             "core-customize/hybris/bin/custom/claro/claroconvergente/resources/claroconvergentePopulator-spring.xml"
+          ],
+          "anchors": [
+            "convergenteCartPopulator"
           ]
         }
       ]
@@ -121,6 +139,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "OrderUpdatePrepareInterceptor"
           ]
         },
         {
@@ -133,6 +154,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/OrderUpdatePrepareInterceptor.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/OrderUpdatePrepareInterceptor.java"
+          ],
+          "anchors": [
+            "OrderUpdatePrepareInterceptor"
           ]
         }
       ]
@@ -152,6 +176,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/user-groups.impex"
+          ],
+          "anchors": [
+            "Usergroup",
+            "Customer",
+            "Address"
           ]
         }
       ]
@@ -171,6 +200,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/common/essential-data.impex"
+          ],
+          "anchors": [
+            "ServicelayerJob"
           ]
         }
       ]
@@ -190,6 +222,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
           ]
         },
         {
@@ -202,6 +238,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/ProductsHelper.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/ProductsHelper.java"
+          ],
+          "anchors": [
+            "ProductsHelper"
           ]
         }
       ]
@@ -221,6 +260,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/OrdersController.java"
+          ],
+          "anchors": [
+            "OrdersController",
+            "/orders"
           ]
         },
         {
@@ -233,6 +276,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/OrdersHelper.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/helper/OrdersHelper.java"
+          ],
+          "anchors": [
+            "OrdersHelper"
           ]
         }
       ]
@@ -252,6 +298,12 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/claro/ClaroApiOrderStatusController.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/claro/ClaroApiOrderStatusController.java"
+          ],
+          "anchors": [
+            "ClaroApiOrderStatusController",
+            "/status",
+            "ClaroCustomerFacade",
+            "Converter"
           ]
         },
         {
@@ -264,6 +316,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/customer/ClaroCustomerFacade.java",
             "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/customer/ClaroCustomerFacade.java"
+          ],
+          "anchors": [
+            "ClaroCustomerFacade"
           ]
         }
       ]
@@ -283,6 +338,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java",
             "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/DddPopulator.java"
+          ],
+          "anchors": [
+            "DddPopulator",
+            "DddModel",
+            "DddData"
           ]
         }
       ]
@@ -302,6 +362,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java",
             "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java"
+          ],
+          "anchors": [
+            "ClaroProductPopulator",
+            "ProductModel",
+            "ProductData"
           ]
         }
       ]
@@ -321,6 +386,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/populators/ClaroCartEntryPopulator.java",
             "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/populators/ClaroCartEntryPopulator.java"
+          ],
+          "anchors": [
+            "ClaroCartEntryPopulator",
+            "AbstractOrderEntryModel",
+            "OrderEntryData"
           ]
         }
       ]
@@ -340,6 +410,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroSubscriptionPricePlanValidateInterceptor.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroSubscriptionPricePlanValidateInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroSubscriptionPricePlanValidateInterceptor",
+            "SubscriptionPricePlanModel"
           ]
         },
         {
@@ -352,6 +426,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "ClaroSubscriptionPricePlanValidateInterceptor"
           ]
         }
       ]
@@ -371,6 +448,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "ClaroBogoPromotionModel",
+            "EvictProductCarouselCacheEvent"
           ]
         },
         {
@@ -383,6 +465,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "InterceptorMapping"
           ]
         }
       ]
@@ -402,6 +488,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/RemoveEhCacheEventListener.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/RemoveEhCacheEventListener.java"
+          ],
+          "anchors": [
+            "RemoveEhCacheEventListener",
+            "RemoveEhCacheEvent"
           ]
         },
         {
@@ -414,6 +504,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "removeEhCacheEventListener"
           ]
         }
       ]
@@ -433,6 +526,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/GlobalRedirectEventListener.java"
+          ],
+          "anchors": [
+            "GlobalRedirectEventListener",
+            "GlobalRedirectInterceptorEvent"
           ]
         },
         {
@@ -445,6 +542,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "globalRedirectEventListener"
           ]
         }
       ]
@@ -464,6 +564,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex",
             "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex"
+          ],
+          "anchors": [
+            "ClaroProduct",
+            "claroProductIsDeviceResolver"
           ]
         }
       ]
@@ -483,6 +587,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr.impex",
             "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr.impex"
+          ],
+          "anchors": [
+            "PriceRow",
+            "SolrFacetSearchConfig"
           ]
         }
       ]
@@ -502,6 +610,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore/import/releases/upgrade/cutover/device-stamps-solr.impex",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore/import/releases/upgrade/cutover/device-stamps-solr.impex"
+          ],
+          "anchors": [
+            "deviceStampsJson",
+            "claroDeviceStampResolver"
           ]
         }
       ]
@@ -521,6 +633,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
           ]
         },
         {
@@ -533,6 +649,11 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java",
             "core-customize/hybris/bin/custom/claro/clarofacades/src/com/claro/facades/converters/populators/ClaroProductPopulator.java"
+          ],
+          "anchors": [
+            "ClaroProductPopulator",
+            "ProductModel",
+            "ProductData"
           ]
         },
         {
@@ -545,6 +666,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarofacades/resources/clarofacades-spring.xml"
+          ],
+          "anchors": [
+            "ClaroProductPopulator"
           ]
         }
       ]
@@ -564,6 +688,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/interceptors/ClaroBogoPromotionRemoveInterceptor.java"
+          ],
+          "anchors": [
+            "ClaroBogoPromotionRemoveInterceptor",
+            "EvictProductCarouselCacheEvent"
           ]
         },
         {
@@ -576,6 +704,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictProductCarouselCacheEventListener.java",
             "core-customize/hybris/bin/custom/claro/clarocore/src/com/claro/core/event/EvictProductCarouselCacheEventListener.java"
+          ],
+          "anchors": [
+            "EvictProductCarouselCacheEventListener",
+            "EvictProductCarouselCacheEvent"
           ]
         },
         {
@@ -588,6 +720,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "EvictProductCarouselCacheEventListener"
           ]
         }
       ]
@@ -607,6 +742,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java",
             "core-customize/hybris/bin/custom/claro/clarowebservices/web/src/com/claro/webservices/v2/controller/ProductsController.java"
+          ],
+          "anchors": [
+            "ProductsController",
+            "/products"
           ]
         },
         {
@@ -619,6 +758,10 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex",
             "core-customize/hybris/bin/custom/claro/claroinitialdata/resources/claroinitialdata/import/coredata/stores/claro/solr_claro_product.impex"
+          ],
+          "anchors": [
+            "ClaroProduct",
+            "claroProductIsDeviceResolver"
           ]
         },
         {
@@ -631,6 +774,9 @@
           "acceptable_sources": [
             "hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml",
             "core-customize/hybris/bin/custom/claro/clarocore/resources/clarocore-spring.xml"
+          ],
+          "anchors": [
+            "claroProductIsDeviceResolver"
           ]
         }
       ]
