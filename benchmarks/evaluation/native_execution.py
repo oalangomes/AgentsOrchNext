@@ -16,7 +16,7 @@ from typing import Any
 
 from benchmarks.evaluation.core import ContextEvaluationError, build_context_evaluation
 
-ADAPTER_VERSION = "native-context-evaluation-v1"
+ADAPTER_VERSION = "native-context-evaluation-v2"
 ANNOTATION_SEMANTICS_VERSION = "need-role-any-of-v1"
 
 
@@ -357,13 +357,14 @@ def _executor_status(final_state: Mapping[str, Any]) -> str:
 def _projection_observation(
     view: Mapping[str, Any] | None,
     needs: list[Mapping[str, Any]],
+    final_state: Mapping[str, Any],
 ) -> tuple[str, list[str]]:
-    """Classify only projection execution states proven by persisted runtime evidence."""
+    """Classify projection execution only from persisted runtime evidence."""
 
     if view is not None:
         return "completed", []
 
-    blockers = sorted(
+    required_unresolved = sorted(
         str(need["id"])
         for need in needs
         if need.get("requirement") == "required"
@@ -371,8 +372,14 @@ def _projection_observation(
         and isinstance(need.get("id"), str)
         and need.get("id")
     )
-    if blockers:
-        return "not_attempted_required_need_unresolved", blockers
+    block_reasons = final_state.get("stage_block_reasons", [])
+    if isinstance(block_reasons, list) and "projection_coverage_lost" in {
+        str(reason) for reason in block_reasons
+    }:
+        return "completed_required_coverage_lost", required_unresolved
+
+    if required_unresolved:
+        return "not_attempted_required_need_unresolved", required_unresolved
     return "unknown", []
 
 
@@ -459,7 +466,7 @@ def build_native_context_evaluation(
     source_by_id = _candidate_source_map(report)
     acquired, ranked = _global_retrieval_sources(report)
     measurement_mode, measurement_gaps = _context_measurement_mode(view)
-    projection_status, projection_blockers = _projection_observation(view, needs)
+    projection_status, projection_blockers = _projection_observation(view, needs, final_state)
 
     identity = _mapping(execution.get("identity", {}), "identity")
     controls = _mapping(execution.get("controls", {}), "controls")

@@ -198,6 +198,7 @@ def _normalize_stage_observation(
         )
     if observation["projection_status"] not in {
         "completed",
+        "completed_required_coverage_lost",
         "not_attempted_required_need_unresolved",
         "unknown",
     }:
@@ -258,6 +259,15 @@ def _failure_attribution_for_group(
                 "stage": "context_projector",
                 "reason": (
                     "acceptable satisfying evidence was absent from the bounded ContextView"
+                ),
+            }
+        if projection_status == "completed_required_coverage_lost":
+            return {
+                "group_id": group_id,
+                "stage": "context_projector",
+                "reason": (
+                    "ContextView projection completed but post-projection "
+                    "RequirementSatisfaction lost required coverage"
                 ),
             }
         if projection_status == "not_attempted_required_need_unresolved":

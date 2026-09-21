@@ -282,6 +282,40 @@ def test_stage_observation_fails_closed_when_selection_invents_ranked_evidence()
         build_context_evaluation(raw)
 
 
+def test_completed_projection_with_required_coverage_loss_is_projector_failure() -> None:
+    raw = _raw_evaluation()
+    need = raw["needs"][0]
+    need["system_status"] = "unresolved"
+    need["context_items"] = []
+    need["stage_observation"]["projection_status"] = (
+        "completed_required_coverage_lost"
+    )
+    need["stage_observation"]["projection_blocker_need_ids"] = ["need-1"]
+
+    artifact = build_context_evaluation(raw)
+
+    evaluated = artifact["needs"][0]
+    assert evaluated["metrics"]["false_coverage"] is False
+    assert evaluated["failure_attributions"] == [
+        {
+            "group_id": "service-behavior",
+            "stage": "context_projector",
+            "reason": (
+                "ContextView projection completed but post-projection "
+                "RequirementSatisfaction lost required coverage"
+            ),
+        },
+        {
+            "group_id": "controller-contract",
+            "stage": "context_projector",
+            "reason": (
+                "ContextView projection completed but post-projection "
+                "RequirementSatisfaction lost required coverage"
+            ),
+        },
+    ]
+
+
 def test_satisfying_evidence_with_blocked_projection_is_lifecycle_gate_not_false_coverage() -> None:
     raw = _raw_evaluation()
     need = raw["needs"][0]
