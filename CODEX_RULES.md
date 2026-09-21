@@ -11,8 +11,9 @@ The filename is historical. The workflow below is shared repository guidance and
 - `docs/document-authority.md`: mandatory architecture authority order.
 - `docs/exec-plans/`: stable task handoff for material work.
 - `skills/agentsorch-architecture-guardian/`: canonical development-only architecture reviewer.
-- `opencode.json` + `.opencode/`: OpenCode developer configuration and thin
-  native harness over these same rules.
+- active-harness native guidance: GitHub Copilot uses `.github/**`; OpenCode
+  uses `opencode.json` + `.opencode/**`. These native helpers are not
+  cross-applicable merely because shared guidance mentions them.
 - `.github/PULL_REQUEST_TEMPLATE.md`: completion/evidence contract.
 - `.agentsorch/config.yaml`: current product configuration, unrelated to this development harness.
 
@@ -66,57 +67,38 @@ Use `$agentsorch-architecture-guardian` REVIEW/AUDIT when architecture is affect
 
 A green suite is input to AUDIT, not its conclusion.
 
-## OpenCode mapping
+## Development harness isolation
 
-OpenCode consumes root `AGENTS.md` directly. The repository exposes the shared
-development workflow through OpenCode-native helpers:
+This file defines shared engineering behavior, not a universal catalogue of
+tools to invoke.
 
-```text
-.opencode/agent/agentsorch-discover.md   -> targeted canonical discovery
-.opencode/agent/agentsorch-precheck.md   -> PRECHECK
-.opencode/agent/agentsorch-implement.md  -> IMPLEMENT
-.opencode/agent/agentsorch-audit.md      -> REVIEW/AUDIT
-.opencode/agent/agentsorch-doctor.md     -> local environment diagnostics
-```
+GitHub Copilot CLI and OpenCode each have native project configuration. When one
+harness is active, do not inspect or invoke the other harness's agents, skills,
+commands, MCP configuration or hooks as part of an ordinary implementation
+task. Cross-harness files are relevant only when the active issue explicitly
+changes or reviews that development harness.
 
-The singular `.opencode/agent/` path is deliberate: it is compatible with the
-OpenCode 1.0.190 development baseline and remains supported by current OpenCode.
+Harness-native configuration may refine tool availability, permissions and
+workflow ergonomics, but it must not redefine AgentsOrch product semantics or
+architecture authority.
 
-`.opencode/skills/agentsorch-architecture-guardian/SKILL.md` is only a discovery
-bridge for OpenCode versions that expose project skills. The canonical reviewer
-remains `skills/agentsorch-architecture-guardian/SKILL.md`. If project-skill
-discovery is unavailable, OpenCode agents read the canonical file directly and
-apply the same PRECHECK/REVIEW contract. Never fork the invariant set inside
-`.opencode/`.
+For a bounded `DIRECT` task, the active IMPLEMENT path should prefer the
+shortest sufficient workflow:
 
-Root `opencode.json` may configure developer tooling such as Serena MCP,
-local Graphify MCP, Context7 MCP and watcher behavior, but it must not pin a
-model/provider or become AgentsOrch runtime configuration.
+`task resolution -> eligibility -> targeted source/test discovery -> edit -> focused validation`
 
-Project skills may operationalize repository guidance for navigation, testing and
-third-party documentation without becoming product skills. Current helpers
-include `agentsorch-repository-navigation`, `agentsorch-test-evidence` and
-`agentsorch-library-docs`. Context7 can inform dependency/API usage but never
-defines AgentsOrch canonical semantics.
+Do not invoke peer discovery/precheck/audit/doctor modes or architecture-review
+skills merely because they exist. Use those modes when the task or handoff
+requires them, when architecture is actually affected, or when concrete
+repository evidence blocks implementation.
 
-OpenCode repository agents:
+For `PRECHECKED` work, consume the approved technical handoff and validate it
+against current source. For `REVIEW_ONLY`, stop before edits and return the
+unresolved architectural decision.
 
-- must not pin model/provider;
-- use compatible `tools:` disables plus supported permission controls so review
-  agents stay read-only across the chosen baseline;
-- must deny external-directory access and subagent launching by default;
-- keep PRECHECK/AUDIT read-only;
-- may permit IMPLEMENT edits, while shell/network actions stay bounded or
-  approval-gated;
-- keep web search disabled in the compatibility profile; explicit network fetch
-  remains approval-gated;
-- remain development-only and must never be imported or registered by
-  `src/agentsorch`.
-
-This interactive repository harness is distinct from ADR 0026 governed runtime
-execution. The runtime OpenCode adapter must isolate repository/user OpenCode
-configuration, including root `opencode.json` and `.opencode/`, rather than
-treating these development agents/skills as runtime capabilities.
+Development harnesses remain distinct from product/runtime execution. In
+particular, ADR 0026 governs AgentsOrch runtime OpenCode execution independently
+of the interactive repository harness.
 
 ## Acceptance evidence
 

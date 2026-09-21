@@ -22,7 +22,9 @@ REQUIRED_FILES = {
         "docs/document-authority.md",
         "agentsorch-architecture-guardian",
         "AC ->",
-        ".opencode/agent/",
+        "Development harness isolation",
+        "Do not read or invoke `.opencode/**` as task guidance",
+        "Do not read or invoke `.github/agents/**`",
         "Resolve any explicit GitHub task reference",
         "scripts/local_validation.py",
         "pre-push",
@@ -32,8 +34,8 @@ REQUIRED_FILES = {
         "IMPLEMENT",
         "AUDIT",
         "AC ->",
-        "OpenCode mapping",
-        ".opencode/agent/",
+        "Development harness isolation",
+        "task resolution -> eligibility -> targeted source/test discovery -> edit -> focused validation",
         "scripts/local_validation.py",
         "GitHub Actions",
     ),
@@ -132,6 +134,9 @@ REQUIRED_FILES = {
         "Primary responsibility — implementation",
         "Consume architecture; do not author it",
         "Architecture-sensitive work is not automatically REVIEW_ONLY",
+        "OpenCode harness boundary",
+        "Do not read or invoke `.github/agents/**`",
+        "For a `DIRECT` task with a clear target",
         "assert True",
         "skills/agentsorch-architecture-guardian/SKILL.md",
         "Task reference resolution gate",
@@ -246,6 +251,10 @@ REQUIRED_FILES = {
         "TASK_RESOLUTION_BLOCKED",
         "primarily a coding executor",
         "implementation contract",
+        "Harness isolation — mandatory",
+        "Do not read or invoke `.opencode/**`",
+        "DIRECT implementation path",
+        "Optional tooling must not block a bounded task",
     ),
     ".github/COPILOT_DEV_SCOPE.md": (
         "DIRECT",
@@ -288,6 +297,10 @@ REQUIRED_FILES = {
         "Primary responsibility — implementation",
         "Consume architecture; do not author it",
         "Architecture-sensitive work is not automatically REVIEW_ONLY",
+        "GitHub Copilot CLI harness boundary",
+        "Do not read or invoke `.opencode/**`",
+        "Proportional discovery gate",
+        "Once that evidence is sufficient, edit",
     ),
     ".github/agents/agentsorch-audit.agent.md": (
         "AgentsOrch Audit",
@@ -565,7 +578,11 @@ def verify_copilot_harness(failures: list[str]) -> None:
                 failures,
             )
 
-        if "github/*" in content:
+        tools_line = next(
+            (line for line in content.splitlines() if line.strip().startswith("tools:")),
+            "",
+        )
+        if "github/*" in tools_line:
             _fail(
                 f"{relative_path}: Copilot agent must not enable broad GitHub MCP writes",
                 failures,

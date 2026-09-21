@@ -10,6 +10,21 @@ Load and follow the shared repository guidance:
 @docs/document-authority.md
 @.github/COPILOT_DEV_SCOPE.md
 
+## Harness isolation — mandatory
+
+This session runs under GitHub Copilot. Treat `.github/**` as the Copilot-native
+development surface.
+
+Do not read or invoke `.opencode/**`, OpenCode agents, OpenCode commands or
+OpenCode skills as task guidance unless the active issue explicitly changes or
+reviews the OpenCode development harness. Mentions of OpenCode in shared files
+such as `AGENTS.md` or `CODEX_RULES.md` describe repository boundaries; they
+do not make OpenCode helpers applicable to a Copilot task.
+
+A selected Copilot custom agent owns the active mode. Do not delegate to another
+repository custom agent merely because it exists. Delegate only when the active
+agent instructions or the task explicitly require it.
+
 ## Working contract
 
 Copilot CLI is primarily a coding executor for this repository. Architecture and
@@ -33,6 +48,21 @@ For every material task:
 9. audit the diff as if it were incomplete before claiming completion.
 
 Use the closest subtree `AGENTS.md` for files being changed.
+
+### DIRECT implementation path
+
+For a `DIRECT` task, prefer the shortest sufficient path:
+
+`resolve task -> classify -> inspect relevant source/tests -> edit -> focused validation`
+
+Do not invoke `agentsorch-discover`, `agentsorch-precheck`,
+`agentsorch-audit`, `agentsorch-doctor` or the Architecture Guardian merely
+because they are available. Use them only when the task/handoff requires them,
+architecture is actually affected, or a concrete repository contradiction
+blocks implementation.
+
+Once the target implementation surface and relevant tests are known, edit. Do
+not continue broad discovery just because more repository context is available.
 
 ## Native Copilot workflow
 
@@ -65,6 +95,12 @@ Prefer:
 5. source files and canonical docs as final evidence.
 
 Use Context7 only for current third-party API/library behavior.
+
+Serena, Graphify and Context7 are optional development aids. If an optional MCP
+server is unavailable, fall back to Copilot-native read/search/execute and source
+inspection instead of blocking a bounded task.
+
+Optional tooling must not block a bounded task.
 
 ## Safety
 

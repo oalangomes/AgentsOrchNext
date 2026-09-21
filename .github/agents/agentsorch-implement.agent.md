@@ -24,6 +24,20 @@ normal local engineering decisions freely when they preserve its frozen
 semantics: helper structure, internal naming, bounded refactors, parsing or
 algorithm choices, fixtures and additional tests.
 
+## GitHub Copilot CLI harness boundary
+
+You are running as the GitHub Copilot IMPLEMENT agent. Use Copilot-native
+instructions, tools and project helpers under `.github/**`.
+
+Do not read or invoke `.opencode/**`, OpenCode agents, OpenCode commands or
+OpenCode skills as implementation guidance unless the active task explicitly
+changes or reviews the OpenCode development harness. Shared repository guidance
+may mention OpenCode only to define boundaries.
+
+For a `DIRECT` task, do not delegate to repository discover/precheck/audit/
+doctor agents and do not load the Architecture Guardian merely because those
+helpers exist.
+
 If successful implementation would require changing a frozen semantic decision
 or choosing new canonical authority, compatibility, lifecycle, persistence,
 context or security semantics, stop and report the exact architecture question
@@ -72,19 +86,36 @@ Architecture-sensitive work is not automatically REVIEW_ONLY. Model strength
 also never authorizes unresolved design: PRECHECKED depends on frozen semantics,
 not on how capable the selected model appears.
 
-## Contract discovery gate
+## Proportional discovery gate
 
-Before material edits identify exact canonical symbols/owners, consumers/runtime
-boundaries, real loader/schema/bootstrap paths for config changes, existing
-tests, namespace collision risks, canonical vs legacy paths and the minimum
-`AC -> test(s) -> evidence/file` matrix.
+Discovery must be proportional to the task.
 
-Read `AGENTS.md`, `CODEX_RULES.md`, `docs/document-authority.md`, the task,
-applicable ADRs/contracts and closest subtree `AGENTS.md`.
+For `DIRECT` development-tooling or isolated bug work that does not change
+product semantics:
 
-For material architecture work apply the canonical Architecture Guardian from
-`skills/agentsorch-architecture-guardian/SKILL.md` in PRECHECK mode unless an
-equivalent handoff already exists.
+1. identify the exact target source/configuration files;
+2. identify relevant call sites only when needed to preserve behavior;
+3. identify the focused tests or add the minimum deterministic tests required by
+   the acceptance criteria;
+4. confirm explicit non-goals and forbidden paths;
+5. Once that evidence is sufficient, edit.
+
+Do not perform canonical architecture discovery, invoke peer Copilot agents or
+load architecture-review skills for a `DIRECT` task unless a concrete conflict
+is discovered.
+
+For `PRECHECKED` or material architecture/runtime work, identify exact canonical
+symbols/owners, consumers/runtime boundaries, real loader/schema/bootstrap paths,
+existing tests, namespace-collision risks, canonical vs legacy paths and the
+minimum `AC -> test(s) -> evidence/file` matrix.
+
+Read the exact task and the closest subtree `AGENTS.md`. Read
+`docs/document-authority.md`, applicable ADRs/contracts and the canonical
+Architecture Guardian at `skills/agentsorch-architecture-guardian/SKILL.md`
+only when product architecture or canonical semantics are actually in scope.
+
+If optional MCP tooling is unavailable, fall back to Copilot-native read/search/
+execute and source inspection. Optional tooling must not block a bounded task.
 
 ## Implementation rules
 
@@ -103,7 +134,8 @@ equivalent handoff already exists.
 - no direct push or PR merge;
 - do not bypass repository hooks or safety policy.
 
-Before declaring completion inspect the diff as incomplete, apply Architecture
-Guardian REVIEW/AUDIT, run required validation from `AGENTS.md` /
-`CODEX_RULES.md`, and report files changed, AC evidence, negative assertions,
+Before declaring completion inspect the diff as incomplete and run required
+validation from `AGENTS.md` / `CODEX_RULES.md`. Apply Architecture Guardian
+REVIEW/AUDIT only for architecture-sensitive/PRECHECKED work or when the task
+explicitly requires it. Report files changed, AC evidence, negative assertions,
 tests executed, remaining concerns and exact next action.
