@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "sap-commerce-retrieval-v1",
+  "phase": "development-smoke",
+  "scenario_id": "ts-abstract-coupon-voucher",
+  "context_budget": 4096,
+  "candidate_budget": 80,
+  "retrieval": {
+    "backend": "solr",
+    "mode": "hybrid",
+    "lexical_enabled": true,
+    "dense_enabled": true,
+    "hybrid_enabled": true,
+    "fusion_strategy": "rrf",
+    "rrf_k": 60,
+    "embedding_provider": "ollama",
+    "embedding_model": "embeddinggemma",
+    "reranking_enabled": false,
+    "inference_enabled": false,
+    "executor_enabled": false
+  }
+}

@@ -1,0 +1,57 @@
+default_profile: developer
+default_executor: codex
+
+policies:
+  require_confirmation: true
+  allow_network: false
+
+context_resolution:
+  allow_network: true
+  max_query_terms: 16
+  max_candidates_per_provider: 80
+  max_candidates: 80
+  max_evidence: 24
+  max_evidence_per_source: 3
+  max_targeted_passes: 1
+  providers:
+    - solr-knowledge
+
+context_profiles:
+  developer:
+    providers:
+      - solr-knowledge
+    knowledge_types:
+      - configuration
+      - code
+      - tests
+    limits:
+      max_items: 100
+      max_input_tokens: 4096
+
+context_providers:
+  solr-knowledge:
+    enabled: true
+    settings:
+      backend: solr
+      retrieval:
+        dense:
+          enabled: true
+          embedding:
+            provider: ollama
+            model: embeddinggemma
+        hybrid:
+          enabled: true
+          strategy: rrf
+        reranking:
+          enabled: false
+        ltr:
+          enabled: false
+      backend_settings:
+        url: ${SOLR_URL}
+        collection: ${SOLR_COLLECTION}
+        projection_version: "3"
+        diagnostic_candidate_window: 200
+
+query_planning:
+  translation:
+    enabled: false
