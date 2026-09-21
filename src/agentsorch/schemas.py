@@ -66,6 +66,11 @@ _REQUIREMENT_SATISFACTION_SCHEMA = {
             "type": "object",
             "additionalProperties": _CAPABILITY_SOURCE,
         },
+        "supporting_evidence_refs": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "uniqueItems": True,
+        },
         "match_basis": _STRING_LIST,
         "reasons": _STRING_LIST,
         "query_support": {
@@ -551,6 +556,8 @@ SCHEMAS: dict[str, dict[str, object]] = {
 
 
 def validate(schema_name: str, payload: dict[str, object]) -> None:
+    """Validate a payload against one registered AgentsOrch JSON schema."""
+
     try:
         schema = SCHEMAS[schema_name]
     except KeyError as exc:
@@ -559,6 +566,8 @@ def validate(schema_name: str, payload: dict[str, object]) -> None:
 
 
 def export_schemas(output: Path) -> None:
+    """Export all registered AgentsOrch JSON schemas to one directory."""
+
     output.mkdir(parents=True, exist_ok=True)
     for filename, schema in SCHEMAS.items():
         (output / filename).write_text(

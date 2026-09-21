@@ -8,6 +8,7 @@ from agentsorch.context.models import (
     ContextProjectionPolicy,
     ContextProjector,
     ContextView,
+    ProjectionRetentionDependency,
     ProjectionRecallMetrics,
     RunContext,
     evaluate_projection_recall,
@@ -22,6 +23,7 @@ __all__ = [
     "ContextProjector",
     "ContextView",
     "ProjectionRecallMetrics",
+    "ProjectionRetentionDependency",
     "RunContext",
     "evaluate_projection_recall",
 ]

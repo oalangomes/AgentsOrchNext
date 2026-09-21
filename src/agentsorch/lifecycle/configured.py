@@ -15,7 +15,12 @@ from pathlib import Path
 
 import yaml
 
-from agentsorch.context import ContextItem, ContextProjectionPolicy, ContextProjector
+from agentsorch.context import (
+    ContextItem,
+    ContextProjectionPolicy,
+    ContextProjector,
+    ProjectionRetentionDependency,
+)
 from agentsorch.context.resolution import (
     ContextFollowUpPlanner,
     ContextFollowUpPolicy,
@@ -1016,6 +1021,7 @@ class _ResolvedLifecycleContext:
     evidence: tuple[EvidenceCandidate, ...]
     query_plans: tuple[ContextQueryPlan, ...] = ()
     evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
+    retention_dependencies: tuple[ProjectionRetentionDependency, ...] = ()
     resolution_ref: str = ""
     resolution_checksum: str = ""
 
@@ -1530,6 +1536,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             context_resolver=context_resolver,
             query_plans=resolved_context.query_plans,
             evidence_associations=resolved_context.evidence_associations,
+            retention_dependencies=resolved_context.retention_dependencies,
             resolution_ref=resolved_context.resolution_ref,
             resolution_checksum=resolved_context.resolution_checksum,
         )
@@ -2648,6 +2655,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         selected_evidence: list[EvidenceCandidate] = []
         query_plans: tuple[ContextQueryPlan, ...] = ()
         associations: tuple[ReusableEvidenceNeedAssociation, ...] = ()
+        retention_dependencies: tuple[ProjectionRetentionDependency, ...] = ()
         resolution_ref = ""
         resolution_checksum = ""
 
@@ -2843,6 +2851,39 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
                     )
                 )
             }
+            retention_by_anchor: dict[str, set[str]] = {}
+            for coverage_row in coverage_rows.values():
+                for satisfaction in _mappings(coverage_row.get("satisfied_by", [])):
+                    anchor_id = str(satisfaction.get("candidate_id", "")).strip()
+                    raw_refs = satisfaction.get("supporting_evidence_refs", [])
+                    if not isinstance(raw_refs, list) or any(
+                        not isinstance(ref, str) or not ref.strip()
+                        for ref in raw_refs
+                    ):
+                        raise _ContextResolutionBoundaryFailure(
+                            "verified satisfaction has invalid evidence dependencies"
+                        )
+                    supporting_refs = tuple(ref.strip() for ref in raw_refs)
+                    if (
+                        len(set(supporting_refs)) != len(supporting_refs)
+                        or anchor_id in supporting_refs
+                        or anchor_id not in selected_ids
+                        or any(ref not in selected_ids for ref in supporting_refs)
+                    ):
+                        raise _ContextResolutionBoundaryFailure(
+                            "verified satisfaction dependency is unavailable"
+                        )
+                    if supporting_refs:
+                        retention_by_anchor.setdefault(anchor_id, set()).update(
+                            supporting_refs
+                        )
+            retention_dependencies = tuple(
+                ProjectionRetentionDependency(
+                    anchor_item_id=anchor_id,
+                    required_item_ids=tuple(sorted(required_ids)),
+                )
+                for anchor_id, required_ids in sorted(retention_by_anchor.items())
+            )
             for need in native_needs:
                 coverage_fact = coverage_rows.get(need.id)
                 if coverage_fact is None:
@@ -2960,6 +3001,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             evidence=tuple(evidence_by_id.values()),
             query_plans=query_plans,
             evidence_associations=associations,
+            retention_dependencies=retention_dependencies,
             resolution_ref=resolution_ref,
             resolution_checksum=resolution_checksum,
         )
@@ -3280,6 +3322,7 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
         context_resolver: ContextResolver,
         query_plans: tuple[ContextQueryPlan, ...] = (),
         evidence_associations: tuple[ReusableEvidenceNeedAssociation, ...] = (),
+        retention_dependencies: tuple[ProjectionRetentionDependency, ...] = (),
         resolution_ref: str = "",
         resolution_checksum: str = "",
     ) -> _ProjectedLifecycleContext:
@@ -3317,7 +3360,10 @@ class ConfiguredLifecycleRuntime(ConfiguredLifecycleRecoveryMixin):
             for item in evidence
         ]
         projection = self.projector.compose(
-            items=items, profile=policy, max_tokens=role.default_budget
+            items=items,
+            profile=policy,
+            max_tokens=role.default_budget,
+            retention_dependencies=retention_dependencies,
         )
         native_context = bool(needs) and all(
             need.schema_version == 3 for need in needs

@@ -96,7 +96,10 @@ def _valid_result() -> ExecutionResult:
 class RecordingProvider:
     adapter_id = "issue03-p7-recording-provider"
 
-    def __init__(self, answers: dict[str, EvidenceCandidate]) -> None:
+    def __init__(
+        self,
+        answers: dict[str, EvidenceCandidate | tuple[EvidenceCandidate, ...]],
+    ) -> None:
         self.answers = answers
         self.calls = 0
         self.requests: list[ContextResolutionRequest] = []
@@ -109,9 +112,14 @@ class RecordingProvider:
         self.calls += 1
         self.requests.append(request)
         candidates = tuple(
-            self.answers[item.knowledge_type]
+            candidate
             for item in request.evidence_requirements
             if item.knowledge_type in self.answers
+            for candidate in (
+                self.answers[item.knowledge_type]
+                if isinstance(self.answers[item.knowledge_type], tuple)
+                else (self.answers[item.knowledge_type],)
+            )
         )
         return ContextProviderResult(
             provider=definition.id,
@@ -212,7 +220,7 @@ def _resolver(
     tmp_path: Path,
     *,
     kinds: tuple[str, ...],
-    answers: dict[str, EvidenceCandidate] | None = None,
+    answers: dict[str, EvidenceCandidate | tuple[EvidenceCandidate, ...]] | None = None,
     max_candidates: int = 100,
     requirement_defaults: ContextRequirementDefaults | None = None,
 ) -> tuple[ContextResolver, RecordingProvider]:
@@ -233,7 +241,7 @@ def _resolver(
             "p7": ContextProviderDefinition(
                 id="p7",
                 adapter=provider.adapter_id,
-                capabilities=("reference", "discovery", *kinds),
+                capabilities=("reference", "discovery", "implementation", *kinds),
             )
         },
         policy=policy,
@@ -297,6 +305,7 @@ def _seed_needs(
     specifications: tuple[tuple[str, str, str | None], ...],
     *,
     subjects: tuple[str, ...] = (),
+    required_capabilities: tuple[tuple[str, ...], ...] = (),
 ) -> tuple[ContextNeed, ...]:
     repository = DemandRepository(tmp_path, _demand().id)
     state = repository.ensure(
@@ -353,6 +362,9 @@ def _seed_needs(
                     target=1,
                     priority=100 if requirement == "required" else 0,
                     min_alignment_score=0.45,
+                    required_capabilities=(
+                        required_capabilities[index] if required_capabilities else ()
+                    ),
                 ),
             ),
         )
@@ -1293,6 +1305,77 @@ def test_projection_loss_of_required_evidence_blocks_before_view_and_executor(
         advanced.state.context_need_refs[0]["id"]
     ]
     assert blocked.payload["context_resolution_ref"]
+
+
+def test_projection_preserves_same_snapshot_capability_support_for_revalidation(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog_with_kinds(("code",))
+    source_ref = "repository://acme/repo/src/controller.py"
+    _seed_needs(
+        tmp_path,
+        catalog,
+        (("code", "required", source_ref),),
+        required_capabilities=(("implementation",),),
+    )
+    shared = {
+        "provider": "p7",
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "knowledge_type": "code",
+        "revision": "rev-1",
+        "trust_level": "trusted",
+        "metadata": {"source_checksum": "sha256:controller"},
+    }
+    aligned = EvidenceCandidate(
+        id="aligned-controller-chunk",
+        content="aligned controller behavior",
+        score=1.0,
+        query_alignment_score=1.0,
+        exact_reference=True,
+        **shared,
+    )
+    capability = EvidenceCandidate(
+        id="capability-controller-chunk",
+        content="implementation capability classification",
+        score=0.1,
+        query_alignment_score=0.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        **shared,
+    )
+    resolver, _ = _resolver(
+        tmp_path,
+        kinds=("code",),
+        answers={"code": (aligned, capability)},
+    )
+    executor = DeterministicFakeExecutor(_valid_result())
+
+    advanced = _advance(
+        _runtime(tmp_path, catalog),
+        resolver,
+        executor,
+        (_source(),),
+        run_id="projection-capability-support",
+    )
+
+    assert advanced.state is not None
+    _, audit = _resolution_audit(tmp_path, "projection-capability-support")
+    coverage = audit["report"]["coverage"]["requirements"][0]
+    assert coverage["status"] == "satisfied"
+    assert [item["candidate_id"] for item in coverage["satisfied_by"]] == [
+        "aligned-controller-chunk"
+    ]
+    assert coverage["satisfied_by"][0]["supporting_evidence_refs"] == [
+        "capability-controller-chunk"
+    ]
+    assert advanced.state.context_need_refs[0]["status"] == "satisfied"
+    assert executor.calls == 1
+    view = _recorded_view(tmp_path)
+    assert set(view.evidence_refs) >= {
+        "aligned-controller-chunk",
+        "capability-controller-chunk",
+    }
 
 
 def test_projection_loss_of_only_optional_evidence_can_execute(

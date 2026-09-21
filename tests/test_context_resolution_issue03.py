@@ -33,6 +33,7 @@ from agentsorch.context.resolution import (
     EvidenceRelationship,
     QueryPlanningInput,
     QueryPlanningObservedSignal,
+    RequirementSatisfaction,
     ReusableEvidenceNeedAssociation,
     register_context_provider_adapter,
 )
@@ -268,6 +269,7 @@ def _resolver(
     max_candidates: int = 100,
     max_candidates_per_provider: int = 80,
     max_evidence: int = 24,
+    max_evidence_per_source: int | None = None,
     relationship_max_nodes: int = 20,
     max_targeted_passes: int = 0,
 ) -> ContextResolver:
@@ -290,23 +292,29 @@ def _resolver(
             ),
         )
         provider_ids = (provider_id,)
+    policy = replace(
+        config.context_resolution,
+        providers=provider_ids,
+        max_candidates=max_candidates,
+        max_candidates_per_provider=max_candidates_per_provider,
+        max_evidence=max_evidence,
+        max_targeted_passes=max_targeted_passes,
+        relationship_max_nodes=relationship_max_nodes,
+        allowed_relationship_types=(
+            "depends_on",
+            "implements",
+            "tests",
+            "related_to",
+        ),
+    )
+    if max_evidence_per_source is not None:
+        policy = replace(
+            policy,
+            max_evidence_per_source=max_evidence_per_source,
+        )
     return ContextResolver(
         providers=definitions,
-        policy=replace(
-            config.context_resolution,
-            providers=provider_ids,
-            max_candidates=max_candidates,
-            max_candidates_per_provider=max_candidates_per_provider,
-            max_evidence=max_evidence,
-            max_targeted_passes=max_targeted_passes,
-            relationship_max_nodes=relationship_max_nodes,
-            allowed_relationship_types=(
-                "depends_on",
-                "implements",
-                "tests",
-                "related_to",
-            ),
-        ),
+        policy=policy,
     )
 
 
@@ -422,6 +430,191 @@ def test_composition_still_deduplicates_equivalent_same_type_candidates(
     )
 
     assert {candidate_id for candidate_id, _ in matrix} == {"equivalent-code-a"}
+
+
+def test_eligible_candidate_rejected_by_source_limit_still_consumes_consideration(
+    tmp_path: Path,
+) -> None:
+    resolver = _resolver(
+        tmp_path,
+        max_candidates=2,
+        max_evidence=3,
+        max_evidence_per_source=1,
+    )
+    candidates = (
+        _candidate("c1", source_ref="source://a"),
+        _candidate("c2", source_ref="source://a"),
+        _candidate("c3", source_ref="source://b"),
+    )
+    ranked, evaluations = resolver._evaluate_and_rank(candidates)
+
+    selected, discarded, _ = resolver._select(
+        ranked,
+        evaluations,
+        satisfactions={},
+    )
+
+    assert [item.id for item in selected] == ["c1"]
+    assert [item["reason"] for item in discarded] == [
+        "max_evidence_per_source",
+        "max_candidates",
+    ]
+
+
+def test_dependency_closure_reserves_candidate_limit_without_restoring_it(
+    tmp_path: Path,
+) -> None:
+    anchor = _candidate("a-anchor", source_ref="source://a")
+    support = _candidate("b-support", source_ref="source://a")
+    later = _candidate("c-later", source_ref="source://b")
+    satisfaction = RequirementSatisfaction(
+        satisfied=True,
+        candidate_id=anchor.id,
+        source=anchor.source,
+        source_ref=anchor.source_identity,
+        knowledge_type=anchor.knowledge_type,
+        query_alignment_score=anchor.query_alignment_score,
+        alignment_score=anchor.query_alignment_score,
+        alignment_source="fixture",
+        supporting_evidence_refs=(support.id,),
+    )
+    satisfactions = {(anchor.id, "need-code"): satisfaction}
+
+    fitting = _resolver(
+        tmp_path,
+        max_candidates=2,
+        max_evidence=2,
+        max_evidence_per_source=2,
+    )
+    ranked, evaluations = fitting._evaluate_and_rank((anchor, support))
+    selected, _, _ = fitting._select(
+        ranked,
+        evaluations,
+        satisfactions=satisfactions,
+    )
+    assert [item.id for item in selected] == [anchor.id, support.id]
+
+    overflowing = _resolver(
+        tmp_path,
+        max_candidates=1,
+        max_evidence=2,
+        max_evidence_per_source=2,
+    )
+    ranked, evaluations = overflowing._evaluate_and_rank((anchor, support))
+    selected, discarded, _ = overflowing._select(
+        ranked,
+        evaluations,
+        satisfactions=satisfactions,
+    )
+    assert selected == ()
+    assert [item["reason"] for item in discarded] == [
+        "satisfaction_dependency_closure_unavailable",
+        "max_candidates",
+    ]
+
+    rejected_after_reservation = _resolver(
+        tmp_path,
+        max_candidates=2,
+        max_evidence=3,
+        max_evidence_per_source=1,
+    )
+    ranked, evaluations = rejected_after_reservation._evaluate_and_rank(
+        (anchor, support, later)
+    )
+    selected, discarded, _ = rejected_after_reservation._select(
+        ranked,
+        evaluations,
+        satisfactions=satisfactions,
+    )
+    assert [item.id for item in selected] == [support.id]
+    assert later.id not in {item.id for item in selected}
+    assert [item["reason"] for item in discarded] == [
+        "satisfaction_dependency_closure_unavailable",
+        "max_candidates",
+    ]
+
+
+@pytest.mark.parametrize(("max_candidates", "max_evidence"), [(100, 1), (1, 24)])
+def test_selection_fails_closed_when_satisfaction_support_cannot_fit_hard_limits(
+    tmp_path: Path,
+    max_candidates: int,
+    max_evidence: int,
+) -> None:
+    need = _requirement("need-controller")
+    plan = _plan(need)
+    source_ref = "repository://acme/repo/src/controller.py"
+    shared = {
+        "provider": "reuse",
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "knowledge_type": "code",
+        "revision": "rev-1",
+        "trust_level": "trusted",
+        "metadata": {"source_checksum": "sha256:controller"},
+    }
+    anchor = EvidenceCandidate(
+        id="aligned-controller", content="aligned controller evidence",
+        score=0.95, query_alignment_score=0.95, **shared,
+    )
+    support = EvidenceCandidate(
+        id="capability-controller", content="implementation classification",
+        score=0.9, query_alignment_score=0.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        **shared,
+    )
+    report = _resolver(
+        tmp_path, max_candidates=max_candidates, max_evidence=max_evidence,
+    ).resolve_input(
+        _input(
+            tmp_path, (need,), plans=(plan,), reusable=(anchor, support),
+            reusable_associations=(_reuse_association(anchor.id, need.id),),
+            provider_ids=(),
+        )
+    )
+
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "gap"
+    assert coverage.satisfied_by == ()
+    assert len(report.selected) <= min(max_candidates, max_evidence)
+
+
+def test_selection_retains_satisfaction_support_when_closure_fits(tmp_path: Path) -> None:
+    need = _requirement("need-controller")
+    plan = _plan(need)
+    source_ref = "repository://acme/repo/src/controller.py"
+    shared = {
+        "provider": "reuse",
+        "source": "src/controller.py",
+        "source_ref": source_ref,
+        "knowledge_type": "code",
+        "revision": "rev-1",
+        "trust_level": "trusted",
+        "metadata": {"source_checksum": "sha256:controller"},
+    }
+    anchor = EvidenceCandidate(
+        id="aligned-controller", content="aligned controller evidence",
+        score=0.95, query_alignment_score=0.95, **shared,
+    )
+    support = EvidenceCandidate(
+        id="capability-controller", content="implementation classification",
+        score=0.9, query_alignment_score=0.0,
+        capabilities=("implementation",),
+        capability_sources={"implementation": "provider_classification"},
+        **shared,
+    )
+    report = _resolver(tmp_path, max_evidence=2).resolve_input(
+        _input(
+            tmp_path, (need,), plans=(plan,), reusable=(anchor, support),
+            reusable_associations=(_reuse_association(anchor.id, need.id),),
+            provider_ids=(),
+        )
+    )
+
+    coverage = report.coverage.requirements[0]
+    assert coverage.status == "satisfied"
+    assert coverage.satisfied_by[0].supporting_evidence_refs == (support.id,)
+    assert {item.id for item in report.selected} == {anchor.id, support.id}
 
 
 def test_reuse_satisfies_all_before_any_planning_or_provider_effect(tmp_path: Path) -> None:

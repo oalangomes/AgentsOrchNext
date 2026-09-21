@@ -278,7 +278,14 @@ Demand -> ExecutionPlan -> CanonicalContextState
   tipadas distintas da mesma fonte/checksum sobrevivem separadamente para a
   matriz candidate x Need, enquanto candidatos realmente equivalentes da mesma
   fonte/slice e tipo continuam deduplicados. Associacoes Need-specific
-  permanecem ligadas ao candidato tipado exato tambem apos a projecao;
+  permanecem ligadas ao candidato tipado exato tambem apos a projecao.
+  `RequirementSatisfaction` agora registra refs tipadas dos candidatos concretos
+  usados por corroboracao forte de capability ou relationship canônica; a
+  selecao fecha essas dependencias sob os limites existentes, e o lifecycle as
+  valida no audit verificado antes de derivar edges neutras para o Projector.
+  A compactacao preserva closure transitiva/ciclica sem fundir evidencias, e
+  budget insuficiente continua produzindo perda de coverage seguida de
+  reavaliacao independente candidate x Need;
 - retrieval/admissao e selecao global de evidencia permanecem distintas de
   satisfaction candidate x Need: somente linhas satisfatorias contam para
   coverage. Evidencia recuperada ou globalmente selecionada pode continuar sem
