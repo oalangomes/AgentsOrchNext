@@ -98,7 +98,8 @@ Use Context7 only for current third-party API/library behavior.
 
 Serena, Graphify and Context7 are optional development aids. If an optional MCP
 server is unavailable, fall back to Copilot-native read/search/execute and source
-inspection instead of blocking a bounded task.
+inspection instead of blocking a bounded task. Optional tooling must not block a
+bounded task.
 
 ## Safety
 
