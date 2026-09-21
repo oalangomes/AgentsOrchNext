@@ -110,9 +110,9 @@ existing tests, namespace-collision risks, canonical vs legacy paths and the
 minimum `AC -> test(s) -> evidence/file` matrix.
 
 Read the exact task and the closest subtree `AGENTS.md`. Read
-`docs/document-authority.md`, applicable ADRs/contracts and the Architecture
-Guardian only when product architecture or canonical semantics are actually in
-scope.
+`docs/document-authority.md`, applicable ADRs/contracts and the canonical
+Architecture Guardian at `skills/agentsorch-architecture-guardian/SKILL.md`
+only when product architecture or canonical semantics are actually in scope.
 
 If optional MCP tooling is unavailable, fall back to Copilot-native read/search/
 execute and source inspection. Optional tooling must not block a bounded task.
