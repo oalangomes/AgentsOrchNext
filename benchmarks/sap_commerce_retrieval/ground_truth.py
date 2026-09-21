@@ -22,10 +22,13 @@ _FORBIDDEN_PRIMARY_KEYS = frozenset(
 
 
 def compile_evaluator_annotations(spec: Mapping[str, Any]) -> dict[str, object]:
-    """Compile arm-neutral EvidenceRequirements to ADR-0034 annotations.
+    """Compile arm-neutral EvidenceRequirements for evaluator-only use.
 
-    The resulting annotations contain concrete acceptable source identities only
-    for evaluator use. They are never runtime/query inputs.
+    V1 intentionally preserves fact-level selectors instead of collapsing
+    requirements to source paths. A candidate must match an acceptable source
+    *and* every frozen anchor for that alternative before it can prove the fact.
+    The selectors remain evaluator-only and never participate in runtime query
+    planning, retrieval, resolution, satisfaction, or ContextProjector behavior.
     """
 
     if spec.get("schema_version") != 1:
@@ -52,10 +55,7 @@ def compile_evaluator_annotations(spec: Mapping[str, Any]) -> dict[str, object]:
                 f"scenario {scenario_id!r} requires EvidenceRequirements"
             )
 
-        satisfying_sources: dict[str, list[str]] = {}
-        requirement_facts: dict[str, object] = {}
-        source_families: dict[str, str] = {}
-        supporting_sources: dict[str, list[str]] = {}
+        evidence_requirements: list[dict[str, object]] = []
         for raw_requirement in raw_requirements:
             requirement = _mapping(
                 raw_requirement,
@@ -71,7 +71,7 @@ def compile_evaluator_annotations(spec: Mapping[str, Any]) -> dict[str, object]:
                 requirement.get("id"),
                 f"{scenario_id}.requirement.id",
             )
-            if requirement_id in requirement_facts:
+            if any(item["requirement_id"] == requirement_id for item in evidence_requirements):
                 raise SapBenchmarkContractError(
                     f"duplicate requirement id {requirement_id!r} in {scenario_id!r}"
                 )
@@ -96,40 +96,53 @@ def compile_evaluator_annotations(spec: Mapping[str, Any]) -> dict[str, object]:
                 requirement.get("acceptable_sources"),
                 f"{scenario_id}.{requirement_id}.acceptable_sources",
             )
+            anchors = _anchors(
+                requirement.get("anchors"),
+                f"{scenario_id}.{requirement_id}.anchors",
+            )
             if required and not sources:
                 raise SapBenchmarkContractError(
                     f"required EvidenceRequirement {requirement_id!r} "
                     "must have frozen acceptable evidence alternatives"
                 )
+            if required and not anchors:
+                raise SapBenchmarkContractError(
+                    f"required EvidenceRequirement {requirement_id!r} "
+                    "must have frozen fact anchors"
+                )
 
-            requirement_facts[requirement_id] = {
-                "description": description,
-                "required": required,
-            }
-            source_families[requirement_id] = source_family
-            if required:
-                satisfying_sources[requirement_id] = list(sources)
-            elif sources:
-                supporting_sources[requirement_id] = list(sources)
+            evidence_requirements.append(
+                {
+                    "requirement_id": requirement_id,
+                    "required": required,
+                    "fact": {"description": description},
+                    "source_family": source_family,
+                    "alternatives": [
+                        {
+                            "source": source,
+                            "anchors": list(anchors),
+                            "anchor_semantics": "all-of-case-sensitive",
+                        }
+                        for source in sources
+                    ],
+                }
+            )
 
         scenarios[scenario_id] = {
             "family": family,
             "demand": demand,
-            "satisfying_sources": satisfying_sources,
-            "requirement_facts": requirement_facts,
-            "source_families": source_families,
-            "supporting_sources": supporting_sources,
+            "evidence_requirements": evidence_requirements,
         }
 
     annotations: dict[str, object] = {
         "schema_version": 1,
         "benchmark_id": BENCHMARK_ID,
-        "semantics": "arm-neutral-evidence-requirements-v1",
+        "semantics": "arm-neutral-evidence-requirements-v2",
+        "evidence_identity": "candidate-level-source-plus-anchors",
         "scenarios": scenarios,
     }
     annotations["annotation_fingerprint"] = annotation_fingerprint(annotations)
     return annotations
-
 
 def annotation_fingerprint(value: Mapping[str, Any]) -> str:
     """Return a deterministic fingerprint without trusting an embedded value."""
@@ -146,6 +159,15 @@ def annotation_fingerprint(value: Mapping[str, Any]) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def _anchors(value: object, field: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise SapBenchmarkContractError(f"{field} must be a non-empty list")
+    anchors = tuple(_text(item, field) for item in value)
+    if len(set(anchors)) != len(anchors):
+        raise SapBenchmarkContractError(f"{field} contains duplicates")
+    return anchors
 
 
 def _sources(value: object, field: str) -> tuple[str, ...]:
