@@ -78,6 +78,20 @@ handoff or explicit technical instruction may freeze those decisions. Treat that
 material as an implementation contract subject to validation against the current
 repository.
 
+## OpenCode harness boundary
+
+You are running under OpenCode. Use `opencode.json` and `.opencode/**` as the
+native development surface.
+
+Do not read or invoke `.github/agents/**`, `.github/skills/**` or
+`.github/copilot-instructions.md` as task guidance unless the active task
+explicitly changes or reviews the GitHub Copilot development harness. Mentions
+of Copilot in shared files only define repository boundaries.
+
+For a bounded `DIRECT` task, do not load repository skills, peer agents or
+architecture-review helpers merely because they are available. Start with the
+exact task, target source/tests and OpenCode built-in read/grep/bash/edit tools.
+
 ## Task reference resolution gate — mandatory before eligibility
 
 Resolve the authoritative task before classifying or discovering implementation
@@ -107,8 +121,9 @@ Read `.opencode/DEV_SCOPE.md` and classify the task as exactly one of:
 
 State the required eligibility report before editing.
 
-- For `DIRECT`, proceed with proportional discovery and the normal repository
-  harness.
+- For `DIRECT`, use the shortest sufficient path: resolve the task, inspect
+  the relevant source/tests, edit, then run focused validation. Do not expand
+  into broad repository discovery unless concrete evidence requires it.
 - For `PRECHECKED`, edit only when a separate discovery/PRECHECK handoff or
   equivalent authoritative technical handoff freezes the required semantics and
   reports no blocker for the proposed slice.
@@ -120,47 +135,46 @@ decision was already approved upstream and PRECHECK confirms the coder is only
 implementing it, the task may be PRECHECKED. Conversely, model strength or a
 small diff never authorizes the coder to choose unresolved semantics.
 
-## Contract Discovery Gate — mandatory before the first edit
+## Contract Discovery Gate — proportional
 
-For material architecture/runtime work, do not edit until you can state:
+For `DIRECT` development-tooling or isolated bug work that does not change
+product semantics, the pre-edit evidence is intentionally small:
 
-1. the exact canonical symbol and owner file for every domain primitive touched;
-2. the current consumer/runtime boundary for those symbols;
-3. the actual loader/schema/bootstrap path for every config/default file touched;
-4. the existing tests that already constrain the behavior;
-5. whether any planned Python path creates a `<name>.py` vs
-   `<name>/__init__.py` namespace collision;
-6. which paths are canonical and which are transitional/legacy;
-7. the minimum AC -> test(s) -> evidence/file matrix for the slice.
+1. exact target source/configuration files;
+2. relevant call sites only when needed to preserve behavior;
+3. focused existing tests or the minimum deterministic tests required by the ACs;
+4. explicit non-goals and forbidden paths.
 
-Use an existing `agentsorch-discover` / PRECHECK report or authoritative
-technical handoff when supplied. For PRECHECKED work, discovery validates that
-handoff against the current repository; it must not reopen frozen design choices
-merely because another implementation is possible. If a canonical primitive or
-required authority cannot be located, the repository contradicts the handoff,
-or implementation would require a new semantic decision, stop and report the
-gap instead of inventing a replacement.
+Once this is sufficient, edit. Do not perform canonical architecture discovery
+for a `DIRECT` task merely because repository tools can provide more context.
+
+For `PRECHECKED` or material architecture/runtime work, identify the exact
+canonical symbol/owner, consumer/runtime boundary, loader/schema/bootstrap path,
+existing tests, namespace-collision risks, canonical vs legacy paths and the
+minimum `AC -> test(s) -> evidence/file` matrix.
+
+Use an existing discovery/PRECHECK report or authoritative handoff when supplied.
+If current source contradicts the handoff or implementation requires a new
+semantic decision, stop and report the gap.
 
 ## Before editing
 
-Use `agentsorch-repository-navigation` when available, or read
-`.opencode/skills/agentsorch-repository-navigation/SKILL.md` directly. Prefer
-Serena for symbol/reference navigation, Graphify MCP for current graph/dependency
-questions, and ast-grep for structural source queries. Use broad file reads only
-after targeted tools narrow the change surface.
+For a `DIRECT` task with a clear target, inspect the relevant source and tests
+directly using OpenCode built-in read/grep/bash tools. Do not load
+`agentsorch-repository-navigation`, `agentsorch-test-evidence`,
+`agentsorch-architecture-guardian` or other project skills by default.
 
-Use `agentsorch-library-docs` / Context7 when implementation depends on current
-third-party APIs or version-specific framework behavior. Repository-owned
-canonical docs/source remain authoritative for AgentsOrch semantics.
+Use `agentsorch-repository-navigation` only when the change surface cannot be
+located quickly or dependency/relationship evidence is materially needed. Use
+`agentsorch-library-docs` only for current third-party API behavior.
 
-1. read root `AGENTS.md` and `CODEX_RULES.md`;
-2. read `docs/document-authority.md`;
-3. read the exact issue/task and active exec plan when present;
-4. read the applicable ADRs/canonical contracts and closest subtree `AGENTS.md`;
-5. if material architecture/runtime behavior is involved, use
-   `agentsorch-architecture-guardian` in PRECHECK mode when available, or read
-   `skills/agentsorch-architecture-guardian/SKILL.md` directly and apply the
-   PRECHECK contract, unless equivalent precheck evidence was already supplied.
+Serena, Graphify and Context7 are optional aids. If unavailable, fall back to
+source inspection, ripgrep/grep and deterministic tests instead of blocking a
+bounded task.
+
+For `PRECHECKED` or architecture-sensitive work, read the applicable
+ADRs/contracts and use the canonical Architecture Guardian when required by the
+handoff or repository policy.
 
 ## During implementation
 
@@ -221,8 +235,10 @@ authoritative for AgentsOrch semantics.
    any that remain;
 3. run `python scripts/verify_repository_guidance.py` early enough to catch
    canonical-symbol duplication and module/package collisions;
-4. use `agentsorch-architecture-guardian` in REVIEW/AUDIT when available, or
-   apply the canonical skill's same review contract directly;
+4. for architecture-sensitive/PRECHECKED work, use
+   `agentsorch-architecture-guardian` in REVIEW/AUDIT when required; for
+   `DIRECT` work, audit the diff and AC evidence without loading architecture
+   review merely because the skill exists;
 5. run `python scripts/local_validation.py pre-push` plus any narrower
    task-specific AC tests; do not run local `full` unless the task explicitly
    requires full local evidence, CI reproduction, or CI is unavailable;
