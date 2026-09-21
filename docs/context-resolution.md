@@ -111,6 +111,18 @@ the same cumulative ledger. Provider eligibility is evaluated independently, so
 a disabled, incapable, unavailable or exhausted provider does not prevent
 another eligible provider from continuing.
 
+Residual scheduling is phase-aware after initial discovery. Relationship
+navigation and each non-final targeted round include later configured,
+candidate-consuming targeted phases as weighted virtual workload when deriving
+their request-global and per-provider soft opportunity. The future workload is
+derived only from unresolved Needs that still have a durable plan, planning
+input, planner and an eligible provider at that scheduler snapshot. This does
+not reserve or debit candidates: `_ResolutionBudget` still records only actual
+admission. A phase that returns fewer candidates, returns none, satisfies its
+Need or never runs leaves the hard residual immediately available to subsequent
+phases, and reclaim may use the final residual after protected opportunities are
+complete.
+
 Governed reusable evidence retains its original provenance and is not modeled
 as a synthetic provider. Processing more Needs increases only the bounded number
 of opportunities required to visit them; it never multiplies the hard request
@@ -442,21 +454,24 @@ call/node/depth limits; candidate and call opportunity are soft-shared across
 still-unresolved Needs. Within one Need, resolvable relationships are first
 canonicalized and equivalent targets are collapsed without losing their origin
 or causal Need associations. The remaining candidate capacity is then
-soft-shared across the deterministically ordered canonical targets, so chunk
-fan-out from one target cannot consume the opportunity of every later target;
-unused share is immediately available to the remaining targets and later
-refinement. Coverage is re-evaluated after each early structural opportunity,
-and navigation for that Need stops when the normal candidate evaluation and
-satisfaction matrix close its gap. Navigation ordering may prefer Need-affine
-canonical targets, but navigation facts do not gain satisfaction authority from
-that ordering. In each P6 round
+soft-shared across the deterministically ordered canonical targets inside the
+phase-aware relationship opportunity, so chunk fan-out from one target cannot
+consume the opportunity of every later target or the protected opportunity of a
+later targeted phase. Unused share is immediately available to the remaining
+targets and later refinement. Coverage is re-evaluated after each early
+structural opportunity, and navigation for that Need stops when the normal
+candidate evaluation and satisfaction matrix close its gap. Navigation ordering
+may prefer Need-affine canonical targets, but navigation facts do not gain
+satisfaction authority from that ordering. In each P6 round
 every still-unresolved eligible Need is visited once in deterministic
 priority/id order. Observation capacity is soft-shared across the still-waiting
 Needs in that round so an earlier Need cannot consume the whole round while
-later Needs remain eligible; unused share remains available to subsequent
-Needs. Total new planning signals, inference attempts and candidate/provider
-budgets remain cumulative for the whole request. No counter resets between
-Needs, navigation, or rounds. A follow-up plan must add a useful
+later Needs remain eligible. Candidate capacity is also soft-shared with later
+configured targeted rounds, so a non-final round cannot consume their complete
+hard residual. Unused share remains available immediately to subsequent Needs
+and rounds. Total new planning signals, inference attempts and
+candidate/provider budgets remain cumulative for the whole request. No counter
+resets between Needs, navigation, or rounds. A follow-up plan must add a useful
 bounded signal, pass its strategy validation, be written durably and replay
 with the same digest before any targeted provider call. Once that durable plan
 updates the Need's active plan, the Resolver first re-evaluates the already
@@ -810,7 +825,9 @@ Need-aware reports also record the hard request and per-provider candidate
 limits/used/remaining values, every allocator opportunity and derivation basis,
 actual returned/admitted and unused/released capacity, required/optional initial
 order, completed initial opportunities, unresolved follow-up entries and
-redistribution decisions. Exhaustion distinguishes
+redistribution decisions. Phase-aware opportunities additionally record future
+candidate-consuming phases, their eligible Need workload, protected request and
+provider residual, and the effective allowance. Exhaustion distinguishes
 `request_candidate_budget_exhausted`,
 `provider_candidate_budget_exhausted`,
 `allocation_opportunity_exhausted` and

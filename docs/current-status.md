@@ -1,6 +1,6 @@
 # Estado atual
 
-Data de referencia: 14 de setembro de 2026.
+Data de referencia: 20 de setembro de 2026.
 
 ## Autoridade e target aprovado
 
@@ -234,7 +234,12 @@ Demand -> ExecutionPlan -> CanonicalContextState
   shares derivam de target/minimum, Needs ainda aguardando e capacidade restante
   por provider/request. Com typed follow-up habilitado, uma janela progressiva
   generica limita o initial a `ceil(hard/(rounds+1))`; capacidade nao usada e
-  liberada, e cada round compartilha deterministicamente o residual sem reset.
+  liberada. Relationship navigation e rounds targeted nao finais incluem as
+  fases targeted futuras ainda elegiveis como workload virtual na derivacao da
+  oportunidade soft por request/provider; somente admissao real consome o hard
+  ledger, e retorno parcial/zero, satisfaction precoce ou fase pulada libera o
+  saldo imediatamente para rounds posteriores ou reclaim. Fairness entre Needs
+  e entre targets canonicos continua aplicada dentro da oportunidade de fase.
   Follow-up desabilitado preserva a janela initial legada. Exhaustion
   distingue request, provider, opportunity e targeted-pass. Depois de um plano
   P6 duravel atualizar

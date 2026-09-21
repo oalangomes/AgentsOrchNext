@@ -876,16 +876,23 @@ def test_relationship_chunk_fanout_cannot_starve_a_later_canonical_target(
     assert [
         item.repository_sources[0].source_ref for item in repository_calls
     ] == [high_fanout_target, critical_target]
-    assert [item.max_candidates for item in repository_calls] == [3, 3]
+    assert [item.max_candidates for item in repository_calls] == [1, 2]
     assert any(item.id == critical.id for item in report.candidates)
+    navigation = next(
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    )
+    assert navigation["allowed_max_candidates"] == 3
+    assert navigation["derivation_basis"]["protected_request_residual"] == 3
     first_navigation = next(
         item
         for item in report.relationships_followed
         if item["canonical_target"] == high_fanout_target
     )
-    assert first_navigation["soft_capacity_granted"] == 3
+    assert first_navigation["soft_capacity_granted"] == 1
     assert first_navigation["candidates_returned"] == len(high_fanout)
-    assert first_navigation["candidates_admitted"] == 3
+    assert first_navigation["candidates_admitted"] == 1
     budget = report.need_resolution["budget"]
     assert budget["candidates_admitted"] <= budget["request_candidate_limit"]
     assert budget["provider_candidate_budgets"][0]["used"] <= 8
@@ -1238,6 +1245,120 @@ def test_empty_relationship_target_releases_share_to_later_navigation_and_p6(
     ]
     assert any(item.mode == "targeted" for item in provider.calls)
     assert report.coverage.requirements[0].status == "satisfied"
+
+
+def test_early_need_completion_preserves_later_targeted_candidate_capacity(
+    tmp_path: Path,
+) -> None:
+    completed = _planning_input(
+        "need-early-satisfied",
+        requested_identifiers=("EarlyReadySource",),
+    )
+    remaining = _planning_input(
+        "need-targeted-required",
+        requested_identifiers=("FinalRequiredSource",),
+    )
+    root_source = "src/domain/probes/navigationSeed.py"
+    first_target = "src/domain/services/firstNavigationBranch.py"
+    second_target = "src/domain/services/secondNavigationBranch.py"
+    navigation_root = EvidenceCandidate(
+        id="navigation-seed",
+        provider="fixture",
+        source=root_source,
+        source_ref=root_source,
+        knowledge_type="code",
+        content="def NavigationSeed(): pass",
+        score=0.9,
+        query_alignment_score=0.9,
+        capabilities=("tests",),
+        capability_sources={"tests": "provider_classification"},
+        observations=(
+            EvidenceObservation(
+                category="identifier",
+                subtype="symbol",
+                value="NavigationSeed",
+                source_ref=root_source,
+                provenance="test_source_fact",
+            ),
+        ),
+        relationships=(
+            EvidenceRelationship("depends_on", "../services/firstNavigationBranch.py"),
+            EvidenceRelationship("depends_on", "../services/secondNavigationBranch.py"),
+        ),
+        revision="fixture-revision",
+    )
+
+    def relationship_page(target: str, prefix: str) -> tuple[EvidenceCandidate, ...]:
+        return tuple(
+            replace(
+                _candidate(
+                    f"{prefix}-{index}",
+                    capability="tests",
+                    query_terms=("NavigationSeed",),
+                    source_ref=target,
+                ),
+                source=target,
+                revision="fixture-revision",
+            )
+            for index in range(5)
+        )
+
+    provider = _EvidenceProvider(
+        {
+            (completed.context_need_ref, "discovery", 0): (
+                _candidate("early-ready", symbol="EarlyReadySource"),
+            ),
+            (remaining.context_need_ref, "discovery", 0): (navigation_root,),
+            (remaining.context_need_ref, "repository_source", 0): relationship_page(
+                first_target, "first-branch"
+            ),
+            (remaining.context_need_ref, "repository_source", 1): relationship_page(
+                second_target, "second-branch"
+            ),
+            (remaining.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "targeted-required-source",
+                    query_terms=("NavigationSeed",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (completed, remaining),
+        provider,
+        max_targeted_passes=1,
+    )
+    resolver.policy = replace(
+        resolver.policy,
+        max_candidates=12,
+        max_candidates_per_provider=12,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    assert [item.status for item in report.coverage.requirements] == [
+        "satisfied",
+        "satisfied",
+    ]
+    targeted_calls = [item for item in provider.calls if item.mode == "targeted"]
+    assert [item.evidence_requirements[0].id for item in targeted_calls] == [
+        remaining.context_need_ref
+    ]
+    navigation = next(
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "relationship_navigation"
+    )
+    assert navigation["allowed_max_candidates"] == 5
+    assert navigation["derivation_basis"]["future_candidate_consuming_phases"] == [
+        "targeted_round_1"
+    ]
+    assert navigation["derivation_basis"]["protected_request_residual"] > 0
+    assert navigation["derivation_basis"]["effective_phase_allowance"] == 5
+    budget = report.need_resolution["budget"]
+    assert budget["candidates_admitted"] <= budget["request_candidate_limit"]
+    assert budget["provider_candidate_budgets"][0]["used"] <= 12
 
 
 def test_deterministic_follow_up_preserves_prior_need_branch_and_adds_only_observed_refinement(
@@ -2316,6 +2437,134 @@ def test_refinement_round_soft_shares_preserve_each_unresolved_need_opportunity(
     assert report.need_resolution["budget"]["candidates_by_provider"] == {
         "fixture": 80
     }
+
+
+def test_first_targeted_round_preserves_capacity_for_a_later_configured_round(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-multi-round-refinement",
+        requested_identifiers=("FinalRequiredSource",),
+    )
+    first_round = (
+        _candidate(
+            "round-two-pivot",
+            symbol="RoundTwoPivot",
+            capability="tests",
+            query_terms=("RoundOnePivot",),
+        ),
+        *tuple(
+            _candidate(
+                f"round-one-noise-{index}",
+                capability="tests",
+                query_terms=("RoundOnePivot",),
+            )
+            for index in range(10)
+        ),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "round-one-root",
+                    symbol="RoundOnePivot",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): first_round,
+            (planning_input.context_need_ref, "targeted", 1): (
+                _candidate(
+                    "final-required-source",
+                    query_terms=("RoundTwoPivot",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        max_targeted_passes=2,
+    )
+    resolver.policy = replace(
+        resolver.policy,
+        max_candidates=12,
+        max_candidates_per_provider=12,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    targeted_calls = [item for item in provider.calls if item.mode == "targeted"]
+    assert [item.max_candidates for item in targeted_calls] == [5, 6]
+    assert report.coverage.requirements[0].status == "satisfied"
+    follow_up_opportunities = [
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "follow_up"
+    ]
+    assert follow_up_opportunities[0]["derivation_basis"][
+        "future_candidate_consuming_phases"
+    ] == ["targeted_round_2"]
+    assert follow_up_opportunities[0]["derivation_basis"][
+        "protected_request_residual"
+    ] > 0
+    assert follow_up_opportunities[1]["derivation_basis"][
+        "future_candidate_consuming_phases"
+    ] == []
+    assert report.need_resolution["budget"]["candidates_admitted"] == 7
+
+
+def test_satisfying_first_targeted_round_skips_later_round_and_releases_capacity(
+    tmp_path: Path,
+) -> None:
+    planning_input = _planning_input(
+        "need-first-round-satisfaction",
+        requested_identifiers=("FirstRoundRequiredSource",),
+    )
+    provider = _EvidenceProvider(
+        {
+            (planning_input.context_need_ref, "discovery", 0): (
+                _candidate(
+                    "first-round-root",
+                    symbol="FirstRoundPivot",
+                    capability="tests",
+                ),
+            ),
+            (planning_input.context_need_ref, "targeted", 0): (
+                _candidate(
+                    "first-round-required-source",
+                    query_terms=("FirstRoundPivot",),
+                ),
+            ),
+        }
+    )
+    resolver, resolution_input, _ = _resolution_input(
+        tmp_path,
+        (planning_input,),
+        provider,
+        max_targeted_passes=2,
+    )
+    resolver.policy = replace(
+        resolver.policy,
+        max_candidates=12,
+        max_candidates_per_provider=12,
+    )
+
+    report = resolver.resolve_input(resolution_input)
+
+    targeted_calls = [item for item in provider.calls if item.mode == "targeted"]
+    assert len(targeted_calls) == 1
+    assert report.coverage.requirements[0].status == "satisfied"
+    follow_up = next(
+        item
+        for item in report.need_resolution["allocator"]["opportunities"]
+        if item["phase"] == "follow_up"
+    )
+    assert follow_up["actual_admitted"] == 1
+    assert follow_up["unused_released"] > 0
+    assert report.need_resolution["budget"]["provider_candidate_budgets"][0][
+        "remaining"
+    ] > 0
 
 
 def test_observation_bound_is_fairly_shared_across_needs_in_one_round(
