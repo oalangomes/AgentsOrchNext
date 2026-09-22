@@ -349,6 +349,14 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
     assert 'gh auth status --hostname github.com' in workflow
     assert 'gh repo clone "$CORPUS_REPOSITORY"' in workflow
     assert 'echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"' in workflow
+    sap_driver = (
+        Path(__file__).resolve().parents[1]
+        / "benchmarks"
+        / "sap_commerce_retrieval"
+        / "run-solr-hybrid.sh"
+    ).read_text(encoding="utf-8")
+    assert "-m benchmarks.sap_commerce_retrieval.run" in sap_driver
+
     assert 'stream.write(f"repository={spec.corpus_repository}\\n")' in workflow
     assert 'stream.write(f"revision={spec.corpus_revision}\\n")' in workflow
     assert 'stream.write(f"env_var={spec.corpus_env_var}\\n")' in workflow
