@@ -99,8 +99,61 @@ Test paths are classified as tests; non-test source-code paths are classified
 as code with the implementation capability. Classification is deterministic
 and independent of ground truth.
 
+## P1 retrieval arms
+
+Issue #307 adds two explicit follow-up treatments without rewriting the frozen
+semantic S0 evidence.
+
+### BM25
+
+Run the same deterministic planner signals through Codebase Memory's native
+BM25/FTS5 `search_graph(query=...)` path:
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=bm25 \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
+
+Codebase Memory tokenizes the query and joins its tokens with OR internally.
+No semantic_query, benchmark-specific vocabulary, reranker, or graph traversal
+is added.
+
+### trace_path
+
+Use deterministic BM25 seed discovery and then expand callers/callees with
+`trace_path`:
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=trace \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
+
+The graph arm is bounded to four seed symbols, depth two, and 80 trace rows.
+Tests are included because the frozen benchmark has an explicit required tests
+ContextNeed. Traced qualified names are resolved back to canonical repository
+sources through `search_graph(qn_pattern=...)`.
+
+The seed comes from the existing planner identifier/query evidence, never from
+Ground Truth.
+
+### Arm identity
+
+`BENCHMARK_CODEBASE_MEMORY_ARM` accepts:
+
+- `semantic` — the original S0 multi-keyword min-cosine treatment;
+- `bm25` — native BM25/FTS5 search;
+- `trace` — BM25 seed plus trace_path graph expansion.
+
+Artifacts are written to arm-specific directories ending in
+`-cbm-semantic`, `-cbm-bm25`, or `-cbm-trace`.
+
 ## Promotion rule
 
-This slice produces evidence only. Productionization should follow only after a
-second arm evaluates structural expansion, operational behavior, version
-pinning, security/provenance requirements, and repeated corpora.
+These slices produce evidence only. Productionization should follow only after
+operational behavior, version pinning, security/provenance requirements, and
+repeated corpora are evaluated. A later `query_graph` arm should be added only
+if the bounded trace_path treatment leaves a structural hypothesis unresolved.
