@@ -18,7 +18,7 @@ from agentsorch.knowledge.search import KnowledgeSearchError
 
 
 PROJECTION_VERSION = "3"
-_PROJECTION_CONTRACT_REVISION = "2"
+_PROJECTION_CONTRACT_REVISION = "3"
 _PROJECTED_KNOWLEDGE_FIELDS = (
     "branch",
     "canonical_payload",
