@@ -273,12 +273,17 @@ def search_argument_set(
     scope: SearchScope,
     project: str,
     raw_limit: int,
+    arm: str = "semantic",
 ) -> list[dict[str, object]]:
     if scope.mode == "repository_source" and scope.repository_paths:
         return [
             _repository_source_arguments(project=project, source_ref=source_ref)
             for source_ref in scope.repository_paths[: scope.max_results]
         ]
+    if arm in {"bm25", "trace"}:
+        return [_bm25_arguments(intent, project=project, raw_limit=raw_limit)]
+    if arm != "semantic":
+        raise ValueError(f"unsupported Codebase Memory benchmark arm: {arm!r}")
     return [_search_arguments(intent, project=project, raw_limit=raw_limit)]
 
 
@@ -291,6 +296,130 @@ def _repository_source_arguments(
         "project": project,
         "file_pattern": source_ref.replace("\\", "/"),
         "limit": 1,
+        "semantic_limit": 0,
+        "format": "json",
+    }
+
+
+def _bm25_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    raw_limit: int,
+) -> dict[str, object]:
+    terms = _unique(
+        [
+            *intent.semantic_terms,
+            *intent.exact_terms,
+            *(signal.value for signal in intent.signals),
+        ]
+    )[:16]
+    query = " ".join(terms).strip()
+    if not query:
+        query = "*"
+    return {
+        "project": project,
+        "query": query,
+        "limit": raw_limit,
+        "format": "json",
+    }
+
+
+def trace_seed_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    limit: int,
+) -> dict[str, object]:
+    exact = _unique(intent.exact_terms)
+    semantic = _unique(intent.semantic_terms)
+    signals = _unique([signal.value for signal in intent.signals])
+    seed_query = next(
+        (item for item in [*exact, *semantic, *signals] if item.strip()),
+        "",
+    )
+    if not seed_query:
+        seed_query = " ".join([*semantic, *signals]).strip() or "*"
+    return {
+        "project": project,
+        "query": seed_query,
+        "limit": limit,
+        "format": "json",
+    }
+
+
+def qualified_names_from_search_payload(payload: object) -> tuple[str, ...]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for row in _candidate_rows(payload):
+        value = row.get("qualified_name", row.get("qn"))
+        if not isinstance(value, str):
+            continue
+        qn = value.strip()
+        folded = qn.casefold()
+        if not qn or folded in seen:
+            continue
+        seen.add(folded)
+        found.append(qn)
+    return tuple(found)
+
+
+def qualified_names_from_trace_payload(payload: object) -> tuple[str, ...]:
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add_leg(leg: object) -> None:
+        if not isinstance(leg, dict):
+            return
+        columns = leg.get("cols")
+        groups = leg.get("groups")
+        if not isinstance(columns, list) or not isinstance(groups, list):
+            return
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            prefix = group.get("qn_prefix")
+            rows = group.get("rows")
+            if not isinstance(rows, list):
+                continue
+            for row in rows:
+                decoded = _decode_table_row(columns, row)
+                if decoded is None:
+                    continue
+                name = decoded.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                qn = (
+                    f"{prefix}.{name}"
+                    if isinstance(prefix, str) and prefix
+                    else name
+                )
+                folded = qn.casefold()
+                if folded in seen:
+                    continue
+                seen.add(folded)
+                found.append(qn)
+
+    if isinstance(payload, dict):
+        add_leg(payload.get("callees"))
+        add_leg(payload.get("callers"))
+    return tuple(found)
+
+
+def trace_resolution_arguments(
+    qualified_names: tuple[str, ...],
+    *,
+    project: str,
+    limit: int,
+) -> dict[str, object] | None:
+    selected = [item for item in qualified_names if item.strip()][:limit]
+    if not selected:
+        return None
+    pattern = "^(?:" + "|".join(re.escape(item) for item in selected) + ")$"
+    return {
+        "project": project,
+        "qn_pattern": pattern,
+        "limit": limit,
         "semantic_limit": 0,
         "format": "json",
     }
