@@ -302,7 +302,9 @@ jobs:
             fi
             resolved="$RUNNER_TEMP/governed-corpus-$BENCHMARK_SPEC"
             rm -rf "$resolved"
-            gh repo clone "$CORPUS_REPOSITORY" "$resolved" -- --filter=blob:none --no-checkout
+            git -c credential.helper="!gh auth git-credential" clone \
+              --filter=blob:none --no-checkout \
+              "https://github.com/${CORPUS_REPOSITORY}.git" "$resolved"
             if ! has_revision "$resolved"; then
               echo "Provisioned corpus does not contain frozen revision $CORPUS_REVISION." >&2
               exit 12
