@@ -1,17 +1,30 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BENCHMARK006_NATIVE = HERE.parent / "006" / "native"
-if str(BENCHMARK006_NATIVE) not in sys.path:
-    sys.path.insert(0, str(BENCHMARK006_NATIVE))
+BENCHMARK006_VALIDATE = HERE.parent / "006" / "native" / "validate.py"
 
-import validate as benchmark006_validate  # noqa: E402
+
+def _load_benchmark006_validate():
+    spec = importlib.util.spec_from_file_location(
+        "benchmark006_native_validate",
+        BENCHMARK006_VALIDATE,
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(
+            f"unable to load Benchmark 006 validator: {BENCHMARK006_VALIDATE}"
+        )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+benchmark006_validate = _load_benchmark006_validate()
 
 
 BENCHMARK_ID = "007-codebase-memory-external-code-intelligence-v1"
