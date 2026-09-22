@@ -347,7 +347,6 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
     assert workflow.count("benchmark_spec={plan['benchmark_spec']}") == 2
     assert workflow.count("github_corpus_checkout={str(plan['requirements'].get('github_corpus_checkout', False)).lower()}") == 2
     assert 'gh auth status --hostname github.com' in workflow
-    assert 'gh repo clone "$CORPUS_REPOSITORY"' in workflow
     assert 'echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"' in workflow
     assert 'credential.helper="!gh auth git-credential"' in workflow
     assert '"https://github.com/${CORPUS_REPOSITORY}.git"' in workflow

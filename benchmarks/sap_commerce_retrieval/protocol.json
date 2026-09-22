@@ -20,8 +20,8 @@
     "executor_enabled": false
   },
   "indexing": {
-    "max_files": 15000,
+    "max_files": 65000,
     "max_file_bytes": 1000000,
-    "max_total_bytes": 128000000
+    "max_total_bytes": 512000000
   }
 }
