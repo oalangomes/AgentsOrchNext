@@ -7,4 +7,7 @@ if [[ "$#" -ne 4 ]]; then
   exit 2
 fi
 
-exec "$2" "$ROOT/run.py"   --corpus "$1"   --candidate-budget "$3"   --benchmark-spec "$4"
+exec "$2" -m benchmarks.sap_commerce_retrieval.run \
+  --corpus "$1" \
+  --candidate-budget "$3" \
+  --benchmark-spec "$4"
