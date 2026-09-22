@@ -29,6 +29,7 @@ from agentsorch.knowledge.backends.solr import (
 from agentsorch.knowledge.fusion import DEFAULT_RRF_K
 from agentsorch.knowledge.repository.index_contract import bind_indexing_contract_store
 from agentsorch.knowledge.repository.index_operations import prepare_repository_index_runtime
+from agentsorch.knowledge.repository.indexing import RepositoryIndexConfig
 from agentsorch.knowledge.repository.sap_commerce_pack import SapCommerceKnowledgePack
 from agentsorch.knowledge.retrieval import RetrievalConfig
 from agentsorch.lifecycle import (
@@ -476,15 +477,39 @@ def index_arm(
     config: AgentsOrchConfig,
     context_budget: int,
     source_checksum: str,
+    index_max_files: int,
+    index_max_file_bytes: int,
+    index_max_total_bytes: int,
 ) -> tuple[dict[str, object], SapBenchmarkArmControls]:
     packs = () if arm == GENERIC_ARM else (SapCommerceKnowledgePack(),)
+    base_index_config = RepositoryIndexConfig(
+        max_files=index_max_files,
+        max_file_bytes=index_max_file_bytes,
+        max_total_bytes=index_max_total_bytes,
+    )
     runtime = prepare_repository_index_runtime(
         workspace,
         repository=repository_id,
         branch=None,
         revision=revision,
         knowledge_packs=packs,
+        base_config=base_index_config,
     )
+    actual_index_limits = (
+        runtime.indexer.config.max_files,
+        runtime.indexer.config.max_file_bytes,
+        runtime.indexer.config.max_total_bytes,
+    )
+    expected_index_limits = (
+        index_max_files,
+        index_max_file_bytes,
+        index_max_total_bytes,
+    )
+    if actual_index_limits != expected_index_limits:
+        raise ValueError(
+            "benchmark indexing capacity drift: "
+            f"{actual_index_limits!r} != {expected_index_limits!r}"
+        )
     retrieval = retrieval_config()
     if DEFAULT_RRF_K != RRF_K:
         raise ValueError(
@@ -546,6 +571,9 @@ def index_arm(
         fusion_strategy="rrf",
         rrf_k=RRF_K,
         candidate_budget=CANDIDATE_BUDGET,
+        index_max_files=runtime.indexer.config.max_files,
+        index_max_file_bytes=runtime.indexer.config.max_file_bytes,
+        index_max_total_bytes=runtime.indexer.config.max_total_bytes,
         embedding_provider=snapshot.embedding_provider,
         embedding_model=snapshot.embedding_model,
         embedding_serializer=serializer,
