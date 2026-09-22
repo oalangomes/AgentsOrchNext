@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+from agentsorch.knowledge.search import SearchIntent, SearchScope
+
+
+def _load(name: str, relative: str):
+    path = Path(__file__).resolve().parents[1] / "benchmarks" / "007" / relative
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+NORMALIZE = _load(
+    "benchmark007_codebase_memory_normalize",
+    "codebase_memory_normalize.py",
+)
+CLIENT = _load(
+    "benchmark007_codebase_memory_mcp_client",
+    "codebase_memory_mcp_client.py",
+)
+
+
+def test_cbm_normalization_deduplicates_nodes_before_k(tmp_path: Path) -> None:
+    service_ref = (
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+    )
+    test_ref = (
+        "src/modules/medicationUsage/tests/medicationUsageHistoryService.test.js"
+    )
+    service = tmp_path / service_ref
+    test_file = tmp_path / test_ref
+    service.parent.mkdir(parents=True)
+    test_file.parent.mkdir(parents=True)
+    service.write_text(
+        "export class MedicationUsageHistoryService {\n"
+        "  getUsageHistory() { return []; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    test_file.write_text(
+        "describe('getUsageHistory', () => {\n"
+        "  it('returns history', () => {});\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+        repository="oalangomes/NeuroTrack_MS",
+        knowledge_types=("code", "tests"),
+        max_results=80,
+    )
+    payload = {
+        "groups": [],
+        "semantic": {
+            "cols": ["qn", "label", "file", "score"],
+            "rows": [
+                [
+                    "MedicationUsageHistoryService.getUsageHistory",
+                    "Method",
+                    service_ref,
+                    0.91,
+                ],
+                ["MedicationUsageHistoryService", "Class", service_ref, 0.80],
+                ["tests.getUsageHistory", "Function", test_ref, 0.75],
+            ],
+        },
+    }
+
+    results, stats = NORMALIZE.normalize_search_payload(
+        payload,
+        intent=SearchIntent(
+            exact_terms=("getUsageHistory",),
+            semantic_terms=("medication history",),
+        ),
+        scope=scope,
+        raw_limit=320,
+    )
+
+    assert [item.source_ref for item in results] == [service_ref, test_ref]
+    assert results[0].capabilities == ("implementation",)
+    assert results[0].capability_sources == {
+        "implementation": "provider_classification"
+    }
+    assert results[1].knowledge_type == "tests"
+    assert stats["raw_nodes_observed"] == 3
+    assert stats["duplicate_nodes_collapsed"] == 1
+    assert stats["normalized_sources_before_cutoff"] == 2
+
+
+def test_cbm_normalization_rejects_unsafe_sources(tmp_path: Path) -> None:
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+    payload = {
+        "results": [
+            {
+                "id": 1,
+                "label": "Function",
+                "name": "bad",
+                "file_path": "/etc/passwd",
+                "score": 1.0,
+            },
+            {
+                "id": 2,
+                "label": "Function",
+                "name": "bad2",
+                "file_path": "../secret.py",
+                "score": 0.9,
+            },
+        ]
+    }
+
+    results, stats = NORMALIZE.normalize_search_payload(
+        payload,
+        intent=SearchIntent(exact_terms=("history",)),
+        scope=scope,
+        raw_limit=320,
+    )
+
+    assert results == ()
+    assert stats["raw_nodes_without_source"] == 2
+
+
+def test_search_arguments_use_json_semantic_only() -> None:
+    arguments = NORMALIZE._search_arguments(
+        SearchIntent(
+            exact_terms=("getUsageHistory", "MedicationUsageHistoryService"),
+            semantic_terms=("medication history",),
+        ),
+        project="neurotrack",
+        raw_limit=320,
+    )
+
+    assert arguments["project"] == "neurotrack"
+    assert arguments["limit"] == 320
+    assert arguments["semantic_limit"] == 320
+    assert arguments["semantic_query"] == [
+        "medication history",
+        "getUsageHistory",
+        "MedicationUsageHistoryService",
+    ]
+    assert arguments["format"] == "json"
+    assert "name_pattern" not in arguments
+
+
+def test_tool_payload_prefers_structured_content() -> None:
+    payload = CLIENT._tool_payload(
+        {
+            "structuredContent": {"project": "neurotrack", "nodes": 12},
+            "content": [{"type": "text", "text": '{"project":"wrong"}'}],
+        }
+    )
+    assert payload == {"project": "neurotrack", "nodes": 12}
+
+
+def test_repository_source_uses_structural_search_graph(tmp_path: Path) -> None:
+    source_ref = (
+        "src/modules/medicationUsage/controllers/medicationUsageController.js"
+    )
+    source = tmp_path / source_ref
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "export const getMedicationHistory = async () => [];\n",
+        encoding="utf-8",
+    )
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision="74ce3244956a65baed61f1dae6f498cb2be4f3b7",
+        repository="oalangomes/NeuroTrack_MS",
+        knowledge_types=("code",),
+        max_results=80,
+        mode="repository_source",
+        repository_paths=(source_ref,),
+    )
+    payload = {
+        "cols": ["name", "label", "lines", "in", "out"],
+        "groups": [
+            {
+                "qn_prefix": "src.modules.medicationUsage.controllers",
+                "file": source_ref,
+                "rows": [["getMedicationHistory", "Function", "1-1", 1, 2]],
+            }
+        ],
+    }
+
+    results, _stats = NORMALIZE.normalize_search_payload(
+        payload,
+        intent=SearchIntent(exact_terms=("getMedicationHistory",)),
+        scope=scope,
+        raw_limit=320,
+    )
+    arguments = NORMALIZE.search_argument_set(
+        SearchIntent(exact_terms=("ignored-for-exact-source",)),
+        scope=scope,
+        project="repo-project",
+        raw_limit=320,
+    )
+
+    assert results[0].source_ref == source_ref
+    assert results[0].score == 1.0
+    assert results[0].metadata["alignment_score_source"] == "repository_source_exact"
+    assert results[0].line_start == 1
+    assert results[0].line_end == 1
+    assert arguments == [
+        {
+            "project": "repo-project",
+            "file_pattern": source_ref,
+            "limit": 1,
+            "semantic_limit": 0,
+            "format": "json",
+        }
+    ]
+    assert "semantic_query" not in arguments[0]
