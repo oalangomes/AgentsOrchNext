@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCHMARK006_NATIVE = HERE.parent / "006" / "native"
+if str(BENCHMARK006_NATIVE) not in sys.path:
+    sys.path.insert(0, str(BENCHMARK006_NATIVE))
+
+import validate as benchmark006_validate  # noqa: E402
+
+
+BENCHMARK_ID = "007-codebase-memory-external-code-intelligence-v1"
+
+
+def _load(path: Path) -> dict[str, object]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"expected JSON object: {path}")
+    return {str(key): value for key, value in payload.items()}
+
+
+def validate(
+    execution_path: Path,
+    truth_path: Path,
+    telemetry_path: Path,
+) -> tuple[bool, dict[str, object]]:
+    base_valid, result = benchmark006_validate.validate(execution_path, truth_path)
+    execution = _load(execution_path)
+    telemetry = _load(telemetry_path)
+
+    controls = execution.get("controls")
+    controls = controls if isinstance(controls, Mapping) else {}
+    identity = execution.get("identity")
+    identity = identity if isinstance(identity, Mapping) else {}
+    runtime_backend = telemetry.get("runtime_backend")
+    runtime_backend = runtime_backend if isinstance(runtime_backend, Mapping) else {}
+    searches = runtime_backend.get("searches")
+    searches = searches if isinstance(searches, list) else []
+    tool_calls = runtime_backend.get("tool_calls")
+    tool_calls = tool_calls if isinstance(tool_calls, list) else []
+
+    cbm = telemetry.get("codebase_memory")
+    cbm = cbm if isinstance(cbm, Mapping) else {}
+    index_tool_calls = cbm.get("index_tool_calls")
+    index_tool_calls = index_tool_calls if isinstance(index_tool_calls, list) else []
+
+    extra_validity = {
+        "benchmark_identity_007": execution.get("benchmark") == BENCHMARK_ID,
+        "system_level_comparison_declared": controls.get("comparison_scope")
+        == "system-level",
+        "ground_truth_hidden_from_runtime": controls.get(
+            "ground_truth_available_to_runtime"
+        )
+        is False,
+        "cbm_representation_not_mislabeled_projection_v3": (
+            "does not consume AgentsOrch Projection v3"
+            in str(controls.get("projection_v3_role", ""))
+        ),
+        "treatment_backend_is_codebase_memory": identity.get("treatment_backend")
+        == "codebase-memory",
+        "index_uses_only_index_repository": bool(index_tool_calls)
+        and all(
+            isinstance(item, Mapping) and item.get("tool") == "index_repository"
+            for item in index_tool_calls
+        ),
+        "runtime_uses_only_search_graph": bool(tool_calls)
+        and all(
+            isinstance(item, Mapping) and item.get("tool") == "search_graph"
+            for item in tool_calls
+        ),
+        "search_graph_only_arm": bool(searches)
+        and all(
+            isinstance(item, Mapping)
+            and int(str(item.get("candidates_returned", 0))) <= 80
+            for item in searches
+        ),
+        "isolated_cache_recorded": bool(cbm.get("cache_dir")),
+        "allowed_root_recorded": bool(cbm.get("allowed_root")),
+    }
+    valid = base_valid and all(extra_validity.values())
+
+    validity = result.get("validity")
+    if isinstance(validity, dict):
+        validity.update(extra_validity)
+    result["benchmark"] = BENCHMARK_ID
+    result["classification"] = (
+        "valid" if valid else "E / invalid controlled measurement"
+    )
+    verdict = result.get("verdict")
+    if isinstance(verdict, dict):
+        verdict["controlled_arm_a_b_measurement"] = "not-applicable-system-level"
+        verdict["system_level_cbm_measurement"] = "valid" if valid else "invalid"
+        if not valid:
+            verdict["reason"] = "Benchmark 007 system-level invariant failure"
+
+    metrics = result.get("metrics")
+    if isinstance(metrics, dict):
+        metrics["codebase_memory"] = {
+            "version": cbm.get("version"),
+            "project": cbm.get("project"),
+            "index_duration_ms": cbm.get("index_duration_ms"),
+            "index_tool_calls": len(index_tool_calls),
+            "runtime_tool_calls": len(tool_calls),
+            "searches": searches,
+        }
+    result["methodology"] = {
+        "comparison_scope": "system-level",
+        "shared_controls": (
+            "Benchmark 006 frozen corpus, demand, ContextNeed fixture, candidate budget, "
+            "Resolver/QueryPlan/follow-up/runtime harness"
+        ),
+        "representation_difference": (
+            "Codebase Memory owns Tree-sitter/Hybrid-LSP graph indexing and does not consume "
+            "AgentsOrch Projection v3; do not interpret this arm as a pure "
+            "retrieval-engine ablation."
+        ),
+        "ground_truth_available_to_runtime": False,
+    }
+    return valid, result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Validate Benchmark 007 execution")
+    parser.add_argument("execution", type=Path)
+    parser.add_argument("ground_truth", type=Path)
+    parser.add_argument("telemetry", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+
+    valid, result = validate(
+        args.execution.resolve(),
+        args.ground_truth.resolve(),
+        args.telemetry.resolve(),
+    )
+    rendered = json.dumps(
+        result,
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=True,
+    ) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered, encoding="utf-8")
+    print(rendered, end="")
+    return 0 if valid else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
