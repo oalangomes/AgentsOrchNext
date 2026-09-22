@@ -35,6 +35,9 @@ def _controls(arm: str) -> dict[str, object]:
         "fusion_strategy": "rrf",
         "rrf_k": 60,
         "candidate_budget": 80,
+        "index_max_files": 15_000,
+        "index_max_file_bytes": 1_000_000,
+        "index_max_total_bytes": 128_000_000,
         "embedding_provider": "ollama",
         "embedding_model": "embeddinggemma",
         "embedding_serializer": "projection-v3",
@@ -86,6 +89,8 @@ def test_g0_g1_pair_is_comparable_only_for_declared_treatment_difference() -> No
         ("backend", "opensearch"),
         ("rrf_k", 61),
         ("candidate_budget", 81),
+        ("index_max_files", 14_999),
+        ("index_max_total_bytes", 127_999_999),
         ("embedding_model", "other-model"),
         ("projection_fingerprint", "sha256:" + "f" * 64),
         ("context_budget", 8192),
@@ -95,7 +100,12 @@ def test_comparison_rejects_control_drift(field: str, value: object) -> None:
     generic = controls_from_mapping(_controls(GENERIC_ARM))
     changed = _controls(SAP_ARM)
     changed[field] = value
-    if field in {"rrf_k", "candidate_budget"}:
+    if field in {
+        "rrf_k",
+        "candidate_budget",
+        "index_max_files",
+        "index_max_total_bytes",
+    }:
         with pytest.raises(SapBenchmarkContractError):
             controls_from_mapping(changed)
         return
