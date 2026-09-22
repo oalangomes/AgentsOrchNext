@@ -16,7 +16,11 @@ from agentsorch.knowledge.repository.indexing import (
     SymbolSpan,
     TechnicalRoleRule,
 )
-from agentsorch.knowledge.repository.structure import default_structural_symbol_extractors
+from agentsorch.knowledge.repository.structure import (
+    SourceStructure,
+    StructuralSymbolSpan,
+    default_structural_symbol_extractors,
+)
 
 
 FIXED_TIME = "2026-08-13T12:00:00+00:00"
@@ -302,6 +306,48 @@ def test_partially_overlapping_symbol_spans_fail_closed(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="partially overlapping symbol spans"):
         _indexer(symbol_extractors={"go": UnsafeExtractor()}).index(tmp_path)
+
+
+def test_rich_extractor_overlap_falls_back_to_reproducible_line_chunks(
+    tmp_path: Path,
+) -> None:
+    class UnsafeRichExtractor:
+        def extract(self, content: str) -> tuple[SymbolSpan, ...]:
+            assert content
+            return (
+                SymbolSpan("first", "class", 1, 3),
+                SymbolSpan("second", "class", 2, 4),
+            )
+
+        def extract_structure(
+            self,
+            content: str,
+            *,
+            path: str | None = None,
+        ) -> SourceStructure:
+            assert content and path
+            symbols = (
+                StructuralSymbolSpan("first", "class", 1, 3),
+                StructuralSymbolSpan("second", "class", 2, 4),
+            )
+            return SourceStructure(
+                language="go",
+                symbols=symbols,
+                chunk_symbols=symbols,
+            )
+
+    (tmp_path / "unsafe.go").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+    indexer = _indexer(
+        _config(max_chunk_lines=2, chunk_overlap_lines=0),
+        symbol_extractors={"go": UnsafeRichExtractor()},
+    )
+
+    first = indexer.index(tmp_path)
+    second = indexer.index(tmp_path)
+
+    assert [(item.line_start, item.line_end) for item in first.documents] == [(1, 2), (3, 4)]
+    assert all(item.symbols == () for item in first.documents)
+    assert first.documents == second.documents
 
 
 def test_duplicate_chunk_discriminator_fails_explicitly(
