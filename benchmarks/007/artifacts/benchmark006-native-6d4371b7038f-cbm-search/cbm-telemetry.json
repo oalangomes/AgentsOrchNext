@@ -1,0 +1,297 @@
+{
+  "benchmark": "007-codebase-memory-external-code-intelligence-v1",
+  "codebase_memory": {
+    "allowed_root": "/tmp/tmp.w4R0UrdZgW/neurotrack",
+    "binary": "/home/alangomes/.local/bin/codebase-memory-mcp",
+    "cache_dir": "/tmp/tmp.w4R0UrdZgW/cbm-cache",
+    "index_duration_ms": 14389,
+    "index_result": {
+      "adr_hint": "Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.",
+      "adr_present": false,
+      "artifact_present": false,
+      "edges": 25837,
+      "excluded": {
+        "count": 1,
+        "dirs": [
+          ".vscode"
+        ],
+        "truncated": false
+      },
+      "expected_edges": 25837,
+      "expected_nodes": 9691,
+      "logfile": "/tmp/tmp.w4R0UrdZgW/cbm-cache/logs/tmp-tmp.w4R0UrdZgW-neurotrack-1790113382.log",
+      "nodes": 9691,
+      "not_indexed_files": {
+        "count": 85,
+        "files": [
+          {
+            "path": ".env.test",
+            "reason": "gitignore"
+          },
+          {
+            "path": "reports/mutation/mutation.html",
+            "reason": "gitignore"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Summary_Export.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_Tasks_Subtask_Delete.svg",
+            "reason": "ignored-suffix"
+          },
+          {
+            "path": "docs/assets/diagrams/C4_Code_User_Profile_Preferences_Security.svg",
+            "reason": "ignored-suffix"
+          }
+        ],
+        "note": "Excluded by design (gitignore/.cbmignore/skip-lists); examples only — full list in 'logfile'.",
+        "truncated": true
+      },
+      "not_indexed_files_count": 85,
+      "parse_partial": {
+        "count": 1,
+        "files": [
+          {
+            "error_ranges": "143-143",
+            "path": ".env.example"
+          }
+        ],
+        "note": "Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only — full list via index_status or 'logfile'.",
+        "truncated": false
+      },
+      "parse_partial_count": 1,
+      "parse_unusable_count": 0,
+      "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+      "skipped_count": 0,
+      "status": "indexed"
+    },
+    "index_stderr_tail": [],
+    "index_tool_calls": [
+      {
+        "arguments": {
+          "mode": "full",
+          "repo_path": "/tmp/tmp.w4R0UrdZgW/neurotrack"
+        },
+        "duration_ms": 9620,
+        "is_error": false,
+        "tool": "index_repository"
+      }
+    ],
+    "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+    "version": "codebase-memory-mcp 0.11.0"
+  },
+  "runtime_backend": {
+    "backend": "codebase-memory",
+    "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+    "searches": [
+      {
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 42,
+        "duration_ms": 6405,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 27,
+        "output_truncated": true,
+        "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 104,
+            "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+            "semantic_limit": 104,
+            "semantic_query": [
+              "get_medication_history",
+              "existing services",
+              "Which existing",
+              "be reused",
+              "Which existing services",
+              "data-access shortcut",
+              "medication",
+              "history"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 71,
+        "raw_nodes_observed": 71,
+        "raw_nodes_without_source": 0
+      },
+      {
+        "candidates_returned": 14,
+        "duplicate_nodes_collapsed": 10,
+        "duration_ms": 106,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 19,
+        "output_truncated": true,
+        "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 56,
+            "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+            "semantic_limit": 56,
+            "semantic_query": [
+              "get_medication_history",
+              "cover authorization",
+              "relevant limits",
+              "existing tests",
+              "patterns cover",
+              "Which existing",
+              "medication",
+              "history"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 56,
+        "raw_nodes_observed": 56,
+        "raw_nodes_without_source": 0
+      },
+      {
+        "candidates_returned": 26,
+        "duplicate_nodes_collapsed": 42,
+        "duration_ms": 133,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 27,
+        "output_truncated": true,
+        "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 104,
+            "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+            "semantic_limit": 104,
+            "semantic_query": [
+              "get_medication_history",
+              "existing services",
+              "Which existing",
+              "be reused",
+              "Which existing services",
+              "data-access shortcut",
+              "medication",
+              "history"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 71,
+        "raw_nodes_observed": 71,
+        "raw_nodes_without_source": 0
+      },
+      {
+        "candidates_returned": 4,
+        "duplicate_nodes_collapsed": 1,
+        "duration_ms": 139,
+        "mode": "discovery",
+        "normalized_sources_before_cutoff": 7,
+        "output_truncated": true,
+        "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+        "queries": [
+          {
+            "format": "json",
+            "limit": 16,
+            "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+            "semantic_limit": 16,
+            "semantic_query": [
+              "get_medication_history",
+              "cover authorization",
+              "relevant limits",
+              "existing tests",
+              "patterns cover",
+              "Which existing",
+              "medication",
+              "history"
+            ]
+          }
+        ],
+        "raw_nodes_considered": 16,
+        "raw_nodes_observed": 16,
+        "raw_nodes_without_source": 0
+      }
+    ],
+    "tool_calls": [
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 104,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "semantic_limit": 104,
+          "semantic_query": [
+            "get_medication_history",
+            "existing services",
+            "Which existing",
+            "be reused",
+            "Which existing services",
+            "data-access shortcut",
+            "medication",
+            "history"
+          ]
+        },
+        "duration_ms": 109,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 56,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "semantic_limit": 56,
+          "semantic_query": [
+            "get_medication_history",
+            "cover authorization",
+            "relevant limits",
+            "existing tests",
+            "patterns cover",
+            "Which existing",
+            "medication",
+            "history"
+          ]
+        },
+        "duration_ms": 95,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 104,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "semantic_limit": 104,
+          "semantic_query": [
+            "get_medication_history",
+            "existing services",
+            "Which existing",
+            "be reused",
+            "Which existing services",
+            "data-access shortcut",
+            "medication",
+            "history"
+          ]
+        },
+        "duration_ms": 102,
+        "is_error": false,
+        "tool": "search_graph"
+      },
+      {
+        "arguments": {
+          "format": "json",
+          "limit": 16,
+          "project": "tmp-tmp.w4R0UrdZgW-neurotrack",
+          "semantic_limit": 16,
+          "semantic_query": [
+            "get_medication_history",
+            "cover authorization",
+            "relevant limits",
+            "existing tests",
+            "patterns cover",
+            "Which existing",
+            "medication",
+            "history"
+          ]
+        },
+        "duration_ms": 136,
+        "is_error": false,
+        "tool": "search_graph"
+      }
+    ]
+  },
+  "schema_version": 1
+}
