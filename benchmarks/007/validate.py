@@ -61,6 +61,22 @@ def validate(
     cbm = cbm if isinstance(cbm, Mapping) else {}
     index_tool_calls = cbm.get("index_tool_calls")
     index_tool_calls = index_tool_calls if isinstance(index_tool_calls, list) else []
+    arm = str(runtime_backend.get("arm", identity.get("codebase_memory_arm", "semantic")))
+    runtime_tool_names = [
+        str(item.get("tool"))
+        for item in tool_calls
+        if isinstance(item, Mapping)
+    ]
+    if arm == "trace":
+        runtime_tools_match_arm = (
+            bool(runtime_tool_names)
+            and all(name in {"search_graph", "trace_path"} for name in runtime_tool_names)
+            and "trace_path" in runtime_tool_names
+        )
+    else:
+        runtime_tools_match_arm = bool(runtime_tool_names) and all(
+            name == "search_graph" for name in runtime_tool_names
+        )
 
     extra_validity = {
         "benchmark_identity_007": execution.get("benchmark") == BENCHMARK_ID,
@@ -81,12 +97,10 @@ def validate(
             isinstance(item, Mapping) and item.get("tool") == "index_repository"
             for item in index_tool_calls
         ),
-        "runtime_uses_only_search_graph": bool(tool_calls)
-        and all(
-            isinstance(item, Mapping) and item.get("tool") == "search_graph"
-            for item in tool_calls
-        ),
-        "search_graph_only_arm": bool(searches)
+        "runtime_arm_identity_consistent": arm
+        == str(identity.get("codebase_memory_arm", arm)),
+        "runtime_tools_match_arm": runtime_tools_match_arm,
+        "candidate_budget_after_normalization_respected": bool(searches)
         and all(
             isinstance(item, Mapping)
             and int(str(item.get("candidates_returned", 0))) <= 80
@@ -116,6 +130,7 @@ def validate(
         metrics["codebase_memory"] = {
             "version": cbm.get("version"),
             "project": cbm.get("project"),
+            "arm": arm,
             "index_duration_ms": cbm.get("index_duration_ms"),
             "index_tool_calls": len(index_tool_calls),
             "runtime_tool_calls": len(tool_calls),
@@ -133,6 +148,7 @@ def validate(
             "retrieval-engine ablation."
         ),
         "ground_truth_available_to_runtime": False,
+        "retrieval_arm": arm,
     }
     return valid, result
 
