@@ -242,3 +242,109 @@ def test_benchmark007_validator_loads_benchmark006_validator_by_path() -> None:
 
     assert loaded_path == expected_path
     assert module.benchmark006_validate.validate is not module.validate
+
+
+def test_bm25_arm_uses_same_planner_signals_without_semantic_query() -> None:
+    scope = SearchScope(
+        workspace=Path("."),
+        revision=None,
+        repository="repo",
+        knowledge_types=("code", "tests"),
+        max_results=80,
+    )
+    intent = SearchIntent(
+        exact_terms=("get_medication_history",),
+        semantic_terms=("existing services", "medication history"),
+    )
+
+    arguments = NORMALIZE.search_argument_set(
+        intent,
+        scope=scope,
+        project="repo-project",
+        raw_limit=320,
+        arm="bm25",
+    )
+
+    assert arguments == [
+        {
+            "project": "repo-project",
+            "query": "existing services medication history get_medication_history",
+            "limit": 320,
+            "format": "json",
+        }
+    ]
+    assert "semantic_query" not in arguments[0]
+
+
+def test_trace_seed_prefers_existing_exact_identifier() -> None:
+    arguments = NORMALIZE.trace_seed_arguments(
+        SearchIntent(
+            exact_terms=("get_medication_history",),
+            semantic_terms=("existing services",),
+        ),
+        project="repo-project",
+        limit=16,
+    )
+
+    assert arguments == {
+        "project": "repo-project",
+        "query": "get_medication_history",
+        "limit": 16,
+        "format": "json",
+    }
+
+
+def test_trace_json_extracts_unique_qualified_names() -> None:
+    payload = {
+        "callees": {
+            "cols": ["name", "hop", "test"],
+            "groups": [
+                {
+                    "qn_prefix": "src.services.HistoryService",
+                    "rows": [
+                        ["loadHistory", 1, False],
+                        ["loadHistory", 1, False],
+                    ],
+                }
+            ],
+        },
+        "callers": {
+            "cols": ["name", "hop", "test"],
+            "groups": [
+                {
+                    "qn_prefix": "src.controllers.HistoryController",
+                    "rows": [["getHistory", 1, False]],
+                },
+                {
+                    "qn_prefix": "src.tests.HistoryServiceTest",
+                    "rows": [["returnsHistory", 2, True]],
+                },
+            ],
+        },
+    }
+
+    assert NORMALIZE.qualified_names_from_trace_payload(payload) == (
+        "src.services.HistoryService.loadHistory",
+        "src.controllers.HistoryController.getHistory",
+        "src.tests.HistoryServiceTest.returnsHistory",
+    )
+
+
+def test_trace_resolution_builds_bounded_exact_qn_regex() -> None:
+    arguments = NORMALIZE.trace_resolution_arguments(
+        (
+            "src.services.HistoryService.loadHistory",
+            "src.controllers.HistoryController.getHistory",
+        ),
+        project="repo-project",
+        limit=80,
+    )
+
+    assert arguments is not None
+    assert arguments["project"] == "repo-project"
+    assert arguments["limit"] == 80
+    assert arguments["semantic_limit"] == 0
+    assert arguments["format"] == "json"
+    assert arguments["qn_pattern"].startswith("^(?:")
+    assert "HistoryService" in arguments["qn_pattern"]
+    assert "HistoryController" in arguments["qn_pattern"]
