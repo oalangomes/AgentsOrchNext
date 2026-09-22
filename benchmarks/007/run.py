@@ -61,6 +61,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--candidate-budget", type=int, required=True)
     parser.add_argument("--cbm-binary", required=True)
+    parser.add_argument(
+        "--arm",
+        choices=("semantic", "bm25", "trace"),
+        default="semantic",
+    )
     args = parser.parse_args()
 
     workspace = args.workspace.resolve()
@@ -87,6 +92,7 @@ def main() -> int:
 
     os.environ["BENCHMARK_CODEBASE_MEMORY_PROJECT"] = project
     os.environ["CODEBASE_MEMORY_BINARY"] = args.cbm_binary
+    os.environ["BENCHMARK_CODEBASE_MEMORY_ARM"] = args.arm
 
     backend = register_benchmark_backend()
     backend_telemetry: dict[str, object] = {}
@@ -117,10 +123,15 @@ def main() -> int:
         identity["treatment_backend"] = "codebase-memory"
         identity["codebase_memory_version"] = cbm_version
         identity["codebase_memory_project"] = project
+        identity["codebase_memory_arm"] = args.arm
     controls = execution.setdefault("controls", {})
     if isinstance(controls, dict):
         controls["comparison_scope"] = "system-level"
-        controls["candidate_acquisition"] = "codebase-memory.search_graph"
+        controls["candidate_acquisition"] = {
+            "semantic": "codebase-memory.search_graph.semantic_query",
+            "bm25": "codebase-memory.search_graph.bm25",
+            "trace": "codebase-memory.search_graph.bm25+trace_path",
+        }[args.arm]
         controls["codebase_memory_representation"] = (
             "tree-sitter-plus-hybrid-lsp-persistent-knowledge-graph"
         )
@@ -154,15 +165,19 @@ def main() -> int:
             "schema_version": 1,
             "benchmark": BENCHMARK_ID,
             "backend": "codebase-memory",
-            "retrieval_mode": "search_graph",
+            "retrieval_mode": args.arm,
             "comparison_scope": "system-level",
             "candidate_budget_after_file_normalization": args.candidate_budget,
             "representation": (
                 "Codebase Memory Tree-sitter/Hybrid-LSP knowledge graph; "
                 "not AgentsOrch Projection v3"
             ),
-            "graph_expansion": False,
-            "allowed_tools": ["index_repository", "search_graph"],
+            "graph_expansion": args.arm == "trace",
+            "allowed_tools": (
+                ["index_repository", "search_graph", "trace_path"]
+                if args.arm == "trace"
+                else ["index_repository", "search_graph"]
+            ),
             "codebase_memory_version": cbm_version,
         },
     )
