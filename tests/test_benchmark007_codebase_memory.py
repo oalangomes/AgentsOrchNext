@@ -223,3 +223,22 @@ def test_repository_source_uses_structural_search_graph(tmp_path: Path) -> None:
         }
     ]
     assert "semantic_query" not in arguments[0]
+
+
+def test_benchmark007_validator_loads_benchmark006_validator_by_path() -> None:
+    module = _load(
+        "benchmark007_validate_module",
+        "validate.py",
+    )
+
+    loaded_path = Path(module.benchmark006_validate.__file__).resolve()
+    expected_path = (
+        Path(__file__).resolve().parents[1]
+        / "benchmarks"
+        / "006"
+        / "native"
+        / "validate.py"
+    ).resolve()
+
+    assert loaded_path == expected_path
+    assert module.benchmark006_validate.validate is not module.validate
