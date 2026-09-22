@@ -18,7 +18,11 @@ from agentsorch.knowledge.search import (
 from codebase_memory_mcp_client import CodebaseMemoryError, CodebaseMemoryMcpClient
 from codebase_memory_normalize import (
     normalize_search_payload,
+    qualified_names_from_search_payload,
+    qualified_names_from_trace_payload,
     search_argument_set,
+    trace_resolution_arguments,
+    trace_seed_arguments,
 )
 
 
@@ -32,6 +36,7 @@ class CodebaseMemoryBackend:
         self._client: CodebaseMemoryMcpClient | None = None
         self._binary: str | None = None
         self._project: str | None = None
+        self._arm = "semantic"
         self._searches: list[dict[str, object]] = []
 
     def close(self) -> None:
@@ -43,6 +48,7 @@ class CodebaseMemoryBackend:
         return {
             "backend": self.backend_id,
             "project": self._project,
+            "arm": self._arm,
             "tool_calls": (
                 [item.to_mapping() for item in self._client.observations]
                 if self._client is not None
@@ -63,23 +69,42 @@ class CodebaseMemoryBackend:
         project = _required_string(settings, "project")
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
+        arm = str(settings.get("arm", "semantic")).strip() or "semantic"
+        if arm not in {"semantic", "bm25", "trace"}:
+            raise KnowledgeSearchError(
+                f"unsupported Codebase Memory benchmark arm: {arm!r}",
+                category="schema_mismatch",
+                metadata={"backend": self.backend_id, "arm": arm},
+            )
+        self._arm = arm
         client = self._ensure_client(binary, project)
 
-        arguments = search_argument_set(
-            intent,
-            scope=scope,
-            project=project,
-            raw_limit=raw_limit,
-        )
-        payloads: list[dict[str, object]] = []
+        trace_details: dict[str, object] = {}
         try:
-            for item in arguments:
-                payloads.append(client.call_tool("search_graph", item))
+            if arm == "trace" and scope.mode != "repository_source":
+                payloads, arguments, trace_details = self._trace_payloads(
+                    client=client,
+                    intent=intent,
+                    project=project,
+                    raw_limit=raw_limit,
+                    settings=settings,
+                )
+            else:
+                arguments = search_argument_set(
+                    intent,
+                    scope=scope,
+                    project=project,
+                    raw_limit=raw_limit,
+                    arm=arm,
+                )
+                payloads = [
+                    client.call_tool("search_graph", item) for item in arguments
+                ]
         except (CodebaseMemoryError, OSError, subprocess.SubprocessError) as exc:
             raise KnowledgeSearchError(
-                f"Codebase Memory MCP search_graph failed: {exc}",
+                f"Codebase Memory MCP acquisition failed: {exc}",
                 category="unavailable",
-                metadata={"backend": self.backend_id, "project": project},
+                metadata={"backend": self.backend_id, "project": project, "arm": arm},
             ) from exc
 
         results, stats = normalize_search_payload(
@@ -91,8 +116,10 @@ class CodebaseMemoryBackend:
         duration_ms = int((time.monotonic() - started) * 1000)
         search_record = {
             "mode": scope.mode,
+            "arm": arm,
             "project": project,
             "queries": arguments,
+            **trace_details,
             **stats,
             "duration_ms": duration_ms,
         }
@@ -102,7 +129,9 @@ class CodebaseMemoryBackend:
             status="success",
             results=results,
             metadata={
-                "search_graph_only": True,
+                "search_graph_only": arm != "trace",
+                "retrieval_arm": arm,
+                "graph_expansion": arm == "trace",
                 "system_level_representation": "codebase-memory-knowledge-graph",
                 "raw_candidate_budget": raw_limit,
                 "candidate_budget_after_file_normalization": scope.max_results,
@@ -111,6 +140,96 @@ class CodebaseMemoryBackend:
             },
             duration_ms=duration_ms,
         )
+
+    def _trace_payloads(
+        self,
+        *,
+        client: CodebaseMemoryMcpClient,
+        intent: SearchIntent,
+        project: str,
+        raw_limit: int,
+        settings: dict[str, object],
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
+        seed_limit = min(
+            raw_limit,
+            _positive_int(settings.get("trace_seed_search_limit", 16)),
+        )
+        seed_count = _positive_int(settings.get("trace_seed_count", 4))
+        trace_depth = _positive_int(settings.get("trace_depth", 2))
+        trace_limit = min(
+            raw_limit,
+            _positive_int(settings.get("trace_limit", 80)),
+        )
+
+        seed_args = trace_seed_arguments(
+            intent,
+            project=project,
+            limit=seed_limit,
+        )
+        seed_payload = client.call_tool("search_graph", seed_args)
+        seed_qns = qualified_names_from_search_payload(seed_payload)[:seed_count]
+
+        trace_payloads: list[dict[str, object]] = []
+        trace_calls: list[dict[str, object]] = []
+        trace_errors: list[dict[str, str]] = []
+        traced_qns: list[str] = []
+        seen_qns: set[str] = set()
+
+        for seed_qn in seed_qns:
+            trace_args = {
+                "project": project,
+                "function_name": seed_qn,
+                "direction": "both",
+                "depth": trace_depth,
+                "limit": trace_limit,
+                "include_tests": True,
+                "format": "json",
+            }
+            trace_calls.append(trace_args)
+            try:
+                payload = client.call_tool("trace_path", trace_args)
+            except CodebaseMemoryError as exc:
+                trace_errors.append({"seed": seed_qn, "error": str(exc)})
+                continue
+            trace_payloads.append(payload)
+            for qn in qualified_names_from_trace_payload(payload):
+                folded = qn.casefold()
+                if folded in seen_qns:
+                    continue
+                seen_qns.add(folded)
+                traced_qns.append(qn)
+
+        resolve_qns: list[str] = []
+        resolve_seen: set[str] = set()
+        for qn in [*seed_qns, *traced_qns]:
+            folded = qn.casefold()
+            if folded in resolve_seen:
+                continue
+            resolve_seen.add(folded)
+            resolve_qns.append(qn)
+
+        resolution_args = trace_resolution_arguments(
+            tuple(resolve_qns),
+            project=project,
+            limit=min(raw_limit, 80),
+        )
+        result_payloads = [seed_payload]
+        arguments: list[dict[str, object]] = [seed_args, *trace_calls]
+        if resolution_args is not None:
+            result_payloads.append(client.call_tool("search_graph", resolution_args))
+            arguments.append(resolution_args)
+
+        return result_payloads, arguments, {
+            "trace_seed_qns": list(seed_qns),
+            "trace_seed_count": len(seed_qns),
+            "trace_path_calls": len(trace_calls),
+            "trace_path_successes": len(trace_payloads),
+            "trace_path_errors": trace_errors,
+            "trace_qualified_names": len(traced_qns),
+            "trace_resolved_qualified_names": len(resolve_qns),
+            "trace_depth": trace_depth,
+            "trace_include_tests": True,
+        }
 
     def _ensure_client(
         self,
