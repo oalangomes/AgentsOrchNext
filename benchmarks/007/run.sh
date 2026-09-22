@@ -13,6 +13,7 @@ EXPECTED_K=80
 REPOSITORY_ID="${BENCHMARK_REPOSITORY_ID:-oalangomes/NeuroTrack_MS}"
 CODEBASE_MEMORY_BINARY="${CODEBASE_MEMORY_BINARY:-codebase-memory-mcp}"
 CBM_MEM_BUDGET_MB="${CBM_MEM_BUDGET_MB:-4096}"
+BENCHMARK_CODEBASE_MEMORY_ARM="${BENCHMARK_CODEBASE_MEMORY_ARM:-semantic}"
 
 usage() {
   echo "usage: bash benchmarks/007/run.sh NEUROTRACK_REPOSITORY [PYTHON] [80]" >&2
@@ -34,6 +35,14 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   echo "Benchmark 007 candidate budget is frozen at 80" >&2
   exit 2
 fi
+case "$BENCHMARK_CODEBASE_MEMORY_ARM" in
+  semantic|bm25|trace) ;;
+  *)
+    echo "Unsupported Benchmark 007 arm: $BENCHMARK_CODEBASE_MEMORY_ARM" >&2
+    echo "Use semantic, bm25, or trace." >&2
+    exit 2
+    ;;
+esac
 
 if [[ "$CODEBASE_MEMORY_BINARY" == */* ]]; then
   if [[ ! -x "$CODEBASE_MEMORY_BINARY" ]]; then
@@ -78,6 +87,7 @@ export BENCHMARK_CANDIDATE_BUDGET="$CANDIDATE_BUDGET"
 export BENCHMARK_KNOWLEDGE_PROVIDER="solr-knowledge"
 export BENCHMARK_DIAGNOSTIC_WINDOW="${BENCHMARK_DIAGNOSTIC_WINDOW:-200}"
 export BENCHMARK_CODEBASE_MEMORY_PROJECT="pending-index"
+export BENCHMARK_CODEBASE_MEMORY_ARM
 export CODEBASE_MEMORY_BINARY
 export AGENTSORCH_HOME="$AGENTSORCH_HOME_ISOLATED"
 export CBM_CACHE_DIR="$CBM_CACHE_DIR_ISOLATED"
@@ -107,6 +117,11 @@ provider["settings"]["backend_settings"] = {
     "binary": "${CODEBASE_MEMORY_BINARY}",
     "project": "${BENCHMARK_CODEBASE_MEMORY_PROJECT}",
     "raw_limit_multiplier": 4,
+    "arm": "${BENCHMARK_CODEBASE_MEMORY_ARM}",
+    "trace_seed_search_limit": 16,
+    "trace_seed_count": 4,
+    "trace_depth": 2,
+    "trace_limit": 80,
 }
 target.write_text(
     yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
@@ -139,12 +154,13 @@ mkdir -p "$RUN_OUTPUT"
   --control-snapshot "$CONTROL_SNAPSHOT" \
   --output-dir "$RUN_OUTPUT" \
   --candidate-budget "$CANDIDATE_BUDGET" \
-  --cbm-binary "$CODEBASE_MEMORY_BINARY"
+  --cbm-binary "$CODEBASE_MEMORY_BINARY" \
+  --arm "$BENCHMARK_CODEBASE_MEMORY_ARM"
 
 RUN_ID="$("$AGENTSORCH_PYTHON" -c \
   'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' \
   "$RUN_OUTPUT/execution.json")"
-ARTIFACT_DIR="$HERE/artifacts/$RUN_ID-cbm-search"
+ARTIFACT_DIR="$HERE/artifacts/$RUN_ID-cbm-$BENCHMARK_CODEBASE_MEMORY_ARM"
 mkdir -p "$ARTIFACT_DIR"
 cp "$RUN_OUTPUT/execution.json" "$ARTIFACT_DIR/execution.json"
 cp "$RUN_OUTPUT/cbm-telemetry.json" "$ARTIFACT_DIR/cbm-telemetry.json"
