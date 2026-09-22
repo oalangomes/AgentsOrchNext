@@ -1,0 +1,450 @@
+"""Codebase Memory search_graph normalization for Benchmark 007."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from pathlib import Path
+
+from agentsorch.knowledge.search import SearchIntent, SearchResult, SearchScope
+
+
+def normalize_search_payload(
+    payload: dict[str, object],
+    *,
+    intent: SearchIntent,
+    scope: SearchScope,
+    raw_limit: int,
+) -> tuple[tuple[SearchResult, ...], dict[str, object]]:
+    """Normalize CBM graph rows to file-level SearchResults and apply K after dedupe."""
+    raw_rows = list(_candidate_rows(payload))
+    ranked = sorted(
+        enumerate(raw_rows),
+        key=lambda item: (-_row_score(item[1]), item[0]),
+    )
+    allowed_types = set(scope.knowledge_types)
+    best_by_source: dict[str, SearchResult] = {}
+    rows_without_source = 0
+    duplicate_nodes = 0
+
+    for rank, (_original_index, row) in enumerate(ranked[:raw_limit], start=1):
+        source_ref = _canonical_source_ref(row)
+        if source_ref is None:
+            rows_without_source += 1
+            continue
+        knowledge_type = _knowledge_type(source_ref)
+        if allowed_types and knowledge_type not in allowed_types:
+            continue
+        candidate = _result_from_row(
+            row,
+            rank=rank,
+            raw_count=max(1, len(ranked)),
+            source_ref=source_ref,
+            knowledge_type=knowledge_type,
+            intent=intent,
+            scope=scope,
+        )
+        previous = best_by_source.get(source_ref)
+        if previous is not None:
+            duplicate_nodes += 1
+            if candidate.score <= previous.score:
+                continue
+        best_by_source[source_ref] = candidate
+
+    normalized = sorted(
+        best_by_source.values(),
+        key=lambda item: (-item.score, item.source_ref, item.id),
+    )
+    returned = tuple(normalized[: scope.max_results])
+    return returned, {
+        "raw_nodes_observed": len(raw_rows),
+        "raw_nodes_considered": min(len(ranked), raw_limit),
+        "raw_nodes_without_source": rows_without_source,
+        "duplicate_nodes_collapsed": duplicate_nodes,
+        "normalized_sources_before_cutoff": len(normalized),
+        "candidates_returned": len(returned),
+        "output_truncated": len(normalized) > scope.max_results,
+    }
+
+
+def _candidate_rows(value: object) -> tuple[dict[str, object], ...]:
+    rows: list[dict[str, object]] = []
+
+    def visit(item: object) -> None:
+        if isinstance(item, list):
+            for child in item:
+                visit(child)
+            return
+        if not isinstance(item, dict):
+            return
+        normalized = {str(key): child for key, child in item.items()}
+        _append_grouped_search_rows(normalized, rows)
+        columns = normalized.get("cols")
+        table_rows = normalized.get("rows")
+        if (
+            isinstance(columns, list)
+            and columns
+            and all(isinstance(column, str) for column in columns)
+            and isinstance(table_rows, list)
+        ):
+            for table_row in table_rows:
+                decoded = _decode_table_row(columns, table_row)
+                if decoded is not None and _looks_like_search_row(decoded):
+                    rows.append(decoded)
+            return
+        if _looks_like_search_row(normalized):
+            rows.append(normalized)
+            return
+        for key, child in normalized.items():
+            if key != "groups":
+                visit(child)
+
+    visit(value)
+    return tuple(rows)
+
+
+def _append_grouped_search_rows(
+    payload: dict[str, object],
+    rows: list[dict[str, object]],
+) -> None:
+    columns = payload.get("cols")
+    groups = payload.get("groups")
+    if (
+        not isinstance(columns, list)
+        or not columns
+        or not all(isinstance(column, str) for column in columns)
+        or not isinstance(groups, list)
+    ):
+        return
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        file_path = group.get("file")
+        prefix = group.get("qn_prefix")
+        table_rows = group.get("rows")
+        if not isinstance(file_path, str) or not isinstance(table_rows, list):
+            continue
+        for table_row in table_rows:
+            decoded = _decode_table_row(columns, table_row)
+            if decoded is None:
+                continue
+            decoded["file"] = file_path
+            name = decoded.get("name")
+            if isinstance(name, str) and name:
+                decoded["qn"] = (
+                    f"{prefix}.{name}" if isinstance(prefix, str) and prefix else name
+                )
+            _decode_lines(decoded)
+            if _looks_like_search_row(decoded):
+                rows.append(decoded)
+
+
+def _decode_table_row(
+    columns: list[object],
+    table_row: object,
+) -> dict[str, object] | None:
+    if not isinstance(table_row, list):
+        return None
+    return {
+        str(column): table_row[index]
+        for index, column in enumerate(columns)
+        if isinstance(column, str) and index < len(table_row)
+    }
+
+
+def _decode_lines(row: dict[str, object]) -> None:
+    value = row.get("lines")
+    if not isinstance(value, str):
+        return
+    match = re.fullmatch(r"(\d+)(?:-(\d+))?", value.strip())
+    if match is None:
+        return
+    row["start_line"] = int(match.group(1))
+    row["end_line"] = int(match.group(2) or match.group(1))
+
+
+def _looks_like_search_row(row: dict[str, object]) -> bool:
+    source_keys = {"file", "file_path", "path", "source", "source_ref"}
+    identity_keys = {"qn", "name", "qualified_name", "label", "node_id", "id"}
+    return bool(source_keys & row.keys()) and bool(identity_keys & row.keys())
+
+
+def _canonical_source_ref(row: dict[str, object]) -> str | None:
+    for key in ("file", "file_path", "path", "source_ref", "source"):
+        value = row.get(key)
+        if not isinstance(value, str):
+            continue
+        candidate = value.strip().replace("\\", "/")
+        if not candidate or candidate.startswith("<"):
+            continue
+        while candidate.startswith("./"):
+            candidate = candidate[2:]
+        if candidate.startswith("/") or candidate == ".." or candidate.startswith("../"):
+            continue
+        return candidate
+    return None
+
+
+def _result_from_row(
+    row: dict[str, object],
+    *,
+    rank: int,
+    raw_count: int,
+    source_ref: str,
+    knowledge_type: str,
+    intent: SearchIntent,
+    scope: SearchScope,
+) -> SearchResult:
+    repository_source_exact = (
+        scope.mode == "repository_source"
+        and source_ref.casefold()
+        in {item.casefold() for item in scope.repository_paths}
+    )
+    if repository_source_exact:
+        score, score_source = 1.0, "repository_source_exact"
+    else:
+        score, score_source = _alignment_score(row, rank=rank, raw_count=raw_count)
+    capabilities = (
+        ("implementation",)
+        if knowledge_type == "code" and _is_implementation_source(source_ref)
+        else ()
+    )
+    capability_sources = {
+        capability: "provider_classification" for capability in capabilities
+    }
+    line_start = _optional_positive_int(row.get("start_line"))
+    line_end = _optional_positive_int(row.get("end_line"))
+    if line_start is not None and line_end is not None and line_end < line_start:
+        line_end = line_start
+    content = _source_excerpt(
+        scope.workspace,
+        source_ref,
+        line_start=line_start,
+        line_end=line_end,
+        fallback=_fallback_content(row),
+    )
+    checksum = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
+    identity = str(
+        row.get("node_id")
+        or row.get("id")
+        or row.get("qualified_name")
+        or row.get("qn")
+        or f"{source_ref}:{rank}"
+    )
+    candidate_id = hashlib.sha256(
+        f"{scope.result_namespace}:{identity}:{source_ref}".encode("utf-8")
+    ).hexdigest()[:20]
+    matched_terms = tuple(
+        term for term in intent.terms if term.casefold() in content.casefold()
+    )
+    return SearchResult(
+        id=f"cbm_{candidate_id}",
+        source=source_ref,
+        source_ref=source_ref,
+        knowledge_type=knowledge_type,
+        content=content,
+        score=score,
+        query_alignment_score=score,
+        capabilities=capabilities,
+        capability_sources=capability_sources,
+        matched_terms=matched_terms,
+        reasons=("codebase_memory_search_graph",),
+        line_start=line_start,
+        line_end=line_end,
+        revision=scope.revision,
+        checksum=checksum,
+        trust_level="reviewed",
+        metadata={
+            "cbm_node_id": row.get("node_id", row.get("id")),
+            "cbm_label": row.get("label"),
+            "cbm_name": row.get("name"),
+            "cbm_qualified_name": row.get("qualified_name", row.get("qn")),
+            "cbm_score": row.get("score"),
+            "alignment_score_source": score_source,
+            "raw_row": row,
+        },
+    )
+
+
+def search_argument_set(
+    intent: SearchIntent,
+    *,
+    scope: SearchScope,
+    project: str,
+    raw_limit: int,
+) -> list[dict[str, object]]:
+    if scope.mode == "repository_source" and scope.repository_paths:
+        return [
+            _repository_source_arguments(project=project, source_ref=source_ref)
+            for source_ref in scope.repository_paths[: scope.max_results]
+        ]
+    return [_search_arguments(intent, project=project, raw_limit=raw_limit)]
+
+
+def _repository_source_arguments(
+    *,
+    project: str,
+    source_ref: str,
+) -> dict[str, object]:
+    return {
+        "project": project,
+        "file_pattern": source_ref.replace("\\", "/"),
+        "limit": 1,
+        "semantic_limit": 0,
+        "format": "json",
+    }
+
+
+def _search_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    raw_limit: int,
+) -> dict[str, object]:
+    semantic_terms = _unique(
+        [
+            *intent.semantic_terms,
+            *intent.exact_terms,
+            *(signal.value for signal in intent.signals),
+        ]
+    )[:16]
+    exact_terms = [item for item in _unique(intent.exact_terms) if item.strip()][:8]
+    arguments: dict[str, object] = {
+        "project": project,
+        "limit": raw_limit,
+        "semantic_limit": raw_limit,
+        "format": "json",
+    }
+    if semantic_terms:
+        # Keep P0 semantic-only. Adding name_pattern would make search_graph emit
+        # an independently ranked structural page and change the treatment.
+        arguments["semantic_query"] = semantic_terms
+    elif exact_terms:
+        pattern = "|".join(re.escape(item) for item in exact_terms)
+        arguments["name_pattern"] = f".*(?:{pattern}).*"
+    else:
+        arguments["name_pattern"] = ".*"
+    return arguments
+
+
+def _alignment_score(
+    row: dict[str, object],
+    *,
+    rank: int,
+    raw_count: int,
+) -> tuple[float, str]:
+    value = row.get("score")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        score = float(value)
+        if math.isfinite(score):
+            return max(0.0, min(1.0, score)), "cbm_score_clamped"
+    proxy = 1.0 - ((rank - 1) / max(1, raw_count))
+    return max(0.0, min(1.0, proxy)), "stable_rank_proxy"
+
+
+def _row_score(row: dict[str, object]) -> float:
+    value = row.get("score")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        score = float(value)
+        return score if math.isfinite(score) else 0.0
+    return 0.0
+
+
+def _knowledge_type(path: str) -> str:
+    lowered = path.casefold()
+    name = Path(path).name.casefold()
+    if (
+        "/test/" in lowered
+        or "/tests/" in lowered
+        or "/__tests__/" in lowered
+        or ".test." in name
+        or ".spec." in name
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+    ):
+        return "tests"
+    return "code"
+
+
+def _is_implementation_source(path: str) -> bool:
+    extension = Path(path).suffix.casefold()
+    return extension in {
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cs",
+        ".dart",
+        ".go",
+        ".groovy",
+        ".java",
+        ".js",
+        ".jsx",
+        ".kt",
+        ".kts",
+        ".php",
+        ".py",
+        ".rb",
+        ".rs",
+        ".scala",
+        ".swift",
+        ".ts",
+        ".tsx",
+    } and _knowledge_type(path) == "code"
+
+
+def _source_excerpt(
+    workspace: Path,
+    source_ref: str,
+    *,
+    line_start: int | None,
+    line_end: int | None,
+    fallback: str,
+) -> str:
+    root = workspace.resolve()
+    path = (root / source_ref).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return fallback
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return fallback
+    if not lines:
+        return fallback
+    start = max(1, line_start or 1)
+    end = max(start, line_end or min(len(lines), start + 79))
+    end = min(len(lines), min(end, start + 79))
+    selected = "\n".join(lines[start - 1 : end]).strip()
+    return selected or fallback
+
+
+def _fallback_content(row: dict[str, object]) -> str:
+    parts = [
+        str(row.get(key, "")).strip()
+        for key in ("label", "name", "qualified_name", "qn", "file", "file_path")
+        if str(row.get(key, "")).strip()
+    ]
+    return " | ".join(parts) or "Codebase Memory search result"
+
+
+def _optional_positive_int(value: object) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _unique(values: list[str] | tuple[str, ...]) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        item = str(value).strip()
+        folded = item.casefold()
+        if not item or folded in seen:
+            continue
+        seen.add(folded)
+        found.append(item)
+    return found
