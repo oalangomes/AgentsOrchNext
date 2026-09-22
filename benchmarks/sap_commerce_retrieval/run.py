@@ -16,6 +16,9 @@ from benchmarks.executor.core import BENCHMARK_SPECS, build_plan, load_manifest
 from benchmarks.sap_commerce_retrieval.contracts import (
     CANDIDATE_BUDGET,
     GENERIC_ARM,
+    INDEX_MAX_FILE_BYTES,
+    INDEX_MAX_FILES,
+    INDEX_MAX_TOTAL_BYTES,
     SAP_ARM,
     compare_arm_controls,
     controls_from_mapping,
@@ -120,6 +123,22 @@ def main() -> int:
         raise ValueError("development Ground Truth lacks corpus identity")
     scenario_id = str(protocol["scenario_id"])
     context_budget = int(protocol["context_budget"])
+    raw_indexing = protocol.get("indexing")
+    if not isinstance(raw_indexing, dict):
+        raise ValueError("SAP benchmark protocol lacks frozen indexing controls")
+    index_max_files = int(raw_indexing.get("max_files", 0))
+    index_max_file_bytes = int(raw_indexing.get("max_file_bytes", 0))
+    index_max_total_bytes = int(raw_indexing.get("max_total_bytes", 0))
+    if (
+        index_max_files,
+        index_max_file_bytes,
+        index_max_total_bytes,
+    ) != (
+        INDEX_MAX_FILES,
+        INDEX_MAX_FILE_BYTES,
+        INDEX_MAX_TOTAL_BYTES,
+    ):
+        raise ValueError("SAP benchmark indexing controls drift from frozen v1 contract")
     scenario = scenario_from_ground_truth(ground_truth, scenario_id)
     compile_evaluator_annotations(ground_truth)
 
@@ -202,6 +221,9 @@ def main() -> int:
                     config=config,
                     context_budget=context_budget,
                     source_checksum=str(corpus["source_corpus_checksum"]),
+                    index_max_files=index_max_files,
+                    index_max_file_bytes=index_max_file_bytes,
+                    index_max_total_bytes=index_max_total_bytes,
                 )
                 execution = execute_context(
                     workspace=workspace,
@@ -251,6 +273,11 @@ def main() -> int:
         "arms": [GENERIC_ARM, SAP_ARM],
         "context_budget": context_budget,
         "candidate_budget": args.candidate_budget,
+        "indexing": {
+            "max_files": index_max_files,
+            "max_file_bytes": index_max_file_bytes,
+            "max_total_bytes": index_max_total_bytes,
+        },
     }
     _json(output / "protocol.json", protocol)
     _json(output / "comparison.json", comparison)
