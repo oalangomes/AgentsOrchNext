@@ -349,6 +349,9 @@ def test_sap_workflow_resolves_frozen_corpus_before_backends() -> None:
     assert 'gh auth status --hostname github.com' in workflow
     assert 'gh repo clone "$CORPUS_REPOSITORY"' in workflow
     assert 'echo "$CORPUS_ENV_VAR=$resolved" >> "$GITHUB_ENV"' in workflow
+    assert 'credential.helper="!gh auth git-credential"' in workflow
+    assert '"https://github.com/${CORPUS_REPOSITORY}.git"' in workflow
+    assert 'gh repo clone "$CORPUS_REPOSITORY"' not in workflow
     sap_driver = (
         Path(__file__).resolve().parents[1]
         / "benchmarks"
