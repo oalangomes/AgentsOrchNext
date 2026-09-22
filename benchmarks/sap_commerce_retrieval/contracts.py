@@ -15,6 +15,9 @@ SAP_ARM = "sap-commerce-s0-s8"
 CONTEXT_BUDGETS = frozenset({2048, 4096, 8192})
 CANDIDATE_BUDGET = 80
 RRF_K = 60
+INDEX_MAX_FILES = 15_000
+INDEX_MAX_FILE_BYTES = 1_000_000
+INDEX_MAX_TOTAL_BYTES = 128_000_000
 SAP_PACK_ID = "sap.commerce"
 SAP_PACK_VERSION = "8"
 
@@ -40,6 +43,9 @@ class SapBenchmarkArmControls:
     fusion_strategy: str
     rrf_k: int
     candidate_budget: int
+    index_max_files: int
+    index_max_file_bytes: int
+    index_max_total_bytes: int
     embedding_provider: str
     embedding_model: str
     embedding_serializer: str
@@ -70,6 +76,9 @@ class SapBenchmarkArmControls:
             "fusion_strategy": self.fusion_strategy,
             "rrf_k": self.rrf_k,
             "candidate_budget": self.candidate_budget,
+            "index_max_files": self.index_max_files,
+            "index_max_file_bytes": self.index_max_file_bytes,
+            "index_max_total_bytes": self.index_max_total_bytes,
             "embedding_provider": self.embedding_provider,
             "embedding_model": self.embedding_model,
             "embedding_serializer": self.embedding_serializer,
@@ -105,6 +114,9 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         "fusion_strategy",
         "rrf_k",
         "candidate_budget",
+        "index_max_files",
+        "index_max_file_bytes",
+        "index_max_total_bytes",
         "embedding_provider",
         "embedding_model",
         "embedding_serializer",
@@ -146,6 +158,9 @@ def controls_from_mapping(value: Mapping[str, Any]) -> SapBenchmarkArmControls:
         fusion_strategy=_text(value["fusion_strategy"], "fusion_strategy"),
         rrf_k=_integer(value["rrf_k"], "rrf_k"),
         candidate_budget=_integer(value["candidate_budget"], "candidate_budget"),
+        index_max_files=_integer(value["index_max_files"], "index_max_files"),
+        index_max_file_bytes=_integer(value["index_max_file_bytes"], "index_max_file_bytes"),
+        index_max_total_bytes=_integer(value["index_max_total_bytes"], "index_max_total_bytes"),
         embedding_provider=_text(value["embedding_provider"], "embedding_provider"),
         embedding_model=_text(value["embedding_model"], "embedding_model"),
         embedding_serializer=_text(value["embedding_serializer"], "embedding_serializer"),
@@ -187,6 +202,22 @@ def validate_arm_controls(controls: SapBenchmarkArmControls) -> None:
     if controls.candidate_budget != CANDIDATE_BUDGET:
         raise SapBenchmarkContractError(
             f"v1 freezes candidate budget at {CANDIDATE_BUDGET}"
+        )
+    expected_index_limits = (
+        INDEX_MAX_FILES,
+        INDEX_MAX_FILE_BYTES,
+        INDEX_MAX_TOTAL_BYTES,
+    )
+    actual_index_limits = (
+        controls.index_max_files,
+        controls.index_max_file_bytes,
+        controls.index_max_total_bytes,
+    )
+    if actual_index_limits != expected_index_limits:
+        raise SapBenchmarkContractError(
+            "v1 freezes large-corpus indexing limits at "
+            f"{INDEX_MAX_FILES} files / {INDEX_MAX_FILE_BYTES} bytes per file / "
+            f"{INDEX_MAX_TOTAL_BYTES} total bytes"
         )
     if controls.context_budget not in CONTEXT_BUDGETS:
         raise SapBenchmarkContractError(
