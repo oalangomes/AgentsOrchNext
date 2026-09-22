@@ -221,6 +221,46 @@ def test_runtime_explicit_pack_registry_activates_only_matching_packs(
     assert active.indexer.corpus_resolvers
 
 
+def test_large_corpus_base_limits_are_equal_before_pack_treatment(
+    tmp_path: Path,
+) -> None:
+    _sap_workspace(tmp_path)
+    base_config = RepositoryIndexConfig(
+        max_files=15_000,
+        max_file_bytes=1_000_000,
+        max_total_bytes=128_000_000,
+    )
+
+    generic = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(),
+        base_config=base_config,
+    )
+    sap = prepare_repository_index_runtime(
+        tmp_path,
+        repository="acme/sap-commerce",
+        branch="main",
+        revision="rev-a",
+        knowledge_packs=(SapCommerceKnowledgePack(),),
+        base_config=base_config,
+    )
+
+    expected = (15_000, 1_000_000, 128_000_000)
+    for runtime in (generic, sap):
+        assert (
+            runtime.indexer.config.max_files,
+            runtime.indexer.config.max_file_bytes,
+            runtime.indexer.config.max_total_bytes,
+        ) == expected
+
+    assert generic.active_knowledge_packs == ()
+    assert sap.active_knowledge_packs == (("sap.commerce", "8"),)
+    assert generic.fingerprint != sap.fingerprint
+
+
 def test_explicit_generic_and_sap_runtimes_have_distinct_indexing_contracts(
     tmp_path: Path,
 ) -> None:
