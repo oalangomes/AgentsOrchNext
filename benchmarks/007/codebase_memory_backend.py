@@ -20,6 +20,7 @@ from codebase_memory_normalize import (
     normalize_search_payload,
     qualified_names_from_search_payload,
     qualified_names_from_trace_payload,
+    seed_qualified_names,
     search_argument_set,
     trace_resolution_arguments,
     trace_seed_arguments,
@@ -152,7 +153,7 @@ class CodebaseMemoryBackend:
     ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
         seed_limit = min(
             raw_limit,
-            _positive_int(settings.get("trace_seed_search_limit", 16)),
+            _positive_int(settings.get("trace_seed_search_limit", 80)),
         )
         seed_count = _positive_int(settings.get("trace_seed_count", 4))
         trace_depth = _positive_int(settings.get("trace_depth", 2))
@@ -167,7 +168,11 @@ class CodebaseMemoryBackend:
             limit=seed_limit,
         )
         seed_payload = client.call_tool("search_graph", seed_args)
-        seed_qns = qualified_names_from_search_payload(seed_payload)[:seed_count]
+        seed_qns = seed_qualified_names(
+            seed_payload,
+            intent=intent,
+            limit=seed_count,
+        )
 
         trace_payloads: list[dict[str, object]] = []
         trace_calls: list[dict[str, object]] = []
