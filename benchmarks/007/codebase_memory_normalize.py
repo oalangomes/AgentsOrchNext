@@ -339,6 +339,7 @@ def _bm25_arguments(
         "project": project,
         "query": query,
         "limit": raw_limit,
+        "max_output_tokens": 20000,
         "format": "json",
     }
 
@@ -489,6 +490,7 @@ def trace_resolution_arguments(
         "qn_pattern": pattern,
         "limit": limit,
         "semantic_limit": 0,
+        "max_output_tokens": 20000,
         "format": "json",
     }
 
