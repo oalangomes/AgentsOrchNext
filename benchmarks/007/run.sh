@@ -118,7 +118,7 @@ provider["settings"]["backend_settings"] = {
     "project": "${BENCHMARK_CODEBASE_MEMORY_PROJECT}",
     "raw_limit_multiplier": 4,
     "arm": "${BENCHMARK_CODEBASE_MEMORY_ARM}",
-    "trace_seed_search_limit": 16,
+    "trace_seed_search_limit": 80,
     "trace_seed_count": 4,
     "trace_depth": 2,
     "trace_limit": 80,
