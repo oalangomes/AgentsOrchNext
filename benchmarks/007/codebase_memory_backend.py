@@ -112,6 +112,9 @@ class CodebaseMemoryBackend:
             intent=intent,
             scope=scope,
             raw_limit=raw_limit,
+            alignment_policy=(
+                "native_score" if arm == "semantic" else "intent_token_overlap"
+            ),
         )
         duration_ms = int((time.monotonic() - started) * 1000)
         search_record = {
