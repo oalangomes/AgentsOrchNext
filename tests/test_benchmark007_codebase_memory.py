@@ -270,6 +270,7 @@ def test_bm25_arm_uses_same_planner_signals_without_semantic_query() -> None:
             "project": "repo-project",
             "query": "existing services medication history get_medication_history",
             "limit": 320,
+            "max_output_tokens": 20000,
             "format": "json",
         }
     ]
@@ -290,6 +291,7 @@ def test_trace_seed_uses_same_broad_bm25_query_as_search_arm() -> None:
         "project": "repo-project",
         "query": "existing services get_medication_history",
         "limit": 80,
+        "max_output_tokens": 20000,
         "format": "json",
     }
 
