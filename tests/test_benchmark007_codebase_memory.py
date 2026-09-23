@@ -276,22 +276,49 @@ def test_bm25_arm_uses_same_planner_signals_without_semantic_query() -> None:
     assert "semantic_query" not in arguments[0]
 
 
-def test_trace_seed_prefers_existing_exact_identifier() -> None:
+def test_trace_seed_uses_same_broad_bm25_query_as_search_arm() -> None:
     arguments = NORMALIZE.trace_seed_arguments(
         SearchIntent(
             exact_terms=("get_medication_history",),
             semantic_terms=("existing services",),
         ),
         project="repo-project",
-        limit=16,
+        limit=80,
     )
 
     assert arguments == {
         "project": "repo-project",
-        "query": "get_medication_history",
-        "limit": 16,
+        "query": "existing services get_medication_history",
+        "limit": 80,
         "format": "json",
     }
+
+
+def test_trace_seed_selection_prioritizes_normalized_exact_identifier() -> None:
+    payload = {
+        "cols": ["qn", "label", "file", "score"],
+        "rows": [
+            ["repo.unrelated.First", "Function", "src/first.js", 1.0],
+            [
+                "repo.services.getMedicationHistory",
+                "Function",
+                "src/history.js",
+                0.5,
+            ],
+            ["repo.unrelated.Second", "Function", "src/second.js", 0.4],
+        ],
+    }
+
+    seeds = NORMALIZE.seed_qualified_names(
+        payload,
+        intent=SearchIntent(exact_terms=("get_medication_history",)),
+        limit=2,
+    )
+
+    assert seeds == (
+        "repo.services.getMedicationHistory",
+        "repo.unrelated.First",
+    )
 
 
 def test_trace_json_extracts_unique_qualified_names() -> None:
