@@ -217,11 +217,15 @@ class CodebaseMemoryBackend:
             project=project,
             limit=min(raw_limit, 80),
         )
-        result_payloads = [seed_payload]
+        result_payloads: list[dict[str, object]] = []
         arguments: list[dict[str, object]] = [seed_args, *trace_calls]
         if resolution_args is not None:
             result_payloads.append(client.call_tool("search_graph", resolution_args))
             arguments.append(resolution_args)
+        # Structural expansion is the treatment. Keep the BM25 seed page only as
+        # a fallback after resolved graph candidates so the raw budget cannot
+        # silently turn this arm back into BM25.
+        result_payloads.append(seed_payload)
 
         return result_payloads, arguments, {
             "trace_seed_qns": list(seed_qns),
