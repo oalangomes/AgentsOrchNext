@@ -354,27 +354,64 @@ def qualified_names_from_search_payload(payload: object) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _identifier_tokens(value: str) -> tuple[str, ...]:
+    expanded = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
+    return tuple(
+        token.casefold()
+        for token in re.split(r"[^A-Za-z0-9]+", expanded)
+        if len(token) >= 2
+    )
+
+
 def seed_qualified_names(
     payload: object,
     *,
     intent: SearchIntent,
     limit: int,
 ) -> tuple[str, ...]:
-    candidates = qualified_names_from_search_payload(payload)
     exact_targets = [
         re.sub(r"[^a-z0-9]+", "", term.casefold())
         for term in _unique(intent.exact_terms)
         if term.strip()
     ]
-    prioritized: list[str] = []
-    fallback: list[str] = []
-    for qn in candidates:
-        normalized = re.sub(r"[^a-z0-9]+", "", qn.casefold())
-        if exact_targets and any(target in normalized for target in exact_targets):
-            prioritized.append(qn)
-        else:
-            fallback.append(qn)
-    return tuple([*prioritized, *fallback][:limit])
+    seed_tokens: list[str] = []
+    seen_tokens: set[str] = set()
+    token_sources = (
+        intent.exact_terms
+        if any(item.strip() for item in intent.exact_terms)
+        else (*intent.semantic_terms, *(signal.value for signal in intent.signals))
+    )
+    for value in token_sources:
+        for token in _identifier_tokens(str(value)):
+            if token in seen_tokens:
+                continue
+            seen_tokens.add(token)
+            seed_tokens.append(token)
+
+    ranked: list[tuple[int, int, int, str]] = []
+    seen_qns: set[str] = set()
+    for position, row in enumerate(_candidate_rows(payload)):
+        value = row.get("qualified_name", row.get("qn"))
+        if not isinstance(value, str) or not value.strip():
+            continue
+        qn = value.strip()
+        folded = qn.casefold()
+        if folded in seen_qns:
+            continue
+        seen_qns.add(folded)
+        file_path = row.get("file", row.get("file_path", ""))
+        candidate_text = f"{qn} {file_path if isinstance(file_path, str) else ''}"
+        candidate_tokens = set(_identifier_tokens(candidate_text))
+        normalized = re.sub(r"[^a-z0-9]+", "", candidate_text.casefold())
+        exact_match = int(
+            bool(exact_targets)
+            and any(target and target in normalized for target in exact_targets)
+        )
+        token_overlap = sum(1 for token in seed_tokens if token in candidate_tokens)
+        ranked.append((-exact_match, -token_overlap, position, qn))
+
+    ranked.sort()
+    return tuple(item[3] for item in ranked[:limit])
 
 
 def qualified_names_from_trace_payload(payload: object) -> tuple[str, ...]:
