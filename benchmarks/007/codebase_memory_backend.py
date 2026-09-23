@@ -18,7 +18,6 @@ from agentsorch.knowledge.search import (
 from codebase_memory_mcp_client import CodebaseMemoryError, CodebaseMemoryMcpClient
 from codebase_memory_normalize import (
     normalize_search_payload,
-    qualified_names_from_search_payload,
     qualified_names_from_trace_payload,
     seed_qualified_names,
     search_argument_set,
