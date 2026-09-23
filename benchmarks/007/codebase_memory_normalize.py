@@ -16,6 +16,7 @@ def normalize_search_payload(
     intent: SearchIntent,
     scope: SearchScope,
     raw_limit: int,
+    alignment_policy: str = "native_score",
 ) -> tuple[tuple[SearchResult, ...], dict[str, object]]:
     """Normalize CBM graph rows to file-level SearchResults and apply K after dedupe."""
     raw_rows = list(_candidate_rows(payload))
@@ -44,6 +45,7 @@ def normalize_search_payload(
             knowledge_type=knowledge_type,
             intent=intent,
             scope=scope,
+            alignment_policy=alignment_policy,
         )
         previous = best_by_source.get(source_ref)
         if previous is not None:
@@ -195,6 +197,7 @@ def _result_from_row(
     knowledge_type: str,
     intent: SearchIntent,
     scope: SearchScope,
+    alignment_policy: str,
 ) -> SearchResult:
     repository_source_exact = (
         scope.mode == "repository_source"
@@ -203,8 +206,22 @@ def _result_from_row(
     )
     if repository_source_exact:
         score, score_source = 1.0, "repository_source_exact"
+        query_alignment_score = 1.0
+        alignment_source = "repository_source_exact"
     else:
         score, score_source = _alignment_score(row, rank=rank, raw_count=raw_count)
+        if alignment_policy == "intent_token_overlap":
+            query_alignment_score = _intent_token_alignment(
+                intent,
+                row=row,
+                source_ref=source_ref,
+            )
+            alignment_source = "intent_token_overlap"
+        elif alignment_policy == "native_score":
+            query_alignment_score = score
+            alignment_source = score_source
+        else:
+            raise ValueError(f"unsupported CBM alignment policy: {alignment_policy!r}")
     capabilities = (
         ("implementation",)
         if knowledge_type == "code" and _is_implementation_source(source_ref)
@@ -245,7 +262,7 @@ def _result_from_row(
         knowledge_type=knowledge_type,
         content=content,
         score=score,
-        query_alignment_score=score,
+        query_alignment_score=query_alignment_score,
         capabilities=capabilities,
         capability_sources=capability_sources,
         matched_terms=matched_terms,
@@ -261,7 +278,8 @@ def _result_from_row(
             "cbm_name": row.get("name"),
             "cbm_qualified_name": row.get("qualified_name", row.get("qn")),
             "cbm_score": row.get("score"),
-            "alignment_score_source": score_source,
+            "provider_score_source": score_source,
+            "alignment_score_source": alignment_source,
             "raw_row": row,
         },
     )
@@ -505,6 +523,46 @@ def _search_arguments(
     else:
         arguments["name_pattern"] = ".*"
     return arguments
+
+
+def _intent_token_alignment(
+    intent: SearchIntent,
+    *,
+    row: dict[str, object],
+    source_ref: str,
+) -> float:
+    exact_values = [item for item in intent.exact_terms if item.strip()]
+    values = (
+        exact_values
+        if exact_values
+        else [
+            *intent.semantic_terms,
+            *(signal.value for signal in intent.signals),
+        ]
+    )
+    query_tokens: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        for token in _identifier_tokens(str(value)):
+            if token in seen:
+                continue
+            seen.add(token)
+            query_tokens.append(token)
+    if not query_tokens:
+        return 0.0
+
+    identity = " ".join(
+        str(value)
+        for value in (
+            row.get("qualified_name", row.get("qn", "")),
+            row.get("name", ""),
+            source_ref,
+        )
+        if value
+    )
+    candidate_tokens = set(_identifier_tokens(identity))
+    matched = sum(1 for token in query_tokens if token in candidate_tokens)
+    return matched / len(query_tokens)
 
 
 def _alignment_score(
