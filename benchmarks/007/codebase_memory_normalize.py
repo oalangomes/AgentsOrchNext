@@ -331,21 +331,11 @@ def trace_seed_arguments(
     project: str,
     limit: int,
 ) -> dict[str, object]:
-    exact = _unique(intent.exact_terms)
-    semantic = _unique(intent.semantic_terms)
-    signals = _unique([signal.value for signal in intent.signals])
-    seed_query = next(
-        (item for item in [*exact, *semantic, *signals] if item.strip()),
-        "",
+    return _bm25_arguments(
+        intent,
+        project=project,
+        raw_limit=limit,
     )
-    if not seed_query:
-        seed_query = " ".join([*semantic, *signals]).strip() or "*"
-    return {
-        "project": project,
-        "query": seed_query,
-        "limit": limit,
-        "format": "json",
-    }
 
 
 def qualified_names_from_search_payload(payload: object) -> tuple[str, ...]:
@@ -362,6 +352,29 @@ def qualified_names_from_search_payload(payload: object) -> tuple[str, ...]:
         seen.add(folded)
         found.append(qn)
     return tuple(found)
+
+
+def seed_qualified_names(
+    payload: object,
+    *,
+    intent: SearchIntent,
+    limit: int,
+) -> tuple[str, ...]:
+    candidates = qualified_names_from_search_payload(payload)
+    exact_targets = [
+        re.sub(r"[^a-z0-9]+", "", term.casefold())
+        for term in _unique(intent.exact_terms)
+        if term.strip()
+    ]
+    prioritized: list[str] = []
+    fallback: list[str] = []
+    for qn in candidates:
+        normalized = re.sub(r"[^a-z0-9]+", "", qn.casefold())
+        if exact_targets and any(target in normalized for target in exact_targets):
+            prioritized.append(qn)
+        else:
+            fallback.append(qn)
+    return tuple([*prioritized, *fallback][:limit])
 
 
 def qualified_names_from_trace_payload(payload: object) -> tuple[str, ...]:
