@@ -189,6 +189,7 @@ class CodebaseMemoryBackend:
                 "direction": "both",
                 "depth": trace_depth,
                 "limit": trace_limit,
+                "max_output_tokens": 20000,
                 "include_tests": True,
                 "format": "json",
             }
