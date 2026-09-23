@@ -321,6 +321,38 @@ def test_trace_seed_selection_prioritizes_normalized_exact_identifier() -> None:
     )
 
 
+
+def test_trace_seed_selection_handles_conceptual_identifier_tokens() -> None:
+    payload = {
+        "cols": ["qn", "label", "file", "rank"],
+        "rows": [
+            ["repo.misc.unrelated", "Function", "src/misc.js", -20.0],
+            [
+                "medicationUsageController.getUsageHistory",
+                "Function",
+                "src/modules/medicationUsage/controllers/medicationUsageController.js",
+                -10.0,
+            ],
+            [
+                "medicationUsageHistoryService.listMedicationUsages",
+                "Function",
+                "src/modules/medicationUsage/services/medicationUsageHistoryService.js",
+                -5.0,
+            ],
+        ],
+    }
+
+    seeds = NORMALIZE.seed_qualified_names(
+        payload,
+        intent=SearchIntent(exact_terms=("get_medication_history",)),
+        limit=2,
+    )
+
+    assert seeds == (
+        "medicationUsageController.getUsageHistory",
+        "medicationUsageHistoryService.listMedicationUsages",
+    )
+
 def test_trace_json_extracts_unique_qualified_names() -> None:
     payload = {
         "callees": {
