@@ -407,3 +407,43 @@ def test_trace_resolution_builds_bounded_exact_qn_regex() -> None:
     assert arguments["qn_pattern"].startswith("^(?:")
     assert "HistoryService" in arguments["qn_pattern"]
     assert "HistoryController" in arguments["qn_pattern"]
+
+
+def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
+    source_ref = (
+        "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
+    )
+    source = tmp_path / source_ref
+    source.parent.mkdir(parents=True)
+    source.write_text("export const listMedicationUsages = async () => [];\n", encoding="utf-8")
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+    payload = {
+        "cols": ["qn", "label", "file", "score"],
+        "rows": [
+            [
+                "medicationUsageHistoryService.listMedicationUsages",
+                "Function",
+                source_ref,
+                0.10,
+            ]
+        ],
+    }
+
+    results, _stats = NORMALIZE.normalize_search_payload(
+        payload,
+        intent=SearchIntent(exact_terms=("get_medication_history",)),
+        scope=scope,
+        raw_limit=80,
+        alignment_policy="intent_token_overlap",
+    )
+
+    assert results[0].score == 0.10
+    assert results[0].query_alignment_score == 2 / 3
+    assert results[0].metadata["provider_score_source"] == "cbm_score_clamped"
+    assert results[0].metadata["alignment_score_source"] == "intent_token_overlap"
