@@ -300,6 +300,8 @@ def search_argument_set(
         ]
     if arm in {"bm25", "trace"}:
         return [_bm25_arguments(intent, project=project, raw_limit=raw_limit)]
+    if arm == "semantic_tokens":
+        return [_semantic_token_arguments(intent, project=project, raw_limit=raw_limit)]
     if arm != "semantic":
         raise ValueError(f"unsupported Codebase Memory benchmark arm: {arm!r}")
     return [_search_arguments(intent, project=project, raw_limit=raw_limit)]
@@ -493,6 +495,66 @@ def trace_resolution_arguments(
         "max_output_tokens": 20000,
         "format": "json",
     }
+
+
+def semantic_atomic_tokens(intent: SearchIntent, *, limit: int = 8) -> tuple[str, ...]:
+    exact_values = [item for item in intent.exact_terms if item.strip()]
+    values = (
+        exact_values
+        if exact_values
+        else [
+            *intent.semantic_terms,
+            *(signal.value for signal in intent.signals),
+        ]
+    )
+    found: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        expanded = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(value))
+        for token in re.split(r"[^A-Za-z0-9]+", expanded):
+            atomic = token.casefold().strip()
+            if len(atomic) < 2 or atomic in seen:
+                continue
+            seen.add(atomic)
+            found.append(atomic)
+            if len(found) >= limit:
+                return tuple(found)
+    return tuple(found)
+
+
+def normalize_semantic_cosine_payload(payload: object) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for row in _candidate_rows(payload):
+        normalized = dict(row)
+        value = normalized.get("score")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            native = float(value)
+            if math.isfinite(native):
+                normalized["native_score"] = native
+                normalized["score"] = max(0.0, min(1.0, (native + 1.0) / 2.0))
+        rows.append(normalized)
+    return {"rows": rows}
+
+
+def _semantic_token_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    raw_limit: int,
+) -> dict[str, object]:
+    tokens = semantic_atomic_tokens(intent)
+    arguments: dict[str, object] = {
+        "project": project,
+        "limit": raw_limit,
+        "semantic_limit": raw_limit,
+        "max_output_tokens": 20000,
+        "format": "json",
+    }
+    if tokens:
+        arguments["semantic_query"] = list(tokens)
+    else:
+        arguments["name_pattern"] = ".*"
+    return arguments
 
 
 def _search_arguments(
