@@ -1,6 +1,6 @@
 # Context Resolution Foundation Review — Initial Audit
 
-Status: **INITIAL AUDIT — no runtime redesign decision yet**
+Status: **DEEPENED AUDIT — T5–T10 reviewed; no runtime redesign decision yet**
 
 Tracks: #315
 
@@ -30,13 +30,13 @@ High-level current path:
 | T3 | ContextQueryPlan -> provider-facing query | `knowledge/search.py` | whatever acquisition semantics are required to retrieve the Need faithfully | `KnowledgeSearchProvider` constructs `SearchIntent` from exact/semantic/hint/signals only; `signal_groups` and signal provenance are not part of `SearchIntent` | BLOCKER CANDIDATE |
 | T4-L | SearchIntent -> lexical backend query | `knowledge/backends/solr.py`, `knowledge/backends/opensearch.py`, `knowledge/projection_semantics.py` | signal type, structural field intent, any required boolean/branch meaning | signals are mapped to typed fields; top-level matching is broad OR / should+minimum_should_match=1 | CONCERN |
 | T4-D | SearchIntent -> dense query text | `knowledge/embedding.py` | semantic meaning required for dense acquisition | serializer preserves signal classes but flattens provenance/group/branch meaning into exact/reference/semantic/hint lists | CONCERN |
-| T5 | backend result -> SearchResult -> EvidenceCandidate | backend + `KnowledgeSearchProvider` normalization | source identity, revision, checksum, query-match evidence, capabilities, relationships, scores | normalization preserves substantial diagnostics/provenance; deeper loss audit pending | REVIEW |
-| T6 | repository/index facts -> canonical relationships | repository evidence/projection semantics | relation type, target, proof/provenance, language-neutral meaning | several neutral structural facts exist; `tests` derivation needs language-general proof review | CONCERN |
-| T7 | EvidenceCandidate + QueryPlan -> grounding/alignment | `context/resolution.py` | no self-grounding, Need-owned authority, relationship evidence, candidate-specific match proof | self-originated repository observation is explicitly rejected; grouped alignment reuses plan groups after acquisition | GOOD GUARD + COUPLING REVIEW |
-| T8 | alignment/grounding -> RequirementSatisfaction | `context/resolution.py` | canonical Need obligation, required capabilities, minimum relevance, provenance | satisfaction depends partly on query-plan semantics; must prove it evaluates Need meaning rather than planner accidents | BLOCKER CANDIDATE |
-| T9 | satisfaction -> retention dependencies | lifecycle/configured resolution verification | exact proof/support dependency closure | selected evidence and `supporting_evidence_refs` are validated before projection | GOOD BASELINE |
-| T10 | governed evidence -> Projection | `context/models.py`, lifecycle projection policy | required evidence closure, hard limits, deterministic representation | current Projection is bounded and preserves evidence requirements/retention; richer ContextProfile is not active | REVIEW, NOT CURRENT ROOT CAUSE |
-| T11 | Projection -> ContextView | ContextProjector / ContextView contracts | checksum/provenance, delivered evidence, lost-coverage telemetry | existing 006 heterogeneous failures can occur before this boundary | PARK FOR FOUNDATION REVIEW |
+| T5 | backend result -> SearchResult -> EvidenceCandidate | backend + `KnowledgeSearchProvider` normalization | source identity, revision, checksum, query-match evidence, capabilities, relationships, scores | `_normalize_search_result()` preserves the material typed fields nearly 1:1; matched signals are additionally retained in metadata | GOOD BASELINE |
+| T6 | repository/index facts -> canonical relationships | repository evidence/projection semantics | relation type, target, proof/provenance, language-neutral meaning | canonical `TestTargetEvidence`/`tests` relation is backend-neutral, but `_derive_test_targets()` currently promotes only proven dynamic-import calls from classified test sources | CONTRACT COVERAGE GAP |
+| T7 | EvidenceCandidate + QueryPlan -> grounding/alignment | `context/resolution.py` | no self-grounding, Need-owned authority, relationship evidence, candidate-specific match proof | self-originated observations are rejected; requested identifiers require source observation; Need semantic groups require candidate-specific query-match evidence | STRONG GUARD / SEMANTIC-OWNER REVIEW |
+| T8 | alignment/grounding -> RequirementSatisfaction | `context/resolution.py` | canonical Need obligation, required capabilities, minimum relevance, provenance | `EvidenceRequirement` has no subject/question/objective predicate; native semantic alignment is carried through `ContextQueryPlan.signal_groups` and provenance | CONFIRMED CONTRACT COUPLING |
+| T9 | satisfaction -> retention dependencies | Resolver selection + lifecycle verified-report adapter | exact proof/support dependency closure | typed support refs are selected atomically, verified against selected evidence, converted to neutral retention dependencies, then re-evaluated after Projection | STRONG BASELINE |
+| T10 | governed evidence -> Projection | `context/models.py`, lifecycle projection policy | required evidence closure, hard limits, deterministic representation | required anchors are keyed by pre-projection `satisfied_requirements`, support closure is protected, truncation/closure loss is telemetry-visible, and native lifecycle recomputes Satisfaction after Projection | FAIL-CLOSED BASELINE / LATENT PROFILE PRECEDENCE REVIEW |
+| T11 | Projection -> ContextView | lifecycle ContextView + stage gate | checksum/provenance, delivered evidence, lost-coverage telemetry | required post-projection loss blocks the stage before ContextView recording/execution; optional loss remains explicit limitation | GOOD FAIL-CLOSED GATE |
 
 ## Semantic Loss Ledger v0
 
@@ -54,6 +54,13 @@ High-level current path:
 | L-010 | T7 | observed self-grounding | grounded observed signal may point to same candidate | same-source observation rejected as grounding | information intentionally rejected | yes, protective |
 | L-011 | T8 | canonical Need meaning | ContextNeed semantics upstream | satisfaction uses requirement + candidate + query-plan evidence | possible mediation by planner | **unresolved / critical** |
 | L-012 | T10 | optional evidence verbosity | selected governed evidence | bounded/possibly compacted ContextView | yes | expected Projection responsibility if proof meaning is preserved |
+| L-013 | T5 | typed retrieval evidence | `SearchResult` source/ref/revision/checksum/capabilities/observations/relationships/query_matches | corresponding `EvidenceCandidate` fields | no material loss found | yes |
+| L-014 | T6 | canonical test-target proof coverage | generic `TestTargetEvidence` contract | only dynamic-import call derivation currently emits it | capability coverage loss | **not acceptable as generalization proof; not false authority** |
+| L-015 | T8 | Need semantic predicate | `ContextNeedSemantics.subject/question/objective` | `EvidenceRequirement` carries type/cardinality/capabilities/threshold only; semantic predicate is mediated by QueryPlan | yes / split ownership | **critical contract decision** |
+| L-016 | T8 | question/objective authority | stable ContextNeed fields | only `context_need_subject` can become `context_need_semantic`; question/objective are non-authoritative for grouped Need alignment | yes | **unresolved: may be deliberate but type contract does not make hierarchy obvious** |
+| L-017 | T9 | concrete proof dependencies | satisfying decision + witness candidates | typed `supporting_evidence_refs` + `ProjectionRetentionDependency` | no silent loss when valid | yes |
+| L-018 | T10 | truncated required evidence | selected required item | item may be truncated but is excluded from retained post-projection evidence and Satisfaction is recomputed | content loss | yes, fail-closed |
+| L-019 | T10 | profile exclusion vs required evidence | evidence requirement + profile filters | filtering occurs before required-order/protection | potential loss | **latent only in current native path; must be resolved before rich ContextProfile runtime** |
 
 ## Finding F-001 — QueryPlan is richer than SearchIntent
 
@@ -150,6 +157,147 @@ The current failure family can stop before Projection. Therefore rich ContextPro
 
 The refined #303 contract remains useful but should resume only after governed evidence reaches Projection with foundation invariants intact.
 
+## Finding F-008 — SearchResult normalization is a strong boundary
+
+**Status: KEEP / REGRESSION GUARD**
+
+`_normalize_search_result()` preserves the material backend-neutral evidence contract:
+
+- result id/provider/source/source_ref;
+- knowledge type and content;
+- provider score and query-alignment score;
+- capabilities plus capability provenance;
+- matched terms and reasons;
+- line range, revision and checksum;
+- trust/source type/authority hints;
+- typed observations;
+- relationships with type/target/confidence/discovered-from;
+- `QueryMatchEvidence`.
+
+`matched_signals` is also copied into metadata for diagnostics. No material semantic loss was found in T5 itself.
+
+This narrows the current foundation concern: the larger losses happen before normalization (query formulation/translation) or after it (relationship proof coverage / Need semantic evaluation), not because `SearchResult -> EvidenceCandidate` throws away the evidence needed by the Resolver.
+
+## Finding F-009 — Canonical `tests` meaning is neutral; its derivation coverage is not
+
+**Status: CONTRACT COVERAGE GAP**
+
+`TestTargetEvidence` is a good backend-neutral contract: it records target source/symbol, binding, import/call lines and resolution. Projection converts that canonical evidence to a `tests:<target>` relation independently of Solr/OpenSearch/Qdrant.
+
+However, `_derive_test_targets()` currently states and implements:
+
+> promote only proven dynamic-import calls in already classified test sources.
+
+It builds candidates only for `ImportEvidence.kind == dynamic`, repository-local `./`/`../` sources, and `CallEvidence.resolution == dynamic_import_binding`.
+
+Therefore the canonical relation contract generalizes better than the extractor implementation. Static Python/Dart/Java/JS imports may expose enough structural evidence, but they cannot currently produce the same canonical `tests` proof through this function.
+
+This should be treated as a **false-negative/generalization capability gap**, not a reason to weaken relation authority. The Resolver's corroboration is intentionally strict: a `tests` relation must resolve to an unambiguous canonical repository target at the same revision with a concrete code witness.
+
+## Finding F-010 — Satisfaction semantic ownership is currently split across ContextNeed and QueryPlan
+
+**Status: CONFIRMED CONTRACT COUPLING**
+
+`ContextNeedSemantics` owns:
+
+`subject + question + objective + scope + satisfaction requirements`.
+
+But `ContextNeedSatisfactionRequirements.evidence_requirement()` compiles to `EvidenceRequirement` containing only:
+
+`knowledge_type + required + minimum/target + priority + required capabilities + min_alignment_score`.
+
+There is no semantic predicate/anchor for the concrete Need subject in `EvidenceRequirement`.
+
+For native Need evaluation, `_effective_requirement_alignment()` therefore relies on the persisted `ContextQueryPlan`; for schema v2+ plans it delegates to `_grouped_query_alignment()`. That function treats groups whose provenance is `requested_identifier` or `context_need_semantic` as authority-bearing Need alignment and deliberately prevents planner-only/observed pivots from manufacturing authority.
+
+The protection is good. The ownership is the problem to decide:
+
+> the object that decides how to formulate retrieval also currently carries the semantic representation used to prove alignment with the Need.
+
+This is no longer only a hypothetical concern. A lossy planner transformation can change Satisfaction even when candidate evidence is otherwise unchanged.
+
+The likely architectural direction is to preserve an explicit lossless Need-owned semantic basis and derive retrieval projections from it, while allowing Satisfaction to consume the Need-owned basis plus candidate proof. This is **not yet an approved new class/schema**; #315 must first prove the minimum contract evolution.
+
+## Finding F-011 — `subject`, `question` and `objective` do not currently have equal epistemic status
+
+**Status: CONTRACT AMBIGUITY**
+
+Current tests explicitly require `context_need_semantic` provenance to come from `context_need_subject`. `context_need_question`, `context_need_objective`, repository aliases and generic planner origins cannot gain Need alignment authority through this path.
+
+That can be a sound design if the intended contract is:
+
+`subject = canonical semantic predicate`
+`question/objective = explanatory/retrieval context only`.
+
+But `ContextNeedSemantics` currently presents all three as stable semantics without encoding that hierarchy in the type.
+
+#315 must decide and document one of two directions:
+
+1. subject is explicitly the only authority-bearing semantic predicate, with question/objective classified as non-authoritative descriptive context; or
+2. Need meaning can require structured semantics from more than subject, in which case the current provenance rule is incomplete.
+
+Do not simply promote question/objective signals to authority; that would change the epistemic model without proof.
+
+## Finding F-012 — Grounding remains strongly fail-closed
+
+**Status: KEEP / REGRESSION GUARD**
+
+`_evaluate_need_grounding()` has several useful independent proof paths and explicit negative behavior:
+
+- verified governed reusable evidence can ground;
+- compatible relationships can ground only with causal association;
+- an exact reference must actually resolve a plan reference;
+- grounded signals must have candidate-specific supporting values;
+- an observed-repository signal cannot ground the candidate that originated that observation;
+- an ungrounded requested identifier may ground only when the candidate source independently exposes that identifier;
+- otherwise native evaluation fails with `no_need_specific_evidence_support` or an explicit requested-identifier failure.
+
+These guards should be preserved through any query/Satisfaction contract refinement.
+
+## Finding F-013 — Projection is safer than the upstream path
+
+**Status: GOOD FAIL-CLOSED BASELINE**
+
+The native lifecycle does not trust Projection telemetry alone. After `ContextProjector.compose()` it:
+
+1. treats truncated items as unavailable for retained evidence;
+2. retains only Need associations whose candidates survived;
+3. re-runs `evaluate_need_evidence()` on retained evidence using the same query plans and associations;
+4. marks required/optional Needs again;
+5. records post-projection Satisfaction facts;
+6. blocks the stage with `projection_coverage_lost` before ContextView recording/execution when a required Need is lost.
+
+`ProjectionRetentionDependency` also protects concrete supporting candidates used by pre-projection Satisfaction; incomplete closure becomes explicit loss rather than authority.
+
+This means T9–T11 currently satisfy the desired safety direction: bounded Projection may lose content, but it does not silently convert incomplete proof into successful execution.
+
+## Finding F-014 — Rich ContextProfile still has a latent precedence issue to solve
+
+**Status: LATENT / #303 DEPENDENCY**
+
+`ContextProjector.compose()` applies `state_exclude` filtering before computing required-item ordering and retention protection. The current lifecycle-native `ContextProjectionPolicy` created in `_project_context()` does not populate `state_exclude`, so this is **not the current heterogeneous failure**.
+
+However, before #303 rich ContextProfile becomes runtime-active, the compiled effective policy must enforce the already-agreed precedence:
+
+`required evidence / retention closure > ContextProfile representation/omission preference`.
+
+Otherwise a future profile exclusion could remove a required item before it becomes protected. Post-projection re-evaluation would still fail closed, but the profile would create avoidable coverage loss.
+
+## T5–T10 interim classification
+
+| Boundary | Classification | Why |
+|---|---|---|
+| T5 normalization | **FOUNDATION-COMPATIBLE** | typed evidence/provenance survives normalization |
+| T6 canonical relationship contract | **DIRECTIONALLY COMPATIBLE** | neutral contract is sound; extractor proof coverage is too narrow |
+| T7 grounding | **FOUNDATION-COMPATIBLE / KEEP** | independent grounding and anti-self-grounding are strong |
+| T8 Satisfaction semantic ownership | **CONTRACT REFINEMENT LIKELY** | concrete Need meaning is mediated by planner output rather than an explicit Need-owned semantic proof contract |
+| T9 proof-dependency retention | **FOUNDATION-COMPATIBLE / KEEP** | typed support closure is durable and verified |
+| T10/T11 Projection gate | **FOUNDATION-COMPATIBLE / KEEP** | post-projection Satisfaction revalidation blocks silent coverage loss |
+
+At this point the evidence is leaning toward **`CONTRACT_REFINEMENT_REQUIRED` rather than `FOUNDATION_REWORK_REQUIRED`**. The Resolver safety model, evidence normalization, proof dependencies and Projection fail-closed behavior are worth preserving. The main architectural uncertainty is the semantic ownership boundary between `ContextNeedSemantics`, QueryPlanning and RequirementSatisfaction.
+
+This is still an interim classification until invariant tests attempt to falsify it.
+
 ## Initial invariants to encode in tests
 
 ### Need / planning
@@ -172,7 +320,11 @@ The refined #303 contract remains useful but should resume only after governed e
 - retrieval rank/score never creates satisfaction;
 - planner expansion alone never creates authority;
 - Satisfaction can explain which canonical Need fact the evidence supports;
-- mutation/removal of authoritative Need lineage causes an invariant test to fail.
+- mutation/removal of authoritative Need lineage causes an invariant test to fail;
+- changing only planner retrieval expansions cannot change the canonical Need predicate used by Satisfaction;
+- if `subject` is the sole authority-bearing predicate, question/objective changes cannot silently change authority; if they are part of the predicate, the contract must represent that explicitly;
+- relation derivation for equivalent structural test evidence must produce the same canonical relation meaning across supported languages;
+- post-projection loss of an anchor or proof dependency must block required coverage.
 
 ## Validation plan — no new benchmark family
 
@@ -200,7 +352,16 @@ Do not implement these choices until the audit resolves them:
 
 **No runtime fix yet.**
 
-The code audit already justifies the #315 gate, but not a redesign. The next step is to complete the ledger across normalization, relationship derivation, Resolver/Satisfaction and Projection, then encode invariants that can falsify the current contracts.
+T5–T10 are now materially audited. The evidence does **not** support a wholesale Context Resolution rewrite:
+
+- normalization is strong;
+- grounding/self-grounding protection is strong;
+- proof-dependency retention is strong;
+- Projection/post-projection gating is fail-closed.
+
+The principal foundation issue is now narrower and more concrete: **Need semantic ownership is not cleanly separated from QueryPlanning representation**, while canonical relationship extraction has a separate coverage/generalization gap.
+
+The next step is therefore not more code reading alone. Encode the N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation and use those tests to decide the smallest coherent contract refinement.
 
 Possible final classifications remain:
 
