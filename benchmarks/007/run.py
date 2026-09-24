@@ -63,7 +63,7 @@ def main() -> int:
     parser.add_argument("--cbm-binary", required=True)
     parser.add_argument(
         "--arm",
-        choices=("semantic", "semantic_tokens", "bm25", "trace"),
+        choices=("semantic", "semantic_tokens", "semantic_rrf", "bm25", "trace"),
         default="semantic",
     )
     args = parser.parse_args()
@@ -130,6 +130,7 @@ def main() -> int:
         controls["candidate_acquisition"] = {
             "semantic": "codebase-memory.search_graph.semantic_query",
             "semantic_tokens": "codebase-memory.search_graph.semantic_query.atomic_tokens",
+            "semantic_rrf": "codebase-memory.search_graph.semantic_query.per-token+rrf",
             "bm25": "codebase-memory.search_graph.bm25",
             "trace": "codebase-memory.search_graph.bm25+trace_path",
         }[args.arm]
