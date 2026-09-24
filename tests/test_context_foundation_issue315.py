@@ -1,0 +1,111 @@
+"""Foundation invariants discovered by the #315 Context Resolution audit.
+
+These tests are deliberately about governed semantic properties, not benchmark
+ground truth or backend ranking.  Known contract gaps are strict xfails so this
+audit PR can stay green while making the missing guarantee executable.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
+from agentsorch.context.resolution import (
+    ContextNeedScope,
+    ContextNeedSatisfactionRequirements,
+    ContextNeedSemantics,
+    QueryPlanningInput,
+)
+
+
+def _planning_input(subject: str, *, need_id: str = "need-foundation") -> QueryPlanningInput:
+    return QueryPlanningInput(
+        context_need_ref=need_id,
+        need_semantics=ContextNeedSemantics(
+            subject=subject,
+            question=f"Find governed evidence for {subject}",
+            scope=ContextNeedScope(scope_ref="stage:foundation"),
+            satisfaction=ContextNeedSatisfactionRequirements(
+                minimum_relevant=1,
+                target=1,
+                priority=100,
+                min_alignment_score=0.45,
+            ),
+        ),
+    )
+
+
+def _need_owned_semantic_values(subject: str) -> tuple[str, ...]:
+    plan = DeterministicQueryPlanningStrategy().plan(_planning_input(subject))
+    return tuple(
+        plan.query.signals[item.signal_index].value
+        for item in plan.signal_provenance
+        if item.knowledge_kind == "context_need_semantic"
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#315 F-018: bounded retrieval phrase planning currently doubles as the "
+        "Need-owned semantic basis, so sufficiently rich natural-language subjects "
+        "can lose all context_need_semantic provenance"
+    ),
+)
+@pytest.mark.parametrize(
+    "subject",
+    (
+        "checkout authorization",
+        "medication usage history",
+        "read-only medication usage history",
+        "existing read-only medication usage history",
+        "identify components that depend on the checkout policy contract",
+    ),
+)
+def test_natural_language_subject_never_loses_all_need_owned_semantic_basis(
+    subject: str,
+) -> None:
+    """Adding ordinary semantic detail must not erase the governed Need meaning."""
+
+    assert _need_owned_semantic_values(subject)
+
+
+def test_default_batch_planning_preserves_need_owned_semantic_basis_for_short_needs() -> None:
+    """Sibling Needs may share retrieval budget without erasing canonical meaning."""
+
+    strategy = DeterministicQueryPlanningStrategy()
+    inputs = (
+        _planning_input("checkout authorization", need_id="need-checkout"),
+        _planning_input("order history", need_id="need-order-history"),
+    )
+
+    alone = tuple(strategy.plan(item) for item in inputs)
+    together = strategy.plan_many(inputs)
+
+    for independent, batched in zip(alone, together, strict=True):
+        independent_values = {
+            independent.query.signals[item.signal_index].value.casefold()
+            for item in independent.signal_provenance
+            if item.knowledge_kind == "context_need_semantic"
+        }
+        batched_values = {
+            batched.query.signals[item.signal_index].value.casefold()
+            for item in batched.signal_provenance
+            if item.knowledge_kind == "context_need_semantic"
+        }
+        assert independent_values
+        assert batched_values
+        assert batched_values.issubset(independent_values)
+
+
+def test_query_planning_input_keeps_full_need_semantics_outside_query_signals() -> None:
+    """The canonical Need snapshot remains lossless even when its retrieval plan is lossy."""
+
+    planning_input = _planning_input(
+        "existing read-only medication usage history",
+        need_id="need-rich-natural-language",
+    )
+    restored = QueryPlanningInput.from_mapping(planning_input.to_mapping())
+
+    assert restored.need_semantics == planning_input.need_semantics
+    assert restored.need_semantics.subject == "existing read-only medication usage history"
