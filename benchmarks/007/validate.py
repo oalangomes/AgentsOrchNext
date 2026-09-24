@@ -73,6 +73,12 @@ def validate(
             and all(name in {"search_graph", "trace_path"} for name in runtime_tool_names)
             and "trace_path" in runtime_tool_names
         )
+    elif arm == "query_graph":
+        runtime_tools_match_arm = (
+            bool(runtime_tool_names)
+            and all(name in {"search_graph", "query_graph"} for name in runtime_tool_names)
+            and "query_graph" in runtime_tool_names
+        )
     else:
         runtime_tools_match_arm = bool(runtime_tool_names) and all(
             name == "search_graph" for name in runtime_tool_names
