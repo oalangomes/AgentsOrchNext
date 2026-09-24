@@ -191,3 +191,21 @@ SearchIntent, preferring an exact identifier when one is present:
 The arm requests compact JSON, keeps only Codebase Memory's ranked graph-node
 results, and disables raw grep and directory diagnostic rows as acquisition
 candidates. Ground Truth is not used to construct the search pattern.
+
+### Native enrichment
+
+Issue #313 keeps BM25 acquisition fixed and changes only the candidate content
+representation by using Codebase Memory `get_code_snippet` plus
+`get_file_outline` for a bounded prefix:
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=enrich \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
+
+The candidate identities, file sources, ranking source and K boundary remain
+those of the BM25 acquisition. Snippet and outline calls may enrich content
+used by the Resolver but may not add a new candidate source. The arm therefore
+measures grounding/context representation rather than retrieval recall.
