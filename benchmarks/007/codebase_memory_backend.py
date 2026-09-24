@@ -72,7 +72,7 @@ class CodebaseMemoryBackend:
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
         arm = str(settings.get("arm", "semantic")).strip() or "semantic"
-        if arm not in {"semantic", "bm25", "trace", "query_graph"}:
+        if arm not in {"semantic", "bm25", "trace", "query_graph", "search_code"}:
             raise KnowledgeSearchError(
                 f"unsupported Codebase Memory benchmark arm: {arm!r}",
                 category="schema_mismatch",
@@ -99,13 +99,28 @@ class CodebaseMemoryBackend:
                     raw_limit=raw_limit,
                     settings=settings,
                 )
+            elif arm == "search_code" and scope.mode != "repository_source":
+                arguments = [
+                    search_code_arguments(
+                        intent,
+                        project=project,
+                        result_limit=min(raw_limit, 500),
+                    )
+                ]
+                payloads = [
+                    client.call_tool("search_code", arguments[0])
+                ]
+                trace_details = {
+                    "search_code_pattern": arguments[0]["pattern"],
+                    "search_code_result_limit": arguments[0]["result_limit"],
+                }
             else:
                 arguments = search_argument_set(
                     intent,
                     scope=scope,
                     project=project,
                     raw_limit=raw_limit,
-                    arm="bm25" if arm == "query_graph" else arm,
+                    arm="bm25" if arm in {"query_graph", "search_code"} else arm,
                 )
                 payloads = [
                     client.call_tool("search_graph", item) for item in arguments
@@ -142,7 +157,7 @@ class CodebaseMemoryBackend:
             status="success",
             results=results,
             metadata={
-                "search_graph_only": arm not in {"trace", "query_graph"},
+                "search_graph_only": arm not in {"trace", "query_graph", "search_code"},
                 "retrieval_arm": arm,
                 "graph_expansion": arm in {"trace", "query_graph"},
                 "system_level_representation": "codebase-memory-knowledge-graph",
