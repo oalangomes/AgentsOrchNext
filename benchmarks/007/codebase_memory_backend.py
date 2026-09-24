@@ -20,6 +20,8 @@ from codebase_memory_normalize import (
     normalize_search_payload,
     qualified_names_from_trace_payload,
     seed_qualified_names,
+    query_graph_arguments,
+    search_payload_from_query_graph,
     search_argument_set,
     trace_resolution_arguments,
     trace_seed_arguments,
@@ -70,7 +72,7 @@ class CodebaseMemoryBackend:
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
         arm = str(settings.get("arm", "semantic")).strip() or "semantic"
-        if arm not in {"semantic", "bm25", "trace"}:
+        if arm not in {"semantic", "bm25", "trace", "query_graph"}:
             raise KnowledgeSearchError(
                 f"unsupported Codebase Memory benchmark arm: {arm!r}",
                 category="schema_mismatch",
@@ -89,13 +91,21 @@ class CodebaseMemoryBackend:
                     raw_limit=raw_limit,
                     settings=settings,
                 )
+            elif arm == "query_graph" and scope.mode != "repository_source":
+                payloads, arguments, trace_details = self._query_graph_payloads(
+                    client=client,
+                    intent=intent,
+                    project=project,
+                    raw_limit=raw_limit,
+                    settings=settings,
+                )
             else:
                 arguments = search_argument_set(
                     intent,
                     scope=scope,
                     project=project,
                     raw_limit=raw_limit,
-                    arm=arm,
+                    arm="bm25" if arm == "query_graph" else arm,
                 )
                 payloads = [
                     client.call_tool("search_graph", item) for item in arguments
@@ -132,9 +142,9 @@ class CodebaseMemoryBackend:
             status="success",
             results=results,
             metadata={
-                "search_graph_only": arm != "trace",
+                "search_graph_only": arm not in {"trace", "query_graph"},
                 "retrieval_arm": arm,
-                "graph_expansion": arm == "trace",
+                "graph_expansion": arm in {"trace", "query_graph"},
                 "system_level_representation": "codebase-memory-knowledge-graph",
                 "raw_candidate_budget": raw_limit,
                 "candidate_budget_after_file_normalization": scope.max_results,
@@ -241,6 +251,59 @@ class CodebaseMemoryBackend:
             "trace_resolved_qualified_names": len(resolve_qns),
             "trace_depth": trace_depth,
             "trace_include_tests": True,
+        }
+
+    def _query_graph_payloads(
+        self,
+        *,
+        client: CodebaseMemoryMcpClient,
+        intent: SearchIntent,
+        project: str,
+        raw_limit: int,
+        settings: dict[str, object],
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
+        seed_limit = min(
+            raw_limit,
+            _positive_int(settings.get("query_graph_seed_search_limit", 80)),
+        )
+        seed_count = _positive_int(settings.get("query_graph_seed_count", 4))
+        graph_rows = min(
+            raw_limit,
+            _positive_int(settings.get("query_graph_max_rows", 80)),
+        )
+        graph_depth = min(
+            2,
+            _positive_int(settings.get("query_graph_depth", 2)),
+        )
+
+        seed_args = trace_seed_arguments(
+            intent,
+            project=project,
+            limit=seed_limit,
+        )
+        seed_payload = client.call_tool("search_graph", seed_args)
+        seed_qns = seed_qualified_names(
+            seed_payload,
+            intent=intent,
+            limit=seed_count,
+        )
+        graph_args = query_graph_arguments(
+            seed_qns,
+            project=project,
+            max_rows=graph_rows,
+            depth=graph_depth,
+        )
+        graph_payloads = [
+            client.call_tool("query_graph", item) for item in graph_args
+        ]
+        normalized_graph = search_payload_from_query_graph(graph_payloads)
+        # Multi-hop graph results are the treatment; BM25 is seed/fallback only.
+        return [normalized_graph, seed_payload], [seed_args, *graph_args], {
+            "query_graph_seed_qns": list(seed_qns),
+            "query_graph_seed_count": len(seed_qns),
+            "query_graph_calls": len(graph_args),
+            "query_graph_depth": graph_depth,
+            "query_graph_max_rows": graph_rows,
         }
 
     def _ensure_client(
