@@ -1140,6 +1140,66 @@ The strongest direction is now a **combination**:
 
 This remains `CONTRACT_REFINEMENT_REQUIRED`, not a new parallel context system.
 
+## Finding F-030 — Resolver already has multiple neutral proof channels; the missing contract is Need-level sufficiency
+
+**Status: REFINEMENT BOUNDARY NARROWED**
+
+The current Resolver does not reduce proof to lexical overlap. Its native Need evaluation already recognizes several independent provider-neutral evidence mechanisms:
+
+```text
+explicit ContextReference resolution
+requested identifier independently observed in candidate source
+governed reusable evidence association / HumanInput causality
+compatible canonical relationships with corroborating witnesses
+candidate-specific QueryMatchEvidence
+knowledge type / capability evidence
+authority / trust / currentness eligibility
+```
+
+These mechanisms correctly remain distinct. For example:
+
+- `ReusableEvidenceNeedAssociation` links already-governed evidence to one ContextNeed without making all semantically similar evidence causal;
+- `HumanInput.context_need_id` creates an explicit Need-specific governed association rather than relying on text similarity alone;
+- a canonical relationship can ground only under causal/structural rules and may require supporting evidence refs;
+- retrieval `QueryMatchEvidence` explains candidate match but does not by itself grant authority or truth.
+
+Therefore #315 does **not** need to invent a universal semantic judge to replace the Resolver.
+
+The missing layer is narrower:
+
+> the concrete ContextNeed must be able to state, provider-neutrally and replayably, what evidence conditions are sufficient/required for its knowledge obligation.
+
+Today that declaration is incomplete. `ContextNeedSatisfactionRequirements` states cardinality/capability/alignment thresholds, while the semantic condition is effectively reconstructed from the query plan.
+
+### Architectural direction
+
+Prefer evolving the existing `ContextNeed -> EvidenceRequirement -> RequirementSatisfaction` line with a bounded proof contract that composes existing neutral evidence mechanisms.
+
+Conceptually, a Need might be able to require facts in categories such as:
+
+```text
+evidence type/capability
+direct governed reference/identity
+canonical relationship evidence
+Need-specific governed association
+bounded semantic evidence criterion
+```
+
+but #315 should **not** freeze a generic Boolean rule DSL, provider fields or ranking syntax.
+
+The first implementation should model only proof forms already demonstrated by lifecycle/product scenarios and should fail closed when a free-form Need has no deterministic proof contract.
+
+### Important consequence for query quality
+
+Once Need sufficiency is explicit:
+
+- QueryPlanning can optimize recall without defining truth;
+- lexical/dense representations can evolve independently;
+- RetrievalIntent can condition acquisition without changing Satisfaction;
+- ContextProfile can remain downstream projection only;
+- RRF can remain rank fusion only;
+- benchmarks can test retrieval and Satisfaction separately without using Ground Truth as runtime authority.
+
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
 The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
