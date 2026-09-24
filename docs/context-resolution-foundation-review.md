@@ -57,7 +57,7 @@ High-level current path:
 | L-012 | T10 | optional evidence verbosity | selected governed evidence | bounded/possibly compacted ContextView | yes | expected Projection responsibility if proof meaning is preserved |
 | L-013 | T5 | typed retrieval evidence | `SearchResult` source/ref/revision/checksum/capabilities/observations/relationships/query_matches | corresponding `EvidenceCandidate` fields | no material loss found | yes |
 | L-014 | T6 | canonical test-target proof coverage | generic `TestTargetEvidence` contract | only dynamic-import call derivation currently emits it | capability coverage loss | **not acceptable as generalization proof; not false authority** |
-| L-015 | T8 | Need semantic predicate | `ContextNeedSemantics.subject/question/objective` | `EvidenceRequirement` carries type/cardinality/capabilities/threshold only; semantic predicate is mediated by QueryPlan | yes / split ownership | **critical contract decision** |
+| L-015 | T8 | Need semantic predicate | `ContextResolutionRequirement.need_semantics` remains intact | candidate × Need evaluator consumes `EvidenceRequirement` + QueryPlan-derived semantic groups rather than the stable semantic object directly | compiled indirection | **safe only if compiled proof basis is lossless and invariant to retrieval heuristics** |
 | L-016 | T8 | question/objective authority | stable ContextNeed fields | only `context_need_subject` can become `context_need_semantic`; question/objective are non-authoritative for grouped Need alignment | yes | **unresolved: may be deliberate but type contract does not make hierarchy obvious** |
 | L-017 | T9 | concrete proof dependencies | satisfying decision + witness candidates | typed `supporting_evidence_refs` + `ProjectionRetentionDependency` | no silent loss when valid | yes |
 | L-018 | T10 | truncated required evidence | selected required item | item may be truncated but is excluded from retained post-projection evidence and Satisfaction is recomputed | content loss | yes, fail-closed |
@@ -338,21 +338,19 @@ This should be treated as a **false-negative/generalization capability gap**, no
 
 `subject + question + objective + scope + satisfaction requirements`.
 
-But `ContextNeedSatisfactionRequirements.evidence_requirement()` compiles to `EvidenceRequirement` containing only:
+`ContextResolutionRequirement` correctly preserves that `need_semantics` object unchanged. This is an important existing strength and means the Resolver input does **not** lose the canonical Need snapshot.
 
-`knowledge_type + required + minimum/target + priority + required capabilities + min_alignment_score`.
-
-There is no semantic predicate/anchor for the concrete Need subject in `EvidenceRequirement`.
+However, `ContextNeedSatisfactionRequirements.evidence_requirement()` compiles the numeric/type/capability portion to `EvidenceRequirement`, while `_build_satisfaction_matrix()` / `evaluate_requirement_satisfaction()` receive that `EvidenceRequirement` plus the `ContextQueryPlan`. The stable `ContextResolutionRequirement.need_semantics` is not itself part of the candidate × Need alignment evaluation.
 
 For native Need evaluation, `_effective_requirement_alignment()` therefore relies on the persisted `ContextQueryPlan`; for schema v2+ plans it delegates to `_grouped_query_alignment()`. That function treats groups whose provenance is `requested_identifier` or `context_need_semantic` as authority-bearing Need alignment and deliberately prevents planner-only/observed pivots from manufacturing authority.
 
-The protection is good. The ownership is the problem to decide:
+The protection is good. The coupling is the issue to decide:
 
-> the object that decides how to formulate retrieval also currently carries the semantic representation used to prove alignment with the Need.
+> QueryPlanning is allowed to produce a bounded/lossy retrieval projection, but its accepted plan also carries the authority-bearing semantic proof basis used by Satisfaction.
 
-This is no longer only a hypothetical concern. A lossy planner transformation can change Satisfaction even when candidate evidence is otherwise unchanged.
+A compiled proof basis inside `ContextQueryPlan` is not inherently wrong. It becomes wrong when the proof basis can disappear or change because retrieval heuristics, phrase windows or signal budgets changed.
 
-The likely architectural direction is to preserve an explicit lossless Need-owned semantic basis and derive retrieval projections from it, while allowing Satisfaction to consume the Need-owned basis plus candidate proof. This is **not yet an approved new class/schema**; #315 must first prove the minimum contract evolution.
+The smallest likely refinement is therefore **not** necessarily to make Satisfaction parse raw `ContextNeedSemantics` directly. It is to ensure that the durable plan (or another existing versioned seam) preserves a lossless, Need-derived proof basis separately from lossy acquisition signals. Exact type/schema remains undecided.
 
 ## Finding F-011 — `subject`, `question` and `objective` do not currently have equal epistemic status
 
@@ -540,14 +538,16 @@ That is correct for replay/authority safety. The fix belongs before/at initial N
 The audit now supports a **refinement**, not a rewrite:
 
 ```text
-ContextNeed
-  -> explicit Need-owned semantic proof basis      # lossless, authority-bearing
-  -> Retrieval Projection / QueryPlanning         # bounded/lossy allowed, no authority creation
-       -> backend-neutral acquisition semantics
-       -> backend translation + explicit fidelity
-       -> candidates
+ContextNeed / ContextResolutionRequirement
+  -> stable lifecycle-owned semantics              # already present
+  -> QueryPlanning compilation
+       -> semantic proof basis                      # must be lossless/invariant
+       -> retrieval projection                      # bounded/lossy allowed
+            -> backend-neutral acquisition semantics
+            -> backend translation + explicit fidelity
+            -> candidates
   -> Resolver / RequirementSatisfaction
-       compares candidate proof against Need-owned basis
+       compares candidate proof against the preserved Need-derived basis
   -> Projection / ContextView
 ```
 
@@ -555,7 +555,7 @@ Names and exact schema are not frozen yet. In particular, do **not** create a ne
 
 The critical ownership rule is now clearer:
 
-> QueryPlanning may derive a lossy retrieval representation from governed Need semantics, but it must not be the sole canonical owner of the meaning that RequirementSatisfaction is asked to prove.
+> QueryPlanning may derive a lossy retrieval representation from governed Need semantics, but retrieval heuristics must not be able to erase or redefine the durable Need-derived proof basis that RequirementSatisfaction is asked to prove.
 
 ## Initial invariants to encode in tests
 
