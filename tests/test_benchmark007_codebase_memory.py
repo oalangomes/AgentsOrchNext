@@ -540,6 +540,72 @@ def test_search_code_json_shape_is_normalized_without_special_case(tmp_path: Pat
     assert [item.source_ref for item in results] == [source_ref]
 
 
+def test_enriched_payload_preserves_candidate_identity_and_overrides_content(
+    tmp_path: Path,
+) -> None:
+    source_ref = "src/services/history.js"
+    source = tmp_path / source_ref
+    source.parent.mkdir(parents=True)
+    source.write_text("fallback source\n", encoding="utf-8")
+    payload = {
+        "cols": ["qn", "label", "file", "lines", "rank"],
+        "rows": [
+            [
+                "repo.services.HistoryService.getHistory",
+                "Function",
+                source_ref,
+                "1-1",
+                1.0,
+            ]
+        ],
+    }
+    enriched = NORMALIZE.enriched_search_payload(
+        payload,
+        content_by_qn={
+            "repo.services.HistoryService.getHistory": (
+                "native snippet\n\nCBM file outline:\ngetHistory | Function | 1-1"
+            )
+        },
+    )
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+
+    results, _stats = NORMALIZE.normalize_search_payload(
+        enriched,
+        intent=SearchIntent(exact_terms=("getHistory",)),
+        scope=scope,
+        raw_limit=80,
+    )
+
+    assert [item.source_ref for item in results] == [source_ref]
+    assert "native snippet" in results[0].content
+    assert "codebase_memory_native_enrichment" in results[0].reasons
+
+
+def test_enriched_payload_does_not_add_new_candidate_sources() -> None:
+    payload = {
+        "cols": ["qn", "label", "file", "lines", "rank"],
+        "rows": [["repo.Service.run", "Function", "src/service.js", "1-1", 1.0]],
+    }
+
+    enriched = NORMALIZE.enriched_search_payload(
+        payload,
+        content_by_qn={
+            "repo.Service.run": "source body",
+            "repo.Controller.run": "must not create a candidate",
+        },
+    )
+
+    rows = NORMALIZE.search_rows_from_payload(enriched)
+    assert len(rows) == 1
+    assert rows[0]["file"] == "src/service.js"
+
+
 def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
     source_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
