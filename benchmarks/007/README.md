@@ -171,3 +171,16 @@ camelCase, snake_case and non-alphanumeric boundaries before being passed to
       ~/projetos/GitHub/NeuroTrack_MS \
       .venv/bin/python \
       80
+
+### Semantic multi-query RRF
+
+Issue #319 removes conjunctive min-cosine across planner terms by issuing one
+native semantic query per atomic token and fusing node rankings with
+deterministic Reciprocal Rank Fusion (k=60). Ground Truth is not used.
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=semantic_rrf \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
