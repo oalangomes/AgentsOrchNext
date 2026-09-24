@@ -344,6 +344,71 @@ def _bm25_arguments(
     }
 
 
+def _identifier_variants(value: str) -> tuple[str, ...]:
+    expanded = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value.strip())
+    tokens = [
+        token.casefold()
+        for token in re.split(r"[^A-Za-z0-9]+", expanded)
+        if token
+    ]
+    if not tokens:
+        return ()
+    snake = "_".join(tokens)
+    kebab = "-".join(tokens)
+    lower_camel = tokens[0] + "".join(token.capitalize() for token in tokens[1:])
+    pascal = "".join(token.capitalize() for token in tokens)
+    return tuple(_unique([value.strip(), snake, lower_camel, pascal, kebab]))
+
+
+def search_code_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    result_limit: int,
+) -> dict[str, object]:
+    exact = _unique(intent.exact_terms)
+    semantic = _unique(intent.semantic_terms)
+    signals = _unique([signal.value for signal in intent.signals])
+    exact_value = next((item for item in exact if item.strip()), "")
+    variants = _identifier_variants(exact_value) if exact_value else ()
+    if variants:
+        token_patterns: list[str] = []
+        for token in _identifier_tokens(exact_value):
+            if not token:
+                continue
+            head = token[0]
+            if head.isalpha():
+                token_patterns.append(
+                    f"[{head.casefold()}{head.upper()}]{re.escape(token[1:])}"
+                )
+            else:
+                token_patterns.append(re.escape(token))
+        pattern_parts = [
+            *[re.escape(item) for item in variants],
+            *token_patterns,
+        ]
+        pattern = "|".join(_unique(pattern_parts))
+        use_regex = True
+    else:
+        pattern = next(
+            (item for item in [*semantic, *signals] if item.strip()),
+            "",
+        )
+        pattern = pattern or "*"
+        use_regex = False
+    return {
+        "project": project,
+        "pattern": pattern,
+        "regex": use_regex,
+        "mode": "compact",
+        "result_limit": result_limit,
+        "raw_limit": 0,
+        "directory_limit": 0,
+        "max_output_tokens": 20000,
+        "format": "json",
+    }
+
+
 def trace_seed_arguments(
     intent: SearchIntent,
     *,
