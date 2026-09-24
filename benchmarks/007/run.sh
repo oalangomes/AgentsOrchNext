@@ -36,10 +36,10 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   exit 2
 fi
 case "$BENCHMARK_CODEBASE_MEMORY_ARM" in
-  semantic|bm25|trace|query_graph) ;;
+  semantic|bm25|trace|query_graph|search_code) ;;
   *)
     echo "Unsupported Benchmark 007 arm: $BENCHMARK_CODEBASE_MEMORY_ARM" >&2
-    echo "Use semantic, bm25, trace, or query_graph." >&2
+    echo "Use semantic, bm25, trace, query_graph, or search_code." >&2
     exit 2
     ;;
 esac
