@@ -44,22 +44,32 @@ def _need_owned_semantic_values(subject: str) -> tuple[str, ...]:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#315 F-018: bounded retrieval phrase planning currently doubles as the "
-        "Need-owned semantic basis, so sufficiently rich natural-language subjects "
-        "can lose all context_need_semantic provenance"
-    ),
-)
 @pytest.mark.parametrize(
     "subject",
     (
         "checkout authorization",
         "medication usage history",
-        "read-only medication usage history",
-        "existing read-only medication usage history",
-        "identify components that depend on the checkout policy contract",
+        pytest.param(
+            "read-only medication usage history",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="#315 F-018: qualified natural-language Need loses its semantic basis",
+            ),
+        ),
+        pytest.param(
+            "existing read-only medication usage history",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="#315 F-018: longer natural-language Need loses its semantic basis",
+            ),
+        ),
+        pytest.param(
+            "identify components that depend on the checkout policy contract",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="#315 F-018: sentence-shaped Need loses its semantic basis",
+            ),
+        ),
     ),
 )
 def test_natural_language_subject_never_loses_all_need_owned_semantic_basis(
