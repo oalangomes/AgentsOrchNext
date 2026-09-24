@@ -911,6 +911,116 @@ That creates a plausible recall/generalization risk and supports a later **query
 
 The foundation review should not solve this by casually replacing `match_phrase` with OR/match queries. Once acquisition branches/fidelity are explicit, evaluate lexical formulations as controlled alternatives against fixed Need semantics and fixed evidence contracts.
 
+## Finding F-027 — Lexical and dense channels do not preserve the same QuerySignal semantics
+
+**Status: CONFIRMED FIDELITY ASYMMETRY / NOT YET A RANKING DEFECT**
+
+The same backend-neutral `SearchIntent` is interpreted differently by the lexical and dense channels.
+
+Lexical compilation uses:
+
+```text
+signal.value
+signal.type
+signal.weight
+signal.priority
+signal.protected
+signal.required
+```
+
+through `typed_query_entries()` / `query_signal_multiplier()` and field boosts.
+
+`ProjectionV3EmbeddingSerializer.serialize_query()` uses only the selected values grouped in stable order by:
+
+```text
+exact
+reference
+semantic
+hint
+```
+
+It does not encode priority, weight, protected/required state, classification, origin, section, provenance or signal-group structure.
+
+#315 now has an executable diagnostic proving that two SearchIntents with the same semantic value/type but different priority/weight/protection:
+
+- produce **identical dense query text**;
+- produce **different lexical query multipliers**.
+
+This is not automatically wrong. Dense retrieval may intentionally treat all included semantic text uniformly while lexical retrieval applies planner weighting.
+
+The architectural problem is that current `RetrievalBackendCapabilities` reports only coarse mode support (`lexical`, `dense`, `hybrid`, `ltr`). It cannot state which **query semantics** a channel preserves or ignores.
+
+In hybrid mode, RRF then combines ranks from channels that received different effective interpretations of the same SearchIntent. RRF itself remains correct; the missing contract is upstream channel fidelity.
+
+### Required decision
+
+After the query contract is refined, acquisition should expose semantic fidelity per relevant feature, for example conceptually:
+
+```text
+signal values/types          lexical: exact      dense: equivalent
+priority/weight              lexical: exact      dense: unsupported/ignored
+group/branch semantics       lexical: partial    dense: unsupported
+references/structural facts  lexical: exact      dense: textualized/partial
+```
+
+The exact schema/vocabulary is not frozen. ADR 0033 already points in this direction by requiring truthful backend translation fidelity rather than pretending all backends execute identical semantics.
+
+Do not change embedding serialization, duplicate text according to weights, or modify RRF during this audit.
+
+## Finding F-028 — ArtifactContract semantic contribution is architectural intent, not an implemented derivation contract
+
+**Status: LIFECYCLE DERIVATION GAP**
+
+ADR 0013 / ADR 0015 / `docs/artifact-contract.md` consistently state that `ArtifactContract` may contribute semantic knowledge requirements to ContextNeed derivation.
+
+However, the current runtime `ArtifactContract` schema/class carries:
+
+```text
+id/version
+required_fields
+payload_schema
+provenance_required
+relation_kinds
+traceability
+```
+
+There is no current first-class `semantic_knowledge_requirements` / evidence-predicate field.
+
+Therefore the missing native-v3 derivation owner cannot simply read an already implemented ArtifactContract knowledge-requirement DSL; that capability does not exist yet.
+
+At the same time, approved artifact payloads already contain useful governed facts. `ImplementationUnitContext@1`, for example, requires:
+
+```text
+unit_ref
+change_targets
+constraints
+validation_refs
+```
+
+and `ImplementationUnit` carries scope/dependency/discovery provenance separately.
+
+These are useful derivation inputs, but they are not themselves automatic retrieval terms or universal Satisfaction predicates.
+
+### Implication
+
+The future native-v3 derivation refinement should prefer **typed facts already owned by lifecycle/artifact contracts** before inventing free-form semantic anchors.
+
+A reasonable conceptual separation is:
+
+```text
+work/artifact facts
+  -> ContextNeed derivation
+       subject/question/objective        # stable human/domain meaning
+       scope
+       satisfaction/evidence semantics   # provider-neutral proof expectations
+
+ContextNeed
+  -> proof compilation                   # deterministic, lossless enough for Satisfaction
+  -> retrieval projection                # bounded/lossy optimization
+```
+
+But #315 does not yet justify a generic semantic-requirement DSL in `ArtifactContract`. Adding one would be broader than the evidence currently requires.
+
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
 The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
@@ -930,7 +1040,7 @@ The repository already protects many of the safety properties discovered by this
 | R1/R2 backend semantic fidelity explicit | backend-neutral Projection and capability checks exist | **GAP for query semantics**; no group/boolean semantic fidelity contract |
 | R3 retrieval relevance does not grant authority | dense-only/query-alignment/self-grounding tests | **COVERED** |
 | R4 backend DSL not canonical | adapter/backend boundaries and planner purity tests | **COVERED** |
-| R5 dense serializer semantic contract | deterministic serializer/replay tests | **PARTIAL**; formatting is proven, semantic adequacy is not |
+| R5 dense serializer semantic contract | deterministic serializer/replay + #315 lexical/dense asymmetry diagnostic | **CONFIRMED FIDELITY GAP**; dense intentionally/implicitly ignores planner weighting/group semantics and current capability metadata cannot report that detail |
 | E1 relation requires deterministic proof | canonical relation contracts + Resolver corroboration | **COVERED where extractor emits proof** |
 | E2/E5 language syntax does not redefine relation meaning | canonical `TestTargetEvidence` is neutral | **PARTIAL**; derivation coverage is narrow |
 | E3 filename/path similarity cannot manufacture relation | strict relation/corroboration behavior | **COVERED directionally** |
