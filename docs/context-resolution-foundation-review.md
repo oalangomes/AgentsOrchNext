@@ -24,7 +24,7 @@ High-level current path:
 
 | ID | Boundary | Current owner / code | Must survive | Current observation | Initial classification |
 |---|---|---|---|---|---|
-| T0 | governed work -> ContextNeed | lifecycle/context; `lifecycle/configured.py`, ContextNeed contracts | Need identity, kind, scope, satisfaction policy, provenance | scoped implementation fallback constructs semantics from `kind + unit.scope`; other Needs may come configured/governed artifacts | REVIEW |
+| T0 | governed work -> ContextNeed | lifecycle/context; `lifecycle/configured.py`, ContextNeed contracts | Need identity, semantic predicate, kind, scope, satisfaction policy, provenance | fresh scoped ImplementationUnit stages synthesize v3; fresh unscoped stages with only `context_need_kinds` route through v2 compatibility unless v3 Needs were already persisted | CONTRACT / MIGRATION GAP |
 | T1 | ContextNeed -> QueryPlanningInput | `lifecycle/configured.py`, `context/resolution.py` | exact Need semantics, scope, requested identifiers, explicit refs, governed refs | `need.semantics` is passed directly; `unit.scope` becomes requested identifier when present | GOOD BASELINE / REVIEW RICHNESS |
 | T2 | QueryPlanningInput -> ContextQueryPlan | `context/query/strategies.py`, `context/query/planning.py` | Need semantic lineage, provenance, protected/required meaning, bounded retrieval expansion | deterministic planner decomposes phrases/identifiers, ranks signals, builds provenance and `signal_groups` | CONCERN |
 | T3 | ContextQueryPlan -> provider-facing query | `knowledge/search.py` | whatever acquisition semantics are required to retrieve the Need faithfully | `KnowledgeSearchProvider` constructs `SearchIntent` from exact/semantic/hint/signals only; `signal_groups` and signal provenance are not part of `SearchIntent` | BLOCKER CANDIDATE |
@@ -65,6 +65,10 @@ High-level current path:
 | L-020 | T4-F | channel score semantics | lexical/dense ranks + normalized/raw scores | RRF rank contributions | raw score magnitude discarded by RRF | yes; RRF is explicitly rank-based and auditable |
 | L-021 | T4-F/T8 | dense-only semantic similarity | dense rank/similarity can admit candidate | no lexical matched terms/signals/query matches are fabricated | proof intentionally absent | yes, protective; may cause false-negative Satisfaction without another proof path |
 | L-022 | T4-F | cross-backend fusion semantics | Solr/OpenSearch lexical+dense; Qdrant sparse+dense | common `FusionInput -> RRF` contract | backend channel mechanics differ, fusion meaning preserved | yes, subject to channel-level fidelity review |
+| L-023 | T0 | native Need semantics availability | lifecycle stage `context_need_kinds` | unscoped fresh stages may materialize ContextNeed v2 without typed semantics | yes | compatibility is deliberate; native-foundation coverage is incomplete |
+| L-024 | T0/T8 | grounding standard | v3 Need path requires Need-specific proof | v2 compatibility with no QueryPlan reports `legacy_evaluation` grounding | semantic-strength difference | valid only as explicit compatibility, not as native foundation equivalence |
+| L-025 | T0/T2 | ImplementationUnit retrieval intent | unit has `scope`, `depends_on`, repository/discovery provenance | v3 generated Need subject uses `kind + unit.scope`; planning requested identifier is only `unit.scope` | potentially lossy | **unresolved: depends_on/provenance may belong to governed handoff rather than retrieval, but omission must be deliberate** |
+| L-026 | T2 | long natural-language Need subject | arbitrary subject | planner semantic phrases contain at most 3 informative words within a 5-token window; only exact subject or identifier-derived components can become `context_need_semantic` | yes | **not safe as canonical semantic representation** |
 
 ## Finding F-001 — QueryPlan is richer than SearchIntent
 
@@ -160,6 +164,95 @@ The foundation review must not 'fix recall' by weakening this guard.
 The current failure family can stop before Projection. Therefore rich ContextProfile/ContextView treatment is not a valid workaround for upstream query/satisfaction uncertainty.
 
 The refined #303 contract remains useful but should resume only after governed evidence reaches Projection with foundation invariants intact.
+
+## Finding F-016 — ContextNeed v3 is not yet the universal fresh-lifecycle path
+
+**Status: CONTRACT / MIGRATION GAP**
+
+`ContextNeed` defaults to schema v2. In `_resolve_context()`, fresh v3 Needs are synthesized automatically only when the current stage has an `ImplementationUnit` scope.
+
+For a fresh unscoped stage with no persisted Need records, `_resolve_context()` deliberately delegates to `_resolve_context_v2_compatibility()`.
+
+This means reference lifecycle stages such as `technical-discovery` can still execute through the v2 compatibility foundation unless another governed path pre-recorded v3 Needs.
+
+The compatibility method explicitly says it preserves Slice01/02 v2 behavior **without inventing typed semantics**. That is correct for historical compatibility. The concern is using the same compatibility path for fresh work while attempting to certify ContextNeed v3 as the generalized native foundation.
+
+This creates two active epistemic regimes:
+
+`v2 compatibility`
+- ContextNeed has no typed `ContextNeedSemantics`;
+- query is built from Demand goal/intent/target/constraints plus optional scope inputs;
+- `evaluate_existing_evidence()` evaluates without a Need-specific QueryPlan;
+- `_evaluate_need_grounding()` returns `legacy_evaluation` when no QueryPlan and native evaluation is false;
+- scalar query alignment can participate directly.
+
+`v3 native`
+- typed Need semantics are persisted;
+- QueryPlanningInput/ContextQueryPlan are durable;
+- Need-owned vs planner/observed provenance is explicit;
+- grounding is fail-closed and Need-specific;
+- post-projection Satisfaction is re-evaluated using the plan.
+
+These are not semantically equivalent modes.
+
+#315 should not delete v2 replay/compatibility. It should decide the boundary:
+
+> historical v2 remains readable/replayable, while new native lifecycle work should have one explicit governed owner that derives v3 Need semantics before Context Resolution.
+
+If we cannot derive meaningful v3 semantics for an unscoped stage, that should be explicit configuration/capability debt rather than a silent fallback being treated as equivalent product behavior.
+
+## Finding F-017 — Fresh scoped v3 Needs are minimal projections of ImplementationUnit
+
+**Status: CONCERN / OWNERSHIP DECISION**
+
+For scoped stages, the generated v3 semantics are currently:
+
+`subject = "{kind} for {unit.scope}"`
+
+`objective = "Resolve {kind} context for implementation unit {unit.scope}"`
+
+and every Need gets:
+
+`requested_identifiers = (unit.scope,)`.
+
+`_scope_query_inputs()` similarly exposes only `unit.scope` and optional `repository_ref`.
+
+The canonical `ImplementationUnit` also contains `depends_on`, `technical_discovery_ref`, set provenance and structured provenance, but those facts are not automatically compiled into v3 QueryPlanningInput. The reusable unit evidence is available separately.
+
+This may be correct: dependencies and discovery evidence should not automatically become query expansion just because they exist. But the current system has no explicit contract saying which ImplementationUnit facts are:
+
+- canonical Need semantics;
+- retrieval anchors;
+- governed reusable evidence only;
+- or deliberately excluded from retrieval.
+
+That ownership must be explicit before we conclude the query itself is weak.
+
+## Finding F-018 — The planner cannot be the lossless representation of arbitrary natural-language Need meaning
+
+**Status: CONFIRMED**
+
+`plan_query_terms()` is intentionally a bounded retrieval planner. For ordinary semantic text it:
+
+- tokenizes and classifies words;
+- treats conjunction/function words as phrase boundaries;
+- generates multiword candidates with at most **3 informative words** inside a bounded window of at most 5 tokens;
+- ranks and cuts them under a signal budget;
+- may add aliases/translation expansions;
+- protects structural identifiers/paths preferentially.
+
+`_need_semantic_provenance_kind()` then grants `context_need_semantic` only when:
+
+1. a signal is directly from `context_need_subject` and its normalized value equals the whole subject; or
+2. it is an identifier-derived component whose `derived_from` equals the whole subject.
+
+Therefore a natural-language subject longer than the planner's phrase representation can legitimately have **no lossless `context_need_semantic` signal at all**, while shorter/identifier-shaped equivalents do.
+
+This confirms the architectural issue behind the heterogeneous failure:
+
+> the retrieval planner is a deliberately lossy compiler, but it is currently also being asked to carry the lossless semantic basis needed by native Satisfaction.
+
+The correct conclusion is **not** to keep extending phrase length until every benchmark passes. Phrase windows, aliases and ranking are retrieval policy. Canonical Need meaning must survive independently of those heuristics.
 
 ## Finding F-015 — Fusion is not currently the semantic-loss root cause
 
@@ -330,6 +423,8 @@ Otherwise a future profile exclusion could remove a required item before it beco
 
 | Boundary | Classification | Why |
 |---|---|---|
+| T0 Need derivation / compatibility | **CONTRACT REFINEMENT REQUIRED** | fresh lifecycle can use two non-equivalent epistemic modes; v3 derivation is not universal |
+| T2 planner as semantic carrier | **CONTRACT REFINEMENT REQUIRED** | bounded retrieval heuristics cannot serve as the lossless canonical Need representation |
 | T4-F fusion | **FOUNDATION-COMPATIBLE / KEEP** | deterministic rank fusion preserves channel identity; dense-only evidence is not forged into lexical proof |
 | T5 normalization | **FOUNDATION-COMPATIBLE** | typed evidence/provenance survives normalization |
 | T6 canonical relationship contract | **DIRECTIONALLY COMPATIBLE** | neutral contract is sound; extractor proof coverage is too narrow |
@@ -403,9 +498,9 @@ T5–T10 are now materially audited. The evidence does **not** support a wholesa
 - proof-dependency retention is strong;
 - Projection/post-projection gating is fail-closed.
 
-The principal foundation issue is now narrower and more concrete: **Need semantic ownership is not cleanly separated from QueryPlanning representation**, while canonical relationship extraction has a separate coverage/generalization gap.
+The principal foundation issue is now narrower and more concrete: **Need semantic ownership is not cleanly separated from QueryPlanning representation**, and fresh lifecycle execution still spans non-equivalent v2/v3 semantic regimes. Canonical relationship extraction has a separate coverage/generalization gap.
 
-The next step is therefore not more code reading alone. Encode the N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation and use those tests to decide the smallest coherent contract refinement.
+The remaining code audit should verify index/projection representation and follow-up behavior, then encode the N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation. Those tests should decide the smallest coherent contract refinement and the v2->v3 native ownership boundary.
 
 Possible final classifications remain:
 
