@@ -475,6 +475,68 @@ def qualified_names_from_trace_payload(payload: object) -> tuple[str, ...]:
     return tuple(found)
 
 
+def query_graph_arguments(
+    qualified_names: tuple[str, ...],
+    *,
+    project: str,
+    max_rows: int,
+    depth: int = 2,
+) -> list[dict[str, object]]:
+    bounded_depth = max(1, min(depth, 2))
+    relation = ":CALLS" if bounded_depth == 1 else f":CALLS*1..{bounded_depth}"
+    arguments: list[dict[str, object]] = []
+    for qualified_name in qualified_names:
+        escaped = qualified_name.replace("\\", "\\\\").replace("'", "\\'")
+        for direction in ("outbound", "inbound"):
+            if direction == "outbound":
+                where = f"a.qualified_name = '{escaped}'"
+            else:
+                where = f"b.qualified_name = '{escaped}'"
+            query = (
+                f"MATCH (a)-[{relation}]->(b) WHERE {where} "
+                "RETURN a.qualified_name, a.file_path, a.start_line, "
+                "b.qualified_name, b.file_path, b.start_line "
+                f"LIMIT {max_rows}"
+            )
+            arguments.append(
+                {
+                    "project": project,
+                    "query": query,
+                    "max_rows": max_rows,
+                    "max_output_tokens": 20000,
+                    "format": "json",
+                }
+            )
+    return arguments
+
+
+def search_payload_from_query_graph(payloads: list[dict[str, object]]) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for payload in payloads:
+        table_rows = payload.get("rows")
+        if not isinstance(table_rows, list):
+            continue
+        for table_row in table_rows:
+            if not isinstance(table_row, list) or len(table_row) < 6:
+                continue
+            for offset in (0, 3):
+                qn = table_row[offset]
+                file_path = table_row[offset + 1]
+                line = table_row[offset + 2]
+                if not isinstance(qn, str) or not isinstance(file_path, str):
+                    continue
+                row: dict[str, object] = {
+                    "qn": qn,
+                    "file": file_path,
+                    "score": 1.0,
+                }
+                parsed_line = _optional_positive_int(line)
+                if parsed_line is not None:
+                    row["start_line"] = parsed_line
+                rows.append(row)
+    return {"rows": rows}
+
+
 def trace_resolution_arguments(
     qualified_names: tuple[str, ...],
     *,
