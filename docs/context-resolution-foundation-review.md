@@ -516,7 +516,7 @@ That is correct for replay/authority safety. The fix belongs before/at initial N
 
 | Area | Classification | Action |
 |---|---|---|
-| fresh Need derivation / v2-v3 ownership | **CONTRACT_REFINEMENT_REQUIRED** | define one native v3 derivation owner for new work; preserve v2 historical compatibility |
+| fresh Need derivation / v2-v3 ownership | **CONTRACT_REFINEMENT REQUIRED / MIGRATION GAP** | #43 historical v2 behavior remains valid; define a lifecycle-owned native-v3 derivation boundary for new unscoped work and preserve v2 replay |
 | Need semantic basis vs QueryPlanning | **CONTRACT_REFINEMENT_REQUIRED** | separate lossless Need-owned meaning from lossy retrieval projection |
 | QueryPlan -> SearchIntent | **CONTRACT_REFINEMENT_REQUIRED / FIDELITY GAP** | decide required acquisition structure and make semantic degradation explicit |
 | lexical query formulation | **REVIEW UNDER REFINED CONTRACT** | broad OR may remain a valid high-recall translation if fidelity is explicit |
@@ -710,6 +710,75 @@ The key invariant is more important than the shape:
 > A retrieval-policy change may alter acquisition terms/branches/ranking, but cannot erase or redefine the durable Need-derived semantic basis used by RequirementSatisfaction.
 
 Query acquisition fidelity is a separate contract refinement and should not be solved by leaking authority/provenance wholesale into backends.
+
+## Finding F-023 — #43 delivered stage/scope-specific Needs under the then-current v2 contract; v3 migration is partial
+
+**Status: EVOLUTION / MIGRATION GAP — do not reopen #43 as a failed delivery**
+
+A historical/current-code cross-check resolves the apparent contradiction around Slice 03.
+
+#43 required:
+
+- Technical Discovery and Implementation Design to derive ContextNeeds from stage/scope rather than RoleProfile alone;
+- scope isolation across ImplementationUnits;
+- same RoleProfile + different stage/scope/state/contracts -> different Need sets;
+- provider-independent downstream lifecycle semantics.
+
+The Slice 03 implementation and its completion evidence delivered those properties using the **then-current `ContextNeed v2` lifecycle contract**. Its exec-plan explicitly lists `ContextNeed v2` among the Slice 03 foundations.
+
+Later Context Resolution evolution introduced ContextNeed v3 typed semantics and deliberately preserved v2 without silent upcast. Current tests prove both sides:
+
+- `test_fresh_legacy_kinds_do_not_fabricate_v3_or_absorb_resolver_defaults` proves fresh lifecycle configuration that supplies only `context_need_kinds` remains schema v2 and does not fabricate semantics;
+- `test_15_16_scopes_have_isolated_needs_and_distinct_query_inputs` proves current scoped `implementation-design/A` and `/B` materialize distinct schema-v3 Needs with scope-specific semantics.
+
+The current runtime reflects that migration boundary:
+
+```text
+fresh unscoped stage + context_need_kinds only
+    -> v2 compatibility
+
+scoped ImplementationUnit stage
+    -> synthesized v3 ContextNeed
+       subject = "{kind} for {unit.scope}"
+       objective = scoped resolution objective
+       requested_identifier = unit.scope
+```
+
+Therefore:
+
+- #43 should remain closed as a valid historical Slice 03 delivery;
+- historical v2 must remain readable/replayable;
+- the **native-v3 derivation owner for new unscoped work is still missing**;
+- scoped v3 derivation exists but is deliberately minimal and should itself be reviewed against governed artifacts/contracts rather than expanded ad hoc inside the Resolver.
+
+This also explains why `docs/context-need.md` says richer v3 derivation belongs to lifecycle/context ownership while the Resolver must never manufacture it from v2 metadata or policy defaults.
+
+### Architectural implication
+
+Do not solve this by letting `ContextResolver` upcast fresh v2 or parse Demand prose.
+
+The eventual native-v3 path needs an explicit lifecycle-side derivation boundary that can consume governed work facts such as:
+
+```text
+StageDefinition
+stage/scope
+approved upstream ArtifactContract outputs
+ImplementationUnit when present
+known gaps/current state
+existing sufficient knowledge
+```
+
+and produce the stable `ContextNeed v3` knowledge delta before QueryPlanning.
+
+That remains separate from:
+
+- RetrievalIntent / ResolvedRetrievalProfile;
+- provider selection;
+- QueryPlanning aliases;
+- ContextProfile;
+- executor/model choice.
+
+Whether this requires a new first-class `ContextNeedDeriver` contract or a smaller evolution of the configured lifecycle is **not yet decided**.
 
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
