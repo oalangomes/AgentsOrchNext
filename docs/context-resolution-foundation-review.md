@@ -30,6 +30,7 @@ High-level current path:
 | T3 | ContextQueryPlan -> provider-facing query | `knowledge/search.py` | whatever acquisition semantics are required to retrieve the Need faithfully | `KnowledgeSearchProvider` constructs `SearchIntent` from exact/semantic/hint/signals only; `signal_groups` and signal provenance are not part of `SearchIntent` | BLOCKER CANDIDATE |
 | T4-L | SearchIntent -> lexical backend query | `knowledge/backends/solr.py`, `knowledge/backends/opensearch.py`, `knowledge/projection_semantics.py` | signal type, structural field intent, any required boolean/branch meaning | signals are mapped to typed fields; top-level matching is broad OR / should+minimum_should_match=1 | CONCERN |
 | T4-D | SearchIntent -> dense query text | `knowledge/embedding.py` | semantic meaning required for dense acquisition | serializer preserves signal classes but flattens provenance/group/branch meaning into exact/reference/semantic/hint lists | CONCERN |
+| T4-F | lexical+dense -> fused candidate pool | `knowledge/fusion.py` + backend adapters | channel identity, deterministic rank evidence, no invented lexical proof | shared RRF combines ranks only; channel ranks/contributions/fingerprints are preserved; dense-only candidates receive no lexical `QueryMatchEvidence` | FOUNDATION-COMPATIBLE / KEEP |
 | T5 | backend result -> SearchResult -> EvidenceCandidate | backend + `KnowledgeSearchProvider` normalization | source identity, revision, checksum, query-match evidence, capabilities, relationships, scores | `_normalize_search_result()` preserves the material typed fields nearly 1:1; matched signals are additionally retained in metadata | GOOD BASELINE |
 | T6 | repository/index facts -> canonical relationships | repository evidence/projection semantics | relation type, target, proof/provenance, language-neutral meaning | canonical `TestTargetEvidence`/`tests` relation is backend-neutral, but `_derive_test_targets()` currently promotes only proven dynamic-import calls from classified test sources | CONTRACT COVERAGE GAP |
 | T7 | EvidenceCandidate + QueryPlan -> grounding/alignment | `context/resolution.py` | no self-grounding, Need-owned authority, relationship evidence, candidate-specific match proof | self-originated observations are rejected; requested identifiers require source observation; Need semantic groups require candidate-specific query-match evidence | STRONG GUARD / SEMANTIC-OWNER REVIEW |
@@ -61,6 +62,9 @@ High-level current path:
 | L-017 | T9 | concrete proof dependencies | satisfying decision + witness candidates | typed `supporting_evidence_refs` + `ProjectionRetentionDependency` | no silent loss when valid | yes |
 | L-018 | T10 | truncated required evidence | selected required item | item may be truncated but is excluded from retained post-projection evidence and Satisfaction is recomputed | content loss | yes, fail-closed |
 | L-019 | T10 | profile exclusion vs required evidence | evidence requirement + profile filters | filtering occurs before required-order/protection | potential loss | **latent only in current native path; must be resolved before rich ContextProfile runtime** |
+| L-020 | T4-F | channel score semantics | lexical/dense ranks + normalized/raw scores | RRF rank contributions | raw score magnitude discarded by RRF | yes; RRF is explicitly rank-based and auditable |
+| L-021 | T4-F/T8 | dense-only semantic similarity | dense rank/similarity can admit candidate | no lexical matched terms/signals/query matches are fabricated | proof intentionally absent | yes, protective; may cause false-negative Satisfaction without another proof path |
+| L-022 | T4-F | cross-backend fusion semantics | Solr/OpenSearch lexical+dense; Qdrant sparse+dense | common `FusionInput -> RRF` contract | backend channel mechanics differ, fusion meaning preserved | yes, subject to channel-level fidelity review |
 
 ## Finding F-001 — QueryPlan is richer than SearchIntent
 
@@ -156,6 +160,45 @@ The foundation review must not 'fix recall' by weakening this guard.
 The current failure family can stop before Projection. Therefore rich ContextProfile/ContextView treatment is not a valid workaround for upstream query/satisfaction uncertainty.
 
 The refined #303 contract remains useful but should resume only after governed evidence reaches Projection with foundation invariants intact.
+
+## Finding F-015 — Fusion is not currently the semantic-loss root cause
+
+**Status: FOUNDATION-COMPATIBLE / KEEP, with one explicit proof limitation**
+
+The shared `FusionKernel` is pure, backend-neutral and deterministic. RRF uses only channel rank:
+
+`lexical contribution = 1 / (k + lexical_rank)`
+`dense contribution = 1 / (k + dense_rank)`
+`fused score = lexical contribution + dense contribution`
+
+with frozen default `k=60`, deterministic tie-breaking, input/output fingerprints and per-channel contribution telemetry.
+
+This has two useful consequences:
+
+1. raw lexical and dense score magnitudes do not need to be directly comparable for RRF;
+2. fusion itself cannot manufacture Need authority; it only reorders/admits the candidate pool.
+
+Solr and OpenSearch hybrid paths preserve an important epistemic distinction:
+
+- if the candidate appeared lexically, matched terms/signals and typed `QueryMatchEvidence` are retained;
+- if the candidate is dense-only, `matched_terms`, `matched_signals` and `query_matches` remain empty;
+- dense similarity may populate `query_alignment_score`, but it is not relabeled as lexical/structural proof.
+
+Qdrant hybrid behaves analogously: sparse participation produces typed match evidence; dense-only participation does not.
+
+For native v3 plans, this matters because `_effective_requirement_alignment()` checks `_grouped_query_alignment()` before falling back to the provider's scalar `query_alignment_score`. Authority-bearing `context_need_semantic` groups require candidate-specific query-match evidence. Therefore a dense-only candidate with high similarity **cannot bypass the Need semantic proof requirement merely through its dense score**.
+
+That is a strong false-positive guard.
+
+The tradeoff is a possible false negative: dense retrieval may correctly surface a semantically relevant candidate, but dense similarity alone cannot prove the candidate satisfies an authority-bearing Need branch. Such a candidate needs another acceptable proof path: requested identifier observation, explicit reference, governed evidence, compatible/corroborated relationship, or actual lexical/structural match evidence.
+
+This is not evidence to weaken RRF or promote dense score to authority. It reinforces F-010: the product needs a clearer **Need-owned semantic proof contract** distinct from acquisition relevance.
+
+Conclusion for the current audit:
+
+`query formulation / semantic proof ownership = active foundation concern`
+
+`RRF fusion kernel = not the root cause found here`
 
 ## Finding F-008 — SearchResult normalization is a strong boundary
 
@@ -287,6 +330,7 @@ Otherwise a future profile exclusion could remove a required item before it beco
 
 | Boundary | Classification | Why |
 |---|---|---|
+| T4-F fusion | **FOUNDATION-COMPATIBLE / KEEP** | deterministic rank fusion preserves channel identity; dense-only evidence is not forged into lexical proof |
 | T5 normalization | **FOUNDATION-COMPATIBLE** | typed evidence/provenance survives normalization |
 | T6 canonical relationship contract | **DIRECTIONALLY COMPATIBLE** | neutral contract is sound; extractor proof coverage is too narrow |
 | T7 grounding | **FOUNDATION-COMPATIBLE / KEEP** | independent grounding and anti-self-grounding are strong |
