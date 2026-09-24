@@ -838,6 +838,79 @@ That may be acceptable for **retrieval expansion** if measured, but it is not ac
 
 Do not immediately add a hard subject quota or increase `max_query_signals`. First separate proof semantics from acquisition semantics; then evaluate query quality on its own merits.
 
+## Finding F-025 — Planner protection currently changes retrieval score despite the documented boundary
+
+**Status: CONTRACT CONTRADICTION / QUERY-RANKING REVIEW**
+
+`docs/context-resolution.md` states:
+
+> Identifier protection is a bounded slot policy, not a score boost.
+
+and later describes protection as a planning/retention property rather than an authority grant.
+
+The executable backend-neutral query compiler currently does more:
+
+```text
+query_signal_multiplier(signal)
+  = max(0.1, weight)
+  * (1 + priority / 100)
+  * 1.25 when protected
+  * 1.15 when required
+```
+
+Planner-selected protected/required flags are persisted on `QuerySignal` and passed unchanged to retrieval providers, so the `protected` and `required` decisions directly alter lexical field boosts in both Solr and OpenSearch.
+
+No focused test or issue rationale found in the current repository establishes that this extra protected/required ranking multiplier is an intentional product contract. Existing backend tests use protected signals, but they primarily verify matching/grounding semantics rather than comparing protected vs identical-unprotected ranking.
+
+This is not an authority bug: boosted retrieval still cannot create Resolver authority or Satisfaction. It is a **retrieval-policy ownership contradiction**.
+
+#315 should resolve one of:
+
+1. protection is truly only admission/retention and the ranking multiplier must not depend on it; or
+2. protection intentionally means both survival and ranking preference, in which case the docs/contract must say so and the effect needs controlled ranking evidence.
+
+Do not change the multiplier inside the foundation audit.
+
+### Related ranking concern: priority is encoded twice
+
+For deterministic planner output, `QuerySignal.weight` is normally `_priority_weight(priority)`, i.e. approximately `priority / 100`.
+
+The retrieval multiplier then applies both `weight` and `(1 + priority/100)`.
+
+Thus planner priority affects ranking twice before field boosts:
+
+```text
+priority 93 -> weight .93 * 1.93 ~= 1.79
+priority 64 -> weight .64 * 1.64 ~= 1.05
+```
+
+This may be deliberate nonlinear separation, but no explicit calibration rationale was found in the reviewed contracts. Treat it as a **query-quality hypothesis**, not a defect, until controlled evidence compares the intended ranking behavior.
+
+## Finding F-026 — `semantic` multiword signals are strict lexical phrases in lexical acquisition
+
+**Status: QUERY-QUALITY CONCERN / NOT CURRENT FOUNDATION ROOT CAUSE**
+
+Both production lexical backends compile multiword semantic signals as phrase queries:
+
+- Solr: quoted field clause, e.g. `content:"medication usage history"`;
+- OpenSearch: `match_phrase` on the corresponding text field.
+
+The provider-neutral post-query matcher is consistent with that choice: non-keyword channels use substring matching of the entire signal value, so `medication usage history` does not independently match a reordered/paraphrased `medication history of usage` unless another selected signal matches.
+
+This means `semantic` in the current QuerySignal taxonomy means **semantic/planner intent carried through lexical phrase matching**, not embedding-like conceptual equivalence.
+
+That is not automatically wrong:
+
+- individual semantic terms may also be present;
+- hybrid/dense acquisition can recover conceptually similar candidates;
+- 006B/C evidence showed relevant candidates could be recovered, so phrase strictness does not explain the already-attributed Satisfaction failure by itself.
+
+But phrase candidates receive substantially higher planner priority than single semantic terms. Under bounded budgets, a rich question/objective can therefore consume many slots with strict phrase clauses while token-level fallback terms are omitted.
+
+That creates a plausible recall/generalization risk and supports a later **query formulation evaluation** after proof semantics are decoupled.
+
+The foundation review should not solve this by casually replacing `match_phrase` with OR/match queries. Once acquisition branches/fidelity are explicit, evaluate lexical formulations as controlled alternatives against fixed Need semantics and fixed evidence contracts.
+
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
 The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
