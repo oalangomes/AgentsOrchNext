@@ -703,7 +703,7 @@ Risks:
 
 ### Current architectural preference
 
-**Option A, narrowly**, is currently the smallest evidence-supported direction, but the exact type/field/name is intentionally not frozen until invariant falsification and the independent Codex review complete.
+**No single option is frozen.** F-029 shows that a durable QueryPlan proof basis is useful only after the lifecycle-owned Satisfaction contract can state what evidence actually proves a Need. The smallest coherent solution may therefore combine a narrow ContextNeed/EvidenceRequirement evolution with a separate retrieval projection, while preserving the existing Resolver and replay architecture.
 
 The key invariant is more important than the shape:
 
@@ -1020,6 +1020,125 @@ ContextNeed
 ```
 
 But #315 does not yet justify a generic semantic-requirement DSL in `ArtifactContract`. Adding one would be broader than the evidence currently requires.
+
+## Finding F-029 — Free-form ContextNeed meaning is richer than its deterministic Satisfaction contract
+
+**Status: FOUNDATIONAL CONTRACT GAP / OWNER DECISION REQUIRED**
+
+`ContextNeed` is documented as a **provider-independent and verifiable** knowledge delta. V3 stores stable:
+
+```text
+subject
+question/objective
+scope
+satisfaction requirements
+```
+
+But the current typed Satisfaction requirements express only:
+
+```text
+minimum_relevant
+target
+priority
+min_alignment_score
+required_capabilities
+```
+
+They do not declare a provider-neutral semantic evidence predicate that answers:
+
+> what observable governed facts would prove this concrete Need?
+
+For compact identifiers/short phrases, #252 bridged this gap by compiling deterministic subject anchors into `ContextQueryPlan.context_need_semantic` and requiring candidate-specific query-match evidence.
+
+That bridge does not generalize to an arbitrary valid natural-language Need.
+
+Example:
+
+```text
+subject: read-only medication usage history
+question: Which existing service, report contracts, models and screen integration
+          should be reused ... ?
+```
+
+A correct supporting service/model may never contain the literal concept `read-only` or the whole subject phrase. Requiring exact phrase evidence is too strong. Treating embedding similarity as proof is too weak epistemically. Requiring every token is neither a stable semantic model nor necessarily correct.
+
+This means **lossless preservation of prose alone is insufficient** for deterministic Satisfaction.
+
+### Existing architecture points toward evolution, not a parallel mechanism
+
+ADR 0015 explicitly says the existing `EvidenceRequirement` / `RequirementSatisfaction` mechanisms should **evolve into ContextNeed rather than be replaced by a parallel implementation**.
+
+`docs/context-need.md` and ArtifactContract docs also state that ArtifactContract semantic requirements may contribute to Need derivation.
+
+However, those semantic proof requirements are not implemented today in either:
+
+- runtime `ArtifactContract`; or
+- `ContextNeedSatisfactionRequirements` / `EvidenceRequirement`.
+
+A benchmark-only precedent exists in the SAP retrieval evaluator, where frozen EvidenceRequirements have explicit all-of fact anchors. That is useful evidence that fact-oriented evaluation is expressible, but **benchmark ground truth/evaluator contracts must not be copied into runtime authority**.
+
+### Consequence for the proposed refinement
+
+The previous Option A ('persist a lossless semantic proof basis in ContextQueryPlan') is **necessary only if there is a valid proof basis to compile**. Persisting the whole prose or more planner tokens does not solve this gap.
+
+The architecture review must now separate:
+
+```text
+ContextNeed descriptive semantics
+  subject / question / objective
+
+ContextNeed satisfaction semantics
+  provider-neutral evidence expectations / proof predicates
+
+Retrieval projection
+  terms / references / expansions / branches / weights
+
+Candidate evidence
+  observations / relationships / query matches / governed artifacts
+```
+
+The likely minimal direction is to evolve the existing ContextNeed/EvidenceRequirement satisfaction model with a **small typed provider-neutral proof vocabulary**, and then compile retrieval independently from the same governed Need.
+
+This does **not** mean adding arbitrary Boolean query syntax, backend fields, BM25 boosts, embeddings, paths from Ground Truth, or a generic rule language.
+
+Potential proof semantics must be justified by lifecycle-owned facts such as:
+
+- an explicitly required structural identifier/reference;
+- a required canonical relationship kind and target;
+- a required evidence capability/type;
+- a governed Artifact/SourceArtifact reference;
+- a typed fact contributed by an ArtifactContract or approved handoff;
+- a bounded semantic criterion whose evaluator/version is itself governed.
+
+Exact vocabulary/schema remains open.
+
+### Important fail-closed possibility
+
+For a Need that contains only free-form prose and no deterministic proof predicate, a valid architecture may need to distinguish:
+
+```text
+retrieval can proceed heuristically
+but
+automatic deterministic Satisfaction is unsupported/inconclusive
+```
+
+rather than silently treating lexical overlap or vector similarity as factual proof.
+
+This may require a governed semantic evaluator or HumanInput for some Need classes, but #315 must not assume an LLM evaluator is universally required.
+
+### Updated option ranking
+
+Current evidence no longer supports freezing pure Option A as the solution.
+
+The strongest direction is now a **combination**:
+
+1. preserve ContextNeed as canonical lifecycle-owned meaning;
+2. evolve its existing Satisfaction/EvidenceRequirement semantics only as much as needed to represent deterministic provider-neutral proof expectations;
+3. compile and persist any derived proof basis/version for replay;
+4. independently compile bounded retrieval/acquisition semantics;
+5. keep relevance, proof and authority separate.
+
+This remains `CONTRACT_REFINEMENT_REQUIRED`, not a new parallel context system.
 
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
