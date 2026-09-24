@@ -411,6 +411,70 @@ def test_trace_resolution_builds_bounded_exact_qn_regex() -> None:
     assert "HistoryController" in arguments["qn_pattern"]
 
 
+def test_query_graph_arguments_are_bounded_and_ground_truth_free() -> None:
+    arguments = NORMALIZE.query_graph_arguments(
+        ("repo.services.HistoryService.getHistory",),
+        project="repo-project",
+        max_rows=80,
+        depth=2,
+    )
+
+    assert len(arguments) == 2
+    assert all(item["project"] == "repo-project" for item in arguments)
+    assert all(item["max_rows"] == 80 for item in arguments)
+    assert all(item["max_output_tokens"] == 20000 for item in arguments)
+    assert all(item["format"] == "json" for item in arguments)
+    queries = [str(item["query"]) for item in arguments]
+    assert all("CALLS*1..2" in query for query in queries)
+    assert any("a.qualified_name" in query for query in queries)
+    assert any("b.qualified_name" in query for query in queries)
+    assert all("medicationUsageController.js" not in query for query in queries)
+
+
+def test_query_graph_payload_maps_both_endpoints_to_search_rows() -> None:
+    payload = NORMALIZE.search_payload_from_query_graph(
+        [
+            {
+                "columns": [
+                    "a.qualified_name",
+                    "a.file_path",
+                    "a.start_line",
+                    "b.qualified_name",
+                    "b.file_path",
+                    "b.start_line",
+                ],
+                "rows": [
+                    [
+                        "repo.services.HistoryService.getHistory",
+                        "src/services/history.js",
+                        "10",
+                        "repo.controllers.HistoryController.getHistory",
+                        "src/controllers/history.js",
+                        "20",
+                    ]
+                ],
+            }
+        ]
+    )
+
+    assert payload == {
+        "rows": [
+            {
+                "qn": "repo.services.HistoryService.getHistory",
+                "file": "src/services/history.js",
+                "score": 1.0,
+                "start_line": 10,
+            },
+            {
+                "qn": "repo.controllers.HistoryController.getHistory",
+                "file": "src/controllers/history.js",
+                "score": 1.0,
+                "start_line": 20,
+            },
+        ]
+    }
+
+
 def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
     source_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
