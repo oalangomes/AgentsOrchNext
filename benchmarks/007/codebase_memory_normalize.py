@@ -234,13 +234,17 @@ def _result_from_row(
     line_end = _optional_positive_int(row.get("end_line"))
     if line_start is not None and line_end is not None and line_end < line_start:
         line_end = line_start
-    content = _source_excerpt(
-        scope.workspace,
-        source_ref,
-        line_start=line_start,
-        line_end=line_end,
-        fallback=_fallback_content(row),
-    )
+    content_override = row.get("content_override")
+    if isinstance(content_override, str) and content_override.strip():
+        content = content_override.strip()
+    else:
+        content = _source_excerpt(
+            scope.workspace,
+            source_ref,
+            line_start=line_start,
+            line_end=line_end,
+            fallback=_fallback_content(row),
+        )
     checksum = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
     identity = str(
         row.get("node_id")
@@ -266,7 +270,14 @@ def _result_from_row(
         capabilities=capabilities,
         capability_sources=capability_sources,
         matched_terms=matched_terms,
-        reasons=("codebase_memory_search_graph",),
+        reasons=(
+            (
+                "codebase_memory_search_graph",
+                "codebase_memory_native_enrichment",
+            )
+            if isinstance(content_override, str) and content_override.strip()
+            else ("codebase_memory_search_graph",)
+        ),
         line_start=line_start,
         line_end=line_end,
         revision=scope.revision,
@@ -342,6 +353,27 @@ def _bm25_arguments(
         "max_output_tokens": 20000,
         "format": "json",
     }
+
+
+def search_rows_from_payload(payload: object) -> tuple[dict[str, object], ...]:
+    return tuple(dict(row) for row in _candidate_rows(payload))
+
+
+def enriched_search_payload(
+    payload: object,
+    *,
+    content_by_qn: dict[str, str],
+) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for row in _candidate_rows(payload):
+        enriched = dict(row)
+        qn = enriched.get("qualified_name", enriched.get("qn"))
+        if isinstance(qn, str):
+            content = content_by_qn.get(qn)
+            if isinstance(content, str) and content.strip():
+                enriched["content_override"] = content.strip()
+        rows.append(enriched)
+    return {"rows": rows}
 
 
 def _identifier_variants(value: str) -> tuple[str, ...]:
