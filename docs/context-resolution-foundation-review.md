@@ -594,6 +594,123 @@ The critical ownership rule is now clearer:
 5. **Adversarial false-positive:** attempt self-grounding, alias authority, unsupported translation, stale/current confusion.
 6. **Existing heterogeneous benchmarks last:** use them only to falsify the corrected/frozen foundation.
 
+## Finding F-021 — Rich natural-language subjects are valid input; #252 was intentionally narrow
+
+**Status: CONFIRMED GENERALIZATION GAP, not benchmark misuse**
+
+A contrary hypothesis was evaluated: perhaps `ContextNeed.semantics.subject` was intended to be only a compact slug/identifier, making long natural-language benchmark subjects invalid.
+
+The current contracts do not support that restriction:
+
+- `ContextNeedSemantics.__post_init__()` requires only a non-empty subject plus question/objective; it imposes no identifier/slug/word-count grammar;
+- `docs/context-need.md` defines `subject` as part of stable Need semantics and separately states `ContextNeed != ContextQuery`; query details do not belong to the semantic Need;
+- tests already use natural-language subjects such as `checkout authorization` and `checkout authorization enforcement`;
+- issue #252 explicitly records that its **initial narrow contract** supports only all-member identifier decomposition or an exact normalized natural-language subject phrase, while forbidding broader ContextNeed shape changes in that issue.
+
+Therefore #252 solved a valid narrow slice but did not prove arbitrary valid subject generalization.
+
+The current failure mode is specifically:
+
+```text
+valid ContextNeed subject
+  -> bounded retrieval phrase planner
+  -> no exact full-subject candidate
+  -> no context_need_semantic provenance
+  -> native semantic alignment basis disappears
+```
+
+This is a contract/generalization gap, not evidence that benchmarks should rewrite their Need into a short identifier.
+
+## Finding F-022 — Query-group loss is already inconsistent with declared investigation-branch semantics
+
+**Status: CONTRACT REFINEMENT REQUIRED / ACQUISITION FIDELITY**
+
+`docs/context-resolution.md` states that every v2+ signal belongs to a `QuerySignalGroup`, where `all` is conjunctive, `any` is alternative inside a group, and plan-level groups are alternative **investigation branches**. Repository-observed pivots are described as independent retrieval/grounding branches.
+
+Yet the executable acquisition path is:
+
+```text
+ContextQueryPlan(signal_groups)
+  -> ContextResolutionRequest(query only)
+  -> KnowledgeSearchProvider
+  -> SearchIntent(exact_terms, semantic_terms, hints, signals)
+  -> backend
+```
+
+`ContextResolutionRequest` does not carry plan grouping, and `SearchIntent` cannot represent it. Two plans with identical signals/query but different `all`/`any` grouping are therefore observationally identical to acquisition.
+
+#315 now encodes that as a strict-xfail metamorphic test without prescribing the future field/class shape.
+
+This does **not** prove that every backend must enforce exact Boolean equivalence. Broad OR may remain the correct high-recall translation. What must change is the contract:
+
+- acquisition must know the backend-neutral branch semantics it is translating, or
+- the architecture must explicitly declare that grouping is Satisfaction-only and stop describing it as retrieval/investigation semantics.
+
+The second option conflicts with current docs/P6 behavior and ADR 0033's direction toward truthful backend translation fidelity, so the first is currently better supported.
+
+## Candidate minimal refinement — not yet frozen
+
+The audit now supports three possible ways to close the semantic-proof gap.
+
+### Option A — evolve ContextQueryPlan with a separate Need-derived proof basis
+
+Conceptually:
+
+```text
+ContextQueryPlan
+  need_semantic_basis   # lossless/stable, authority-bearing only for alignment
+  retrieval_query       # bounded/lossy signals, aliases, observed pivots
+  acquisition_branches # backend-neutral retrieval semantics / fidelity input
+```
+
+Advantages:
+
+- reuses the existing durable/replay boundary;
+- keeps ContextNeed as canonical semantic owner;
+- lets P6 retain the original proof basis while refining retrieval;
+- avoids forcing providers to consume authority metadata;
+- allows Satisfaction to consume a compiled deterministic basis without reparsing mutable future semantics.
+
+Risk:
+
+- `ContextQueryPlan` can become an overloaded aggregate if proof and acquisition subcontracts are not kept explicitly separate.
+
+### Option B — Satisfaction evaluates ContextResolutionRequirement.need_semantics directly
+
+Advantages:
+
+- canonical semantics already exist and are preserved;
+- fewer persisted fields in QueryPlan.
+
+Risks:
+
+- evaluator still needs a deterministic candidate-match representation for free-form subjects;
+- recompiling that representation at evaluation/replay time risks policy/version drift;
+- may duplicate the planner's semantic normalization logic.
+
+### Option C — evolve ContextNeed itself with structured semantic predicates/anchors
+
+Advantages:
+
+- strongest lifecycle ownership;
+- can represent relationships/qualifiers more explicitly than free-form prose.
+
+Risks:
+
+- largest schema/lifecycle migration;
+- risks prematurely turning ContextNeed into a query/DSL;
+- not yet justified by evidence: current stable subject is preserved correctly; the loss occurs downstream.
+
+### Current architectural preference
+
+**Option A, narrowly**, is currently the smallest evidence-supported direction, but the exact type/field/name is intentionally not frozen until invariant falsification and the independent Codex review complete.
+
+The key invariant is more important than the shape:
+
+> A retrieval-policy change may alter acquisition terms/branches/ranking, but cannot erase or redefine the durable Need-derived semantic basis used by RequirementSatisfaction.
+
+Query acquisition fidelity is a separate contract refinement and should not be solved by leaking authority/provenance wholesale into backends.
+
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
 The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
