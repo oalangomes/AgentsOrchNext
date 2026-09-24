@@ -175,3 +175,19 @@ and outbound directions:
 This arm is limited to four BM25-discovered seed symbols, CALLS depth 1..2, and
 80 visible Cypher rows per query. Ground Truth is never used to construct the
 seed or Cypher expression.
+
+### search_code graph-ranked grep
+
+Issue #311 adds a `search_code` arm that derives its pattern from the existing
+SearchIntent, preferring an exact identifier when one is present:
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=search_code \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
+
+The arm requests compact JSON, keeps only Codebase Memory's ranked graph-node
+results, and disables raw grep and directory diagnostic rows as acquisition
+candidates. Ground Truth is not used to construct the search pattern.
