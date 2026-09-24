@@ -1,6 +1,6 @@
-# Context Resolution Foundation Review — Initial Audit
+# Context Resolution Foundation Review — Foundation Correction Plan
 
-Status: **END-TO-END CODE AUDIT COMPLETE — invariant falsification pending; no runtime redesign merged**
+Status: **END-TO-END AUDIT COMPLETE — minimal contract refinement planned; no runtime change in this review**
 
 Tracks: #315
 
@@ -8,7 +8,7 @@ Baseline: `main@bf2040b7da29dde8ac6cd8bc1734dad16dadf48d`
 
 ## Purpose
 
-This document is the first durable artifact of #315. It maps the current executable Context Resolution path and records semantic-loss candidates before any implementation treatment.
+This document is the durable audit and implementation handoff for #315. It maps the current executable Context Resolution path, records the falsification evidence, and defines the smallest coherent correction sequence.
 
 It is intentionally diagnostic. A row marked `CONCERN` is not automatically a defect; it means the current behavior needs an explicit contract decision. `BLOCKER CANDIDATE` means the behavior can violate the proposed foundation invariants if no higher-level contract justifies it.
 
@@ -1206,11 +1206,11 @@ The repository already protects many of the safety properties discovered by this
 
 | Invariant | Current executable evidence | Coverage |
 |---|---|---|
-| N1 Need meaning survives planning input | QueryPlanningInput v1 round-trip tests + `test_query_planning_input_keeps_full_need_semantics_outside_query_signals` | **COVERED at input boundary** |
-| N2 textual form cannot erase authority | short natural-language/identifier tests exist; #315 adds qualified/sentence-shaped strict-xfail counterexamples | **KNOWN GAP** |
+| N1 Need meaning survives planning input | QueryPlanningInput v1 round-trip tests + `test_query_planning_input_round_trip_preserves_full_need_semantics` | **COVERED at input boundary** |
+| N2 textual form cannot erase authority | current planner tests cover selected forms, but the current Satisfaction API has no Need-owned proof predicate against which to state this property | **CONTRACT GAP**; define as Changeset A acceptance criterion rather than asserting planner output shape |
 | N3 scope cannot widen | scoped lifecycle/query-input and provider scope tests | **COVERED** |
-| N4 equivalent/related linguistic forms preserve semantic authority class | only selected short/identifier forms covered | **PARTIAL / GAP** |
-| N5 sibling/budget does not change canonical meaning | global budget tests + #315 default-batch test + strict-xfail tight-budget counterexample | **KNOWN GAP**; acquisition budget can currently erase the planner-carried proof basis |
+| N4 equivalent/related linguistic forms preserve semantic authority class | only selected short/identifier forms covered; semantic equivalence has no governed evaluator contract | **NEEDS CONTRACT/EVALUATOR EVIDENCE** |
+| N5 sibling/budget does not change canonical meaning | global budget tests show acquisition behavior; proof meaning is still planner-carried | **CONTRACT GAP**; after Changeset A, express as Satisfaction invariance under planner budgets |
 | P1 alias provenance explicit | P2 deterministic-planning tests | **COVERED** |
 | P2 planner inference cannot become Need authority | semantic-alignment tests reject planner/question/objective aliases | **COVERED** |
 | P3 observed repository cannot self-ground | Resolver/P6 semantic grounding regressions | **COVERED** |
@@ -1219,7 +1219,7 @@ The repository already protects many of the safety properties discovered by this
 | R1/R2 backend semantic fidelity explicit | backend-neutral Projection and capability checks exist | **GAP for query semantics**; no group/boolean semantic fidelity contract |
 | R3 retrieval relevance does not grant authority | dense-only/query-alignment/self-grounding tests | **COVERED** |
 | R4 backend DSL not canonical | adapter/backend boundaries and planner purity tests | **COVERED** |
-| R5 dense serializer semantic contract | deterministic serializer/replay + #315 lexical/dense asymmetry diagnostic | **CONFIRMED FIDELITY GAP**; dense intentionally/implicitly ignores planner weighting/group semantics and current capability metadata cannot report that detail |
+| R5 dense serializer semantic contract | deterministic serializer/replay plus direct code inspection of `ProjectionV3EmbeddingSerializer.serialize_query()` and lexical `typed_query_entries()` | **CONFIRMED FIDELITY GAP**; the provider contract cannot report which planner semantics each channel preserves |
 | E1 relation requires deterministic proof | canonical relation contracts + Resolver corroboration | **COVERED where extractor emits proof** |
 | E2/E5 language syntax does not redefine relation meaning | canonical `TestTargetEvidence` is neutral | **PARTIAL**; derivation coverage is narrow |
 | E3 filename/path similarity cannot manufacture relation | strict relation/corroboration behavior | **COVERED directionally** |
@@ -1233,47 +1233,336 @@ The repository already protects many of the safety properties discovered by this
 | C3 ContextProfile cannot alter authority | contract only; runtime rich profile not active | **NOT YET APPLICABLE / #303** |
 | C4 representation may vary without evidence identity change | #303 contract; no rich runtime treatment | **FUTURE TREATMENT TEST** |
 
-### What the new #315 test file intentionally does
+### #315 invariant-harness correction
 
-`tests/test_context_foundation_issue315.py` adds only high-value invariant probes that were missing from the existing suite:
+`tests/test_context_foundation_invariants.py` contains only properties that the current contracts can state without selecting a repair mechanism:
 
-1. ordinary natural-language Need subjects of increasing richness must retain a Need-owned semantic basis;
-2. the currently confirmed long/qualified counterexamples are `xfail(strict=True)` so they remain executable debt and turn into a failing `XPASS` if behavior changes accidentally without updating the decision;
-3. default batch planning must retain a Need-owned semantic basis for sibling short Needs;
-4. QueryPlanningInput must continue preserving the full canonical Need snapshot even when QueryPlan is lossy.
+1. `QueryPlanningInput` round-trips the complete canonical `ContextNeedSemantics` value;
+2. the lifecycle-to-Resolver `ContextResolutionRequirement` boundary preserves that value;
+3. provider-facing acquisition must distinguish otherwise-identical plans whose branch/group semantics differ. This remains one strict `xfail` against the existing boundary and does not prescribe a field name or backend syntax.
 
-Do not add tests that assume the future class name or force `SearchIntent.signal_groups`. Query fidelity tests should be specified after the minimum backend-neutral acquisition contract is chosen.
+The earlier planner-shape assertions were removed. Requiring one selected `context_need_semantic` signal, a subject quota, or survival under `max_query_signals=1` would prematurely make a particular QueryPlanning mechanism the architecture. The lexical/dense weighting comparison was also removed because it records an optimization choice rather than a foundation invariant.
 
-## Open decisions
+The three decisive Satisfaction properties cannot be stated faithfully with the current API because `EvidenceRequirement` has no Need-owned proof predicate. They are acceptance criteria for Changeset A:
 
-Do not implement these choices until the audit resolves them:
+1. two Needs with equivalent acquisition plans but different proof expectations can produce different Satisfaction results;
+2. one Need with different bounded query expansions produces the same Satisfaction result over the same evidence set;
+3. direct reference, independently observed identifier, governed association and canonical relationship proof do not depend on planner signal survival.
 
-- whether canonical Need meaning needs a first-class representation distinct from retrieval projection;
-- whether SearchIntent should evolve or be replaced/succeeded by a richer backend-neutral retrieval query contract;
-- whether `signal_groups` are acquisition semantics or Satisfaction-only semantics;
-- whether lexical OR broadening is canonical default or adapter behavior with reported fidelity;
-- what exactly is embedded for dense acquisition;
-- which planner provenance classes Satisfaction may consume;
-- whether signal budget should be per Need, batch-wide only for acquisition, or split into canonical-vs-expansion budgets;
-- how language-specific extractors prove canonical `tests/tested_by` relationships.
+## Foundation correction plan
 
-## Current decision
+### Decision
 
-**No runtime fix yet.**
+**`CONTRACT_REFINEMENT_REQUIRED`**
 
-T5–T10 are now materially audited. The evidence does **not** support a wholesale Context Resolution rewrite:
+The falsification work does not support a wholesale Context Resolution rewrite. The stable seams and safeguards at T5-T10 are usable. The defect is that the governed Need does not yet declare a replayable evidence-sufficiency contract, so native Satisfaction reconstructs part of that contract from a bounded acquisition plan. A second, independent gap exists where the provider-facing acquisition contract silently drops plan grouping semantics.
 
-- normalization is strong;
-- grounding/self-grounding protection is strong;
-- proof-dependency retention is strong;
-- Projection/post-projection gating is fail-closed.
+The correction must evolve the existing line:
 
-The principal foundation issue is now narrower and more concrete: **Need semantic ownership is not cleanly separated from QueryPlanning representation**, and fresh lifecycle execution still spans non-equivalent v2/v3 semantic regimes. Canonical relationship extraction has a separate coverage/generalization gap.
+```text
+ContextNeed.satisfaction
+  -> EvidenceRequirement
+  -> RequirementSatisfaction
+```
 
-The end-to-end code audit is now materially complete. The next step is to encode N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation. Those tests should falsify or confirm the proposed `CONTRACT_REFINEMENT_REQUIRED` decision and determine the smallest versioned evolution plus the v2->v3 native ownership boundary.
+`ContextQueryPlan` remains a bounded acquisition projection. It must not be the owner of the fact that Satisfaction is trying to prove.
 
-Possible final classifications remain:
+### Minimal contract diff
 
-- `FOUNDATION_COMPATIBLE`
-- `CONTRACT_REFINEMENT_REQUIRED`
-- `FOUNDATION_REWORK_REQUIRED`
+#### 1. Closed Need-owned proof expectations
+
+Add one small immutable value object, provisionally named `EvidenceProofExpectation`, under `agentsorch.context.resolution`. A separate value object is justified because the same validated semantic unit must be:
+
+- persisted inside native `ContextNeed`;
+- compiled losslessly into `EvidenceRequirement`;
+- fingerprinted and replayed independently of QueryPlanning;
+- recorded in `RequirementSatisfaction` without duplicating variant validation across the three owners.
+
+This is a closed sum type, not a Boolean rule language. Version 1 permits exactly one proof kind per expectation:
+
+```text
+id: stable local identifier
+kind:
+  governed_reference
+  observed_identifier
+  governed_need_association
+  canonical_relationship
+  bounded_semantic_criterion
+
+governed_reference:
+  source_ref and/or artifact_ref
+
+observed_identifier:
+  identifier + identifier_kind
+
+governed_need_association:
+  association_kind + permitted_source_types
+
+canonical_relationship:
+  relation_type + target identity + minimum witness policy
+
+bounded_semantic_criterion:
+  criterion text/value + evaluator id/version + normalization version
+```
+
+The list is an explicit set of alternatives: one candidate proves at least one declared expectation. There is no nesting, `NOT`, arbitrary field access or provider syntax. Existing `knowledge_type`, capabilities, scope, authority/trust/currentness and grounding checks remain conjunctive eligibility conditions; they are not standalone semantic proof.
+
+`bounded_semantic_criterion` is allowed only when the lifecycle declares a deterministic governed evaluator/version. Plain free-form `subject`, `question` or `objective` does not silently become such a predicate.
+
+| Proof kind / constraint | Creator and provenance | Resolver validation and false-positive control | Replay, HumanInput and Projection |
+|---|---|---|---|
+| `governed_reference` | lifecycle deriver copies an approved SourceArtifact/Artifact/ContextReference identity, revision and checksum | exact canonical identity plus existing authority/currentness/scope checks; text mention and retrieval rank are insufficient | persisted identity is replayed; HumanInput cannot impersonate the referenced Artifact; selected evidence and identity/support refs enter retention closure |
+| `observed_identifier` | lifecycle deriver copies a governed structural identifier from stage scope, ImplementationUnit or approved handoff | candidate must independently observe the identifier through typed source evidence; planner echo and self-observation remain rejected | persisted identifier/normalizer version is replayed; HumanInput may report it only through an authorized Need association, not as an automatic source observation; observation witnesses are retained |
+| `governed_need_association` | lifecycle/state transition records an explicit association, including `ReusableEvidenceNeedAssociation` or `HumanInput.context_need_id`, with causal provenance | exact Need id, permitted source type, policy and governed association record are required; textual similarity cannot create the association | association event is replayed; this is the proof form through which authorized HumanInput can satisfy; candidate and association/support refs are retained |
+| `canonical_relationship` | lifecycle deriver declares expected neutral relation/target from governed work; repository extractors emit candidate relation witnesses | exact canonical relation type/target plus corroborating witnesses/current revision; filename/path/import-only similarity is rejected | persisted expectation and canonical witnesses replay; HumanInput may only supply a governed association to reviewed relationship evidence; candidate, target and witness refs are retained atomically |
+| `bounded_semantic_criterion` | lifecycle/ArtifactContract declares criterion plus deterministic evaluator and normalization versions | evaluator must produce candidate-specific `QueryMatchEvidence`; scores/ranks alone cannot prove it and authority/grounding gates still apply | criterion/evaluator versions replay; HumanInput can satisfy only through an explicit governed association allowed by policy; match and supporting evidence refs are retained |
+| knowledge type/capability | Stage/ArtifactContract declares eligibility constraints | exact neutral type/capability evidence is necessary but cannot alone prove the concrete Need | existing mapping/replay remains; HumanInput must expose permitted type/capability; selected candidate retains the evidence source |
+
+#### 2. Evolution of existing contracts
+
+Evolve, rather than replace:
+
+- `ContextNeedSatisfactionRequirements`: add required `proof_expectations` for the new native schema;
+- `EvidenceRequirement`: add `proof_contract_version` and the same typed `proof_expectations`;
+- `RequirementSatisfaction`: add `proof_status`, `matched_proof_expectation_ids` and `proof_evidence_refs`;
+- `ContextResolutionReport`: carry the proof contract/result and provider translation-fidelity records in its next schema version.
+
+`proof_status` is `proven`, `not_proven` or `inconclusive`. `satisfied` remains the compatibility summary and is true only for `proven` decisions that also pass every existing eligibility gate. Free-form Needs without an executable proof expectation return `inconclusive` and remain unresolved; they do not become false facts and do not execute silently.
+
+The evaluator consumes `EvidenceRequirement.proof_expectations` directly. `ContextQueryPlan`, planner provenance, query rank and backend score may explain discovery and candidate-specific alignment, but cannot define or broaden the accepted proof alternatives. `QueryMatchEvidence` can support a declared `bounded_semantic_criterion`; it still cannot grant source authority, trust or grounding.
+
+#### 3. Schema and compatibility
+
+Introduce `ContextNeed` schema v4. Do not reinterpret persisted v3 data:
+
+- v2 stays on the existing explicit compatibility path;
+- v3 remains readable and replayable under its original planner-mediated semantics;
+- v4 requires typed semantics and a non-empty proof contract, unless it explicitly declares deterministic automatic evaluation unsupported;
+- mixed versions in one native resolution batch remain a boundary failure;
+- new lifecycle definitions use v4 after Changeset B; historical events retain their recorded version and evaluator path.
+
+`EvidenceRequirement` accepts an absent proof contract only for v2/v3 compatibility callers. Native v4 construction rejects absence. The report schema moves from v2 to v3 when `proof_status` and translation fidelity are persisted; the existing v2 reader/upcast maps historical `satisfied=true` to `proven` and historical `satisfied=false` to `inconclusive` with `proof_contract_version=legacy`, without inventing a v4 proof expectation.
+
+#### 4. Determinism, provenance and replay
+
+The v4 Need record persists:
+
+- canonical proof expectations in stable order;
+- derivation policy id/version;
+- exact governed input refs with revision/checksum;
+- canonical derivation-input fingerprint;
+- proof-contract fingerprint.
+
+Stable identity is computed from the canonical mappings, not Python object identity or current provider configuration. Replay reads the persisted Need and proof contract. It does not rederive them under a newer lifecycle policy. A re-derivation tool may compare fingerprints, but cannot mutate historical meaning.
+
+### Native Need derivation ownership
+
+Create one lifecycle-owned pure derivation component, provisionally `NativeContextNeedDeriver`, outside `ContextResolver` and QueryPlanning. Its placement should be a focused lifecycle/context module, called by `ConfiguredLifecycleRuntime._resolve_context` before planning.
+
+Governed inputs are:
+
+- versioned `StageDefinition` and its declared context requirements;
+- `StageInstance` identity and scope;
+- current `ImplementationUnit` and `ImplementationUnitSet` refs/checksums;
+- applicable approved `ArtifactContract` semantic knowledge requirements;
+- governed `ImplementationUnitContext`, `SourceArtifact` and other upstream Artifact refs plus declared Need associations;
+- current canonical state revision and any typed unresolved gap refs.
+
+`RoleProfile` may contribute preferences or capability constraints already authorized by the stage. It does not own Need meaning. Provider results, Ground Truth, benchmark labels, runtime ContextProfile, BM25/vector scores and planner output are forbidden derivation inputs.
+
+Derivation output is a complete persisted v4 `ContextNeed` with proof expectations and fingerprints. New lifecycle definitions must declare typed native Need derivation inputs or fail with `native_context_need_derivation_unavailable`. Absence of an `ImplementationUnit` must no longer silently select v2 for newly authored lifecycle versions. Legacy lifecycle/config versions that expose only `context_need_kinds` continue to select the named v2 compatibility path.
+
+This preserves the validity of #43: v2 was a valid incremental foundation. Changeset B is an explicit later migration, not a claim that #43 should have implemented v4.
+
+### Acquisition fidelity
+
+`QuerySignalGroup` is acquisition semantics because its contract distinguishes conjunction within a group and alternatives across plan groups. It must survive to the provider boundary or be reported as degraded. It ceases to be a Satisfaction authority after Changeset A.
+
+Evolve `SearchIntent` to a versioned provider-neutral contract that also carries `signal_groups`. No nested query AST is required: the existing two-level group shape is sufficient. Signal provenance may accompany the request for audit and safe translation, but providers cannot promote planner inference to authority.
+
+Add a small `SearchTranslationFidelity` result because `SearchIntent` describes requested meaning while fidelity describes adapter behavior. Per channel it records:
+
+```text
+translator id/version
+status: exact | equivalent | partial | unsupported
+preserved feature/group ids
+degraded or unsupported feature/group ids
+reason codes
+translation fingerprint
+```
+
+Request policy decides whether `partial` is permitted for high-recall acquisition or fails closed. The status is persisted with the provider attempt.
+
+- lexical adapters may translate typed signals and supported `all`/`any` groups exactly or equivalently; any intentional broadening is `partial`, not silent;
+- dense serialization may preserve ordered values and type partitions while reporting conjunction, priority, required/protected and group semantics as partial/unsupported;
+- hybrid resolution records each channel's fidelity independently, then performs the existing RRF over returned ranks. Fusion does not upgrade channel fidelity and does not repair semantic loss.
+
+The exact backend DSL remains adapter-local. No Solr/OpenSearch/vector field enters a canonical contract.
+
+### Canonical relationship generalization
+
+Preserve the canonical relationship model and widen only evidence derivation. Language-specific extractors emit the existing neutral relationship shape with:
+
+- canonical source and target identity;
+- relation type such as `tests`/`tested_by`;
+- witnessed import/reference location;
+- executable use location and use kind;
+- repository revision/checksum and extractor version;
+- confidence derived from deterministic proof, not filenames.
+
+Initial extractor coverage:
+
+- JavaScript/TypeScript: static import, dynamic import, require, followed by call/instantiate/reference in executable test code;
+- Python: import/from-import followed by call, construction, fixture/use or assertion path;
+- Dart: import followed by executable symbol use;
+- Java: import or resolved type/member reference followed by executable test use.
+
+Negative cases are import without executable use, filename/path similarity, comments/strings and stale/unresolved symbols. `ContextResolver` continues to consume canonical relationships and corroborating witness refs only; it remains language-neutral.
+
+### Query-quality hypotheses after decoupling
+
+These findings do not belong to the foundation correction implementation:
+
+| Hypothesis | Classification | Required evidence before change |
+|---|---|---|
+| subject, question and objective compete in one bounded planner pool | `CONTRACT CONTRADICTION` today because the pool also carries proof; after Changeset A it becomes a `QUERY-QUALITY HYPOTHESIS` | fixed proof contracts; recall/precision and per-role signal-survival measurements |
+| multiword `semantic` signals become strict lexical phrases | `QUERY-QUALITY HYPOTHESIS` | controlled lexical and hybrid ablation over fixed Needs/corpora |
+| priority is represented in both `weight` and the priority multiplier | `NEEDS EVIDENCE` / `QUERY-QUALITY HYPOTHESIS` | calibrated rank comparison and documented intended curve |
+| `protected`/`required` changes lexical rank although docs call protection a slot policy | `CONTRACT CONTRADICTION` | product decision: retention only or retention plus preference; then focused tests |
+| dense serialization ignores weight, priority, protected/required and groups | `CONTRACT CONTRADICTION` because loss is silent; whether dense must implement each feature is `NEEDS EVIDENCE` | Changeset C fidelity records plus retrieval evaluation by feature |
+
+Do not tune budgets, ranking, aliases, BM25, embeddings, hybrid weights or RRF while Changesets A-C establish the ownership boundaries.
+
+## Implementation changesets
+
+### Changeset A — Need Satisfaction Contract
+
+**Depends on:** none. **Can run in parallel with:** design/prototype work for C, but must land before B switches native creation.
+
+**Primary files/symbols:**
+
+- `src/agentsorch/context/resolution.py`: `ContextNeedSatisfactionRequirements`, new `EvidenceProofExpectation`, `ContextResolutionRequirement`, `RequirementSatisfaction`, `evaluate_need_evidence`, `evaluate_requirement_satisfaction`, grounding/proof helpers;
+- `src/agentsorch/models.py`: `EvidenceRequirement` mapping;
+- `src/agentsorch/lifecycle/configured.py`: `ContextNeed.resolution_requirement`;
+- `docs/schemas/v4/context-need.schema.json` and report schema/upcast;
+- contract and Resolver invariant tests.
+
+**Risks:** accidentally treating eligibility as proof; changing v2/v3 replay; allowing query similarity to grant authority; losing supporting refs during Projection.
+
+**Acceptance criteria:**
+
+1. two v4 Needs with the same/equivalent QueryPlan and different proof expectations can reach different Satisfaction decisions over the same candidates;
+2. one v4 Need evaluated over the same candidates has the same decision under different query expansions, aliases, budgets and sibling batching;
+3. direct reference, observed identifier, governed association and canonical relationship proofs work when the corresponding planner signal is absent;
+4. dense-only relevance without declared proof remains unresolved;
+5. free-form prose without a governed evaluator is `inconclusive` and a required Need blocks execution;
+6. proof expectation/result/fingerprint round-trip, replay deterministically and retain all supporting refs through Projection;
+7. v2 and v3 fixtures remain readable and retain their recorded evaluation regime.
+
+**Does not change:** QueryPlanning, providers, ranking, fusion, relationship extraction or Projection policy.
+
+### Changeset B — Native Need Derivation
+
+**Depends on:** A.
+
+**Primary files/symbols:**
+
+- new focused lifecycle/context derivation module with `NativeContextNeedDeriver`;
+- `src/agentsorch/lifecycle/configured.py`: `ConfiguredLifecycleRuntime._resolve_context`, lifecycle config parsing and version dispatch;
+- StageDefinition/ArtifactContract schema and canonical docs;
+- persistence/replay tests for v4 Need records.
+
+**Risks:** inventing proof from free-form config; deriving from mutable provider state; destabilizing Need ids across replay; silently migrating legacy histories.
+
+**Acceptance criteria:**
+
+1. scoped and unscoped newly authored lifecycle definitions derive persisted v4 Needs from declared governed inputs;
+2. identical canonical inputs and policy versions produce identical Need ids/fingerprints;
+3. input revision/checksum or proof-policy changes produce an auditable new derivation;
+4. replay does not call the deriver or adopt newer policy;
+5. missing native declarations fail explicitly rather than falling into v2;
+6. legacy lifecycle versions and persisted v2/v3 histories stay on named compatibility paths; mixed native batches fail closed.
+
+**Does not change:** Resolver proof rules beyond A, provider acquisition, RRF, Projection or ContextProfile.
+
+### Changeset C — Acquisition Fidelity
+
+**Depends on:** A for final separation of proof from acquisition. Contract work may proceed in parallel with B.
+
+**Primary files/symbols:**
+
+- `src/agentsorch/knowledge/search.py`: versioned `SearchIntent`, `KnowledgeSearchProvider`, new `SearchTranslationFidelity`;
+- `src/agentsorch/knowledge/backends/solr.py`, `opensearch.py`, vector adapters;
+- `src/agentsorch/knowledge/embedding.py`;
+- `src/agentsorch/context/resolution.py`: provider-result/report persistence only;
+- provider contract/fidelity tests, including `test_provider_facing_acquisition_distinguishes_query_group_semantics`.
+
+**Risks:** pretending broad OR is exact; forcing vector channels to claim Boolean fidelity they cannot provide; leaking backend DSL into core; treating fidelity as Satisfaction authority.
+
+**Acceptance criteria:**
+
+1. plans that differ only in material group semantics remain distinguishable at the provider boundary;
+2. every adapter reports exact/equivalent/partial/unsupported per requested feature with stable reason codes;
+3. lexical broadening and dense flattening are explicit and replayable;
+4. request policy deterministically accepts/rejects partial fidelity;
+5. hybrid reports both channel translations and unchanged RRF provenance;
+6. provider fidelity cannot change RequirementSatisfaction for fixed Need proof and candidate evidence.
+
+**Does not change:** ranking formulas, field boosts, embedding model/text policy, aliases, budgets, RRF constants or proof semantics.
+
+### Changeset D — Canonical Relationship Generalization
+
+**Depends on:** A for direct proof-expectation consumption. Extractors can be implemented in parallel with B/C after canonical fixtures are fixed.
+
+**Primary files/symbols:**
+
+- `src/agentsorch/knowledge/repository/evidence.py`: replace the narrow `_derive_test_targets` implementation with language-specific derivation behind the same canonical output;
+- projection/index adapters only where required to preserve the canonical relation and witnesses;
+- Resolver relationship tests and language fixture suites.
+
+**Risks:** import-only false positives; language-specific fields escaping into Resolver; stale symbol resolution; witness loss during normalization/Projection.
+
+**Acceptance criteria:**
+
+1. JS/TS, Python, Dart and Java fixtures emit the same canonical relation semantics;
+2. each positive has deterministic import/reference plus executable-use proof and revision provenance;
+3. import-only, filename similarity, comments and unresolved symbols remain negative;
+4. Resolver code and proof vocabulary contain no language-specific branches;
+5. all relationship witness refs survive normalization, Satisfaction and Projection.
+
+**Does not change:** ranking, query planning, fusion or the canonical relationship meaning.
+
+### Changeset E — Query Quality Optimization
+
+**Depends on:** A and C; begins only after fixed proof contracts and fidelity telemetry exist.
+
+**Primary files/symbols:** planner strategies, lexical query compiler, dense serializer and controlled evaluation harness as justified by measured results.
+
+**Risks:** benchmark overfitting; confusing recall with proof; changing several ranking variables at once; using Ground Truth at runtime.
+
+**Acceptance criteria:** predeclared corpora/Needs, isolated ablations, fixed proof outcomes, retrieval recall/precision/latency reporting, and no regression to grounding or authority invariants.
+
+**Does not change:** Need proof ownership, Resolver authority rules, Ground Truth boundary, Projection, canonical relationships or RRF unless a separate evidence-backed decision explicitly scopes it.
+
+## Implementation order
+
+| Horizon | Work |
+|---|---|
+| **NOW** | Changeset A contract/schema/reader design and invariant tests; retain this audit's provider-group xfail |
+| **NEXT** | land A, then Changeset B native derivation and explicit version routing |
+| **PARALLEL** | after A contract freezes, C acquisition fidelity and D extractor fixtures/implementations may proceed independently |
+| **LATER** | Changeset E controlled query-quality evaluation and any evidence-backed tuning |
+| **BLOCKED** | automatic deterministic Satisfaction for arbitrary free-form prose until a governed evaluator contract exists; claiming exact provider semantics where an adapter cannot preserve them |
+
+## Components to preserve
+
+- Projection v3 evidence identity, bounded retention, dependency closure and post-projection re-evaluation;
+- backend-neutral RRF and its channel/rank provenance;
+- normalization of identity, revision, checksum, capabilities, observations, relationships and query matches;
+- grounding, self-grounding rejection, independent observation and authority/trust/currentness gates;
+- canonical relationship contracts and corroborating witness retention;
+- P6 follow-up preservation of protected/required signals and groups while adding bounded observed pivots;
+- Ground Truth as evaluator-only data;
+- ContextProfile outside this correction.
+
+No contrary runtime evidence was found that requires removing these components. Their known limitations are explicit scope/coverage or acquisition-fidelity gaps, not evidence that their core contract is unsound.
