@@ -157,3 +157,21 @@ These slices produce evidence only. Productionization should follow only after
 operational behavior, version pinning, security/provenance requirements, and
 repeated corpora are evaluated. A later `query_graph` arm should be added only
 if the bounded trace_path treatment leaves a structural hypothesis unresolved.
+
+
+### query_graph multi-hop
+
+Issue #309 adds a bounded Cypher arm that discovers seed symbols through BM25,
+then traverses the Codebase Memory CALLS graph up to two hops in both inbound
+and outbound directions:
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=query_graph \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
+
+This arm is limited to four BM25-discovered seed symbols, CALLS depth 1..2, and
+80 visible Cypher rows per query. Ground Truth is never used to construct the
+seed or Cypher expression.
