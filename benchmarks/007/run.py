@@ -63,7 +63,7 @@ def main() -> int:
     parser.add_argument("--cbm-binary", required=True)
     parser.add_argument(
         "--arm",
-        choices=("semantic", "bm25", "trace", "query_graph", "search_code"),
+        choices=("semantic", "bm25", "trace", "query_graph", "search_code", "enrich"),
         default="semantic",
     )
     args = parser.parse_args()
@@ -133,6 +133,7 @@ def main() -> int:
             "trace": "codebase-memory.search_graph.bm25+trace_path",
             "query_graph": "codebase-memory.search_graph.bm25+query_graph",
             "search_code": "codebase-memory.search_code",
+            "enrich": "codebase-memory.search_graph.bm25+get_code_snippet+get_file_outline",
         }[args.arm]
         controls["codebase_memory_representation"] = (
             "tree-sitter-plus-hybrid-lsp-persistent-knowledge-graph"
@@ -175,6 +176,7 @@ def main() -> int:
                 "not AgentsOrch Projection v3"
             ),
             "graph_expansion": args.arm in {"trace", "query_graph"},
+            "native_enrichment": args.arm == "enrich",
             "allowed_tools": (
                 ["index_repository", "search_graph", "trace_path"]
                 if args.arm == "trace"
@@ -184,7 +186,16 @@ def main() -> int:
                     else (
                         ["index_repository", "search_code"]
                         if args.arm == "search_code"
-                        else ["index_repository", "search_graph"]
+                        else (
+                            [
+                                "index_repository",
+                                "search_graph",
+                                "get_code_snippet",
+                                "get_file_outline",
+                            ]
+                            if args.arm == "enrich"
+                            else ["index_repository", "search_graph"]
+                        )
                     )
                 )
             ),
