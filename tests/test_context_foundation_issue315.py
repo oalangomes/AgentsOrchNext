@@ -11,7 +11,10 @@ from dataclasses import replace
 
 import pytest
 
-from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
+from agentsorch.context.query.strategies import (
+    DeterministicQueryPlanningConfig,
+    DeterministicQueryPlanningStrategy,
+)
 from agentsorch.context.resolution import (
     ContextNeedScope,
     ContextNeedSatisfactionRequirements,
@@ -189,10 +192,7 @@ def test_retrieval_budget_cannot_erase_need_owned_semantic_proof_basis() -> None
         ),
     )
     plan = DeterministicQueryPlanningStrategy(
-        config=__import__(
-            "agentsorch.context.query.strategies",
-            fromlist=["DeterministicQueryPlanningConfig"],
-        ).DeterministicQueryPlanningConfig(max_query_signals=1)
+        config=DeterministicQueryPlanningConfig(max_query_signals=1)
     ).plan(planning_input)
 
     assert any(
