@@ -21,12 +21,17 @@ from agentsorch.context.resolution import (
 from agentsorch.knowledge.search import SearchIntent
 
 
-def _planning_input(subject: str, *, need_id: str = "need-foundation") -> QueryPlanningInput:
+def _planning_input(
+    subject: str,
+    *,
+    need_id: str = "need-foundation",
+    question: str | None = None,
+) -> QueryPlanningInput:
     return QueryPlanningInput(
         context_need_ref=need_id,
         need_semantics=ContextNeedSemantics(
             subject=subject,
-            question=f"Find governed evidence for {subject}",
+            question=question or f"Find governed evidence for {subject}",
             scope=ContextNeedScope(scope_ref="stage:foundation"),
             satisfaction=ContextNeedSatisfactionRequirements(
                 minimum_relevant=1,
@@ -163,3 +168,34 @@ def test_provider_facing_acquisition_distinguishes_query_group_semantics() -> No
     alternative_intent = _search_intent_from_plan(alternative)
 
     assert original_intent.to_mapping() != alternative_intent.to_mapping()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#315: retrieval signal budget/question expansion can currently erase "
+        "the Need-owned semantic basis used by Satisfaction"
+    ),
+)
+def test_retrieval_budget_cannot_erase_need_owned_semantic_proof_basis() -> None:
+    """Acquisition budget may reduce breadth, never the semantic fact to be proved."""
+
+    planning_input = _planning_input(
+        "checkout authorization",
+        need_id="need-budget-invariance",
+        question=(
+            "Locate authorization enforcement boundaries and checkout command "
+            "integration behavior"
+        ),
+    )
+    plan = DeterministicQueryPlanningStrategy(
+        config=__import__(
+            "agentsorch.context.query.strategies",
+            fromlist=["DeterministicQueryPlanningConfig"],
+        ).DeterministicQueryPlanningConfig(max_query_signals=1)
+    ).plan(planning_input)
+
+    assert any(
+        item.knowledge_kind == "context_need_semantic"
+        for item in plan.signal_provenance
+    )
