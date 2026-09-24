@@ -157,3 +157,17 @@ These slices produce evidence only. Productionization should follow only after
 operational behavior, version pinning, security/provenance requirements, and
 repeated corpora are evaluated. A later `query_graph` arm should be added only
 if the bounded trace_path treatment leaves a structural hypothesis unresolved.
+
+### Native semantic tokens
+
+Issue #317 adds a semantic treatment aligned with Codebase Memory's native
+identifier tokenizer. Existing planner terms are split deterministically on
+camelCase, snake_case and non-alphanumeric boundaries before being passed to
+`semantic_query`; no Ground Truth vocabulary is introduced.
+
+    BENCHMARK_CODEBASE_MEMORY_ARM=semantic_tokens \
+    CODEBASE_MEMORY_BINARY=codebase-memory-mcp \
+      bash benchmarks/007/run.sh \
+      ~/projetos/GitHub/NeuroTrack_MS \
+      .venv/bin/python \
+      80
