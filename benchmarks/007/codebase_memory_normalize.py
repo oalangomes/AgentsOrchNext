@@ -302,6 +302,8 @@ def search_argument_set(
         return [_bm25_arguments(intent, project=project, raw_limit=raw_limit)]
     if arm == "semantic_tokens":
         return [_semantic_token_arguments(intent, project=project, raw_limit=raw_limit)]
+    if arm == "semantic_rrf":
+        return _semantic_rrf_arguments(intent, project=project, raw_limit=raw_limit)
     if arm != "semantic":
         raise ValueError(f"unsupported Codebase Memory benchmark arm: {arm!r}")
     return [_search_arguments(intent, project=project, raw_limit=raw_limit)]
@@ -536,6 +538,86 @@ def normalize_semantic_cosine_payload(payload: object) -> dict[str, object]:
     return {"rows": rows}
 
 
+def _semantic_rrf_arguments(
+    intent: SearchIntent,
+    *,
+    project: str,
+    raw_limit: int,
+) -> list[dict[str, object]]:
+    tokens = semantic_atomic_tokens(intent)
+    return [
+        {
+            "project": project,
+            "limit": raw_limit,
+            "semantic_limit": raw_limit,
+            "max_output_tokens": 20000,
+            "format": "json",
+            "semantic_query": [token],
+        }
+        for token in tokens
+    ]
+
+
+def rrf_fuse_search_payloads(
+    payloads: list[dict[str, object]],
+    *,
+    k: int = 60,
+) -> dict[str, object]:
+    fused: dict[str, dict[str, object]] = {}
+    for payload in payloads:
+        for rank, row in enumerate(_candidate_rows(payload), start=1):
+            source = _canonical_source_ref(row) or ""
+            qn = str(row.get("qualified_name", row.get("qn", ""))).strip()
+            name = str(row.get("name", "")).strip()
+            identity = f"{source}|{qn or name}".casefold()
+            if not identity.strip("|"):
+                continue
+            contribution = 1.0 / (k + rank)
+            native_score = row.get("score")
+            current = fused.get(identity)
+            if current is None:
+                current = {
+                    "row": dict(row),
+                    "rrf_score_raw": 0.0,
+                    "native_score": (
+                        float(native_score)
+                        if isinstance(native_score, (int, float))
+                        and not isinstance(native_score, bool)
+                        and math.isfinite(float(native_score))
+                        else None
+                    ),
+                }
+                fused[identity] = current
+            current["rrf_score_raw"] = float(current["rrf_score_raw"]) + contribution
+            if (
+                isinstance(native_score, (int, float))
+                and not isinstance(native_score, bool)
+                and math.isfinite(float(native_score))
+            ):
+                previous = current.get("native_score")
+                if previous is None or float(native_score) > float(previous):
+                    current["native_score"] = float(native_score)
+
+    ordered = sorted(
+        fused.values(),
+        key=lambda item: (
+            -float(item["rrf_score_raw"]),
+            str(item["row"].get("file", item["row"].get("file_path", ""))),
+            str(item["row"].get("qualified_name", item["row"].get("qn", ""))),
+        ),
+    )
+    max_rrf = max((float(item["rrf_score_raw"]) for item in ordered), default=1.0)
+    rows: list[dict[str, object]] = []
+    for rank, item in enumerate(ordered, start=1):
+        row = dict(item["row"])
+        row["native_score"] = item.get("native_score")
+        row["rrf_score_raw"] = item["rrf_score_raw"]
+        row["rrf_rank"] = rank
+        row["score"] = float(item["rrf_score_raw"]) / max_rrf if max_rrf > 0 else 0.0
+        rows.append(row)
+    return {"rows": rows}
+
+
 def _semantic_token_arguments(
     intent: SearchIntent,
     *,
@@ -635,6 +717,12 @@ def _alignment_score(
     rank: int,
     raw_count: int,
 ) -> tuple[float, str]:
+    if "rrf_score_raw" in row:
+        value = row.get("score")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            score = float(value)
+            if math.isfinite(score):
+                return max(0.0, min(1.0, score)), "rrf_normalized"
     value = row.get("score")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         score = float(value)
