@@ -1,6 +1,6 @@
 # Context Resolution Foundation Review — Initial Audit
 
-Status: **DEEPENED AUDIT — T5–T10 reviewed; no runtime redesign decision yet**
+Status: **END-TO-END CODE AUDIT COMPLETE — invariant falsification pending; no runtime redesign merged**
 
 Tracks: #315
 
@@ -437,6 +437,126 @@ At this point the evidence is leaning toward **`CONTRACT_REFINEMENT_REQUIRED` ra
 
 This is still an interim classification until invariant tests attempt to falsify it.
 
+## Finding F-019 — Projection v3 is truthful and backend-neutral, but intentionally incomplete
+
+**Status: FOUNDATION-COMPATIBLE REPRESENTATION BOUNDARY / CAPABILITY GAPS EXPLICIT**
+
+`ProjectionV3Compiler` compiles one canonical `KnowledgeDocument` into a deterministic backend-neutral record shared by Solr, OpenSearch and Qdrant. It exposes:
+
+- source/repository/revision/path/chunk/checksum identity;
+- knowledge type and technical role;
+- symbols/types/tokens;
+- exact/content identifiers and path channels;
+- route facts;
+- imports and manifest dependencies;
+- canonical relation type/target/token pairs;
+- code documentation text;
+- structural tokens;
+- canonical payload for lossless hydration.
+
+The relation projection is conservative: `_canonical_relations()` only normalizes explicit canonical facts already present in `KnowledgeEvidence` (`calls`, `references`, `imports`, `depends_on`, `tests`, semantic relations and manifest dependencies). Projection does not invent richer relations from proximity or names.
+
+The existing representation-readiness audit (#187) also explicitly classifies richer concepts as `EXACT_TYPED`, `DERIVABLE_STRUCTURAL`, `QUERY_HINT_ONLY`, `REPOSITORY_POLICY_DEPENDENT` or `UNAVAILABLE`. Examples of truthful current gaps include public/export visibility, generic API-contract semantics, architecture/requirement/runbook typing, event/entrypoint projection and test subtypes.
+
+This is the correct architectural behavior: **absence remains absence** instead of parsing hidden `canonical_payload` fields or promoting filenames/path words into canonical truth.
+
+Therefore the current index/projection shape is not evidence that the entire retrieval representation is complete, but it is a strong foundation boundary. Gaps should be addressed at the canonical extractor/projection capability that owns the missing fact, not by backend-specific query tricks.
+
+Combined with F-009, the current problem is best separated as:
+
+`query/Need semantic preservation` = contract issue
+
+`missing canonical structural fact` = extractor/projection capability issue
+
+`backend translation` = fidelity issue
+
+Do not collapse these into one retrieval tuning problem.
+
+## Finding F-020 — Follow-up refinement preserves prior Need intent and does not promote inference to authority
+
+**Status: FOUNDATION-COMPATIBLE / KEEP, inherits the initial-plan weakness**
+
+P6 follow-up is substantially safer than a fresh replanning loop.
+
+`_follow_up_planning_input()`:
+
+- starts from the prior `QueryPlanningInput` via `replace`, therefore retaining the same `need_semantics`, requested identifiers, explicit refs and governed refs;
+- admits only typed identifier observations from candidates causally associated with that Need;
+- requires source-native identifier evidence from the candidate itself;
+- rejects generic/untyped observations and duplicate pivots;
+- records source_ref and pass index;
+- increments pass_index and preserves prior evidence refs.
+
+`_bounded_plan()` explicitly treats follow-up as refinement, not fresh semantic planning. `_deterministic_successor_pairs()`:
+
+- preserves prior signals;
+- allows grounding upgrades only when knowledge kind/source identity are unchanged;
+- makes requested identifiers, explicit refs, governed artifacts, observed repository signals and `context_need_semantic` signals mandatory prior state;
+- preserves every prior `all` group;
+- admits only bounded new `observed_repository` signals from the fresh deterministic pass;
+- prevents the larger single-Need follow-up window from replacing prior Need-owned semantics with new planner phrases.
+
+Governed internal inference is also bounded epistemically:
+
+- proposed observed terms must be a subset of actual allowed observed repository terms;
+- semantic aliases are provider-independent text only;
+- aliases are persisted as `knowledge_kind=planner_inferred_alias`, `grounding=ungrounded`;
+- they cannot become `context_need_semantic` merely because inference proposed them;
+- deterministic fallback is persisted/replayed rather than silently changing behavior.
+
+Signal groups are remapped across successors; new observed pivots remain explicit observed branches and inference aliases fall into a separate inference branch.
+
+This means P6 **does not appear to create the semantic-authority defect** found in F-010/F-018. It preserves whatever authoritative semantic basis existed in the initial plan.
+
+The important limitation is therefore inherited:
+
+> if the initial plan failed to preserve a lossless Need-owned semantic basis, follow-up deliberately preserves that weak basis rather than repairing/reinterpreting it.
+
+That is correct for replay/authority safety. The fix belongs before/at initial Need semantic compilation, not in P6 inference.
+
+## End-to-end audit classification before invariant testing
+
+| Area | Classification | Action |
+|---|---|---|
+| fresh Need derivation / v2-v3 ownership | **CONTRACT_REFINEMENT_REQUIRED** | define one native v3 derivation owner for new work; preserve v2 historical compatibility |
+| Need semantic basis vs QueryPlanning | **CONTRACT_REFINEMENT_REQUIRED** | separate lossless Need-owned meaning from lossy retrieval projection |
+| QueryPlan -> SearchIntent | **CONTRACT_REFINEMENT_REQUIRED / FIDELITY GAP** | decide required acquisition structure and make semantic degradation explicit |
+| lexical query formulation | **REVIEW UNDER REFINED CONTRACT** | broad OR may remain a valid high-recall translation if fidelity is explicit |
+| dense query serialization | **REVIEW UNDER REFINED CONTRACT** | define semantic input before changing serializer/model |
+| index / Projection v3 | **FOUNDATION-COMPATIBLE / KEEP** | preserve truthful typed projection; evolve only proven representation gaps |
+| hybrid/RRF fusion | **FOUNDATION-COMPATIBLE / KEEP** | no tuning during foundation correction |
+| SearchResult normalization | **FOUNDATION-COMPATIBLE / KEEP** | regression guard |
+| canonical relationship model | **FOUNDATION-COMPATIBLE** | keep contract |
+| relationship extractor coverage | **CAPABILITY GENERALIZATION GAP** | generalize proof derivation separately, without weakening relation semantics |
+| grounding / self-grounding | **FOUNDATION-COMPATIBLE / KEEP** | strong regression guard |
+| RequirementSatisfaction semantic ownership | **CONTRACT_REFINEMENT_REQUIRED** | consume explicit Need-owned proof semantics, not accidental planner representation |
+| proof-dependency retention | **FOUNDATION-COMPATIBLE / KEEP** | regression guard |
+| Projection / post-projection gate | **FOUNDATION-COMPATIBLE / KEEP** | preserve fail-closed behavior |
+| P6 follow-up / governed inference | **FOUNDATION-COMPATIBLE / KEEP** | preserve refinement/replay rules; inherit corrected initial semantic basis later |
+| ContextProfile runtime | **PARKED** | resume after foundation semantics are corrected/proven |
+
+### Architectural direction supported by the audit
+
+The audit now supports a **refinement**, not a rewrite:
+
+```text
+ContextNeed
+  -> explicit Need-owned semantic proof basis      # lossless, authority-bearing
+  -> Retrieval Projection / QueryPlanning         # bounded/lossy allowed, no authority creation
+       -> backend-neutral acquisition semantics
+       -> backend translation + explicit fidelity
+       -> candidates
+  -> Resolver / RequirementSatisfaction
+       compares candidate proof against Need-owned basis
+  -> Projection / ContextView
+```
+
+Names and exact schema are not frozen yet. In particular, do **not** create a new `NeedSemanticContract` class just because the concept is useful in the review. First encode invariant tests against the existing contracts and identify the minimum versioned evolution.
+
+The critical ownership rule is now clearer:
+
+> QueryPlanning may derive a lossy retrieval representation from governed Need semantics, but it must not be the sole canonical owner of the meaning that RequirementSatisfaction is asked to prove.
+
 ## Initial invariants to encode in tests
 
 ### Need / planning
@@ -500,7 +620,7 @@ T5–T10 are now materially audited. The evidence does **not** support a wholesa
 
 The principal foundation issue is now narrower and more concrete: **Need semantic ownership is not cleanly separated from QueryPlanning representation**, and fresh lifecycle execution still spans non-equivalent v2/v3 semantic regimes. Canonical relationship extraction has a separate coverage/generalization gap.
 
-The remaining code audit should verify index/projection representation and follow-up behavior, then encode the N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation. Those tests should decide the smallest coherent contract refinement and the v2->v3 native ownership boundary.
+The end-to-end code audit is now materially complete. The next step is to encode N/P/R/E/S invariants as contract/property/metamorphic tests against the current implementation. Those tests should falsify or confirm the proposed `CONTRACT_REFINEMENT_REQUIRED` decision and determine the smallest versioned evolution plus the v2->v3 native ownership boundary.
 
 Possible final classifications remain:
 
