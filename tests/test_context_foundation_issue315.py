@@ -187,12 +187,9 @@ def test_retrieval_budget_cannot_erase_need_owned_semantic_proof_basis() -> None
     """Acquisition budget may reduce breadth, never the semantic fact to be proved."""
 
     planning_input = _planning_input(
-        "checkout authorization",
+        "medication usage history",
         need_id="need-budget-invariance",
-        question=(
-            "Locate authorization enforcement boundaries and checkout command "
-            "integration behavior"
-        ),
+        question="medication service",
     )
     plan = DeterministicQueryPlanningStrategy(
         config=DeterministicQueryPlanningConfig(max_query_signals=1)
