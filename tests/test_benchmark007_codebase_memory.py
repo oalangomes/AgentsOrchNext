@@ -411,6 +411,59 @@ def test_trace_resolution_builds_bounded_exact_qn_regex() -> None:
     assert "HistoryController" in arguments["qn_pattern"]
 
 
+def test_semantic_tokens_match_cbm_native_identifier_tokenization() -> None:
+    tokens = NORMALIZE.semantic_atomic_tokens(
+        SearchIntent(
+            exact_terms=("get_medication_history", "MedicationUsageHistoryService"),
+            semantic_terms=("existing services",),
+        )
+    )
+
+    assert tokens == (
+        "get",
+        "medication",
+        "history",
+        "usage",
+        "service",
+    )
+
+
+def test_semantic_token_arm_uses_only_atomic_keywords() -> None:
+    scope = SearchScope(
+        workspace=Path("."),
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+    arguments = NORMALIZE.search_argument_set(
+        SearchIntent(
+            exact_terms=("get_medication_history",),
+            semantic_terms=("existing services",),
+        ),
+        scope=scope,
+        project="repo-project",
+        raw_limit=320,
+        arm="semantic_tokens",
+    )
+
+    assert arguments == [
+        {
+            "project": "repo-project",
+            "limit": 320,
+            "semantic_limit": 320,
+            "max_output_tokens": 20000,
+            "format": "json",
+            "semantic_query": [
+                "get",
+                "medication",
+                "history",
+            ],
+        }
+    ]
+    assert all(" " not in token for token in arguments[0]["semantic_query"])
+
+
 def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
     source_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
@@ -449,3 +502,23 @@ def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path
     assert results[0].query_alignment_score == 2 / 3
     assert results[0].metadata["provider_score_source"] == "cbm_score_clamped"
     assert results[0].metadata["alignment_score_source"] == "intent_token_overlap"
+
+
+def test_semantic_cosine_normalization_preserves_native_score() -> None:
+    payload = {
+        "semantic": {
+            "cols": ["qn", "label", "file", "score"],
+            "rows": [
+                ["repo.A", "Function", "src/a.py", -0.5],
+                ["repo.B", "Function", "src/b.py", 0.5],
+            ],
+        }
+    }
+
+    normalized = NORMALIZE.normalize_semantic_cosine_payload(payload)
+    rows = normalized["rows"]
+
+    assert rows[0]["native_score"] == -0.5
+    assert rows[0]["score"] == 0.25
+    assert rows[1]["native_score"] == 0.5
+    assert rows[1]["score"] == 0.75
