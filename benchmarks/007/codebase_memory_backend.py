@@ -18,6 +18,7 @@ from agentsorch.knowledge.search import (
 from codebase_memory_mcp_client import CodebaseMemoryError, CodebaseMemoryMcpClient
 from codebase_memory_normalize import (
     normalize_search_payload,
+    normalize_semantic_cosine_payload,
     qualified_names_from_trace_payload,
     seed_qualified_names,
     search_argument_set,
@@ -70,7 +71,7 @@ class CodebaseMemoryBackend:
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
         arm = str(settings.get("arm", "semantic")).strip() or "semantic"
-        if arm not in {"semantic", "bm25", "trace"}:
+        if arm not in {"semantic", "semantic_tokens", "bm25", "trace"}:
             raise KnowledgeSearchError(
                 f"unsupported Codebase Memory benchmark arm: {arm!r}",
                 category="schema_mismatch",
@@ -97,9 +98,16 @@ class CodebaseMemoryBackend:
                     raw_limit=raw_limit,
                     arm=arm,
                 )
-                payloads = [
+                raw_payloads = [
                     client.call_tool("search_graph", item) for item in arguments
                 ]
+                if arm == "semantic_tokens" and scope.mode != "repository_source":
+                    payloads = [
+                        normalize_semantic_cosine_payload(item) for item in raw_payloads
+                    ]
+                    trace_details = {"semantic_score_normalization": "cosine_to_unit"}
+                else:
+                    payloads = raw_payloads
         except (CodebaseMemoryError, OSError, subprocess.SubprocessError) as exc:
             raise KnowledgeSearchError(
                 f"Codebase Memory MCP acquisition failed: {exc}",
