@@ -36,10 +36,10 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   exit 2
 fi
 case "$BENCHMARK_CODEBASE_MEMORY_ARM" in
-  semantic|semantic_tokens|bm25|trace) ;;
+  semantic|semantic_tokens|semantic_rrf|bm25|trace) ;;
   *)
     echo "Unsupported Benchmark 007 arm: $BENCHMARK_CODEBASE_MEMORY_ARM" >&2
-    echo "Use semantic, semantic_tokens, bm25, or trace." >&2
+    echo "Use semantic, semantic_tokens, semantic_rrf, bm25, or trace." >&2
     exit 2
     ;;
 esac
