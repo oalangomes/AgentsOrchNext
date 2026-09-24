@@ -17,6 +17,7 @@ from agentsorch.knowledge.search import (
 
 from codebase_memory_mcp_client import CodebaseMemoryError, CodebaseMemoryMcpClient
 from codebase_memory_normalize import (
+    enriched_search_payload,
     normalize_search_payload,
     qualified_names_from_trace_payload,
     seed_qualified_names,
@@ -72,7 +73,7 @@ class CodebaseMemoryBackend:
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
         arm = str(settings.get("arm", "semantic")).strip() or "semantic"
-        if arm not in {"semantic", "bm25", "trace", "query_graph", "search_code"}:
+        if arm not in {"semantic", "bm25", "trace", "query_graph", "search_code", "enrich"}:
             raise KnowledgeSearchError(
                 f"unsupported Codebase Memory benchmark arm: {arm!r}",
                 category="schema_mismatch",
@@ -114,13 +115,22 @@ class CodebaseMemoryBackend:
                     "search_code_pattern": arguments[0]["pattern"],
                     "search_code_result_limit": arguments[0]["result_limit"],
                 }
+            elif arm == "enrich" and scope.mode != "repository_source":
+                payloads, arguments, trace_details = self._enriched_payloads(
+                    client=client,
+                    intent=intent,
+                    project=project,
+                    raw_limit=raw_limit,
+                    settings=settings,
+                    scope=scope,
+                )
             else:
                 arguments = search_argument_set(
                     intent,
                     scope=scope,
                     project=project,
                     raw_limit=raw_limit,
-                    arm="bm25" if arm in {"query_graph", "search_code"} else arm,
+                    arm="bm25" if arm in {"query_graph", "search_code", "enrich"} else arm,
                 )
                 payloads = [
                     client.call_tool("search_graph", item) for item in arguments
@@ -157,7 +167,7 @@ class CodebaseMemoryBackend:
             status="success",
             results=results,
             metadata={
-                "search_graph_only": arm not in {"trace", "query_graph", "search_code"},
+                "search_graph_only": arm not in {"trace", "query_graph", "search_code", "enrich"},
                 "retrieval_arm": arm,
                 "graph_expansion": arm in {"trace", "query_graph"},
                 "system_level_representation": "codebase-memory-knowledge-graph",
@@ -319,6 +329,121 @@ class CodebaseMemoryBackend:
             "query_graph_calls": len(graph_args),
             "query_graph_depth": graph_depth,
             "query_graph_max_rows": graph_rows,
+        }
+
+    def _enriched_payloads(
+        self,
+        *,
+        client: CodebaseMemoryMcpClient,
+        intent: SearchIntent,
+        project: str,
+        raw_limit: int,
+        settings: dict[str, object],
+        scope: SearchScope,
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]], dict[str, object]]:
+        enrich_limit = min(
+            raw_limit,
+            _positive_int(settings.get("enrich_limit", 16)),
+        )
+        search_args = search_argument_set(
+            intent,
+            scope=scope,
+            project=project,
+            raw_limit=raw_limit,
+            arm="bm25",
+        )[0]
+        seed_payload = client.call_tool("search_graph", search_args)
+        rows = search_rows_from_payload(seed_payload)
+
+        content_by_qn: dict[str, str] = {}
+        arguments: list[dict[str, object]] = [search_args]
+        snippet_calls = 0
+        outline_calls = 0
+        enrichment_errors: list[dict[str, str]] = []
+        outlined_files: set[str] = set()
+
+        for row in rows:
+            if len(content_by_qn) >= enrich_limit:
+                break
+            qn = row.get("qualified_name", row.get("qn"))
+            file_path = row.get("file", row.get("file_path"))
+            if not isinstance(qn, str) or not qn.strip():
+                continue
+            snippet_args = {
+                "project": project,
+                "qualified_name": qn,
+                "include_neighbors": True,
+                "source_mode": "full",
+                "max_lines": 80,
+                "max_output_tokens": 2500,
+                "format": "json",
+            }
+            arguments.append(snippet_args)
+            snippet_calls += 1
+            try:
+                snippet = client.call_tool("get_code_snippet", snippet_args)
+            except CodebaseMemoryError as exc:
+                enrichment_errors.append(
+                    {"tool": "get_code_snippet", "identity": qn, "error": str(exc)}
+                )
+                continue
+
+            outline: dict[str, object] | None = None
+            if isinstance(file_path, str) and file_path and file_path not in outlined_files:
+                outline_args = {
+                    "project": project,
+                    "file_path": file_path,
+                    "limit": 100,
+                    "format": "json",
+                }
+                arguments.append(outline_args)
+                outline_calls += 1
+                outlined_files.add(file_path)
+                try:
+                    outline = client.call_tool("get_file_outline", outline_args)
+                except CodebaseMemoryError as exc:
+                    enrichment_errors.append(
+                        {"tool": "get_file_outline", "identity": file_path, "error": str(exc)}
+                    )
+
+            parts: list[str] = []
+            source = snippet.get("source")
+            if isinstance(source, str) and source.strip():
+                parts.append(source.strip())
+            callers = snippet.get("caller_names")
+            if isinstance(callers, list) and callers:
+                parts.append("CBM callers: " + ", ".join(str(item) for item in callers[:20]))
+            callees = snippet.get("callee_names")
+            if isinstance(callees, list) and callees:
+                parts.append("CBM callees: " + ", ".join(str(item) for item in callees[:20]))
+            if isinstance(outline, dict):
+                cols = outline.get("cols")
+                outline_rows = outline.get("rows")
+                if isinstance(cols, list) and isinstance(outline_rows, list):
+                    rendered: list[str] = []
+                    for outline_row in outline_rows[:50]:
+                        if not isinstance(outline_row, list):
+                            continue
+                        rendered.append(
+                            " | ".join(str(value) for value in outline_row[:4])
+                        )
+                    if rendered:
+                        parts.append("CBM file outline:\n" + "\n".join(rendered))
+            if parts:
+                content_by_qn[qn] = "\n\n".join(parts)
+
+        enriched = enriched_search_payload(
+            seed_payload,
+            content_by_qn=content_by_qn,
+        )
+        return [enriched], arguments, {
+            "enrich_limit": enrich_limit,
+            "enriched_symbols": len(content_by_qn),
+            "snippet_calls": snippet_calls,
+            "outline_calls": outline_calls,
+            "enrichment_errors": enrichment_errors,
+            "candidate_pool_source": "bm25-search_graph",
+            "candidate_pool_changed_by_enrichment": False,
         }
 
     def _ensure_client(
