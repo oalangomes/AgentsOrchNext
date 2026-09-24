@@ -7,6 +7,8 @@ audit PR can stay green while making the missing guarantee executable.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from agentsorch.context.query.strategies import DeterministicQueryPlanningStrategy
@@ -16,6 +18,7 @@ from agentsorch.context.resolution import (
     ContextNeedSemantics,
     QueryPlanningInput,
 )
+from agentsorch.knowledge.search import SearchIntent
 
 
 def _planning_input(subject: str, *, need_id: str = "need-foundation") -> QueryPlanningInput:
@@ -119,3 +122,44 @@ def test_query_planning_input_keeps_full_need_semantics_outside_query_signals() 
 
     assert restored.need_semantics == planning_input.need_semantics
     assert restored.need_semantics.subject == "existing read-only medication usage history"
+
+
+def _search_intent_from_plan(plan) -> SearchIntent:
+    return SearchIntent(
+        exact_terms=plan.query.exact_terms,
+        semantic_terms=plan.query.semantic_terms,
+        hints=plan.query.hints,
+        signals=plan.query.signals,
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#315 F-001/F-002: provider-facing acquisition currently flattens "
+        "ContextQueryPlan signal-group semantics"
+    ),
+)
+def test_provider_facing_acquisition_distinguishes_query_group_semantics() -> None:
+    """Conjunctive and alternative investigation branches must not be silently identical."""
+
+    plan = DeterministicQueryPlanningStrategy().plan(
+        _planning_input("get_order_history", need_id="need-group-fidelity")
+    )
+    group_index = next(
+        index for index, group in enumerate(plan.signal_groups) if group.operator == "all"
+    )
+    alternative_groups = list(plan.signal_groups)
+    alternative_groups[group_index] = replace(
+        alternative_groups[group_index],
+        operator="any",
+    )
+    alternative = replace(plan, signal_groups=tuple(alternative_groups))
+
+    assert plan.query == alternative.query
+    assert plan.signal_groups != alternative.signal_groups
+
+    original_intent = _search_intent_from_plan(plan)
+    alternative_intent = _search_intent_from_plan(alternative)
+
+    assert original_intent.to_mapping() != alternative_intent.to_mapping()
