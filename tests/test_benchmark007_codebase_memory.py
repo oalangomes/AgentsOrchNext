@@ -464,6 +464,71 @@ def test_semantic_token_arm_uses_only_atomic_keywords() -> None:
     assert all(" " not in token for token in arguments[0]["semantic_query"])
 
 
+def test_semantic_rrf_arm_issues_one_native_query_per_atomic_token() -> None:
+    scope = SearchScope(
+        workspace=Path("."),
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+    arguments = NORMALIZE.search_argument_set(
+        SearchIntent(exact_terms=("get_medication_history",)),
+        scope=scope,
+        project="repo-project",
+        raw_limit=80,
+        arm="semantic_rrf",
+    )
+
+    assert [item["semantic_query"] for item in arguments] == [
+        ["get"],
+        ["medication"],
+        ["history"],
+    ]
+    assert all(item["semantic_limit"] == 80 for item in arguments)
+    assert all(item["max_output_tokens"] == 20000 for item in arguments)
+
+
+def test_semantic_rrf_fusion_rewards_cross_query_recurrence() -> None:
+    service = {
+        "qn": "repo.HistoryService.getMedicationHistory",
+        "label": "Function",
+        "file": "src/historyService.js",
+        "score": 0.7,
+    }
+    controller = {
+        "qn": "repo.HistoryController.getMedicationHistory",
+        "label": "Function",
+        "file": "src/historyController.js",
+        "score": 0.9,
+    }
+    unrelated = {
+        "qn": "repo.Other.run",
+        "label": "Function",
+        "file": "src/other.js",
+        "score": 0.95,
+    }
+
+    fused = NORMALIZE.rrf_fuse_search_payloads(
+        [
+            {"semantic": {"cols": ["qn", "label", "file", "score"], "rows": [
+                [service["qn"], service["label"], service["file"], service["score"]],
+                [unrelated["qn"], unrelated["label"], unrelated["file"], unrelated["score"]],
+            ]}},
+            {"semantic": {"cols": ["qn", "label", "file", "score"], "rows": [
+                [controller["qn"], controller["label"], controller["file"], controller["score"]],
+                [service["qn"], service["label"], service["file"], 0.6],
+            ]}},
+        ]
+    )
+
+    rows = fused["rows"]
+    assert rows[0]["file"] == "src/historyService.js"
+    assert rows[0]["rrf_rank"] == 1
+    assert rows[0]["score"] == 1.0
+    assert rows[0]["native_score"] == 0.7
+
+
 def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
     source_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
