@@ -780,6 +780,64 @@ That remains separate from:
 
 Whether this requires a new first-class `ContextNeedDeriver` contract or a smaller evolution of the configured lifecycle is **not yet decided**.
 
+## Finding F-024 — Retrieval budget can currently alter the Need semantic proof basis
+
+**Status: CONFIRMED ARCHITECTURAL COUPLING**
+
+The query-quality audit found a stronger counterexample than the heterogeneous benchmark.
+
+`DeterministicQueryPlanningStrategy._accepted_signals()` submits all of the following to the same bounded `plan_query_terms()` selection:
+
+```text
+ContextNeed.subject
+ContextNeed.question
+ContextNeed.objective
+requested identifiers
+observed signals
+```
+
+For ordinary one-paragraph semantic text, `_section_for()` classifies the first paragraph as `functional_objective` regardless of whether the origin is `context_need_subject`, `context_need_question` or `context_need_objective`. Candidate priority is then driven mainly by classification/section/proximity, not by the epistemic role of subject vs explanatory question/objective.
+
+After the bounded planner chooses signals, `_need_semantic_provenance_kind()` marks only selected direct-subject/identifier-derived signals as `context_need_semantic`.
+
+Therefore:
+
+```text
+same ContextNeed.subject
++ same candidate evidence
++ lower retrieval signal budget / competing question phrases
+=
+possible disappearance of context_need_semantic
+=
+different RequirementSatisfaction alignment semantics
+```
+
+#315 now records a strict-xfail counterexample using the normally valid short subject `checkout authorization`: under a one-signal acquisition budget, a longer same-priority question phrase can win the lexical selection and the Need-owned proof basis disappears.
+
+This is not a complaint that `max_query_signals=1` should retrieve well. Retrieval breadth may legitimately degrade under a tight budget.
+
+The violated invariant is narrower and stronger:
+
+> an acquisition budget may change what we search for, but it must not change what the governed Need means for RequirementSatisfaction.
+
+### Query-quality implication
+
+This also supports the user's suspicion that the query formulation deserves review independent of Satisfaction.
+
+The current planner has no explicit semantic-role budget/precedence such as:
+
+```text
+canonical subject anchors
+vs
+question/objective retrieval expansion
+```
+
+Instead those candidates compete in one priority pool after structural protections.
+
+That may be acceptable for **retrieval expansion** if measured, but it is not acceptable as the authority-bearing semantic proof mechanism.
+
+Do not immediately add a hard subject quota or increase `max_query_signals`. First separate proof semantics from acquisition semantics; then evaluate query quality on its own merits.
+
 ## Invariant coverage matrix — existing suite + #315 audit harness
 
 The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
@@ -790,7 +848,7 @@ The repository already protects many of the safety properties discovered by this
 | N2 textual form cannot erase authority | short natural-language/identifier tests exist; #315 adds qualified/sentence-shaped strict-xfail counterexamples | **KNOWN GAP** |
 | N3 scope cannot widen | scoped lifecycle/query-input and provider scope tests | **COVERED** |
 | N4 equivalent/related linguistic forms preserve semantic authority class | only selected short/identifier forms covered | **PARTIAL / GAP** |
-| N5 sibling/budget does not change canonical meaning | global budget tests + #315 default-batch semantic-basis test | **PARTIAL**; retrieval allocation proven, canonical basis under tight/heterogeneous batches still needs coverage |
+| N5 sibling/budget does not change canonical meaning | global budget tests + #315 default-batch test + strict-xfail tight-budget counterexample | **KNOWN GAP**; acquisition budget can currently erase the planner-carried proof basis |
 | P1 alias provenance explicit | P2 deterministic-planning tests | **COVERED** |
 | P2 planner inference cannot become Need authority | semantic-alignment tests reject planner/question/objective aliases | **COVERED** |
 | P3 observed repository cannot self-ground | Resolver/P6 semantic grounding regressions | **COVERED** |
