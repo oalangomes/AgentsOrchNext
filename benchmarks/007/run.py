@@ -63,7 +63,7 @@ def main() -> int:
     parser.add_argument("--cbm-binary", required=True)
     parser.add_argument(
         "--arm",
-        choices=("semantic", "bm25", "trace", "query_graph"),
+        choices=("semantic", "bm25", "trace", "query_graph", "search_code"),
         default="semantic",
     )
     args = parser.parse_args()
@@ -132,6 +132,7 @@ def main() -> int:
             "bm25": "codebase-memory.search_graph.bm25",
             "trace": "codebase-memory.search_graph.bm25+trace_path",
             "query_graph": "codebase-memory.search_graph.bm25+query_graph",
+            "search_code": "codebase-memory.search_code",
         }[args.arm]
         controls["codebase_memory_representation"] = (
             "tree-sitter-plus-hybrid-lsp-persistent-knowledge-graph"
@@ -180,7 +181,11 @@ def main() -> int:
                 else (
                     ["index_repository", "search_graph", "query_graph"]
                     if args.arm == "query_graph"
-                    else ["index_repository", "search_graph"]
+                    else (
+                        ["index_repository", "search_code"]
+                        if args.arm == "search_code"
+                        else ["index_repository", "search_graph"]
+                    )
                 )
             ),
             "codebase_memory_version": cbm_version,
