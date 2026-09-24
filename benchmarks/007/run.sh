@@ -36,10 +36,10 @@ if [[ "$CANDIDATE_BUDGET" != "$EXPECTED_K" ]]; then
   exit 2
 fi
 case "$BENCHMARK_CODEBASE_MEMORY_ARM" in
-  semantic|bm25|trace|query_graph|search_code) ;;
+  semantic|bm25|trace|query_graph|search_code|enrich) ;;
   *)
     echo "Unsupported Benchmark 007 arm: $BENCHMARK_CODEBASE_MEMORY_ARM" >&2
-    echo "Use semantic, bm25, trace, query_graph, or search_code." >&2
+    echo "Use semantic, bm25, trace, query_graph, search_code, or enrich." >&2
     exit 2
     ;;
 esac
@@ -126,6 +126,7 @@ provider["settings"]["backend_settings"] = {
     "query_graph_seed_count": 4,
     "query_graph_depth": 2,
     "query_graph_max_rows": 80,
+    "enrich_limit": 16,
 }
 target.write_text(
     yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
