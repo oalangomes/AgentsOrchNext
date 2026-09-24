@@ -19,6 +19,7 @@ from codebase_memory_mcp_client import CodebaseMemoryError, CodebaseMemoryMcpCli
 from codebase_memory_normalize import (
     normalize_search_payload,
     normalize_semantic_cosine_payload,
+    rrf_fuse_search_payloads,
     qualified_names_from_trace_payload,
     seed_qualified_names,
     search_argument_set,
@@ -71,7 +72,7 @@ class CodebaseMemoryBackend:
         multiplier = _positive_int(settings.get("raw_limit_multiplier", 4))
         raw_limit = max(scope.max_results, scope.max_results * multiplier)
         arm = str(settings.get("arm", "semantic")).strip() or "semantic"
-        if arm not in {"semantic", "semantic_tokens", "bm25", "trace"}:
+        if arm not in {"semantic", "semantic_tokens", "semantic_rrf", "bm25", "trace"}:
             raise KnowledgeSearchError(
                 f"unsupported Codebase Memory benchmark arm: {arm!r}",
                 category="schema_mismatch",
@@ -101,7 +102,13 @@ class CodebaseMemoryBackend:
                 raw_payloads = [
                     client.call_tool("search_graph", item) for item in arguments
                 ]
-                if arm == "semantic_tokens" and scope.mode != "repository_source":
+                if arm == "semantic_rrf" and scope.mode != "repository_source":
+                    payloads = [rrf_fuse_search_payloads(raw_payloads)]
+                    trace_details = {
+                        "semantic_rrf_calls": len(raw_payloads),
+                        "semantic_rrf_k": 60,
+                    }
+                elif arm == "semantic_tokens" and scope.mode != "repository_source":
                     payloads = [
                         normalize_semantic_cosine_payload(item) for item in raw_payloads
                     ]
