@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 
+from agentsorch.context.query.planning import QuerySignal
 from agentsorch.context.query.strategies import (
     DeterministicQueryPlanningConfig,
     DeterministicQueryPlanningStrategy,
@@ -21,6 +22,8 @@ from agentsorch.context.resolution import (
     ContextNeedSemantics,
     QueryPlanningInput,
 )
+from agentsorch.knowledge.embedding import ProjectionV3EmbeddingSerializer
+from agentsorch.knowledge.projection_semantics import typed_query_entries
 from agentsorch.knowledge.search import SearchIntent
 
 
@@ -199,3 +202,43 @@ def test_retrieval_budget_cannot_erase_need_owned_semantic_proof_basis() -> None
         item.knowledge_kind == "context_need_semantic"
         for item in plan.signal_provenance
     )
+
+
+def test_dense_and_lexical_channels_currently_interpret_signal_weighting_differently() -> None:
+    """Record the current backend-neutral fidelity asymmetry without prescribing a fix."""
+
+    baseline_signal = QuerySignal(
+        value="medication usage history",
+        type="semantic",
+        classification="functional_objective",
+        priority=60,
+        weight=0.60,
+        origin="context_need_subject",
+        source="user",
+        section="functional_objective",
+    )
+    preferred_signal = replace(
+        baseline_signal,
+        priority=95,
+        weight=0.95,
+        protected=True,
+    )
+    baseline = SearchIntent(
+        semantic_terms=(baseline_signal.value,),
+        signals=(baseline_signal,),
+    )
+    preferred = SearchIntent(
+        semantic_terms=(preferred_signal.value,),
+        signals=(preferred_signal,),
+    )
+
+    serializer = ProjectionV3EmbeddingSerializer()
+
+    # Dense query text preserves value/type ordering, not priority/weight/protection.
+    assert serializer.serialize_query(baseline) == serializer.serialize_query(preferred)
+
+    # Lexical typed-query compilation uses those fields as ranking multipliers.
+    baseline_entry = typed_query_entries(baseline)[0]
+    preferred_entry = typed_query_entries(preferred)[0]
+    assert baseline_entry[:2] == preferred_entry[:2]
+    assert baseline_entry[2] != preferred_entry[2]
