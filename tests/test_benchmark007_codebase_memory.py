@@ -475,6 +475,71 @@ def test_query_graph_payload_maps_both_endpoints_to_search_rows() -> None:
     }
 
 
+def test_search_code_arguments_prefer_exact_identifier_and_ranked_rows_only() -> None:
+    arguments = NORMALIZE.search_code_arguments(
+        SearchIntent(
+            exact_terms=("get_medication_history",),
+            semantic_terms=("existing services", "medication history"),
+        ),
+        project="repo-project",
+        result_limit=80,
+    )
+
+    assert arguments == {
+        "project": "repo-project",
+        "pattern": (
+            "get_medication_history|getMedicationHistory|"
+            "GetMedicationHistory|get\\-medication\\-history|"
+            "[gG]et|[mM]edication|[hH]istory"
+        ),
+        "regex": True,
+        "mode": "compact",
+        "result_limit": 80,
+        "raw_limit": 0,
+        "directory_limit": 0,
+        "max_output_tokens": 20000,
+        "format": "json",
+    }
+
+
+def test_search_code_json_shape_is_normalized_without_special_case(tmp_path: Path) -> None:
+    source_ref = "src/services/history.js"
+    source = tmp_path / source_ref
+    source.parent.mkdir(parents=True)
+    source.write_text("function get_medication_history() {}\n", encoding="utf-8")
+    scope = SearchScope(
+        workspace=tmp_path,
+        revision=None,
+        repository="repo",
+        knowledge_types=("code",),
+        max_results=80,
+    )
+    payload = {
+        "cols": ["qn", "label", "file", "lines", "matches", "matches_omitted", "in", "out"],
+        "rows": [
+            [
+                "repo.services.get_medication_history",
+                "Function",
+                source_ref,
+                "1-1",
+                [1],
+                0,
+                2,
+                1,
+            ]
+        ],
+    }
+
+    results, _stats = NORMALIZE.normalize_search_payload(
+        payload,
+        intent=SearchIntent(exact_terms=("get_medication_history",)),
+        scope=scope,
+        raw_limit=80,
+    )
+
+    assert [item.source_ref for item in results] == [source_ref]
+
+
 def test_cbm_structural_alignment_is_separate_from_provider_score(tmp_path: Path) -> None:
     source_ref = (
         "src/modules/medicationUsage/services/medicationUsageHistoryService.js"
