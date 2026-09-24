@@ -594,6 +594,50 @@ The critical ownership rule is now clearer:
 5. **Adversarial false-positive:** attempt self-grounding, alias authority, unsupported translation, stale/current confusion.
 6. **Existing heterogeneous benchmarks last:** use them only to falsify the corrected/frozen foundation.
 
+## Invariant coverage matrix — existing suite + #315 audit harness
+
+The repository already protects many of the safety properties discovered by this review. The audit should extend only the gaps.
+
+| Invariant | Current executable evidence | Coverage |
+|---|---|---|
+| N1 Need meaning survives planning input | QueryPlanningInput v1 round-trip tests + `test_query_planning_input_keeps_full_need_semantics_outside_query_signals` | **COVERED at input boundary** |
+| N2 textual form cannot erase authority | short natural-language/identifier tests exist; #315 adds qualified/sentence-shaped strict-xfail counterexamples | **KNOWN GAP** |
+| N3 scope cannot widen | scoped lifecycle/query-input and provider scope tests | **COVERED** |
+| N4 equivalent/related linguistic forms preserve semantic authority class | only selected short/identifier forms covered | **PARTIAL / GAP** |
+| N5 sibling/budget does not change canonical meaning | global budget tests + #315 default-batch semantic-basis test | **PARTIAL**; retrieval allocation proven, canonical basis under tight/heterogeneous batches still needs coverage |
+| P1 alias provenance explicit | P2 deterministic-planning tests | **COVERED** |
+| P2 planner inference cannot become Need authority | semantic-alignment tests reject planner/question/objective aliases | **COVERED** |
+| P3 observed repository cannot self-ground | Resolver/P6 semantic grounding regressions | **COVERED** |
+| P4 protected/required semantics survive bounded planning | tight-budget identifier + follow-up preservation tests | **COVERED for represented semantics**; cannot protect semantics never represented initially |
+| P5 branch/group semantics preserved or degradation explicit | QueryPlan replay + P6 group-remap tests preserve groups | **COVERED inside planning/replay; GAP at provider-facing acquisition** |
+| R1/R2 backend semantic fidelity explicit | backend-neutral Projection and capability checks exist | **GAP for query semantics**; no group/boolean semantic fidelity contract |
+| R3 retrieval relevance does not grant authority | dense-only/query-alignment/self-grounding tests | **COVERED** |
+| R4 backend DSL not canonical | adapter/backend boundaries and planner purity tests | **COVERED** |
+| R5 dense serializer semantic contract | deterministic serializer/replay tests | **PARTIAL**; formatting is proven, semantic adequacy is not |
+| E1 relation requires deterministic proof | canonical relation contracts + Resolver corroboration | **COVERED where extractor emits proof** |
+| E2/E5 language syntax does not redefine relation meaning | canonical `TestTargetEvidence` is neutral | **PARTIAL**; derivation coverage is narrow |
+| E3 filename/path similarity cannot manufacture relation | strict relation/corroboration behavior | **COVERED directionally** |
+| E4 revision/provenance survives normalization | Projection v3 + SearchResult normalization + relationship corroboration | **COVERED** |
+| S1 Satisfaction evaluates governed Need meaning | native path uses QueryPlan-derived Need branch | **KNOWN CONTRACT GAP** |
+| S2 score/rank cannot create Satisfaction | high scalar alignment without query evidence remains unsatisfied | **COVERED** |
+| S3 aliases cannot bootstrap authority | planner/observed semantic alignment tests | **COVERED** |
+| S4 proof/corroboration cannot silently disappear | typed support refs + retention dependency closure + post-projection re-evaluation | **COVERED** |
+| S5 false coverage fail-closed | Resolver/Projection lifecycle blockers | **COVERED** |
+| C1/C2 required proof survives Projection/compaction | #294 closure tests + lifecycle post-projection Satisfaction | **COVERED** |
+| C3 ContextProfile cannot alter authority | contract only; runtime rich profile not active | **NOT YET APPLICABLE / #303** |
+| C4 representation may vary without evidence identity change | #303 contract; no rich runtime treatment | **FUTURE TREATMENT TEST** |
+
+### What the new #315 test file intentionally does
+
+`tests/test_context_foundation_issue315.py` adds only high-value invariant probes that were missing from the existing suite:
+
+1. ordinary natural-language Need subjects of increasing richness must retain a Need-owned semantic basis;
+2. the currently confirmed long/qualified counterexamples are `xfail(strict=True)` so they remain executable debt and turn into a failing `XPASS` if behavior changes accidentally without updating the decision;
+3. default batch planning must retain a Need-owned semantic basis for sibling short Needs;
+4. QueryPlanningInput must continue preserving the full canonical Need snapshot even when QueryPlan is lossy.
+
+Do not add tests that assume the future class name or force `SearchIntent.signal_groups`. Query fidelity tests should be specified after the minimum backend-neutral acquisition contract is chosen.
+
 ## Open decisions
 
 Do not implement these choices until the audit resolves them:
